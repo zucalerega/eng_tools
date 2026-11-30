@@ -320,7 +320,10 @@ the keys.
   with that test's channels of the same names (More > Use with another dataset picks the
   test from the datasets' folders, starting in the folder of the view's test). A dataset's
   views are listed on its page (Saved views); open one and Save as a new view to keep your
-  changes. Export the plots as an image (labels and all), or the samples in view as CSV.
+  changes. Export the plots as an image (labels and all), the samples in view as CSV, or a
+  video (MP4) of the time in view played at 0.1× to 2×, with the time from T0 in the corner and
+  each channel's reading in the legend: the channels draw in as time passes, or a cursor sweeps
+  across them whole. It's made in the browser (up to 1080p, 30 fps), with a bar and Cancel.
 - **Views' folders:** the Views tab keeps views in folders of their own (not the datasets'),
   and works as the datasets' list does. New folder makes one where you are; open one to see
   what's in it, with the way back up above its name, and rename it, or delete it once it's

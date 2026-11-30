@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import type { AxisSpec, Note, Side } from "./layout";
+import type { AxisSpec, Note, Setpoint, Side } from "./layout";
 import type { Runs } from "./masks";
 import { sampleAt, trace, visibleRange, type Placement, type Samples } from "./samples";
-import { formatDuration, formatTick, ticks } from "../scale";
+import { formatDuration, formatTick, formatValue, ticks } from "../scale";
 
 // One plot: channels drawn over a time window on a canvas, with a y axis on either side. Everything that changes the
 // view goes up to the workspace (which gives every plot the same window and cursor):
@@ -11,7 +11,7 @@ import { formatDuration, formatTick, ticks } from "../scale";
 //   many as it's given, from the plot out on either side)
 //   wheel: zoom time around the pointer (on an axis: zoom it); shift-wheel or sideways: pan (in a page read by
 //   scrolling, as a notebook is, the wheel scrolls it, and does these with Ctrl or ⌘ held, as a trackpad's pinch is)
-//   double-click: show everything; right-click: a menu (marker, label, T0)
+//   double-click: show everything (on a label or setpoint: change it); right-click: a menu (marker, label, setpoint, T0)
 //   drag a marker (its line or label) to move it; drag a label to move it, or its arrow's tip to point elsewhere;
 //   double-click a label to change it. While placing a label (or T0, or a measurement's points), a click puts it
 //   there.
@@ -63,11 +63,13 @@ export interface Measurement {
     color: string;
 }
 
-/** What a right-click was on: a place (if the plot has an axis to say what value), and maybe a label or marker. */
+/** What a right-click was on: a place (if the plot has an axis to say what value), and maybe a label, marker, or
+ * setpoint. */
 export interface MenuTarget {
     anchor: Anchor | null;
     note: string | null;
     marker: string | null;
+    setpoint: string | null;
 }
 
 interface Box {
@@ -88,6 +90,7 @@ export interface NoteHit {
 interface Hits {
     notes: NoteHit[];
     marks: { id: string; x: number; chip: Box | null }[];
+    setpoints: { id: string; y: number; chip: Box | null }[];
 }
 
 export interface PlotColors {
@@ -158,13 +161,23 @@ interface Props {
     measure: Measurement | null;
     onNote: (id: string, change: Partial<Omit<Note, "id">>) => void;
     onEditNote: (id: string, clientX: number, clientY: number) => void;
+    setpoints?: Setpoint[]; // levels drawn across the plot, on their axes
+    onEditSetpoint?: (id: string, clientX: number, clientY: number) => void;
     onMoveMark: (id: string, x: number) => void;
     wheelScrolls?: boolean; // the wheel scrolls the page, unless Ctrl or ⌘ is held (a notebook's plots)
 }
 
-/** What an axis shows: its fixed range, or what its channels have in view, with a little room around it. */
-function axisRange(spec: AxisSpec, series: PlotSeries[], window: [number, number]): [number, number] | null {
-    if (series.length === 0) {
+/**
+ * What an axis shows: its fixed range, or what its channels have in view and its setpoints (levels), with a little
+ * room around it.
+ */
+function axisRange(
+    spec: AxisSpec,
+    series: PlotSeries[],
+    window: [number, number],
+    levels: number[] = [],
+): [number, number] | null {
+    if (series.length === 0 && levels.length === 0) {
         return null;
     }
     if (spec.min !== null && spec.max !== null && spec.max > spec.min) {
@@ -179,6 +192,10 @@ function axisRange(spec: AxisSpec, series: PlotSeries[], window: [number, number
             high = Math.max(high, range[1]);
         }
     }
+    for (const level of levels) {
+        low = Math.min(low, level);
+        high = Math.max(high, level);
+    }
     if (low > high) {
         return [0, 1];
     }
@@ -188,7 +205,7 @@ function axisRange(spec: AxisSpec, series: PlotSeries[], window: [number, number
     if (spec.max !== null) {
         high = spec.max;
     }
-    const states = series.every((one) => one.labels);
+    const states = series.length > 0 && series.every((one) => one.labels);
     const room = states ? 0.3 : high > low ? (high - low) * 0.05 : Math.abs(low) * 0.05 || 1;
     return [spec.min ?? low - room, spec.max ?? high + room];
 }
@@ -234,6 +251,12 @@ function axisAt(axes: AxisSpec[], g: Geometry, px: number): AxisSpec | null {
 }
 
 const NOTE_LINE = 15;
+
+/** What a setpoint's line says: its label and value (Redline: 500 psi), or just its value. */
+export function setpointText(setpoint: Setpoint, unit: string): string {
+    const value = `${formatValue(setpoint.value)}${unit ? ` ${unit}` : ""}`;
+    return setpoint.label ? `${setpoint.label}: ${value}` : value;
+}
 
 /**
  * Where each label goes: its box, dx and dy pixels from the point it's about (kept inside the plot), and the point
@@ -385,7 +408,7 @@ function pointerAt(canvas: HTMLElement, event: { clientX: number; clientY: numbe
 }
 
 function draw(canvas: HTMLCanvasElement, g: Geometry, props: Props, ranges: Ranges): Hits {
-    const hits: Hits = { notes: [], marks: [] };
+    const hits: Hits = { notes: [], marks: [], setpoints: [] };
     const context = canvas.getContext("2d");
     if (!context || g.width <= 0) {
         return hits;
@@ -560,6 +583,37 @@ function draw(canvas: HTMLCanvasElement, g: Geometry, props: Props, ranges: Rang
     }
     context.setLineDash([]);
 
+    // Setpoints, behind the data: a dashed line across at each level, and what it is at its right end.
+    context.font = `600 11px ${colors.font}`;
+    context.textAlign = "right";
+    context.textBaseline = "bottom";
+    for (const setpoint of props.setpoints ?? []) {
+        const range = ranges.get(setpoint.axis);
+        if (!range || setpoint.value < range[0] || setpoint.value > range[1]) {
+            continue;
+        }
+        const at = Math.round(g.bottom - ((setpoint.value - range[0]) / (range[1] - range[0])) * plotHeight) + 0.5;
+        context.strokeStyle = setpoint.color;
+        context.lineWidth = 1.5;
+        context.setLineDash([8, 4]);
+        context.beginPath();
+        context.moveTo(g.left, at);
+        context.lineTo(g.right, at);
+        context.stroke();
+        context.setLineDash([]);
+        const text = setpointText(setpoint, unitsOf(props.series.filter((one) => one.axis === setpoint.axis)));
+        const width = context.measureText(text).width + 8;
+        // Above the line, unless that's off the top of the plot.
+        const top = at - 17 >= g.top ? at - 17 : at + 1;
+        const chip = { x: g.right - 4 - width, y: top, w: width, h: 16 };
+        context.fillStyle = colors.plot;
+        context.fillRect(chip.x, chip.y, chip.w, chip.h);
+        context.fillStyle = setpoint.color;
+        context.fillText(text, g.right - 8, top + 14);
+        hits.setpoints.push({ id: setpoint.id, y: at, chip });
+    }
+    context.lineWidth = 1;
+
     // The data.
     for (const one of props.series) {
         const range = ranges.get(one.axis) ?? ranges.values().next().value;
@@ -700,7 +754,7 @@ export function Plot(props: Props) {
     const base = useRef<HTMLCanvasElement>(null);
     const overlay = useRef<HTMLCanvasElement>(null);
     const drag = useRef<Drag | null>(null);
-    const hits = useRef<Hits>({ notes: [], marks: [] });
+    const hits = useRef<Hits>({ notes: [], marks: [], setpoints: [] });
     const latest = useRef(props);
     latest.current = props;
     const [width, setWidth] = useState(0);
@@ -736,13 +790,14 @@ export function Plot(props: Props) {
         const found = new Map<string, [number, number]>();
         for (const axis of props.axes) {
             const on = props.series.filter((one) => one.axis === axis.id);
-            const range = axisRange(axis, on, props.window);
+            const levels = (props.setpoints ?? []).filter((one) => one.axis === axis.id).map((one) => one.value);
+            const range = axisRange(axis, on, props.window, levels);
             if (range) {
                 found.set(axis.id, range);
             }
         }
         return found;
-    }, [props.axes, props.series, props.window]);
+    }, [props.axes, props.series, props.window, props.setpoints]);
     const geometryRef = useRef(geometry);
     geometryRef.current = geometry;
     const rangesRef = useRef(ranges);
@@ -761,6 +816,7 @@ export function Plot(props: Props) {
         props.marks,
         props.shading,
         props.notes,
+        props.setpoints,
         props.measure,
         props.time,
         props.colors,
@@ -844,6 +900,16 @@ export function Plot(props: Props) {
                 (Math.abs(mark.x - px) <= 4 && py >= geometry.top && py <= geometry.bottom)
             ) {
                 return { kind: "mark", id: mark.id };
+            }
+        }
+        return null;
+    }
+
+    /** The setpoint whose line (or what it says) is under the pointer. */
+    function setpointAt(px: number, py: number): string | null {
+        for (const one of [...hits.current.setpoints].reverse()) {
+            if ((one.chip && inBox(one.chip, px, py)) || Math.abs(one.y - py) <= 4) {
+                return one.id;
             }
         }
         return null;
@@ -1012,6 +1078,7 @@ export function Plot(props: Props) {
                 anchor: anchorAt(px, py)?.anchor ?? null,
                 note: hit && hit.kind !== "mark" ? hit.id : null,
                 marker: hit?.kind === "mark" ? hit.id : null,
+                setpoint: hit ? null : setpointAt(px, py),
             });
         }
         redrawOverlay();
@@ -1043,6 +1110,11 @@ export function Plot(props: Props) {
                     const hit = hitAt(px, py);
                     if (hit && hit.kind !== "mark") {
                         props.onEditNote(hit.id, event.clientX, event.clientY);
+                        return;
+                    }
+                    const setpoint = hit ? null : setpointAt(px, py);
+                    if (setpoint && props.onEditSetpoint) {
+                        props.onEditSetpoint(setpoint, event.clientX, event.clientY);
                         return;
                     }
                     props.onWindow(null, true);

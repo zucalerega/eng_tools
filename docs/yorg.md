@@ -138,6 +138,17 @@ in `web/src/yorg/index.tsx`).
   zoom. Dragging the box moves it; dragging the arrow's tip points it elsewhere, leaving
   the box where it is. They're drawn on the plot's canvas, so the PNG has them, and the
   plot remembers where it drew them to know what a click or a drag is on.
+- **Setpoints** belong to a plot: a level on one of its value axes (a target pressure, a
+  redline), with a label and a color, drawn as a dashed line across the plot with what it
+  is at its right end, so a level needs no calculated channel that's a constant. Setpoint
+  (or Add a setpoint here, on the right-click menu) puts one where the plot's clicked, at
+  that value to three figures, in the color of the first channel on that axis, and opens
+  its editor to type the value exactly. The axis fits its setpoints as it does its data,
+  so one above the data is still in view, and keeps a setpoint's axis while no channel is
+  on it (it goes with its last setpoint). The legend lists each under its axis's channels,
+  in their unit; clicking it there, double-clicking its line, or right-clicking it opens
+  it to change or remove. They're drawn on the plot's canvas, so the PNG has them, and
+  layouts keep them (`PanelSpec.setpoints`; an older layout has none).
 - **Measuring** is two clicks on a plot: each point snaps to the nearest channel where it
   was clicked, and the second, if the first was on a channel, to that channel at its
   time. It reads the time between them and, when both are on one axis, the change and

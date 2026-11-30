@@ -310,6 +310,11 @@ the keys.
 - **Labels:** Label (or L), then click a plot: a label with an arrow to the data there.
   Drag the label to move it, or the arrow's tip to point it somewhere else; double-click
   it to change the words, or right-click it for more.
+- **Setpoints:** Setpoint, then click a plot at about the level: a dashed line across the
+  plot at a value on that axis, like a target pressure or a redline, with no calculated
+  channel needed. Type its exact value and a label (Redline: 500 psi) in the box that
+  opens. It's listed in the legend under its axis's channels; click it there, or
+  double-click or right-click its line, to change or remove it. Views and links keep it.
 - **Measure:** Measure (or D), then click two points on a plot: the time between them,
   the change, and the slope (per second). Click on a channel and the second point stays
   on it; Esc clears the measurement.

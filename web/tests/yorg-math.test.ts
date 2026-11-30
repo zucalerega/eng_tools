@@ -9,9 +9,10 @@ import {
     type AxisTarget,
     type Layout,
     type Note,
+    type Setpoint,
 } from "../src/yorg/layout";
 import { cutAt, edgeOf, intersect, measure, readTimes, runsOf, testsOf, within } from "../src/yorg/masks";
-import { arrowStart, placeNotes } from "../src/yorg/Plot";
+import { arrowStart, placeNotes, setpointText } from "../src/yorg/Plot";
 import { measureLines, timeLabels } from "../src/yorg/Workspace";
 import { lowerBound, MinMax, sampleAt, Samples, trace, upperBound, visibleRange } from "../src/yorg/samples";
 import {
@@ -196,6 +197,58 @@ describe("layouts", () => {
         expect(other.datasets).toEqual([{ id: 7, shift: 0 }]);
         expect(other.panels[0]!.series[0]).toMatchObject({ dataset: 7, channel: "PT-1" });
         expect(other.window).toBeNull();
+    });
+});
+
+describe("setpoints on plots", () => {
+    test("are added to an axis, changed, kept with the layout, and taken away", () => {
+        let layout = reduce(newLayout(1), { type: "addSeries", panel: null, dataset: 1, channel: "PT-1" });
+        layout = { ...layout, panels: layout.panels.slice(1) };
+        const panel = layout.panels[0]!;
+        const axis = panel.axes[0]!.id;
+        const setpoint: Setpoint = { id: "s1", value: 450, axis, label: "", color: "#d64541" };
+        layout = reduce(layout, { type: "addSetpoint", panel: panel.id, setpoint });
+        layout = reduce(layout, {
+            type: "changeSetpoint",
+            panel: panel.id,
+            setpoint: "s1",
+            change: { value: 500, label: "Redline" },
+        });
+        expect(layout.panels[0]!.setpoints).toEqual([{ ...setpoint, value: 500, label: "Redline" }]);
+        expect(readLayout(JSON.parse(JSON.stringify(layout)), 1)).toEqual(layout);
+
+        // Its axis stays while the setpoint's on it, though no channel is, and goes with the setpoint.
+        layout = reduce(layout, { type: "removeSeries", panel: panel.id, series: panel.series[0]!.id });
+        expect(layout.panels[0]!.axes.map((one) => one.id)).toEqual([axis]);
+        layout = reduce(layout, { type: "removeSetpoint", panel: panel.id, setpoint: "s1" });
+        expect(layout.panels[0]!.setpoints).toEqual([]);
+        expect(layout.panels[0]!.axes).toEqual([]);
+    });
+
+    test("are read back as they were saved, without one that has no value, and an older layout has none", () => {
+        const read = readLayout(
+            {
+                panels: [
+                    {
+                        series: [{ channel: "PT-1", axis: "a" }],
+                        axes: [{ id: "a", side: "left" }],
+                        setpoints: [{ label: "no value" }, { value: "5" }, { value: 300, axis: "a", color: "red" }],
+                    },
+                    { series: [{ channel: "PT-2" }] },
+                ],
+            },
+            1,
+        );
+        expect(read.panels[0]!.setpoints).toEqual([
+            { id: expect.any(String), value: 300, axis: "a", label: "", color: "#d64541" },
+        ]);
+        expect(read.panels[1]!.setpoints).toEqual([]);
+    });
+
+    test("say what they are, and their value in the axis's unit", () => {
+        const setpoint: Setpoint = { id: "s1", value: 500, axis: "a", label: "Redline", color: "#d64541" };
+        expect(setpointText(setpoint, "psi")).toBe("Redline: 500 psi");
+        expect(setpointText({ ...setpoint, label: "", value: 0.125 }, "")).toBe("0.125");
     });
 });
 

@@ -137,6 +137,52 @@ test("a label goes where a plot's clicked, after L or the Label button", async (
     }
 });
 
+test("a setpoint draws a level across a plot: put where it's clicked, typed exactly, changed, and removed", async () => {
+    const team = await Team.create();
+    const data = await team.data(team.chief, "Setpoints", HOTFIRE);
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 800 });
+    try {
+        renderApp(team.chief, `/yorg/datasets/${data.id}`);
+        const channels = within(await screen.findByRole("complementary", { name: "Channels" }));
+        await userEvent.click(await channels.findByRole("button", { name: /PT-OX-01/ }));
+        const plot = await screen.findByRole("img", { name: /^Plot 1: PT-OX-01/ });
+        const legend = within(await screen.findByRole("group", { name: "Plot 1: channels" }));
+
+        await userEvent.click(screen.getByRole("button", { name: "Setpoint" }));
+        expect(screen.getByRole("button", { name: "Click a level…" })).toBeTruthy();
+        await waitFor(() => {
+            fireEvent.pointerDown(plot, { clientX: 400, clientY: 120, button: 0 });
+            fireEvent.mouseDown(plot, { clientX: 400, clientY: 120, button: 0 });
+            expect(screen.getByRole("dialog", { name: "Setpoint" })).toBeTruthy();
+        });
+        const editor = within(screen.getByRole("dialog", { name: "Setpoint" }));
+        await userEvent.clear(editor.getByRole("spinbutton", { name: "Value" }));
+        await userEvent.type(editor.getByRole("spinbutton", { name: "Value" }), "325");
+        await userEvent.type(editor.getByRole("textbox", { name: "Label" }), "Target{Enter}");
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: "Setpoint" })).toBeNull());
+        // On the channel's axis, in its unit, listed under its channels.
+        const listed = await legend.findByRole("button", { name: "Setpoint: Target: 325 psi" });
+
+        // Its legend row opens it again; Remove takes it off.
+        await userEvent.click(listed);
+        const again = within(await screen.findByRole("dialog", { name: "Setpoint" }));
+        expect((again.getByRole("spinbutton", { name: "Value" }) as HTMLInputElement).value).toBe("325");
+        await userEvent.click(again.getByRole("button", { name: "Remove" }));
+        await waitFor(() => expect(legend.queryByRole("button", { name: /^Setpoint:/ })).toBeNull());
+
+        // Or right-click where it goes.
+        fireEvent.pointerDown(plot, { clientX: 400, clientY: 120, button: 2 });
+        fireEvent.pointerUp(plot, { clientX: 400, clientY: 120, button: 2 });
+        await userEvent.click(await screen.findByRole("menuitem", { name: "Add a setpoint here" }));
+        const made = within(await screen.findByRole("dialog", { name: "Setpoint" }));
+        await userEvent.type(made.getByRole("textbox", { name: "Label" }), "Redline");
+        await userEvent.click(made.getByRole("button", { name: "Done" }));
+        expect(await legend.findByRole("button", { name: /^Setpoint: Redline: [\d.]+ psi$/ })).toBeTruthy();
+    } finally {
+        delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+});
+
 test("uploading a file of test data opens its channels, ready to plot", async () => {
     const team = await Team.create();
     renderApp(team.chief, "/yorg");

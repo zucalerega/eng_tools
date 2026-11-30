@@ -6,6 +6,7 @@ import {
     useRef,
     useState,
     type DragEvent,
+    type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
     type ReactNode,
 } from "react";
@@ -32,6 +33,7 @@ import {
     newAxisSide,
     newId,
     PALETTE,
+    SETPOINT_COLOR,
     shiftOf,
     type Action,
     type AxisSpec,
@@ -41,6 +43,7 @@ import {
     type Note,
     type PanelSpec,
     type SeriesSpec,
+    type Setpoint,
     type Side,
     type TimeMode,
 } from "./layout";
@@ -48,6 +51,7 @@ import { FormulaError } from "./formula";
 import { MaskDialog } from "./MaskDialog";
 import {
     Plot,
+    setpointText,
     type Anchor,
     type Measurement,
     type MenuTarget,
@@ -671,9 +675,9 @@ export function Workspace({
         panel: string;
         target: MenuTarget;
     } | null>(null);
-    // Placing a label, T0, or a measurement's points: the next click on a plot puts it there. Changing a label: its
-    // editor, where it was.
-    const [placing, setPlacing] = useState<"label" | "t0" | "measure" | null>(null);
+    // Placing a label, a setpoint, T0, or a measurement's points: the next click on a plot puts it there. Changing a
+    // label or a setpoint: its editor, where it was.
+    const [placing, setPlacing] = useState<"label" | "setpoint" | "t0" | "measure" | null>(null);
     // A measurement: its first point (on a channel, if it was clicked on one), then its second.
     const [measure, setMeasure] = useState<{
         panel: string;
@@ -706,8 +710,31 @@ export function Workspace({
         setPlacing(null);
         setEditing({ panel, note: note.id, left, top });
     };
+    const [editingSetpoint, setEditingSetpoint] = useState<{
+        panel: string;
+        setpoint: string;
+        left: number;
+        top: number;
+    } | null>(null);
+    // A setpoint where a plot was clicked, at that value rounded (to be typed exactly in its editor), in the color of
+    // the first channel on its axis.
+    const addSetpoint = (panel: string, anchor: Anchor, left: number, top: number) => {
+        const color = (resolved.get(panel) ?? []).find((one) => one.spec.axis === anchor.axis)?.spec.color;
+        const setpoint: Setpoint = {
+            id: newId(),
+            value: Number(anchor.y.toPrecision(3)),
+            axis: anchor.axis,
+            label: "",
+            color: color ?? SETPOINT_COLOR,
+        };
+        dispatch({ type: "addSetpoint", panel, setpoint });
+        setPlacing(null);
+        setEditingSetpoint({ panel, setpoint: setpoint.id, left, top });
+    };
     const place = (panel: string, anchor: Anchor, left: number, top: number, series: string | null) => {
-        if (placing === "t0") {
+        if (placing === "setpoint") {
+            addSetpoint(panel, anchor, left, top);
+        } else if (placing === "t0") {
             dispatch({ type: "t0", t0: anchor.t });
             setPlacing(null);
         } else if (placing === "measure") {
@@ -857,6 +884,14 @@ export function Workspace({
                         </button>
                         <button
                             type="button"
+                            aria-pressed={placing === "setpoint"}
+                            onClick={() => setPlacing(placing === "setpoint" ? null : "setpoint")}
+                            title="Click a plot to draw a line across it at that value, like a target pressure or a redline; then type its value exactly"
+                        >
+                            {placing === "setpoint" ? "Click a level…" : "Setpoint"}
+                        </button>
+                        <button
+                            type="button"
                             aria-pressed={placing === "measure"}
                             onClick={startMeasuring}
                             title="Click two points on a plot: the time between them, the change, and the slope (D). Esc clears it."
@@ -940,6 +975,8 @@ export function Workspace({
                                 placing: placing !== null,
                                 onPlace: (anchor, left, top, series) => place(panel.id, anchor, left, top, series),
                                 onEditNote: (note, left, top) => setEditing({ panel: panel.id, note, left, top }),
+                                onEditSetpoint: (setpoint, left, top) =>
+                                    setEditingSetpoint({ panel: panel.id, setpoint, left, top }),
                                 onMoveMark: (marker, x) =>
                                     dispatch(
                                         marker === T0_MARK
@@ -1007,6 +1044,29 @@ export function Workspace({
                                   },
                               ]
                             : []),
+                        ...(menu.target.setpoint
+                            ? [
+                                  {
+                                      label: "Change this setpoint…",
+                                      onSelect: () =>
+                                          setEditingSetpoint({
+                                              panel: menu.panel,
+                                              setpoint: menu.target.setpoint!,
+                                              left: menu.left,
+                                              top: menu.top,
+                                          }),
+                                  },
+                                  {
+                                      label: "Remove this setpoint",
+                                      onSelect: () =>
+                                          dispatch({
+                                              type: "removeSetpoint",
+                                              panel: menu.panel,
+                                              setpoint: menu.target.setpoint!,
+                                          }),
+                                  },
+                              ]
+                            : []),
                         ...(menu.target.marker
                             ? [
                                   menu.target.marker === T0_MARK
@@ -1023,6 +1083,10 @@ export function Workspace({
                                   {
                                       label: "Add a label here",
                                       onSelect: () => addNote(menu.panel, menu.target.anchor!, menu.left, menu.top),
+                                  },
+                                  {
+                                      label: "Add a setpoint here",
+                                      onSelect: () => addSetpoint(menu.panel, menu.target.anchor!, menu.left, menu.top),
                                   },
                               ]
                             : []),
@@ -1075,6 +1139,33 @@ export function Workspace({
                         setEditing(null);
                     }}
                     onClose={() => setEditing(null)}
+                />
+            )}
+            {editingSetpoint && (
+                <SetpointEditor
+                    at={editingSetpoint}
+                    setpoint={
+                        layout.panels
+                            .find((panel) => panel.id === editingSetpoint.panel)
+                            ?.setpoints.find((one) => one.id === editingSetpoint.setpoint) ?? null
+                    }
+                    onChange={(change) =>
+                        dispatch({
+                            type: "changeSetpoint",
+                            panel: editingSetpoint.panel,
+                            setpoint: editingSetpoint.setpoint,
+                            change,
+                        })
+                    }
+                    onRemove={() => {
+                        dispatch({
+                            type: "removeSetpoint",
+                            panel: editingSetpoint.panel,
+                            setpoint: editingSetpoint.setpoint,
+                        });
+                        setEditingSetpoint(null);
+                    }}
+                    onClose={() => setEditingSetpoint(null)}
                 />
             )}
         </div>
@@ -1475,6 +1566,108 @@ function NoteEditor({
     );
 }
 
+/** A setpoint's editor, where it was made or clicked: its value (typed exactly), what it's called, and its color. */
+function SetpointEditor({
+    at,
+    setpoint,
+    onChange,
+    onRemove,
+    onClose,
+}: {
+    at: { left: number; top: number };
+    setpoint: Setpoint | null;
+    onChange: (change: Partial<Omit<Setpoint, "id" | "axis">>) => void;
+    onRemove: () => void;
+    onClose: () => void;
+}) {
+    const box = useRef<HTMLDivElement>(null);
+    const latest = useRef(onClose);
+    latest.current = onClose;
+    // The value as it's typed: it changes the line once it's a number.
+    const [value, setValue] = useState(setpoint ? String(setpoint.value) : "");
+    useLayoutEffect(() => {
+        if (box.current) {
+            placeMenuAt(box.current, at.left + 8, at.top + 8);
+        }
+    }, [at]);
+    useEffect(() => {
+        const close = (event: MouseEvent | KeyboardEvent) => {
+            const outside = event instanceof MouseEvent && !box.current?.contains(event.target as Node);
+            if (outside || (event instanceof KeyboardEvent && event.key === "Escape")) {
+                latest.current();
+            }
+        };
+        // From the next task on, as a label's editor does: the click that made the setpoint mustn't close it.
+        const listen = window.setTimeout(() => {
+            document.addEventListener("mousedown", close);
+            document.addEventListener("keydown", close);
+        }, 0);
+        return () => {
+            window.clearTimeout(listen);
+            document.removeEventListener("mousedown", close);
+            document.removeEventListener("keydown", close);
+        };
+    }, []);
+    if (!setpoint) {
+        return null;
+    }
+    const done = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            onClose();
+        }
+    };
+    return (
+        <div className="menu yorg-note-editor" role="dialog" aria-label="Setpoint" ref={box}>
+            <div className="yorg-row">
+                <label className="field">
+                    Value
+                    <input
+                        type="number"
+                        step="any"
+                        autoFocus
+                        value={value}
+                        onChange={(event) => {
+                            setValue(event.target.value);
+                            const number = Number(event.target.value);
+                            if (event.target.value.trim() !== "" && Number.isFinite(number)) {
+                                onChange({ value: number });
+                            }
+                        }}
+                        onKeyDown={done}
+                    />
+                </label>
+                <label className="field">
+                    Color
+                    <input
+                        type="color"
+                        value={setpoint.color}
+                        onChange={(event) => onChange({ color: event.target.value })}
+                    />
+                </label>
+            </div>
+            <label className="field">
+                Label
+                <input
+                    value={setpoint.label}
+                    placeholder="What it is: target, redline…"
+                    maxLength={200}
+                    onChange={(event) => onChange({ label: event.target.value })}
+                    onKeyDown={done}
+                />
+            </label>
+            <div className="yorg-note-tools">
+                <button type="button" className="button-small" onClick={onRemove}>
+                    Remove
+                </button>
+                <button type="button" className="button-small button-primary" onClick={onClose}>
+                    Done
+                </button>
+            </div>
+        </div>
+    );
+}
+
 /** A menu at the pointer, for a right-click on a plot. */
 function PlotMenu({
     at,
@@ -1540,15 +1733,20 @@ interface PlotBits {
     placing: boolean;
     onPlace: (anchor: Anchor, left: number, top: number, series: string | null) => void;
     onEditNote: (note: string, left: number, top: number) => void;
+    onEditSetpoint: (setpoint: string, left: number, top: number) => void;
     onMoveMark: (marker: string, x: number) => void;
 }
 
 type Place = (panel: string | null, quantity: string) => AxisTarget | undefined;
 
+/** The units of the channels on an axis: psi, or psi, kPa. */
+const axisUnits = (axis: AxisSpec, series: Resolved[]): string =>
+    [...new Set(series.filter((one) => one.spec.axis === axis.id).map((one) => one.unit))].filter(Boolean).join(", ");
+
 /** An axis's name: its title, or its channels' units (or States), and where it is: psi · left, lbf · right 2. */
 function axisName(axis: AxisSpec, series: Resolved[], axes: AxisSpec[]): string {
     const on = series.filter((one) => one.spec.axis === axis.id);
-    const units = [...new Set(on.map((one) => one.unit).filter(Boolean))].join(", ");
+    const units = axisUnits(axis, series);
     const states = on.length > 0 && on.every((one) => one.channel?.kind === "state");
     const out = axes.filter((other) => other.side === axis.side).indexOf(axis); // from the plot
     const place = out > 0 ? ` ${out + 1}` : "";
@@ -1847,6 +2045,8 @@ function PanelView({
                         onPlace={plot.onPlace}
                         onNote={(note, change) => dispatch({ type: "changeNote", panel: panel.id, note, change })}
                         onEditNote={plot.onEditNote}
+                        setpoints={panel.setpoints}
+                        onEditSetpoint={plot.onEditSetpoint}
                         onMoveMark={plot.onMoveMark}
                         measure={measure}
                     />
@@ -1865,6 +2065,7 @@ function PanelView({
                     dropTarget={dropTarget}
                     dispatch={dispatch}
                     placeFor={placeFor}
+                    onEditSetpoint={plot.onEditSetpoint}
                 />
             </div>
             <div
@@ -1893,6 +2094,7 @@ function Legend({
     dropTarget,
     dispatch,
     placeFor,
+    onEditSetpoint,
 }: {
     name: string;
     panel: PanelSpec;
@@ -1902,8 +2104,9 @@ function Legend({
     dropTarget: string | null;
     dispatch: (action: Action) => void;
     placeFor: Place;
+    onEditSetpoint: (setpoint: string, left: number, top: number) => void;
 }) {
-    if (series.length === 0 && dropTarget === null) {
+    if (series.length === 0 && panel.setpoints.length === 0 && dropTarget === null) {
         return <p className="yorg-legend-empty muted">No channels yet: pick some on the left, or drag them here.</p>;
     }
     // One list while there's one axis; a group for each once there are more, or while something's dragged.
@@ -1933,6 +2136,26 @@ function Legend({
                                         dispatch={dispatch}
                                         placeFor={placeFor}
                                     />
+                                ))}
+                            {panel.setpoints
+                                .filter((one) => one.axis === axis.id)
+                                .map((one) => (
+                                    <li key={one.id} className="yorg-setpoint-row">
+                                        <span
+                                            className="yorg-setpoint-swatch"
+                                            style={{ borderColor: one.color }}
+                                            aria-hidden="true"
+                                        />
+                                        <button
+                                            type="button"
+                                            className="yorg-series-name"
+                                            aria-label={`Setpoint: ${setpointText(one, axisUnits(axis, series))}`}
+                                            title="Change this setpoint"
+                                            onClick={(event) => onEditSetpoint(one.id, event.clientX, event.clientY)}
+                                        >
+                                            {setpointText(one, axisUnits(axis, series))}
+                                        </button>
+                                    </li>
                                 ))}
                         </ul>
                     </div>

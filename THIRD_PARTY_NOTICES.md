@@ -30,6 +30,9 @@ server, as it's distributed (the Docker image, or the repository with its depend
   it; its source is at that address.
 - [Pyodide](https://pyodide.org), which runs Yorg's Python scripts in the browser, is loaded from jsDelivr when a script
   runs, not carried: Mozilla Public License 2.0, with the packages it loads under their own.
+- [mediabunny](https://github.com/Vanilagy/mediabunny), which puts Yorg's video exports in an MP4 file, under the
+  Mozilla Public License 2.0, unchanged: the build serves it as a file of its own, loaded when a video is made; its
+  source is at that address.
 - The rest of the web app's dependencies (React, three.js, CodeMirror) are under the MIT license.
 
 ## In the SolidWorks add-in's installer

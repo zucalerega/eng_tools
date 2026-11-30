@@ -377,6 +377,16 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
 - **A compared test doesn't line up.** Shift it in time to line them up; two tests with dates line
   up by their clock times.
 
+### Exports
+
+- **Export > Video says the browser can't make MP4 video.** The video is made in the browser
+  with WebCodecs and H.264, which recent Chrome, Edge, Safari (16.4 and later), and Firefox
+  (130 and later) have. Use one of those, or pick a smaller size: some computers can't encode
+  1080p.
+- **A video takes a long time to make.** It has a frame for every frame of the video, and at 1×
+  it's as long as the time in view: zoom in to the part you want, play it faster, or pick a
+  smaller size or a lower frame rate. Cancel stops it.
+
 ### Calculated channels and views
 
 - **A calculated channel doesn't show in a dataset.** It shows in every dataset that has the

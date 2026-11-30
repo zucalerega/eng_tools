@@ -51,6 +51,7 @@ import {
     type Anchor,
     type Measurement,
     type MenuTarget,
+    type PlotColors,
     type PlotMark,
     type PlotSeries,
     type Shading,
@@ -60,6 +61,8 @@ import { sampleAt, Samples, type Placement } from "./samples";
 import { clockTicks, formatClock, formatDuration, formatTick, formatValue, ticks } from "../scale";
 import { Sidebar } from "./Sidebar";
 import { SplitDialog } from "./Split";
+import { VideoDialog } from "./VideoExport";
+import type { VideoSource } from "./video";
 import { useDemo } from "../session";
 
 // A page of plots: the channels on the left, and panels stacked on one time axis, each with its legend. Every
@@ -212,6 +215,46 @@ function resolve(
         samples: found.status === "ready" ? found.value : null,
         problem: found.status === "failed" ? `Couldn't load it: ${found.error}` : null,
         loading: found.status === "loading",
+    };
+}
+
+/** What a video of the plots shows: each plot as it's drawn, its share of the height, and its channels. */
+function videoOf(
+    layout: Layout,
+    resolved: ReadonlyMap<string, Resolved[]>,
+    plotted: ReadonlyMap<string, PlotSeries[]>,
+    on: {
+        title: string;
+        view: [number, number];
+        time: TimeLabels;
+        marks: PlotMark[];
+        shading: Shading[];
+        gutters: { left: number; right: number };
+        colors: PlotColors;
+    },
+): VideoSource {
+    return {
+        title: on.title,
+        view: on.view,
+        t0: layout.t0,
+        seconds: on.time.number,
+        colors: on.colors,
+        panels: layout.panels.map((panel) => ({
+            title: panel.title,
+            weight: panel.height ?? 260,
+            series: (resolved.get(panel.id) ?? []).filter((one) => !one.spec.hidden),
+            plot: {
+                series: plotted.get(panel.id) ?? [],
+                axes: panel.axes,
+                window: on.view,
+                time: on.time.axis,
+                marks: on.marks,
+                shading: on.shading,
+                notes: panel.notes,
+                colors: on.colors,
+                gutters: on.gutters,
+            },
+        })),
     };
 }
 
@@ -731,6 +774,7 @@ export function Workspace({
     // A mask being made (mask null) or changed, and splitting the file into its tests.
     const [maskEditing, setMaskEditing] = useState<{ mask: Mask | null } | null>(null);
     const [splitting, setSplitting] = useState(false);
+    const [filming, setFilming] = useState(false);
 
     // Keys, when you're not typing: arrows pan and zoom, and so on (the Keys button lists them).
     const keys = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -897,6 +941,7 @@ export function Workspace({
                                     label: "Data in view (CSV)",
                                     onSelect: () => exportCsv(layout, everyResolved, view, time),
                                 },
+                                { label: "Video of the plots (MP4)…", onSelect: () => setFilming(true) },
                             ]}
                         />
                         {actions}
@@ -1054,6 +1099,21 @@ export function Workspace({
                         setMaskEditing(null);
                     }}
                     onClose={() => setMaskEditing(null)}
+                />
+            )}
+            {filming && (
+                <VideoDialog
+                    source={videoOf(layout, resolved, plotted, {
+                        title: primary?.name ?? "Yorg",
+                        view,
+                        time,
+                        marks,
+                        shading,
+                        gutters,
+                        colors,
+                    })}
+                    at={time.at}
+                    onClose={() => setFilming(false)}
                 />
             )}
             {splitting && primary && (

@@ -140,7 +140,7 @@ replaces Kenesto.
   tick that they're vendors': they keep their names. Admins turn numbers on (offered, then
   required), keep the list of kinds, and skip the next number ahead in Admin > Part numbers.
   In SolidWorks, the Vault tab's Browse shows titles after names (right-click a file for Edit
-  title), and right-click a folder for New part or New assembly; checking in, tick that new
+  title or Rename, and a folder for Rename), and right-click a folder for New part or New assembly; checking in, tick that new
   parts without numbers are vendors'.
 - **An admin can pause the vault** (Admin > Part numbers) for work on all of it, such as
   numbering every file at once. While it's paused, a banner says who paused it and why, and

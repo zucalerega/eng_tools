@@ -116,8 +116,11 @@ export function SolidWorks() {
                 <li>
                     <strong>Titles</strong> show after files' names in Browse and under the open file's name, where they
                     say more than the name does (a part number's). Right-click a file for <strong>Edit title</strong>.
-                    Checking in new parts without part numbers, tick that they're vendors' parts (a McMaster screw,
-                    say), which keep their names.
+                    <strong>Rename</strong>, on a file or a folder, changes its name in the vault for everyone; Vault
+                    asks first if that would leave an assembly or drawing unable to find a part. A part that assemblies
+                    use is listed under each of them as well as in its folder: the same file, not a copy. Checking in
+                    new parts without part numbers, tick that they're vendors' parts (a McMaster screw, say), which keep
+                    their names.
                 </li>
                 <li>
                     <strong>For Caliper</strong>, here in the browser: checking in a part or assembly makes the 3D view

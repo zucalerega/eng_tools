@@ -134,6 +134,14 @@ syncs everything again (clients know folders by path, and where a file is decide
 can see it), and the CLI and add-in move their copies to match; a copy SolidWorks has
 open moves at a later refresh, and counts as that file meanwhile.
 
+**Renaming from the add-in.** The Vault tab's *Rename…* (a file or a folder, from Browse or
+Needs attention) is `Workspace.RenameAsync`: it says which file or folder by its local
+path, asks the server (`POST /api/rename`), refreshes, and the copy here follows the rename
+as any does (`FollowMoves`). A refusal for files that use it (`in_use`) is asked about in
+the pane, with the server's message, and goes ahead with `force` on a yes. Everything else
+the server refuses (checked out, a part number's name, a lead's folder) is its message,
+shown as it is. The add-in doesn't move files: moving is the web app's.
+
 **Renaming in a check-in.** A check-in can rename files too (`renames: [{file, name}]`, by
 id, each in its folder): the way to rename a file that others use, and how the vault's files
 are numbered all at once. Each renamed file is checked out to you on the computer checking in,

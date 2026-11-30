@@ -340,6 +340,21 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   folder is a workspace for, and it can't be read. Close SolidWorks, delete it, open SolidWorks
   again, and sign in in the Vault tab with the same folder (or run `vault init` with the server's
   address). The files in the folder stay as they are, and so do your check-outs.
+- **A part is listed twice in Browse: in its folder, and under an assembly.** It's one file, shown
+  where it is and again under each assembly that uses it; hover over either and the tip says so, with
+  the same path. Nothing is copied: checking a part out, or renaming it, is the same file wherever
+  you do it. If the web app lists two files with different paths (`Table/Beam.SLDPRT` and
+  `Table/Parts/Beam.SLDPRT`), those are two files, most often from saving an assembly as a new one
+  with its parts copied (SolidWorks' *Save as* or *Pack and Go*): check in the one the assembly
+  uses, and delete the other.
+- **Rename in the Vault tab says the file is checked out, or asks about assemblies.** A file checked
+  out by anyone, you included, is checked in first. One that assemblies or drawings use is asked
+  about: Vault names them, and *Yes* renames it anyway, after which each one has to be pointed at the
+  new name in SolidWorks (open it, browse to the file when SolidWorks can't find it, save, check in).
+  A file named by a part number can't be renamed, and a folder takes a lead of it.
+- **The Vault tab says it couldn't redraw the Browse tree.** The tree is left as it was, and tried again
+  at the next refresh. `%LOCALAPPDATA%\Vault\addin.log` says why: send it to an admin. Until then,
+  Needs attention still lists your files.
 - **The Vault tab says it can't reach the Vault server, or couldn't refresh.** The rest of the
   message says why, most often that the vault is out of reach from this computer; the tab tries
   again every 20 seconds. Files already on this computer still open, but checking out and in need

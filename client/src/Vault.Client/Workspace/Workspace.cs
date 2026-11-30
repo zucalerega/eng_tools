@@ -1311,6 +1311,29 @@ public sealed class Workspace : IDisposable
         return described;
     }
 
+    /// <summary>
+    /// Rename a file here in the vault (it keeps its type), or a folder (which takes a lead of it), by its local path, and
+    /// follow it: the copy here moves to the new name now, or at a later refresh if SolidWorks has it open (see
+    /// FollowMoves). Everyone else's follow at their next refresh. The server refuses a file anyone has checked out, and
+    /// a numbered part's name; and a file that assemblies or drawings use, or a folder with such files in it (a
+    /// VaultApiException with code in_use, naming them), unless force: SolidWorks finds those by name, so they have to
+    /// be pointed at the new one again. They find it by the name it had, as far as Vault goes (FindUsedFiles).
+    /// </summary>
+    public async Task<Moved> RenameAsync(string localPath, string newName, bool force = false, CancellationToken ct = default)
+    {
+        await RefreshAsync(ct).ConfigureAwait(false);
+        var key = VaultPaths.Key(ToVaultPath(localPath));
+        var file = _state.Remote.Values.FirstOrDefault(remote => VaultPaths.Key(remote.Path) == key);
+        var folder = file == null && _state.Folders.TryGetValue(key, out var found) ? found : null;
+        if (file == null && folder == null)
+        {
+            throw new WorkspaceException($"{ToVaultPath(localPath)} isn't in the vault: check it in first, then it can be renamed");
+        }
+        var moved = await Api.RenameAsync(file?.Path, folder?.Path, newName.Trim(), force, ct).ConfigureAwait(false);
+        await RefreshAsync(ct).ConfigureAwait(false);
+        return moved;
+    }
+
     /// <summary>Release your check-outs. Local changes are backed up, then replaced with the latest version.</summary>
     public async Task<UndoResult> UndoCheckoutAsync(IEnumerable<string> localPaths, CancellationToken ct = default)
     {

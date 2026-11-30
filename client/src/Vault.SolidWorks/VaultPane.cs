@@ -47,6 +47,7 @@ internal sealed partial class VaultPane : UserControl
     private Dictionary<string, FileStatus> _statuses = new Dictionary<string, FileStatus>(StringComparer.Ordinal);
     private string _shown = ""; // what the lists show, to redraw them only when it changes
     private string _undrawn = ""; // what the Browse tree failed to draw, so a failure is said once
+    private bool _saidOffThread; // a refresh off SolidWorks' main thread was logged
     private bool _busy;
     private bool _doubleClicking;
     private Download? _newerAddIn; // the server's installer, when it's newer than this add-in
@@ -1452,6 +1453,11 @@ internal sealed partial class VaultPane : UserControl
         if (workspace == null || !_gate.Wait(0))
         {
             return;
+        }
+        if (InvokeRequired && !_saidOffThread) // never, while Session keeps the main thread's context: say so if it does
+        {
+            _saidOffThread = true;
+            Log.Info("The pane refreshed off SolidWorks' main thread: " + Environment.StackTrace);
         }
         try
         {

@@ -492,8 +492,11 @@ these on SolidWorks 2026, and 22 to 24 on 2025 as well:
     renames it, and the assembly, opened from Browse, finds the part by its old name.
 46. Browse after a check-in: with Browse showing, open folders and an assembly, select a
     part, and check a new part in (or check a part out and in). The tree stays, with the
-    same folders open and the same part selected, and the part now says it's checked in. If
-    the tab ever says it couldn't redraw Browse, the log has why: send it to the owner.
+    same folders open and the same part selected, and the part now says it's checked in. Do
+    it again with a part that makes a 3D view, and once after answering another of Vault's
+    questions. `%LOCALAPPDATA%\Vault\addin.log` has no line saying the pane refreshed off
+    SolidWorks' main thread. If the tab ever says it couldn't redraw Browse, the log has why:
+    send it to the owner.
 
 ## When something goes wrong
 

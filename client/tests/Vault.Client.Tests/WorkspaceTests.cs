@@ -825,6 +825,72 @@ public sealed class WorkspaceTests : IDisposable
     }
 
     [Fact]
+    public async Task AFileOrFolderIsRenamedFromHereAndItsCopiesFollow()
+    {
+        var alice = await WorkspaceAsync("alice");
+        var bob = await WorkspaceAsync("bob");
+        var chief = await WorkspaceAsync("chief"); // renaming a folder takes a lead
+        await alice.CheckinAsync([Write(alice, "Fins/Fin.SLDPRT", "fin"), Write(alice, "Fins/Tab.SLDPRT", "tab")], "add");
+        await bob.GetLatestAsync([Folder(bob)]);
+
+        var renamed = await alice.RenameAsync(Local(alice, "Fins/Fin.SLDPRT"), "Fin left.SLDPRT");
+        Assert.Equal([$"{_folder}/Fins/Fin left.SLDPRT"], renamed.Files.Select(f => f.Path));
+        Assert.False(File.Exists(Local(alice, "Fins/Fin.SLDPRT")));
+        Assert.Equal("fin", File.ReadAllText(Local(alice, "Fins/Fin left.SLDPRT"))); // her copy followed at once
+        Assert.Equal(FileState.UpToDate, Assert.Single(await alice.StatusAsync([Local(alice, "Fins/Fin left.SLDPRT")])).State);
+        Assert.Equal("fin", File.ReadAllText(Local(bob, "Fins/Fin.SLDPRT")));
+        await bob.StatusAsync([Folder(bob)]);
+        Assert.Equal("fin", File.ReadAllText(Local(bob, "Fins/Fin left.SLDPRT"))); // and his, when he looked
+
+        var folder = await chief.RenameAsync(Local(chief, "Fins"), "Fin Set");
+        Assert.Equal([$"{_folder}/Fin Set"], folder.Folders.Select(f => f.Path));
+        await alice.StatusAsync([Folder(alice)]);
+        Assert.Equal("tab", File.ReadAllText(Local(alice, "Fin Set/Tab.SLDPRT")));
+        Assert.False(Directory.Exists(Local(alice, "Fins")));
+
+        // What isn't in the vault can't be renamed in it, and neither can a name that isn't one.
+        var draft = Write(alice, "Fin Set/Draft.SLDPRT", "draft");
+        Assert.Contains("isn't in the vault", (await Assert.ThrowsAsync<WorkspaceException>(() => alice.RenameAsync(draft, "Final.SLDPRT"))).Message, StringComparison.Ordinal);
+        var bad = await Assert.ThrowsAsync<VaultApiException>(() => alice.RenameAsync(Local(alice, "Fin Set/Tab.SLDPRT"), "Tab: 2.SLDPRT"));
+        Assert.Equal("bad_path", bad.Code);
+    }
+
+    [Fact]
+    public async Task AFileSomethingUsesIsRenamedOnlyWhenToldTo()
+    {
+        var alice = await WorkspaceAsync("alice");
+        var can = Write(alice, "Fin Can.SLDASM", "can");
+        var fin = Write(alice, "Fin.SLDPRT", "fin");
+        await alice.CheckinAsync([can], "fin can", referencesOf: path => path == can ? [fin] : []);
+
+        // The assembly would lose it: refused, as in the web app, and it says so with a code the pane asks about.
+        var refused = await Assert.ThrowsAsync<VaultApiException>(() => alice.RenameAsync(fin, "Fin left.SLDPRT"));
+        Assert.Equal("in_use", refused.Code);
+        Assert.Contains("Fin Can.SLDASM", refused.Message, StringComparison.Ordinal);
+        Assert.True(File.Exists(fin));
+
+        var renamed = await alice.RenameAsync(fin, "Fin left.SLDPRT", force: true);
+        Assert.Equal([$"{_folder}/Fin left.SLDPRT"], renamed.Files.Select(f => f.Path));
+        Assert.Equal("fin", File.ReadAllText(Local(alice, "Fin left.SLDPRT")));
+        Assert.False(File.Exists(fin));
+        // The assembly still names it as it was, which the vault knows to find by the name it had.
+        Assert.Equal([Local(alice, "Fin left.SLDPRT")], alice.FindUsedFiles([fin]).InVault);
+    }
+
+    [Fact]
+    public async Task ACheckedOutFileIsNotRenamedFromHere()
+    {
+        var alice = await WorkspaceAsync("alice");
+        var fin = Write(alice, "Fin.SLDPRT", "fin");
+        await alice.CheckinAsync([fin], "add fin");
+        await alice.CheckoutAsync([fin]);
+
+        var refused = await Assert.ThrowsAsync<VaultApiException>(() => alice.RenameAsync(fin, "Fin left.SLDPRT", force: true));
+        Assert.Equal("checked_out", refused.Code); // forcing is for links: a check-out is never left behind
+        Assert.True(File.Exists(fin));
+    }
+
+    [Fact]
     public async Task ARenumberingPlanIsMadeFromAWorkspacesSnapshot()
     {
         var alice = await WorkspaceAsync("alice");

@@ -1,5 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
 using SolidWorks.Interop.sldworks;
 
 namespace Vault.SolidWorks;
@@ -12,10 +14,20 @@ internal sealed class Session : IDisposable
     private readonly DocumentWatcher _documents;
     private readonly TaskpaneView _taskPane;
     private readonly LinkListener _links;
+    private readonly bool _autoInstalled;
 
     public Session(SldWorks app)
     {
         _app = app;
+        // Awaits in the pane resume on SolidWorks' main thread through WinForms' synchronization context. WinForms puts
+        // it in place with the first control, but takes it away again whenever a dialog's message loop ends (Check in,
+        // a question), since SolidWorks runs this thread's messages and no WinForms loop does: after that, awaits
+        // resumed on the thread pool, which drew the pane and called SolidWorks from there, and could leave Browse
+        // empty after a check-in. With AutoInstall off, WinForms neither adds nor takes away a context on this thread,
+        // so the one put here stays while the add-in runs.
+        _autoInstalled = WindowsFormsSynchronizationContext.AutoInstall;
+        WindowsFormsSynchronizationContext.AutoInstall = false;
+        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         var host = new SolidWorksHost(app);
         _pane = new VaultPane(host);
         _documents = new DocumentWatcher(host, _pane);
@@ -45,6 +57,7 @@ internal sealed class Session : IDisposable
         _taskPane.DeleteView();
         Marshal.ReleaseComObject(_taskPane);
         _pane.Dispose();
+        WindowsFormsSynchronizationContext.AutoInstall = _autoInstalled; // as it was, for other add-ins on this thread
     }
 
     private int OnActiveDocumentChanged() => Guard(() =>

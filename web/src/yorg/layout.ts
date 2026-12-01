@@ -15,6 +15,8 @@ export const PALETTE = [
     "#8c6d4e",
 ];
 
+export const SETPOINT_COLOR = PALETTE[2]!; // a setpoint's on an axis with no channel to take its color from
+
 export type Side = "left" | "right";
 
 export interface SeriesSpec {
@@ -57,6 +59,18 @@ export interface Note {
     arrow: boolean; // an arrow from the label to the point
 }
 
+/**
+ * A setpoint: a level on one of a plot's axes (a target pressure, a redline), drawn as a line across the plot, with no
+ * calculated channel to make it. It's in the axis's values, so it holds the axis even when no channel is on it.
+ */
+export interface Setpoint {
+    id: string;
+    value: number;
+    axis: string;
+    label: string; // "": just its value
+    color: string;
+}
+
 export interface PanelSpec {
     id: string;
     title: string;
@@ -64,6 +78,7 @@ export interface PanelSpec {
     series: SeriesSpec[];
     axes: AxisSpec[]; // the left's from the plot out, then the right's
     notes: Note[];
+    setpoints: Setpoint[];
 }
 
 export interface Marker {
@@ -116,7 +131,7 @@ export const newId = (): string =>
     `${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export function newPanel(): PanelSpec {
-    return { id: newId(), title: "", height: null, series: [], axes: [], notes: [] };
+    return { id: newId(), title: "", height: null, series: [], axes: [], notes: [], setpoints: [] };
 }
 
 /** The side a panel's next axis goes on: the left first, then whichever has fewer. */
@@ -139,9 +154,11 @@ function axisFor(panel: PanelSpec, target: AxisTarget | undefined): [PanelSpec, 
     return [{ ...panel, axes: [...panel.axes, axis] }, axis.id];
 }
 
-/** A panel's axes, tidied: each series' axis is there (made if it's missing), and those with no series go. */
+/**
+ * A panel's axes, tidied: each series' and setpoint's axis is there (made if it's missing), and those with neither go.
+ */
 function tidyAxes(panel: PanelSpec): PanelSpec {
-    const used = new Set(panel.series.map((series) => series.axis));
+    const used = new Set([...panel.series.map((series) => series.axis), ...panel.setpoints.map((one) => one.axis)]);
     let axes = panel.axes.filter((axis) => used.has(axis.id));
     for (const id of used) {
         if (!axes.some((axis) => axis.id === id)) {
@@ -211,6 +228,9 @@ export type Action =
     | { type: "addNote"; panel: string; note: Note }
     | { type: "changeNote"; panel: string; note: string; change: Partial<Omit<Note, "id">> }
     | { type: "removeNote"; panel: string; note: string }
+    | { type: "addSetpoint"; panel: string; setpoint: Setpoint }
+    | { type: "changeSetpoint"; panel: string; setpoint: string; change: Partial<Omit<Setpoint, "id" | "axis">> }
+    | { type: "removeSetpoint"; panel: string; setpoint: string }
     | { type: "window"; window: [number, number] | null }
     | { type: "t0"; t0: number | null }
     | { type: "addMarker"; t: number; label: string }
@@ -339,6 +359,21 @@ export function reduce(layout: Layout, action: Action): Layout {
                 ...panel,
                 notes: panel.notes.filter((note) => note.id !== action.note),
             }));
+        case "addSetpoint":
+            return mapPanel(layout, action.panel, (panel) =>
+                tidyAxes({ ...panel, setpoints: [...panel.setpoints, action.setpoint] }),
+            );
+        case "changeSetpoint":
+            return mapPanel(layout, action.panel, (panel) => ({
+                ...panel,
+                setpoints: panel.setpoints.map((one) =>
+                    one.id === action.setpoint ? { ...one, ...action.change } : one,
+                ),
+            }));
+        case "removeSetpoint":
+            return mapPanel(layout, action.panel, (panel) =>
+                tidyAxes({ ...panel, setpoints: panel.setpoints.filter((one) => one.id !== action.setpoint) }),
+            );
         case "window":
             return { ...layout, window: action.window };
         case "t0":
@@ -463,6 +498,19 @@ function note(value: unknown): Note | null {
     };
 }
 
+function setpoint(value: unknown): Setpoint | null {
+    if (!isObject(value) || numOrNull(value.value) === null) {
+        return null;
+    }
+    return {
+        id: str(value.id) || newId(),
+        value: num(value.value, 0),
+        axis: str(value.axis) || "left",
+        label: str(value.label).slice(0, 200),
+        color: /^#[0-9a-fA-F]{6}$/.test(str(value.color)) ? str(value.color) : SETPOINT_COLOR,
+    };
+}
+
 function mask(value: unknown, index: number): Mask | null {
     if (!isObject(value) || !str(value.expression).trim()) {
         return null;
@@ -519,6 +567,9 @@ export function readLayout(value: unknown, dataset: number): Layout {
                 axes: axes(panel),
                 notes: list(panel.notes)
                     .map(note)
+                    .filter((entry) => entry !== null),
+                setpoints: list(panel.setpoints)
+                    .map(setpoint)
                     .filter((entry) => entry !== null),
             });
         });

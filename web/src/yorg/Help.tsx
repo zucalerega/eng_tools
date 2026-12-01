@@ -127,7 +127,7 @@ export function HelpPage() {
                             ["Wheel", "zoom time; on an axis, zoom it"],
                             ["Drag an axis", "move it up or down"],
                             ["Double-click", "show everything"],
-                            ["Right-click", "marker, label, or T0 there"],
+                            ["Right-click", "marker, label, setpoint, or T0 there"],
                             [
                                 <>
                                     <kbd>←</kbd> <kbd>→</kbd>
@@ -191,6 +191,11 @@ export function HelpPage() {
                         <li>
                             <em>Label</em> (<kbd>L</kbd>), then click a plot: words with an arrow to the data. Drag the
                             label or its arrow's tip; double-click to change it.
+                        </li>
+                        <li>
+                            <em>Setpoint</em>, then click a plot: a dashed line across it at that level (a target
+                            pressure, a redline), on that axis. Type its exact value and a label. Click it in the
+                            legend, or double-click its line, to change or remove it.
                         </li>
                         <li>
                             <em>Measure</em> (<kbd>D</kbd>), then click two points on a plot: the time between them, the

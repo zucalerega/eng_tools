@@ -77,7 +77,17 @@ in `web/src/yorg/index.tsx`).
   markers (T0 and markers are dragged to move them), datasets compared, each shifted in
   time (lined up by clock time when both have dates; picked from the datasets' folders,
   starting in the first one's, with the site's `FolderBrowser`), and exports (a PNG of the plots, a
-  CSV of the samples in view).
+  CSV of the samples in view, and a video, below).
+- **Video export** (`video.ts`, `VideoExport.tsx`): an MP4 of the time in view, made in the
+  browser: WebCodecs encodes H.264, and mediabunny (loaded only when it's wanted) puts it in the
+  file. Frame k shows view start + k / fps × speed, to the view's end; speeds are 0.1× to 2× in
+  tenths, sizes 360p to 1080p, frame rates 10 to 30 fps (no bigger: a test's video at 1× is as
+  long as the test). Each plot is drawn twice, once, by `Plot.tsx`'s `drawStill` (with its
+  channels and without, on the axes as they are on screen); each frame copies them, the whole
+  one up to the time when the channels draw in, or all of it with a cursor when it sweeps, and
+  adds the legend (each channel's reading at the time under its name, as the cursor's) and the
+  clock in the top right corner (seconds from T0, or from the start without one). Nothing goes
+  to the server.
 - **Time** reads from T0 (T−10, T0, T+15 on the axis, at the cursor, and in the window's
   inputs; seconds from the start without a T0), or as time of day, in UTC or this
   computer's zone: dated data (Unix times) reads as time of day until there's a T0, and
@@ -246,7 +256,10 @@ in `web/src/yorg/index.tsx`).
   properties from ThermoProp through FullFlow's `Lookup`. Yorg adds only what joins a model
   to a test (`library.py`, `components.py`: the channels in,
   anchors, the results out). A fixed tank, supply, or outlet is a pressure that follows its
-  channel (a `Sequence`); lines are `DarcyWeisbach` (fittings' K folded into f); liquid
+  channel (a `Sequence`); an outlet with an injector stiffness (an engine's, from Piper) is
+  reached at its injector manifold's pressure, a `State` derived as its own times one plus the
+  stiffness (absolute), and reports both (`pressure`, and `manifold`, which a manifold's
+  transducer is compared with); lines are `DarcyWeisbach` (fittings' K folded into f); liquid
   valves and orifices `DischargeCoefficient`s (a valve's position its discharge
   coefficient); venturis `CavitatingVenturi`s (continuous where they start to cavitate, the
   noncavitating Cd the cavitating one over sqrt(1 - R)); gas valves, orifices, and

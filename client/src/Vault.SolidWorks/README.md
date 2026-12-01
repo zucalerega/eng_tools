@@ -26,8 +26,10 @@ move over. It adds a **Vault** tab to the task pane with these parts:
   Hover for where a file is used. Double-click to open: a file that isn't here yet is
   downloaded first, with the parts it uses, and one that is gets the parts it uses that
   aren't. Right-click for actions: on a part or assembly, Insert into the assembly you
-  have open (see "While you work"); on a folder, Get latest, Check in, Free up space, or
-  Show in File Explorer.
+  have open (see "While you work"); on a file, Edit title or Rename; on a folder, Get latest,
+  Check in, Free up space, Rename, or Show in File Explorer. A part that assemblies use is
+  listed once where it is, and again under each assembly that uses it: the same file, not
+  a copy (hover over it and the tip says so).
 - **Update downloaded files**, **Download everything...**, and **Free up space...**, under
   the files (see "Getting files" and "Freeing up space").
 - **Sign-in and workspace:** set once. The workspace is `C:\VLT` on every computer, so
@@ -480,6 +482,21 @@ these on SolidWorks 2026, and 22 to 24 on 2025 as well:
     it opens with them, none grey or ⚠; the tab names the part beside it, which only its name
     ties to its copy. With a copy of `Old` still on that PC, SolidWorks opens those: Update
     downloaded files removes them, and then it opens with `New`'s.
+45. Rename: right-click a checked-in part nothing uses, in Browse > Rename…: the name is
+    selected without its type, and Rename stays off for another type (`.STEP`) or no change.
+    Rename it: the tab says so, the file's copy here moves to the new name (close it in
+    SolidWorks first if it's open: the copy moves at a later refresh otherwise), and the web
+    app shows it, with its old name under "Formerly". Check the part out: Rename… is off, and
+    says to check it in first. Right-click a folder > Rename…, and do the same. Then rename
+    a part an assembly uses: Vault names the assembly and asks; No leaves it as it was; Yes
+    renames it, and the assembly, opened from Browse, finds the part by its old name.
+46. Browse after a check-in: with Browse showing, open folders and an assembly, select a
+    part, and check a new part in (or check a part out and in). The tree stays, with the
+    same folders open and the same part selected, and the part now says it's checked in. Do
+    it again with a part that makes a 3D view, and once after answering another of Vault's
+    questions. `%LOCALAPPDATA%\Vault\addin.log` has no line saying the pane refreshed off
+    SolidWorks' main thread. If the tab ever says it couldn't redraw Browse, the log has why:
+    send it to the owner.
 
 ## When something goes wrong
 

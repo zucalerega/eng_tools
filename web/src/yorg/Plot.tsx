@@ -413,7 +413,6 @@ function draw(canvas: HTMLCanvasElement, g: Geometry, props: Props, ranges: Rang
     if (!context || g.width <= 0) {
         return hits;
     }
-    const ratio = window.devicePixelRatio || 1;
     canvas.width = Math.round(g.width * ratio);
     canvas.height = Math.round(g.height * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -615,7 +614,7 @@ function draw(canvas: HTMLCanvasElement, g: Geometry, props: Props, ranges: Rang
     context.lineWidth = 1;
 
     // The data.
-    for (const one of props.series) {
+    for (const one of props.data === false ? [] : props.series) {
         const range = ranges.get(one.axis) ?? ranges.values().next().value;
         if (!one.samples || !range) {
             continue;
@@ -685,6 +684,66 @@ function draw(canvas: HTMLCanvasElement, g: Geometry, props: Props, ranges: Rang
     context.strokeStyle = colors.frame;
     context.strokeRect(g.left + 0.5, g.top + 0.5, plotWidth - 1, plotHeight - 1);
     return hits;
+}
+
+/** A plot as it's drawn on screen, for a video's frames: what it shows, and the room for axes beside it. */
+export type StillPlot = Omit<Drawn, "measure" | "data"> & { gutters: { left: number; right: number } };
+
+/** Where a still's plot area is, and each axis's range, to put a cursor and the channels' points on it. */
+export interface StillGeometry {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    ranges: Ranges;
+}
+
+/**
+ * Draws a plot onto a canvas of its own, width by height (at ratio pixels each), with its channels or without them: a
+ * video draws the one without, then the one with as far as the time it's at.
+ */
+export function drawStill(
+    canvas: HTMLCanvasElement,
+    width: number,
+    height: number,
+    ratio: number,
+    plot: StillPlot,
+    data: boolean,
+): StillGeometry {
+    const g = geometryOf(width, height, plot.gutters);
+    const ranges = rangesOf(plot.axes, plot.series, plot.window);
+    draw(canvas, g, { ...plot, measure: null, data }, ranges, ratio);
+    return { left: g.left, right: g.right, top: g.top, bottom: g.bottom, ranges };
+}
+
+/** Where a value sits on a plot's axis (or the first one there is), in pixels from its top; null without one. */
+export function stillY(still: StillGeometry, axis: string, value: number): number | null {
+    const range = still.ranges.get(axis) ?? still.ranges.values().next().value;
+    if (!range) {
+        return null;
+    }
+    return still.bottom - ((value - range[0]) / (range[1] - range[0])) * (still.bottom - still.top);
+}
+
+const geometryOf = (width: number, height: number, gutters: { left: number; right: number }): Geometry => ({
+    width,
+    height,
+    left: Math.max(1, gutters.left) * AXIS_WIDTH,
+    right: width - (gutters.right > 0 ? gutters.right * AXIS_WIDTH : EDGE),
+    top: TOP,
+    bottom: height - BOTTOM,
+});
+
+function rangesOf(axes: AxisSpec[], series: PlotSeries[], window: [number, number]): Ranges {
+    const found = new Map<string, [number, number]>();
+    for (const axis of axes) {
+        const on = series.filter((one) => one.axis === axis.id);
+        const range = axisRange(axis, on, window);
+        if (range) {
+            found.set(axis.id, range);
+        }
+    }
+    return found;
 }
 
 function drawOverlay(canvas: HTMLCanvasElement, g: Geometry, props: Props, ranges: Ranges, drag: Drag | null): void {
@@ -776,14 +835,7 @@ export function Plot(props: Props) {
     }, []);
 
     const geometry: Geometry = useMemo(
-        () => ({
-            width,
-            height: props.height,
-            left: Math.max(1, props.gutters.left) * AXIS_WIDTH,
-            right: width - (props.gutters.right > 0 ? props.gutters.right * AXIS_WIDTH : EDGE),
-            top: TOP,
-            bottom: props.height - BOTTOM,
-        }),
+        () => geometryOf(width, props.height, props.gutters),
         [width, props.height, props.gutters.left, props.gutters.right],
     );
     const ranges: Ranges = useMemo(() => {

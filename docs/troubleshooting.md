@@ -161,10 +161,17 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
 
 ### Moving, renaming, deleting, and the trash
 
-- **Move or rename is refused because SolidWorks wouldn't find a file.** SolidWorks finds the files
-  an assembly or drawing uses by name, in its folder or where they were next to it, so Vault refuses
-  a move or rename that would lose one. Move a part into its assembly's folder, or move their whole
-  folder together. To rename a file something uses, rename it in SolidWorks, then check both in.
+- **Move or rename says SolidWorks wouldn't find a file.** SolidWorks finds the files an assembly or
+  drawing uses by name, in its folder or where they were next to it, so Vault stops at a move or
+  rename that would lose one, and names the files that use it. To keep the links, move a part into
+  its assembly's folder, or move their whole folder together; to rename a file something uses,
+  rename it in SolidWorks, then check both in. To break them on purpose, when the vault is being
+  reorganized, say, click *Move anyway* or *Rename anyway*: it moves, history and all, and each file
+  that used it has to be pointed at it again. Get the moved file, check out the assembly or drawing
+  that used it, open it in SolidWorks, and when SolidWorks says it can't find the file, browse to
+  where it is now; then save and check in. Until then it opens with that file missing. The activity
+  page says who made the move, and how many links it broke. A file that's checked out still doesn't
+  move.
 - **Move, rename, or delete is refused because a file is checked out.** Files don't move or get
   renamed while anyone has them checked out, you included: check them in, or undo the check-out,
   first. A file someone else has checked out can't be deleted until it's checked in or released.
@@ -333,6 +340,21 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   folder is a workspace for, and it can't be read. Close SolidWorks, delete it, open SolidWorks
   again, and sign in in the Vault tab with the same folder (or run `vault init` with the server's
   address). The files in the folder stay as they are, and so do your check-outs.
+- **A part is listed twice in Browse: in its folder, and under an assembly.** It's one file, shown
+  where it is and again under each assembly that uses it; hover over either and the tip says so, with
+  the same path. Nothing is copied: checking a part out, or renaming it, is the same file wherever
+  you do it. If the web app lists two files with different paths (`Table/Beam.SLDPRT` and
+  `Table/Parts/Beam.SLDPRT`), those are two files, most often from saving an assembly as a new one
+  with its parts copied (SolidWorks' *Save as* or *Pack and Go*): check in the one the assembly
+  uses, and delete the other.
+- **Rename in the Vault tab says the file is checked out, or asks about assemblies.** A file checked
+  out by anyone, you included, is checked in first. One that assemblies or drawings use is asked
+  about: Vault names them, and *Yes* renames it anyway, after which each one has to be pointed at the
+  new name in SolidWorks (open it, browse to the file when SolidWorks can't find it, save, check in).
+  A file named by a part number can't be renamed, and a folder takes a lead of it.
+- **The Vault tab says it couldn't redraw the Browse tree.** The tree is left as it was, and tried again
+  at the next refresh. `%LOCALAPPDATA%\Vault\addin.log` says why: send it to an admin. Until then,
+  Needs attention still lists your files.
 - **The Vault tab says it can't reach the Vault server, or couldn't refresh.** The rest of the
   message says why, most often that the vault is out of reach from this computer; the tab tries
   again every 20 seconds. Files already on this computer still open, but checking out and in need
@@ -376,6 +398,16 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   what's on screen without saving a view.
 - **A compared test doesn't line up.** Shift it in time to line them up; two tests with dates line
   up by their clock times.
+
+### Exports
+
+- **Export > Video says the browser can't make MP4 video.** The video is made in the browser
+  with WebCodecs and H.264, which recent Chrome, Edge, Safari (16.4 and later), and Firefox
+  (130 and later) have. Use one of those, or pick a smaller size: some computers can't encode
+  1080p.
+- **A video takes a long time to make.** It has a frame for every frame of the video, and at 1×
+  it's as long as the time in view: zoom in to the part you want, play it faster, or pick a
+  smaller size or a lower frame rate. Cancel stops it.
 
 ### Calculated channels and views
 
@@ -667,7 +699,9 @@ a number. A few codes come up in more than one place.
   miss it. Delete them together, or *Delete anyway*.
 - **... is used by ..., and SolidWorks wouldn't find it after this** (`in_use`): a move or rename
   would lose a file from what uses it. Keep it in their folder, or where it was next to them (move
-  their folder together); to rename it, rename it in SolidWorks, then check both in.
+  their folder together); to rename it, rename it in SolidWorks, then check both in. Or go ahead
+  anyway (*Move anyway*, *Rename anyway*; `force` in the API), and point the files that use it at it
+  again in SolidWorks.
 - **... can't go inside itself**, **... is moving with its folder already**,
   **The top of the vault doesn't move**, or **Say what to move** (`bad_move`): a move that can't be
   done as asked, like a folder into one of its own folders. Pick another place, or move the folder

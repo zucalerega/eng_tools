@@ -140,7 +140,7 @@ replaces Kenesto.
   tick that they're vendors': they keep their names. Admins turn numbers on (offered, then
   required), keep the list of kinds, and skip the next number ahead in Admin > Part numbers.
   In SolidWorks, the Vault tab's Browse shows titles after names (right-click a file for Edit
-  title), and right-click a folder for New part or New assembly; checking in, tick that new
+  title or Rename, and a folder for Rename), and right-click a folder for New part or New assembly; checking in, tick that new
   parts without numbers are vendors'.
 - **An admin can pause the vault** (Admin > Part numbers) for work on all of it, such as
   numbering every file at once. While it's paused, a banner says who paused it and why, and
@@ -154,7 +154,8 @@ replaces Kenesto.
   download any version; follow the activity as it happens; start new parts,
   assemblies, and drawings, which SolidWorks makes on your computer; and organize the
   vault: new folders, uploads (files, whole folders, or what's in a zip, by dropping them
-  on the page), moving or renaming, which every computer's copies follow, and deleting,
+  on the page), moving or renaming, which every computer's copies follow (Vault asks
+  first before one that would leave an assembly without a part), and deleting,
   to a trash each folder keeps. Admins and folder leads find Admin (people, access, the
   whitelist, and how full the server's disk is) and admin mode in the account menu; admin mode releases someone's check-out
   or reverts a file they have checked out.
@@ -234,8 +235,10 @@ replaces Kenesto.
   out of it. Once the team works from the vault, disconnect Kenesto's drive, so no one
   opens a part from there.
 - **Move files with Move, not by uploading them again:** Move or Rename in the web app
-  keeps a file's history, and refuses a move that would leave an assembly without its
-  parts. Uploading a folder again under another name and deleting the old one starts every
+  keeps a file's history, and asks first before a move that would leave an assembly
+  without its parts: **Move anyway** (or **Rename anyway**) is for reorganizing, when the
+  links are worth breaking, and each assembly or drawing that used the file then has to be
+  pointed at it again in SolidWorks, and checked in. Uploading a folder again under another name and deleting the old one starts every
   file's history over, and assemblies saved before still name the old folder. The add-in
   finds the new copies when it opens such an assembly (the file whose path ends the same
   way, in a folder of the same name at least), but check the assembly out, save it, and
@@ -322,7 +325,10 @@ the keys.
   with that test's channels of the same names (More > Use with another dataset picks the
   test from the datasets' folders, starting in the folder of the view's test). A dataset's
   views are listed on its page (Saved views); open one and Save as a new view to keep your
-  changes. Export the plots as an image (labels and all), or the samples in view as CSV.
+  changes. Export the plots as an image (labels and all), the samples in view as CSV, or a
+  video (MP4) of the time in view played at 0.1× to 2×, with the time from T0 in the corner and
+  each channel's reading in the legend: the channels draw in as time passes, or a cursor sweeps
+  across them whole. It's made in the browser (up to 1080p, 30 fps), with a bar and Cancel.
 - **Views' folders:** the Views tab keeps views in folders of their own (not the datasets'),
   and works as the datasets' list does. New folder makes one where you are; open one to see
   what's in it, with the way back up above its name, and rename it, or delete it once it's
@@ -428,7 +434,11 @@ the keys.
   check, relief, regulators, burst discs, quick disconnects, 3/2 and 5/2 solenoid valves...),
   tanks (1 to 5 ports on the top and on the bottom: **Top ports** and **Bottom ports**, on the
   right; every port on its top is its ullage), bottles and COPVs, orifices and venturis, flow meters, filters, diffusers, instruments,
-  engines, pumps, vents (a spray), tees, manifolds (2 to 8 outlets: **Outlets**, on the right), a
+  engines (its injector and its chamber in one: fuel and ox into its injector's top, a tap each
+  side of its chamber, and up to 2 ports on each of its injector's manifolds for their sensors,
+  **Fuel manifold ports** and **Ox manifold ports**, on the right; its injector's element type,
+  elements, stiffness, CdAs, and material beside its thrust and chamber pressure),
+  pumps, vents (a spray), tees, manifolds (2 to 8 outlets: **Outlets**, on the right), a
   box for anything else, shapes and arrows, notes, regions, a legend, a title block, and pictures of your own (a PNG
   or a JPEG of an injector or a TCA, up to 5 MB: drop it on the drawing, or **Choose a picture…**
   on the right; it keeps its shape as it's sized, and the exports have it). What works a valve is
@@ -529,8 +539,12 @@ the keys.
   and inertia), and a gas line's box sets the tubing it's part of. Its channels come from the
   P&ID: a valve's command is its Test channel or tag, a pressure transducer reads the pressure
   where it taps, a thermocouple above a tank's liquid reads its ullage, and a flow meter the
-  flow through what it's in line with; a tank's, a supply's, or the engine's transducer drives
-  it, and the rest are compared. Uncheck a channel in its part's **Simulation** box to leave it
+  flow through what it's in line with; a tank's, a supply's, or the engine's chamber's transducer
+  drives it, and the rest are compared. A transducer on a port of the engine's injector reads
+  that manifold's pressure: where its propellant's flow reaches the engine, its **Injector
+  stiffness** (20 %, or 0.2: the injector's drop over the chamber's pressure, absolute) above
+  the chamber's (leave it empty when the injector's drawn as orifices of its own, or its drop
+  counts twice). Uncheck a channel in its part's **Simulation** box to leave it
   out and set the conditions yourself: the part then does what its settings say (a valve stays
   where they have it, a tank holds the pressure set on it). In its panel, pick the test, the
   run's window (◷ takes the time on the timeline), the time step, and the solver, and **Run**

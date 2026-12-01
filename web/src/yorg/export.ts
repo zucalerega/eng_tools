@@ -3,9 +3,9 @@ import type { PlotColors } from "./Plot";
 import { lowerBound, upperBound } from "./samples";
 import type { Resolved } from "./Workspace";
 
-// Taking plots away: an image of them as they are, or the samples in view as a CSV file.
+// Taking plots away: an image of them as they are, or the samples in view as a CSV file (and video.ts, a video).
 
-function download(blob: Blob, name: string): void {
+export function download(blob: Blob, name: string): void {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;

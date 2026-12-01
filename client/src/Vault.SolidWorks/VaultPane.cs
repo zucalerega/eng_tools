@@ -46,6 +46,8 @@ internal sealed partial class VaultPane : UserControl
     private VaultTree? _vault;
     private Dictionary<string, FileStatus> _statuses = new Dictionary<string, FileStatus>(StringComparer.Ordinal);
     private string _shown = ""; // what the lists show, to redraw them only when it changes
+    private string _undrawn = ""; // what the Browse tree failed to draw, so a failure is said once
+    private bool _saidOffThread; // a refresh off SolidWorks' main thread was logged
     private bool _busy;
     private bool _doubleClicking;
     private Download? _newerAddIn; // the server's installer, when it's newer than this add-in
@@ -697,6 +699,42 @@ internal sealed partial class VaultPane : UserControl
         });
     }
 
+    /// <summary>
+    /// Rename a file or a folder in the vault, from the tree or the list. If files that use it would lose it, the vault
+    /// says which, and asks: renaming it anyway means pointing them at it again in SolidWorks, which is the team's
+    /// to decide, as reorganizing the vault sometimes is.
+    /// </summary>
+    private async Task RenameAsync(string localPath, string current, bool folder)
+    {
+        using var dialog = new RenameDialog(current, folder);
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+        var name = dialog.NewName;
+        await RunAsync($"Renaming {current}", async workspace =>
+        {
+            var anyway = false;
+            try
+            {
+                await workspace.RenameAsync(localPath, name);
+            }
+            catch (VaultApiException e) when (e.Code == "in_use")
+            {
+                // The message names the files and says what's lost; the answer is a second yes, kept for this name only.
+                if (Ask(e.Message + "\n\nRename it anyway? Whatever uses it has to be pointed at the new name again in SolidWorks.", defaultNo: true)
+                    != DialogResult.Yes)
+                {
+                    return null;
+                }
+                anyway = true;
+                await workspace.RenameAsync(localPath, name, force: true);
+            }
+            return $"Renamed {current} to {name}."
+                + (anyway ? " Open each assembly or drawing that used it, browse to it when SolidWorks can't find it, save, and check it in." : "");
+        });
+    }
+
     /// <summary>The active document was changed: offer to check it out if it isn't yours (once per session).</summary>
     public void DocumentModified(string path)
     {
@@ -1013,6 +1051,24 @@ internal sealed partial class VaultPane : UserControl
             }
             return checkedIn;
         });
+    }
+
+    // The file or folder selected in the tree or the list, if there's one to rename.
+    private Task RenameSelectedAsync()
+    {
+        var workspace = _workspace;
+        if (workspace == null)
+        {
+            return Task.CompletedTask;
+        }
+        if (BrowseShown && _tree.SelectedNode?.Tag is TreeFolder folder && folder.VaultPath.Length > 0)
+        {
+            return RenameAsync(workspace.ToLocalPath(folder.VaultPath), folder.Name, folder: true);
+        }
+        var files = SelectedStatuses();
+        return files.Count == 1 && files[0].FileId != null
+            ? RenameAsync(files[0].LocalPath, NameOf(files[0].VaultPath), folder: false)
+            : Task.CompletedTask;
     }
 
     private Task UndoAsync(string path) => RunAsync("Undoing the check-out", async workspace =>
@@ -1398,6 +1454,11 @@ internal sealed partial class VaultPane : UserControl
         {
             return;
         }
+        if (InvokeRequired && !_saidOffThread) // never, while Session keeps the main thread's context: say so if it does
+        {
+            _saidOffThread = true;
+            Log.Info("The pane refreshed off SolidWorks' main thread: " + Environment.StackTrace);
+        }
         try
         {
             var me = _me = await workspace.WhoAmIAsync();
@@ -1413,9 +1474,13 @@ internal sealed partial class VaultPane : UserControl
             var shown = Signature(vault);
             if (shown != _shown)
             {
-                _shown = shown;
                 ShowChanges(vault.Files);
-                ShowBrowse(vault);
+                // Only once both are drawn: a list that failed to draw is tried again at the next refresh, not left as
+                // it is until something else changes.
+                if (ShowBrowse(vault, shown))
+                {
+                    _shown = shown;
+                }
             }
             ShowActiveDocument();
             await CheckForUpdateAsync(workspace);
@@ -2095,6 +2160,7 @@ internal sealed partial class VaultPane : UserControl
         var useVault = menu.Items.Add("Use the vault's version...", null, (_, _) => Safely(() => UseVaultVersionAsync(SelectedPaths())));
         var freeUp = menu.Items.Add("Free up space...", null, (_, _) => Safely(() => FreeUpSpaceAsync(SelectedPaths())));
         var title = menu.Items.Add("Edit title...", null, (_, _) => Safely(() => EditTitleAsync(SelectedStatuses()[0])));
+        var rename = menu.Items.Add("Rename...", null, (_, _) => Safely(RenameSelectedAsync));
         var newPart = menu.Items.Add("New part...", null, (_, _) => Safely(() => NewNumberedAsync(SelectedFolder(), assembly: false)));
         var newAssembly = menu.Items.Add("New assembly...", null, (_, _) => Safely(() => NewNumberedAsync(SelectedFolder(), assembly: true)));
         var explorer = menu.Items.Add("Show in File Explorer", null, (_, _) => Guarded(() => ShowInExplorer(SelectedPaths())));
@@ -2115,6 +2181,15 @@ internal sealed partial class VaultPane : UserControl
             title.Available = !folder && files.Count == 1 && files[0].FileId != null;
             title.Enabled = !_busy && files.Count == 1 && files[0].MyRole is "editor" or "lead" or "admin";
             title.ToolTipText = "Say what it's called, shown with its name: not a new version, and no check-out needed.";
+            // Its name in the vault, for everyone: a file that's checked out, in any way, has to be checked in first.
+            var renamable = !folder && files.Count == 1 && files[0].FileId != null && files[0].State != FileState.DeletedInVault;
+            rename.Available = folder || renamable;
+            rename.Enabled = !_busy && (folder || (files[0].Lock == null && files[0].MyRole is "editor" or "lead" or "admin"));
+            rename.ToolTipText = folder
+                ? "Change this folder's name in the vault. Everyone's copies follow. It takes a lead of the folder."
+                : files.Count == 1 && files[0].Lock != null
+                    ? "Check it in first: a file checked out can't be renamed."
+                    : "Change its name in the vault, keeping its type. Everyone's copies follow. If assemblies or drawings use it, Vault asks first.";
             open.Enabled = !_busy;
             checkOut.Enabled = !_busy && files.Any(s => s.FileId != null && s.Lock == null
                 && s.State is FileState.UpToDate or FileState.Outdated or FileState.Modified or FileState.Missing);
@@ -2184,36 +2259,67 @@ internal sealed partial class VaultPane : UserControl
 
     /// <summary>
     /// Draw the Browse tree from a refresh, with the same folders and assemblies open, the same node
-    /// selected, and the same place scrolled to. What's under a node is filled in when it's opened.
+    /// selected, and the same place scrolled to. What's under a node is filled in when it's opened. False if it couldn't be
+    /// drawn, with the tree as it was.
     /// </summary>
-    private void ShowBrowse(VaultTree vault)
+    private bool ShowBrowse(VaultTree vault, string signature)
     {
         var open = new List<string>();
         OpenKeys(_tree.Nodes, open);
         var selected = _tree.SelectedNode?.Name;
         var top = _tree.TopNode?.Name;
+        // Built apart from the tree and swapped in whole, so a failure leaves what was showing, never an empty tree.
+        TreeNode[] fresh;
+        try
+        {
+            var scratch = new TreeNode();
+            AddFolderContents(scratch.Nodes, vault.Root);
+            fresh = scratch.Nodes.Cast<TreeNode>().ToArray();
+            scratch.Nodes.Clear();
+        }
+        catch (Exception e)
+        {
+            if (signature != _undrawn) // the same trouble every 20 seconds says it once
+            {
+                _undrawn = signature;
+                Log.Error("Couldn't draw the Browse tree", e);
+                ShowMessage($"Couldn't redraw the Browse tree. Details are in {Log.FilePath}", Tone.Problem);
+            }
+            return false;
+        }
+        _undrawn = "";
         _tree.BeginUpdate();
         try
         {
             _tree.Nodes.Clear();
-            AddFolderContents(_tree.Nodes, vault.Root);
-            foreach (var key in open)
+            _tree.Nodes.AddRange(fresh);
+            // The folders and assemblies that were open, the node that was selected, and the place scrolled to: nice to
+            // have, so none of them can stop the tree being there.
+            try
             {
-                NodeNamed(key)?.Expand();
+                foreach (var key in open)
+                {
+                    NodeNamed(key)?.Expand();
+                }
+                if (selected != null && NodeNamed(selected) is { } node)
+                {
+                    _tree.SelectedNode = node;
+                }
+                if (top != null && NodeNamed(top) is { } first)
+                {
+                    _tree.TopNode = first;
+                }
             }
-            if (selected != null && NodeNamed(selected) is { } node)
+            catch (Exception e)
             {
-                _tree.SelectedNode = node;
-            }
-            if (top != null && NodeNamed(top) is { } first)
-            {
-                _tree.TopNode = first;
+                Log.Error("Couldn't open the Browse tree as it was", e);
             }
         }
         finally
         {
             _tree.EndUpdate();
         }
+        return true;
     }
 
     private static void OpenKeys(TreeNodeCollection nodes, List<string> keys)
@@ -2280,7 +2386,7 @@ internal sealed partial class VaultPane : UserControl
             SelectedImageKey = tone.ToString(),
             // The dot says the rest; only trouble, and files that aren't here, change the text's color.
             ForeColor = tone is Tone.Problem or Tone.Muted ? Theme.Ink(tone) : _tree.ForeColor,
-            ToolTipText = TipFor(file),
+            ToolTipText = TipFor(file, user, drawing),
         };
         // A drawing listed under its model is a link to it: what it shows is already there, above it.
         if (!drawing && _vault != null && ((_vault.Uses(file)?.Count ?? 0) > 0 || _vault.Drawings(file).Count > 0))
@@ -2372,9 +2478,16 @@ internal sealed partial class VaultPane : UserControl
         return node.Tag is BrowseItem item ? new[] { item.File.LocalPath } : Array.Empty<string>();
     }
 
-    private string TipFor(FileStatus file)
+    private string TipFor(FileStatus file, FileStatus? user = null, bool drawing = false)
     {
         var lines = new List<string> { file.VaultPath, Explain(file) };
+        if (user != null)
+        {
+            // Under another file it's listed again, not copied: one file, shown where it is and where it's used.
+            lines.Add(drawing
+                ? $"{NameOf(file.VaultPath)} is a drawing of {NameOf(user.VaultPath)}: the same file as the one in {FolderOf(file.VaultPath)}."
+                : $"Listed here because {NameOf(user.VaultPath)} uses it: the same file as the one in {FolderOf(file.VaultPath)}, not a copy.");
+        }
         if (_vault != null)
         {
             var usedIn = _vault.UsedBy(file).Where(f => !VaultTree.IsDrawing(f.VaultPath)).Select(f => NameOf(f.VaultPath)).ToList();

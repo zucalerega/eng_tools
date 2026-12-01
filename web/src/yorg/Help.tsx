@@ -340,8 +340,13 @@ export function HelpPage() {
                             unsaved changes, for whoever opens them to <em>Save view</em> or not.
                         </li>
                         <li>
-                            <em>Export</em>: an image of the plots (labels included), or the data in view as CSV
-                            (without what masks hide).
+                            <em>Export</em>: an image of the plots (labels included), the data in view as CSV (without
+                            what masks hide), or a video of the plots (MP4). The video plays the time in view from its
+                            start, at 0.1× to 2× (1× is real time), with the time from T0 (or from the start, without
+                            one) in its top right corner and each channel's reading under its name. The channels either
+                            draw in as time passes, or are there whole with a cursor sweeping across them. Pick its size
+                            (up to 1080p) and frame rate (up to 30 fps); a bar shows it being made in the browser, and{" "}
+                            <em>Cancel</em> stops it.
                         </li>
                     </ul>
                 </>

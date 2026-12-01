@@ -139,9 +139,13 @@ public sealed class VaultApi : IDisposable
     public Task<Moved> MoveAsync(IEnumerable<string> files, IEnumerable<string> folders, string to, CancellationToken ct = default) =>
         PostAsync<Moved>("api/move", new { files = files.ToList(), folders = folders.ToList(), to }, ct);
 
-    /// <summary>Rename a file (keeping its type) or a folder, by vault path: give one of them.</summary>
-    public Task<Moved> RenameAsync(string? file, string? folder, string name, CancellationToken ct = default) =>
-        PostAsync<Moved>("api/rename", new { file, folder, name }, ct);
+    /// <summary>
+    /// Rename a file (keeping its type) or a folder, by vault path: give one of them. Refused (code in_use) where files
+    /// that use it, or what's in the folder, wouldn't find it afterwards; force goes ahead all the same. A server from
+    /// before force says no to those, as it did.
+    /// </summary>
+    public Task<Moved> RenameAsync(string? file, string? folder, string name, bool force = false, CancellationToken ct = default) =>
+        PostAsync<Moved>("api/rename", new { file, folder, name, force }, ct);
 
     /// <summary>Say what files are called, or whether they're vendors' parts: no new version, and no check-out needed.</summary>
     public async Task<List<VaultFile>> DescribeAsync(IEnumerable<FileDescription> files, CancellationToken ct = default) =>

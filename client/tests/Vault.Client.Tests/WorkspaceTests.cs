@@ -658,6 +658,52 @@ public sealed class WorkspaceTests : IDisposable
         Assert.False(File.Exists(Local(bob, "Structures/Fins/Fin.SLDPRT"))); // and nothing downloaded into it
     }
 
+    // What SolidWorks reports an assembly uses, for a STEP file placed with 3D Interconnect: the document it made of it in
+    // its temporary folder, which is never on disk.
+    private static string Interconnect(string name) => $@"C:\Users\maddo\AppData\Local\Temp\swx50440\IC~~\{name}.SLDASM";
+
+    [Fact]
+    public async Task AnAssemblyWithAStepFilePlacedWith3DInterconnectChecksIn()
+    {
+        var alice = await WorkspaceAsync("alice");
+        // Two boards of one name: the one in the assembly's own folder is the one it means.
+        await alice.CheckinAsync([Write(alice, "Mount/Boards/BMS.step", "bms here"), Write(alice, "Other/BMS.step", "bms elsewhere")], "boards");
+        var mount = Write(alice, "Mount/Battery Mount.SLDASM", "mount");
+        var switchBlox = Write(alice, "Mount/Boards/SwitchBlox Rev E.step", "switchblox"); // here, not in the vault yet
+
+        var checkedIn = await alice.CheckinAsync(
+            [mount], "battery mount", referencesOf: path => path == mount ? [Interconnect("BMS.step"), Interconnect("SwitchBlox Rev E.step")] : []);
+
+        // The new board went in with it, and the assembly uses both boards, as the vault has them.
+        Assert.Equal(
+            [$"{_folder}/Mount/Battery Mount.SLDASM", $"{_folder}/Mount/Boards/SwitchBlox Rev E.step"],
+            checkedIn.Files.Select(f => f.File.Path).Order(StringComparer.Ordinal));
+        var tree = await alice.BrowseAsync();
+        var uses = tree.Uses(tree.Files.Single(f => f.LocalPath == mount))!;
+        Assert.Equal([("BMS.step", 1), ("SwitchBlox Rev E.step", 1)], uses.Select(u => (Name(u.File!), u.Version)));
+        Assert.Equal($"{_folder}/Mount/Boards/BMS.step", uses[0].File!.VaultPath);
+        Assert.Equal(FileState.UpToDate, tree.Files.Single(f => f.LocalPath == switchBlox).State);
+    }
+
+    [Fact]
+    public async Task AStepFilePlacedWith3DInterconnectThatIsNowhereIsNamedByItsOwnName()
+    {
+        var alice = await WorkspaceAsync("alice");
+        var mount = Write(alice, "Mount/Battery Mount.SLDASM", "mount");
+
+        var refused = await Assert.ThrowsAsync<WorkspaceException>(() =>
+            alice.CheckinAsync([mount], "battery mount", referencesOf: path => path == mount ? [Interconnect("BMS.step")] : []));
+        Assert.Contains("BMS.step", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("IC~~", refused.Message, StringComparison.Ordinal); // SolidWorks' copy means nothing to people
+        Assert.Contains("3D Interconnect", refused.Message, StringComparison.Ordinal);
+
+        // Two of that name, neither nearer than the other: which one it means can't be said, so it's still asked for.
+        await alice.CheckinAsync([Write(alice, "A/BMS.step", "a"), Write(alice, "B/BMS.step", "b")], "boards");
+        var tied = await Assert.ThrowsAsync<WorkspaceException>(() =>
+            alice.CheckinAsync([mount], "battery mount", referencesOf: path => path == mount ? [Interconnect("BMS.step")] : []));
+        Assert.Contains("BMS.step", tied.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task WorksWithAServerFromBeforeFilesSaidWhatTheyUse()
     {

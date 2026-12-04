@@ -280,6 +280,42 @@ const TOPICS: Topic[] = [
         ),
     },
     {
+        title: "Fittings and tubing",
+        body: (
+            <ul>
+                <li>
+                    <em>Ports</em>, folded away in a part&apos;s panel, says what each of its ports is: its type (NPT,
+                    AN, Swage, ORB, ORFS), its size (1/16 to 1 1/2), and whether it&apos;s male or female. With more
+                    than one port, the <em>All</em> row sets them together.
+                </li>
+                <li>
+                    Every pipe, tube, flex hose, and pneumatic line gets a fitting by itself where it meets a part: a
+                    male AN on the tube&apos;s side, and the other side to suit the port (its type, the other sex). Its
+                    sizes are the port&apos;s and the line&apos;s (<em>Size</em>), and it follows them as they&apos;re
+                    set. Male AN tube sides have a B-nut and sleeve, except on flex hose. A port that&apos;s already
+                    male AN in the tube&apos;s size needs only the B-nut and sleeve. Different sizes make a reducing
+                    fitting, and the line&apos;s panel says so.
+                </li>
+                <li>
+                    On the drawing, a small block across the line beside a part is an adapter, and a thin bar only a
+                    B-nut and sleeve; point at one to see what it is. Lines meeting in a tee make a tee or cross
+                    fitting, its dot.
+                </li>
+                <li>
+                    To choose a fitting yourself, select the line and open it under <em>Fittings</em>: its port side,
+                    its tube side, and its <em>B-nut &amp; sleeve</em>. What you set stays; the rest still follows.{" "}
+                    <em>Back to automatic</em> undoes it.
+                </li>
+                <li>
+                    <em>Parts</em>, in the toolbar, has a <em>Fittings</em> tab and a <em>Tubing</em> tab. <em>Each</em>{" "}
+                    lists them one by one, and <em>Totals</em> counts those that are the same: fittings by type, sizes,
+                    and sexes; tubes by type, size, wall, and material, with their lengths together. Caps and reducers
+                    are listed with the fittings, and flex hose parts with the tubing.
+                </li>
+            </ul>
+        ),
+    },
+    {
         title: "Snapping",
         body: (
             <ul>
@@ -617,12 +653,17 @@ const TOPICS: Topic[] = [
                     valve list or an instrument list.
                 </li>
                 <li>
+                    <em>Fittings list (CSV)</em> and <em>Tubing list (CSV)</em>: every fitting, and every tube, on all
+                    its pages.
+                </li>
+                <li>
                     <em>Parts</em>, in the toolbar, opens every part in a table on a page of its own, in a new tab (the
                     drawing stays open as it was): what each is, its page, the fluids on it, and its specs (MAWP, model,
                     size, Cv, range...). Click a column to sort by it, and again to turn it around; show only valves,
                     instruments, tanks..., one fluid, or one page; or find a tag, a model, a size. <em>Save as CSV</em>{" "}
-                    there saves what's shown. Click a tag to open the drawing at its part. Lines aren't parts: they're
-                    not in it, nor is a part taken out of the list, a copy of one drawn on another page too.
+                    there saves what's shown. Click a tag to open the drawing at its part. Lines, caps, reducers, and
+                    flex hoses are on its <em>Fittings</em> and <em>Tubing</em> tabs; nowhere there is a part taken out
+                    of the list, a copy of one drawn on another page too.
                 </li>
             </ul>
         ),

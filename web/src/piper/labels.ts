@@ -2,13 +2,13 @@ import type { Drawing, Line, Part, Point } from "./drawing";
 import { fluidOf } from "./fluids";
 import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
 import { boxOf, kindOf } from "./library/index";
-import { MAWP, type Field } from "./library/kinds";
+import { MAWP, type Field, TUBE_SIZE } from "./library/kinds";
 import { linesOn, portOf, portsOf, runLines } from "./ports";
 
 // What's written beside parts and on lines: a part's tag and the properties it shows, a line's tag, fluid, and size.
 
 export const LINE_FIELDS: Field[] = [
-    { key: "size", label: "Size", type: "text", placeholder: "1/2 in OD" },
+    TUBE_SIZE,
     { key: "wall", label: "Wall", type: "text", placeholder: "0.035 in" },
     { key: "material", label: "Material", type: "text", placeholder: "316 SS" },
     { key: "length", label: "Length", type: "text", placeholder: "36 in" },

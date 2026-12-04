@@ -1,6 +1,6 @@
 import type { Part } from "../drawing";
 import { ink } from "./draw";
-import { inlinePorts, MATERIAL, MAWP, MODEL, NOTES, SIZE, type Field, type Kind, type Port } from "./kinds";
+import { inlinePorts, MATERIAL, MAWP, MODEL, NOTES, SIZE, TUBE_SIZE, type Field, type Kind, type Port } from "./kinds";
 
 // What joins lines, ends them, and changes them: junctions (tees), manifolds, caps, reducers, and flexible hoses.
 
@@ -200,7 +200,7 @@ export const hose: Kind = {
     box: () => [-20, -6, 20, 6],
     ports: () => inlinePorts(0),
     fields: [
-        SIZE,
+        TUBE_SIZE,
         { key: "length", label: "Length", type: "text", placeholder: "24 in" },
         MATERIAL,
         MAWP,

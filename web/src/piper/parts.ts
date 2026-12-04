@@ -24,6 +24,9 @@ const NOT_PARTS = new Set([
     "arrow",
 ]);
 
+/** Parts the parts page lists with the fittings and the tubing (lists.ts), not here. */
+const LISTED_APART = new Set(["cap", "reducer", "hose"]);
+
 /** Fields the list has columns of their own for, or none: the fluid it holds is among its fluids. */
 const OWN_COLUMNS = new Set(["fluid", "notes", "figure"]);
 
@@ -39,7 +42,11 @@ for (const preset of PRESETS) {
 }
 
 /** The categories parts are in, in the library's order, with anything else last. */
-export const PART_CATEGORIES: { id: string; name: string }[] = [...CATEGORIES, { id: "other", name: "Other" }];
+export const PART_CATEGORIES: { id: string; name: string }[] = [
+    // The library's fittings that are parts here are its manifolds: the rest have a list of their own.
+    ...CATEGORIES.map((category) => (category.id === "fittings" ? { ...category, name: "Manifolds" } : category)),
+    { id: "other", name: "Other" },
+];
 
 export interface PartsColumn {
     key: string; // "tag", "what", "page", "fluids", a field's key, or "notes"
@@ -64,7 +71,9 @@ export type PartsSort = { key: string; descending: boolean } | null;
 export function partsOf(document: Document): PartsRow[] {
     const rows = document.pages.flatMap((_, index) => {
         const drawing = pageOf(document, index);
-        return drawing.parts.filter(isListed).map((part) => rowOf(document, drawing, part, index));
+        return drawing.parts
+            .filter((part) => isListed(part) && !LISTED_APART.has(part.kind))
+            .map((part) => rowOf(document, drawing, part, index));
     });
     return sortRows(rows, null);
 }

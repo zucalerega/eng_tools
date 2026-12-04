@@ -15,6 +15,7 @@ import { useEditLock } from "./editing";
 import { pageOf, readDocument, type Document, type Drawing, type Point } from "./drawing";
 import { addPart, drawingBox, updatePart, withPicture } from "./edit";
 import { download, fileName, legendBeside, pngOf, printDrawing, svgOf } from "./exports";
+import { fittingsList, tubingList } from "./lists";
 import { partsList } from "./parts";
 import { HistoryPanel } from "./History";
 import { Inspector } from "./Inspector";
@@ -271,14 +272,13 @@ export function EditorPage({ id }: { id: number }) {
         try {
             if (as === "pdf") {
                 setPdfing(true); // which paper, first
-            } else if (as !== "csv") {
+            } else if (as !== "csv" && as !== "fittings" && as !== "tubing") {
                 setPicturing(as); // with a legend or not, first
             } else {
-                // The parts of all its pages. A byte-order mark first, so Excel reads it as UTF-8 (µm, Ø).
-                download(
-                    fileName(`${diagram!.name} parts`, "csv"),
-                    new Blob(["﻿", partsList(whole())], { type: "text/csv" }),
-                );
+                // The list's, of all its pages. A byte-order mark first, so Excel reads it as UTF-8 (µm, Ø).
+                const list = as === "csv" ? "parts" : as;
+                const text = { csv: partsList, fittings: fittingsList, tubing: tubingList }[as](whole());
+                download(fileName(`${diagram!.name} ${list}`, "csv"), new Blob(["﻿", text], { type: "text/csv" }));
             }
         } catch (error) {
             setNotice(`The export didn't work: ${message(error)}`);

@@ -6,6 +6,7 @@ import { piper, type DiagramDetail } from "./api";
 import { pageOf, readDocument } from "./drawing";
 import { download, fileName } from "./exports";
 import { fluidOf } from "./fluids";
+import { fittingColumns, fittingsOf, totalsOf, tubingColumns, tubingOf, type ItemRow } from "./lists";
 import {
     columnsOf,
     csvOf,
@@ -13,14 +14,15 @@ import {
     PART_CATEGORIES,
     partsOf,
     sortRows,
+    type PartsColumn,
     type PartsRow,
     type PartsSort,
 } from "./parts";
 
-// A diagram's parts, on a page of their own (the editor's Parts opens it): every part on its pages in one table, sorted
+// A diagram's parts, fittings, and tubing, on a page of their own (the editor's Parts opens it): every part on its pages in one table, sorted
 // by any column, and narrowed to one kind of part (valves, instruments...), one fluid, one page, or what has some words
 // in it. A tag opens the drawing at its part; what's shown saves as a CSV. It's the drawing as it was last saved, read
-// again on coming back to the tab.
+// again on coming back to the tab. Fittings and tubing (lists.ts) are listed each, or totalled.
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -30,9 +32,19 @@ const hasWords = (row: PartsRow, words: string[]) => {
     return words.every((word) => text.includes(word));
 };
 
+type List = "parts" | "fittings" | "tubing";
+
+const LISTS: { value: List; label: string }[] = [
+    { value: "parts", label: "Parts" },
+    { value: "fittings", label: "Fittings" },
+    { value: "tubing", label: "Tubing" },
+];
+
 export function PartsPage({ id }: { id: number }) {
     const [diagram, setDiagram] = useState<DiagramDetail | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
+    const [list, setList] = useState<List>("parts");
+    const [totals, setTotals] = useState(false); // fittings or tubing: how many of each, rather than each
     const [category, setCategory] = useState("all");
     const [fluid, setFluid] = useState(""); // a fluid's id; "": any
     const [page, setPage] = useState(-1); // which page's; -1: every page's
@@ -71,15 +83,19 @@ export function PartsPage({ id }: { id: number }) {
     }, [id]);
 
     const drawn = useMemo(() => (diagram ? readDocument(diagram.drawing) : null), [diagram]);
-    const all = useMemo(() => (drawn ? partsOf(drawn) : []), [drawn]);
+    const all = useMemo(() => {
+        if (!drawn) {
+            return [];
+        }
+        return { parts: partsOf, fittings: fittingsOf, tubing: tubingOf }[list](drawn);
+    }, [drawn, list]);
     const leftOut = useMemo(() => (drawn ? leftOutOf(drawn) : 0), [drawn]);
     const words = find.toLowerCase().split(/\s+/).filter(Boolean);
     // Each narrowing but the kind of part's: how many of each kind there are, as the others narrow them.
     const others = all.filter(
         (row) => (!fluid || row.fluids.includes(fluid)) && (page < 0 || row.page === page) && hasWords(row, words),
     );
-    const narrowed = others.filter((row) => category === "all" || row.category === category);
-    const shown = sortRows(narrowed, sort);
+    const narrowed = others.filter((row) => list !== "parts" || category === "all" || row.category === category);
 
     if (problem) {
         return <Notice tone="error">{problem}</Notice>;
@@ -87,7 +103,24 @@ export function PartsPage({ id }: { id: number }) {
     if (!diagram || !drawn) {
         return <p className="muted piper-loading">Loading…</p>;
     }
-    const columns = columnsOf(drawn, all, narrowed);
+    let columns: PartsColumn[];
+    let listed: (PartsRow | ItemRow)[] = narrowed;
+    if (list === "parts") {
+        columns = columnsOf(drawn, all, narrowed);
+    } else if (totals) {
+        const counted = totalsOf(narrowed as ItemRow[], list);
+        columns = counted.columns;
+        listed = counted.rows;
+    } else {
+        columns = (list === "fittings" ? fittingColumns : tubingColumns)(drawn, narrowed as ItemRow[]);
+    }
+    // As the list has them, until a column's sorted by.
+    const shown = sort || list === "parts" ? sortRows(listed, sort) : listed;
+    const choose = (next: List) => {
+        setList(next);
+        setSort(null);
+    };
+    const noun = list === "parts" ? "part" : list === "fittings" ? "fitting" : "tube";
     const categories = PART_CATEGORIES.map((each) => ({
         ...each,
         count: others.filter((row) => row.category === each.id).length,
@@ -113,6 +146,10 @@ export function PartsPage({ id }: { id: number }) {
         );
     };
 
+    // The column that opens the drawing, and at which part: a fitting's or a tube's, at one it's on.
+    const linked = list === "fittings" ? "what" : "tag";
+    const opens = (row: PartsRow | ItemRow) => ("at" in row ? (totals ? "" : row.at) : row.id);
+
     return (
         <section className="piper-parts-page">
             <div className="page-head">
@@ -136,7 +173,7 @@ export function PartsPage({ id }: { id: number }) {
                             <Link to={`/piper/diagrams/${id}`}>{diagram.name}</Link>
                         </span>
                     </nav>
-                    <h1>Parts</h1>
+                    <h1>{LISTS.find((each) => each.value === list)!.label}</h1>
                 </div>
                 <div className="page-actions">
                     <Link to={`/piper/diagrams/${id}`} className="button">
@@ -147,7 +184,10 @@ export function PartsPage({ id }: { id: number }) {
                         disabled={shown.length === 0}
                         onClick={() =>
                             download(
-                                fileName(`${diagram.name} parts`, "csv"),
+                                fileName(
+                                    `${diagram.name} ${list}${list !== "parts" && totals ? " totals" : ""}`,
+                                    "csv",
+                                ),
                                 // A byte-order mark first, so Excel reads it as UTF-8 (µm, Ø).
                                 new Blob(["﻿", csvOf(columns, shown)], { type: "text/csv" }),
                             )
@@ -157,28 +197,66 @@ export function PartsPage({ id }: { id: number }) {
                     </button>
                 </div>
             </div>
+            <div className="piper-parts-lists" role="tablist" aria-label="Lists">
+                {LISTS.map((each) => (
+                    <button
+                        key={each.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={list === each.value}
+                        onClick={() => choose(each.value)}
+                    >
+                        {each.label}
+                    </button>
+                ))}
+            </div>
             <p className="muted piper-lead">
-                Every part on the diagram&apos;s pages, with what it is, the fluids on it, and its specs. Click a column
-                to sort by it (again to turn it around), or show only one kind of part, one fluid, or one page. A tag
-                opens the drawing at it. <em>Save as CSV</em> saves what&apos;s shown, as it&apos;s sorted.
-                {leftOut > 0 && ` ${leftOutSaid(leftOut)}`}
+                {LEADS[list]} Click a column to sort by it (again to turn it around). <em>Save as CSV</em> saves
+                what&apos;s shown, as it&apos;s sorted.
+                {list === "parts" && leftOut > 0 && ` ${leftOutSaid(leftOut)}`}
             </p>
             <div className="piper-parts-filters">
-                <div className="piper-parts-kinds" role="group" aria-label="Show">
-                    <button type="button" aria-pressed={category === "all"} onClick={() => setCategory("all")}>
-                        All <span className="muted">{others.length}</span>
-                    </button>
-                    {categories.map((each) => (
+                {list !== "parts" && (
+                    <div className="piper-parts-kinds" role="group" aria-label="View">
                         <button
-                            key={each.id}
                             type="button"
-                            aria-pressed={category === each.id}
-                            onClick={() => setCategory(each.id)}
+                            aria-pressed={!totals}
+                            onClick={() => {
+                                setTotals(false);
+                                setSort(null);
+                            }}
                         >
-                            {each.name} <span className="muted">{each.count}</span>
+                            Each <span className="muted">{narrowed.length}</span>
                         </button>
-                    ))}
-                </div>
+                        <button
+                            type="button"
+                            aria-pressed={totals}
+                            onClick={() => {
+                                setTotals(true);
+                                setSort(null);
+                            }}
+                        >
+                            Totals
+                        </button>
+                    </div>
+                )}
+                {list === "parts" && (
+                    <div className="piper-parts-kinds" role="group" aria-label="Show">
+                        <button type="button" aria-pressed={category === "all"} onClick={() => setCategory("all")}>
+                            All <span className="muted">{others.length}</span>
+                        </button>
+                        {categories.map((each) => (
+                            <button
+                                key={each.id}
+                                type="button"
+                                aria-pressed={category === each.id}
+                                onClick={() => setCategory(each.id)}
+                            >
+                                {each.name} <span className="muted">{each.count}</span>
+                            </button>
+                        ))}
+                    </div>
+                )}
                 {fluids.length > 0 && (
                     <label className="piper-parts-filter">
                         Fluid
@@ -208,22 +286,29 @@ export function PartsPage({ id }: { id: number }) {
                 <input
                     type="search"
                     className="piper-parts-find"
-                    aria-label="Find parts"
-                    placeholder="Find a tag, a model, a size…"
+                    aria-label={`Find ${noun}s`}
+                    placeholder={list === "parts" ? "Find a tag, a model, a size…" : "Find a size, a type, a tag…"}
                     value={find}
                     onChange={(event) => setFind(event.target.value)}
                 />
             </div>
-            {all.length === 0 ? (
+            {all.length === 0 && list !== "parts" ? (
+                <p className="muted">
+                    No {noun}s on the drawing yet: {EMPTY[list]}
+                </p>
+            ) : all.length === 0 ? (
                 <p className="muted">
                     Nothing on the drawing yet. <Link to={`/piper/diagrams/${id}`}>Open the drawing</Link> to place
                     parts from its library; they&apos;re listed here once it&apos;s saved.
                 </p>
             ) : shown.length === 0 ? (
-                <p className="muted">No part is all of that. Show all of them, or another fluid or page.</p>
+                <p className="muted">No {noun} is all of that. Show all of them, or another fluid or page.</p>
             ) : (
                 <div className="table-scroll">
-                    <table className="table piper-parts-table" aria-label="Parts">
+                    <table
+                        className="table piper-parts-table"
+                        aria-label={LISTS.find((each) => each.value === list)!.label}
+                    >
                         <thead>
                             <tr>{columns.map((column) => heading(column.key, column.label))}</tr>
                         </thead>
@@ -231,14 +316,14 @@ export function PartsPage({ id }: { id: number }) {
                             {shown.map((row) => (
                                 <tr key={row.id}>
                                     {columns.map((column) =>
-                                        column.key === "tag" ? (
+                                        column.key === linked && opens(row) ? (
                                             <td key={column.key}>
                                                 <Link
-                                                    to={`/piper/diagrams/${id}?part=${encodeURIComponent(row.id)}`}
+                                                    to={`/piper/diagrams/${id}?part=${encodeURIComponent(opens(row))}`}
                                                     className="piper-parts-tag"
                                                     title="Open the drawing at it"
                                                 >
-                                                    {row.cells.tag || "Untagged"}
+                                                    {row.cells[column.key] || "Untagged"}
                                                 </Link>
                                             </td>
                                         ) : (
@@ -254,6 +339,18 @@ export function PartsPage({ id }: { id: number }) {
         </section>
     );
 }
+
+const LEADS: Record<List, string> = {
+    parts: "Every part on the diagram's pages, with what it is, the fluids on it, and its specs. A tag opens the drawing at it.",
+    fittings:
+        "Every fitting on the diagram's pages: adapters, B-nuts and sleeves, tees, caps, and reducers. A fitting's name opens the drawing where it is; Totals counts those that are the same.",
+    tubing: "Every pipe, tube, flex hose, and pneumatic line on the diagram's pages. A tag opens the drawing at an end of it; Totals counts those that are the same, with their length together.",
+};
+
+const EMPTY = {
+    fittings: "they appear where tubes are drawn to parts.",
+    tubing: "draw lines between parts.",
+};
 
 /** What the parts page says of the parts left out of it: copies of parts drawn on another page too. */
 const leftOutSaid = (count: number): string =>

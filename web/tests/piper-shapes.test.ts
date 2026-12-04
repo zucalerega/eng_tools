@@ -123,11 +123,11 @@ test("shapes are aside from the system: lines route through them; the lists, the
     expect(findOnDrawing(drawing, "arrow")).toEqual([]);
 });
 
-test("a drawing with shapes reads back as it was saved, in the same format as before", () => {
+test("a drawing with shapes reads back as it was saved, in the newest format", () => {
     const { drawing, part } = placed("ellipse", { fill: "#22aa44", transparency: "50" }, { w: 160, h: 90 });
     const saved = JSON.parse(JSON.stringify(documentOf(drawing))) as unknown;
     const read = readDocument(saved);
-    expect(read.format).toBe(4);
+    expect(read.format).toBe(5);
     const back = read.pages[0]!.parts[0] as Part;
     expect(back).toMatchObject({ kind: "shape", w: 160, h: 90, props: part.props });
 });

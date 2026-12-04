@@ -896,6 +896,21 @@ def test_a_save_from_before_links_is_refused_over_a_drawing_saved_since(team):
     assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(linked)
 
 
+def test_a_save_from_before_fittings_is_refused_over_a_drawing_saved_since(team):
+    """A tab opened before Piper kept ports' connections would save them away: it's told to reload."""
+    alice = team.member("alice@x.test")
+    made = make(team, alice, drawing=drawing(part("v1")))
+    fitted = {
+        **pages(("a", drawing(part("v1", ports={"a": {"type": "NPT", "size": "1/4", "sex": "female"}})))),
+        "format": 5,
+    }
+    after = saved(team, alice, made, fitted, 1)
+    old = save(team, alice, made, {**pages(("a", drawing(part("v1")))), "format": 4}, after["version"])
+    assert (old.status_code, old.json()["error"]) == (409, "drawing_newer"), old.text
+    assert "port types and fittings" in old.json()["message"]
+    assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(fitted)
+
+
 # --- releases -----------------------------------------------------------------------------------------------------
 
 

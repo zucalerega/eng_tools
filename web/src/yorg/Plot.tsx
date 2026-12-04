@@ -407,7 +407,19 @@ function pointerAt(canvas: HTMLElement, event: { clientX: number; clientY: numbe
     return { px: (event.clientX - rect.left) * scaleX, py: (event.clientY - rect.top) * scaleY };
 }
 
-function draw(canvas: HTMLCanvasElement, g: Geometry, props: Props, ranges: Ranges): Hits {
+/** What drawing a plot needs: what's on screen, and (for a video's frames) whether to leave the channels out. */
+type Drawn = Pick<
+    Props,
+    "series" | "axes" | "window" | "time" | "marks" | "shading" | "notes" | "measure" | "colors" | "setpoints"
+> & { data?: boolean };
+
+function draw(
+    canvas: HTMLCanvasElement,
+    g: Geometry,
+    props: Drawn,
+    ranges: Ranges,
+    ratio = window.devicePixelRatio || 1,
+): Hits {
     const hits: Hits = { notes: [], marks: [], setpoints: [] };
     const context = canvas.getContext("2d");
     if (!context || g.width <= 0) {

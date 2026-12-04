@@ -2016,3 +2016,64 @@
 .piper-sim-use input {
     margin-top: 0.15rem;
 }
+
+/* Connections: a part's ports, and the fittings at a line's ends, folded away until they're wanted. */
+.piper-connections {
+    margin: 0.4rem 0;
+}
+
+.piper-connections summary {
+    cursor: pointer;
+    font-size: 0.85rem;
+}
+
+.piper-connections summary .muted {
+    margin-left: 0.4rem;
+}
+
+.piper-fittings summary .muted {
+    display: block;
+    margin: 0 0 0 1rem;
+    font-size: 0.78rem;
+}
+
+.piper-connection {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 4.9rem 4.3rem 3.4rem;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 0.3rem 0;
+    font-size: 0.8rem;
+}
+
+.piper-connection select {
+    min-width: 0;
+    height: 1.7rem;
+    padding: 0 0.15rem;
+    font-size: 0.8rem;
+}
+
+.piper-connections-tee ul {
+    margin: 0.2rem 0;
+    padding-left: 1.1rem;
+    font-size: 0.85rem;
+}
+
+.piper-parts-lists {
+    display: flex;
+    gap: 0.25rem;
+    margin-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.piper-parts-lists button {
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+}
+
+.piper-parts-lists button[aria-selected="true"] {
+    border-bottom-color: var(--accent);
+    color: var(--accent);
+}

@@ -48,7 +48,8 @@ frame with them, and nothing else ([design.md](design.md) has those): its own ta
   Duplicate copies one.
 - **The drawing** is plain JSON (`web/src/piper/drawing.ts`): its pages, each with its id,
   name, parts, lines, and printed sheet, and the fluids, style, and simulation's units they
-  share (format 4, whose parts can have links to pages about them, `links`; format 3 had parts
+  share (format 5, whose parts' ports can say what they are, `ports`, and lines what's been
+  chosen of their fittings, `fittings`; format 4 had parts with links to pages about them, `links`; format 3 had parts
   and lines with their settings in a simulation, `sim`; format 2 had pages without them, and a
   drawing from before pages, format 1, has its parts and lines at the top, and is one page).
   The server keeps it as the web app sends it, after checking only what it needs
@@ -346,6 +347,21 @@ what it is, `data-hit`).
   stays). Any part or line can have
   more, named as the team likes. Values are text, with their units ("0.062 in"), as people
   write them. Any of them can show under the part's tag (the eye beside it).
+- **Fittings** (`fittings.ts`): none is placed or kept as a thing of its own. Each part's
+  ports can say their type (NPT, AN, Swage, ORB, ORFS), size (1/16 to 1 1/2 in), and sex
+  (`Part.ports`, by port id; the inspector's **Ports**, folded away, `Connections.tsx`). A
+  tube (a pipe, tubing, flex hose, or pneumatic line) ending on a component's port has the
+  fitting `endFitting` works out: its tube side male AN, in the line's size (`props.size`,
+  chosen from the same sizes; what was typed before is read where it can be, `tubeSizeOf`),
+  else the port's; its port side the port's type and size (else the tube's) and the opposite
+  sex. A port that presents just what the tube side does (male AN, in its size) has no
+  adapter. A male AN tube side has a B-nut and sleeve, but for flex hose, whose ends are made
+  on it. What's chosen by hand is kept at the line's end (`Line.fittings`), field by field, and
+  the rest still follows; it's dropped when that end is moved. Where tubes meet at a junction
+  they make a union, tee, or cross, a leg for each (`junctionFitting`). The drawing and its
+  exports mark each component end (a block for an adapter, a bar for a B-nut and sleeve
+  alone). Working them out, rather than saving them, means drawings from before have them,
+  and a port or size said later changes them with nothing to keep in step.
 - **Links**: a part can link to pages about it (`links`: each a name and an address), as the
   Elytra P&ID's FMV to its Notion page, or a COTS valve to its spec sheet. The inspector lists
   them under the tag, each opening in a tab of its own (`rel="noopener noreferrer"`) for anyone
@@ -446,7 +462,10 @@ what it is, `data-hit`).
   selected (`commands.show`).
 - **Parts** (`PartsPage.tsx`, `/piper/diagrams/{id}/parts`, opened from the toolbar in a tab
   of its own, so the drawing stays open, and yours if you were editing it): the parts list
-  (`parts.ts`, every page's) in one table. Parts only: not lines, and not what's only written or
+  (`parts.ts`, every page's) in one table, beside tabs for its **Fittings** and **Tubing**
+  (`lists.ts`), each listed or totalled (what's the same counted together; tubes' lengths
+  added up). Caps and reducers are listed with the fittings, flex hose parts with the tubing,
+  and what joins only copies left out of the parts list with neither. Parts only: not lines, and not what's only written or
   drawn on a drawing (notes, regions, connectors, legends, title blocks, pictures, shapes, untagged
   figures). Each part's tag, what it is, its page (with more than one), the fluids on it (what
   it holds and what its lines carry), then each spec any part shown has (but not one that only
@@ -498,7 +517,8 @@ what it is, `data-hit`).
     canvas) into its pixels and its transparency, a soft mask, each deflated.
   - **Parts list** (CSV, `partsList`): the parts page's table, all of it: each part's tag, what
     it is, its page (with more than one), fluids, every property any part has, and notes, on
-    every page: a valve list or an instrument list, filtered in a spreadsheet. Lines aren't in it.
+    every page: a valve list or an instrument list, filtered in a spreadsheet. Lines aren't in it:
+    **Fittings list** and **Tubing list** (`fittingsList`, `tubingList`) save theirs.
 
 ## Importing from Visio
 

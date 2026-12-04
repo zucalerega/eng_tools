@@ -1,0 +1,360 @@
+import { isPortEnd, type Document, type Drawing, type End, type Line, type Part, pageOf, LINE_KINDS } from "./drawing";
+import {
+    describe,
+    endFitting,
+    hasConnections,
+    isTube,
+    junctionFitting,
+    LINE_ENDS,
+    nutParts,
+    portConnection,
+    portName,
+    tubeSizeOf,
+} from "./fittings";
+import { fluidOf } from "./fluids";
+import { csvOf, type PartsColumn, type PartsRow } from "./parts";
+import { kindOf } from "./library/index";
+import { linesOn, partsById } from "./ports";
+
+// A diagram's fittings and its tubing, as the parts page lists them beside its parts: each one, and how many there are
+// of each that's the same. A fitting or a tube at copies of parts drawn on another page too (left out of the parts
+// list) is left out here as well, so a combined schematic's aren't counted twice.
+
+/** A row of either list: the part a link to it opens the drawing at ("" if none), and what makes it the same as others. */
+export interface ItemRow extends PartsRow {
+    at: string;
+    same: string;
+}
+
+const nameOf = (part: Part) => part.tag || kindOf(part.kind).name;
+
+/** Where a tube's end is, in words. */
+function endName(drawing: Drawing, parts: Map<string, Part>, end: End): string {
+    const part = isPortEnd(end) ? parts.get(end.part) : undefined;
+    if (!isPortEnd(end) || !part) {
+        return "Open end";
+    }
+    if (part.kind === "junction") {
+        return junctionFitting(drawing, part)?.name ?? "Junction";
+    }
+    return hasConnections(part) ? `${nameOf(part)} · ${portName(part, end.port)}` : nameOf(part);
+}
+
+/**
+ * The lines of a page that are copies: of those joined through tees, all whose components, one at least, are left out
+ * of the parts list.
+ */
+function copiedLines(drawing: Drawing, parts: Map<string, Part>): Set<string> {
+    const copied = new Set<string>();
+    const seen = new Set<string>();
+    for (const first of drawing.lines) {
+        if (seen.has(first.id)) {
+            continue;
+        }
+        const run: Line[] = [];
+        const components: Part[] = [];
+        const queue = [first];
+        seen.add(first.id);
+        while (queue.length > 0) {
+            const line = queue.pop()!;
+            run.push(line);
+            for (const end of [line.from, line.to]) {
+                const part = isPortEnd(end) ? parts.get(end.part) : undefined;
+                if (part?.kind === "junction") {
+                    for (const { line: next } of linesOn(drawing, part.id)) {
+                        if (!seen.has(next.id)) {
+                            seen.add(next.id);
+                            queue.push(next);
+                        }
+                    }
+                } else if (part) {
+                    components.push(part);
+                }
+            }
+        }
+        if (components.length > 0 && components.every((part) => part.unlisted)) {
+            run.forEach((line) => copied.add(line.id));
+        }
+    }
+    return copied;
+}
+
+function row(
+    document: Document,
+    drawing: Drawing,
+    page: number,
+    id: string,
+    at: string,
+    same: string,
+    fluids: string[],
+    cells: Record<string, string>,
+): ItemRow {
+    const carried = [...new Set(fluids.filter(Boolean))];
+    return {
+        id,
+        at,
+        same,
+        page,
+        kind: "",
+        category: "",
+        fields: [],
+        fluids: carried,
+        cells: {
+            ...cells,
+            page: document.pages[page]?.name ?? "",
+            fluids: carried.map((fluid) => fluidOf(drawing, fluid)?.label ?? fluid).join(", "),
+        },
+    };
+}
+
+/** Every fitting on a diagram's pages: adapters, B-nuts and sleeves, tees, and the caps and reducers drawn on it. */
+export function fittingsOf(document: Document): ItemRow[] {
+    const rows = document.pages.flatMap((_, page) => {
+        const drawing = pageOf(document, page);
+        const parts = partsById(drawing);
+        const copied = copiedLines(drawing, parts);
+        const found: ItemRow[] = [];
+        const add = (
+            id: string,
+            at: string,
+            what: string,
+            spec: string,
+            where: string,
+            fluids: string[],
+            note = "",
+            same = spec,
+        ) =>
+            found.push(
+                row(document, drawing, page, id, at, `${what}|${same}`, fluids, {
+                    what,
+                    spec,
+                    where,
+                    note,
+                }),
+            );
+        const addNuts = (id: string, at: string, tube: Parameters<typeof nutParts>[0], where: string, fluid: string) =>
+            nutParts(tube).forEach(({ what, spec }) => add(`${id}-${what}`, at, what, spec, where, [fluid]));
+        for (const line of drawing.lines) {
+            for (const end of LINE_ENDS) {
+                const fitting = endFitting(parts, line, end);
+                if (!fitting || fitting.part.unlisted || copied.has(line.id)) {
+                    continue;
+                }
+                const where = endName(drawing, parts, line[end]);
+                if (fitting.adapter) {
+                    const sides = [describe(fitting.inPort), describe(fitting.tube)];
+                    add(
+                        `${line.id}-${end}`,
+                        fitting.part.id,
+                        "Adapter",
+                        sides.join(" × "),
+                        where,
+                        [line.fluid],
+                        fitting.reducing ? "Reducing" : "",
+                        [...sides].sort().join(" × "), // either way round, it's the same fitting
+                    );
+                }
+                if (fitting.nut) {
+                    addNuts(`${line.id}-${end}`, fitting.part.id, fitting.tube, where, line.fluid);
+                }
+            }
+        }
+        for (const part of drawing.parts) {
+            const tee = junctionFitting(drawing, part);
+            if (tee) {
+                const legs = tee.legs.filter((leg) => !copied.has(leg.line.id));
+                if (legs.length === 0) {
+                    continue;
+                }
+                const sides = tee.legs.map((leg) => describe(leg.tube));
+                const fluids = tee.legs.map((leg) => leg.line.fluid);
+                add(
+                    part.id,
+                    part.id,
+                    tee.name,
+                    sides.join(" × "),
+                    tee.name,
+                    fluids,
+                    tee.reducing ? "Reducing" : "",
+                    [...sides].sort().join(" × "),
+                );
+                for (const leg of legs.filter((entry) => entry.nut)) {
+                    addNuts(`${part.id}-${leg.line.id}-${leg.end}`, part.id, leg.tube, tee.name, leg.line.fluid);
+                }
+            } else if ((part.kind === "cap" || part.kind === "reducer") && !part.unlisted) {
+                const ports = kindOf(part.kind)
+                    .ports(part)
+                    .map((port) => portConnection(part, port.id));
+                const typed = part.props.sizes || part.props.size || "";
+                const sides = ports.some((port) => Object.keys(port).length > 0) ? ports.map(describe) : [];
+                const spec = sides.join(" × ") || typed || "unspecified";
+                const fluids = linesOn(drawing, part.id).map(({ line }) => line.fluid);
+                add(part.id, part.id, kindOf(part.kind).name, spec, nameOf(part), fluids, part.props.notes ?? "");
+            }
+        }
+        return found;
+    });
+    return rows.sort((a, b) => compare(a.cells.what!, b.cells.what!) || compare(a.cells.spec!, b.cells.spec!));
+}
+
+/** Every tube on a diagram's pages: its lines that are tubes, and the flex hoses drawn as parts. */
+export function tubingOf(document: Document): ItemRow[] {
+    const rows = document.pages.flatMap((_, page) => {
+        const drawing = pageOf(document, page);
+        const parts = partsById(drawing);
+        const copied = copiedLines(drawing, parts);
+        const tube = (
+            id: string,
+            at: string,
+            what: string,
+            props: Record<string, string>,
+            fluids: string[],
+            cells: Record<string, string>,
+        ) => {
+            const size = tubeSizeOf(props.size);
+            const said = {
+                what,
+                size: size ? `${size} in` : (props.size ?? ""),
+                wall: props.wall ?? "",
+                material: props.material ?? "",
+            };
+            const same = Object.values(said)
+                .map((value) => value.trim().toLowerCase())
+                .join("|");
+            return row(document, drawing, page, id, at, same, fluids, {
+                ...cells,
+                ...said,
+                length: props.length ?? "",
+                mawp: props.mawp ?? "",
+                notes: props.notes ?? "",
+            });
+        };
+        const lines = drawing.lines
+            .filter((line) => isTube(line) && !copied.has(line.id))
+            .map((line) => {
+                const at = [line.from, line.to].find(isPortEnd);
+                const kind = LINE_KINDS.find((entry) => entry.value === line.kind)!.label;
+                return tube(line.id, at?.part ?? "", kind, line.props, [line.fluid], {
+                    tag: line.tag,
+                    from: endName(drawing, parts, line.from),
+                    to: endName(drawing, parts, line.to),
+                });
+            });
+        const hoses = drawing.parts
+            .filter((part) => part.kind === "hose" && !part.unlisted)
+            .map((part) =>
+                tube(
+                    part.id,
+                    part.id,
+                    kindOf(part.kind).name,
+                    part.props,
+                    linesOn(drawing, part.id).map(({ line }) => line.fluid),
+                    { tag: part.tag, from: "", to: "" },
+                ),
+            );
+        return [...lines, ...hoses];
+    });
+    return rows.sort(
+        (a, b) =>
+            compare(a.cells.what!, b.cells.what!) ||
+            compare(a.cells.size!, b.cells.size!) ||
+            compare(a.cells.tag || "￿", b.cells.tag || "￿"),
+    );
+}
+
+const compare = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+const columns = (rows: ItemRow[], all: [string, string, boolean?][]): PartsColumn[] =>
+    all
+        .filter(([key, , always]) => always || rows.some((entry) => entry.cells[key]))
+        .map(([key, label]) => ({ key, label }));
+
+export function fittingColumns(document: Document, rows: ItemRow[]): PartsColumn[] {
+    return columns(rows, [
+        ["what", "Fitting", true],
+        ["spec", "Connections", true],
+        ["where", "At", true],
+        ...(document.pages.length > 1 ? [["page", "Page", true] as [string, string, boolean]] : []),
+        ["fluids", "Fluid"],
+        ["note", "Notes"],
+    ]);
+}
+
+export function tubingColumns(document: Document, rows: ItemRow[]): PartsColumn[] {
+    return columns(rows, [
+        ["tag", "Tag", true],
+        ["what", "Type", true],
+        ["size", "Size", true],
+        ["wall", "Wall"],
+        ["material", "Material"],
+        ["length", "Length", true],
+        ["from", "From", true],
+        ["to", "To", true],
+        ...(document.pages.length > 1 ? [["page", "Page", true] as [string, string, boolean]] : []),
+        ["fluids", "Fluid"],
+        ["mawp", "MAWP"],
+        ["notes", "Notes"],
+    ]);
+}
+
+const UNITS: Record<string, number> = { in: 1, '"': 1, ft: 12, "'": 12, mm: 1 / 25.4, cm: 1 / 2.54, m: 1000 / 25.4 };
+
+/** A length in inches, from what's said ("36 in", "3 ft", "500 mm"); null if it can't be read. */
+export function inchesOf(text: string): number | null {
+    const found = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(in|"|ft|'|mm|cm|m)\.?\s*$/i.exec(text);
+    return found ? Number(found[1]) * UNITS[found[2]!.toLowerCase()]! : null;
+}
+
+/** The lengths of some tubes added up, saying how many have none that can be read. */
+function totalLength(rows: ItemRow[]): string {
+    const lengths = rows.map((entry) => inchesOf(entry.cells.length ?? ""));
+    const known = lengths.filter((length) => length !== null);
+    const missing = lengths.length - known.length;
+    const sum = known.reduce((total, length) => total + length, 0);
+    const said = known.length > 0 ? `${Math.round(sum * 100) / 100} in` : "";
+    return [said, missing > 0 ? `${missing} without a length` : ""].filter(Boolean).join(", ");
+}
+
+/** A diagram's whole fittings list as a CSV file's text. */
+export function fittingsList(document: Document): string {
+    const rows = fittingsOf(document);
+    return csvOf(fittingColumns(document, rows), rows);
+}
+
+/** A diagram's whole tubing list as a CSV file's text. */
+export function tubingList(document: Document): string {
+    const rows = tubingOf(document);
+    return csvOf(tubingColumns(document, rows), rows);
+}
+
+/** How many there are of each that's the same: a row of each, with its count (and tubes' length together). */
+export function totalsOf(rows: ItemRow[], list: "fittings" | "tubing"): { columns: PartsColumn[]; rows: ItemRow[] } {
+    const groups = new Map<string, ItemRow[]>();
+    for (const entry of rows) {
+        groups.set(entry.same, [...(groups.get(entry.same) ?? []), entry]);
+    }
+    const totals = [...groups.values()].map((group) => ({
+        ...group[0]!,
+        cells: {
+            ...group[0]!.cells,
+            count: String(group.length),
+            total: list === "tubing" ? totalLength(group) : "",
+        },
+    }));
+    const shown: [string, string, boolean?][] =
+        list === "fittings"
+            ? [
+                  ["count", "Qty", true],
+                  ["what", "Fitting", true],
+                  ["spec", "Connections", true],
+              ]
+            : [
+                  ["count", "Qty", true],
+                  ["what", "Type", true],
+                  ["size", "Size", true],
+                  ["wall", "Wall"],
+                  ["material", "Material"],
+                  ["total", "Total length", true],
+              ];
+    return { columns: columns(totals, shown), rows: totals };
+}

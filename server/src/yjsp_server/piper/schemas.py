@@ -34,7 +34,8 @@ class InvalidDrawing(ApiError):
 # What a part and a line are (a ball valve, its ports, its properties) is the web app's (web/src/piper/drawing.ts). The
 # server checks only what it needs, the ids and what the list shows, and the links on parts, which people open from
 # them; and keeps the rest as it was sent. A drawing of format 1 is one page, its parts and lines; of format 2, it has
-# pages, each with its own (3: its parts and lines can have simulation settings; 4: its parts can have links).
+# pages, each with its own (3: its parts and lines can have simulation settings; 4: its parts can have links; 5: its
+# parts' ports can say their connections, and its lines' fittings).
 
 Id = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
 Tag = Annotated[str, Field(strict=True, max_length=100)]

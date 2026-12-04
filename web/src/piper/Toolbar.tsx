@@ -47,7 +47,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
     );
 }
 
-export type ExportKind = "pdf" | "svg" | "png" | "print" | "csv";
+export type ExportKind = "pdf" | "svg" | "png" | "print" | "csv" | "fittings" | "tubing";
 
 /** The exports that are a picture of the page shown: each asks first whether it has a legend beside it. */
 export type PictureKind = "svg" | "png" | "print";
@@ -293,6 +293,8 @@ export function Toolbar({
                         { label: "PNG image…", onSelect: () => onExport("png") },
                         { label: "Print…", onSelect: () => onExport("print") },
                         { label: "Parts list (CSV)", onSelect: () => onExport("csv") },
+                        { label: "Fittings list (CSV)", onSelect: () => onExport("fittings") },
+                        { label: "Tubing list (CSV)", onSelect: () => onExport("tubing") },
                     ]}
                 />
                 <Link to="/piper/help" className="button piper-help-link">

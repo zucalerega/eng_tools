@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Drawing, Part } from "../drawing";
+import { CONNECTION_SIZES, type Drawing, type Part } from "../drawing";
 import type { Dir } from "../geometry";
 import type { ValveState } from "../testdata";
 
@@ -147,6 +147,16 @@ export const NORMAL: Field = {
 };
 
 export const SIZE: Field = { key: "size", label: "Size", type: "text", placeholder: "1/2 in" };
+/** A tube's size (a line's, a flex hose's), of those fittings come in. What was typed before stays until it's changed. */
+export const TUBE_SIZE: Field = {
+    key: "size",
+    label: "Size",
+    type: "select",
+    options: [
+        { value: "", label: "Not set" },
+        ...CONNECTION_SIZES.map((size) => ({ value: `${size} in`, label: `${size} in` })),
+    ],
+};
 export const CV: Field = { key: "cv", label: "Cv", type: "text", placeholder: "1.2", prefix: "Cv " };
 /** The most pressure it's rated to hold, as each component (and line) on a P&ID lists it: a tank's MEOP is beside. */
 export const MAWP: Field = { key: "mawp", label: "MAWP", type: "text", placeholder: "3000 psi", prefix: "MAWP " };

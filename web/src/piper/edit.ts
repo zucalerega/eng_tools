@@ -10,6 +10,9 @@ import {
     type Part,
     type Point,
     type Rotation,
+    readConnection,
+    type Connection,
+    type FittingChoice,
 } from "./drawing";
 import {
     dirOf,
@@ -402,6 +405,24 @@ const once = (shown: string[]): string[] => shown.filter((key) => key !== "tag" 
  */
 const restOf = (line: Line): Pick<Line, "sim"> => (line.sim ? { sim: { line: null, node: line.sim.node } } : {});
 
+/** A line's fitting choices with one end's left behind: that end isn't where it was. */
+function without(line: Line, end: "from" | "to"): Line {
+    const kept = line.fittings?.[end === "from" ? "to" : "from"];
+    const next: Line = { ...line };
+    delete next.fittings;
+    if (kept) {
+        next.fittings = end === "from" ? { to: kept } : { from: kept };
+    }
+    return next;
+}
+
+/** What the rest of a line split in two has said of it: not its length again, so the tubing's total has it once. */
+function rest(line: Line): Line {
+    const props = { ...line.props };
+    delete props.length;
+    return { ...without(line, "from"), props, shown: once(line.shown).filter((key) => key !== "length") };
+}
+
 /**
  * A line split in two where a point is on it, at a new junction there (on the grid, along its segment): the line up
  * to it keeps its id, and the rest is a new line, the same but for its tag.
@@ -425,14 +446,13 @@ export function splitLine(drawing: Drawing, lineId: string, at: Point): { drawin
     const end = { part: junction.id, port: "c" };
     const withJunction = new Map(parts).set(junction.id, junction);
     const tidy = (entry: Line): Line => ({ ...entry, points: simplify(runOf(withJunction, entry) ?? []).slice(1, -1) });
-    const first = tidy({ ...line, to: end, points: run.slice(1, nearest.segment + 1) });
+    const first = tidy({ ...without(line, "to"), to: end, points: run.slice(1, nearest.segment + 1) });
     const second = tidy({
-        ...line,
+        ...rest(line),
         id: newId("l"),
         tag: "",
         from: end,
         points: run.slice(nearest.segment + 1, -1),
-        shown: once(line.shown),
         ...restOf(line),
     });
     const lines = drawing.lines.flatMap((entry) => (entry.id === lineId ? [first, second] : [entry]));
@@ -519,15 +539,14 @@ export function insertIntoLine(drawing: Drawing, partId: string, lineId: string,
     const leaving = portOf(placed, outPort)!.at;
     // Each keeps the bends on its side of the part; the segment it's on runs on into the part's ports.
     const first: Line = {
-        ...line,
+        ...without(line, "to"),
         to: { part: partId, port: inPort },
         points: simplify([run[0]!, ...run.slice(1, nearest.segment + 1), entering]).slice(1, -1),
     };
     const second: Line = {
-        ...line,
+        ...rest(line),
         id: newId("l"),
         tag: "",
-        shown: once(line.shown),
         ...restOf(line),
         from: { part: partId, port: outPort },
         points: simplify([leaving, ...run.slice(nearest.segment + 1, -1), run[run.length - 1]!]).slice(1, -1),
@@ -580,7 +599,7 @@ export function reconnect(drawing: Drawing, lineId: string, end: "from" | "to", 
     if (!line) {
         return drawing;
     }
-    const moved: Line = { ...line, [end]: to, auto: true };
+    const moved: Line = { ...without(line, end), [end]: to, auto: true };
     moved.points = routeOf(next, moved);
     // A junction the end left may now join just two lines, or one: tidied as a deletion tidies them.
     const left = line[end];
@@ -834,6 +853,49 @@ export function updatePart(drawing: Drawing, id: string, change: (part: Part) =>
     return moved ? followParts(drawing, next, new Set([id])) : next;
 }
 
+/** One thing said of some of a part's ports (their type, size, or sex): "" unsays it. */
+export function setPorts(drawing: Drawing, id: string, ports: string[], key: keyof Connection, value: string): Drawing {
+    return updatePart(drawing, id, (part) => {
+        const said = { ...part.ports };
+        for (const port of ports) {
+            const connection = readConnection({ ...said[port], [key]: value });
+            if (Object.keys(connection).length > 0) {
+                said[port] = connection;
+            } else {
+                delete said[port];
+            }
+        }
+        const next: Part = { ...part, ports: said };
+        if (Object.keys(said).length === 0) {
+            delete next.ports;
+        }
+        return next;
+    });
+}
+
+/** What's chosen of the fitting at a line's end, changed; null, or nothing chosen, and it's as worked out again. */
+export function setFitting(
+    drawing: Drawing,
+    id: string,
+    end: "from" | "to",
+    change: (choice: FittingChoice) => FittingChoice | null,
+): Drawing {
+    return updateLine(drawing, id, (line) => {
+        const choice = change(line.fittings?.[end] ?? {});
+        const fittings = { ...line.fittings };
+        if (choice && Object.keys(choice).length > 0) {
+            fittings[end] = choice;
+        } else {
+            delete fittings[end];
+        }
+        const next: Line = { ...line, fittings };
+        if (Object.keys(fittings).length === 0) {
+            delete next.fittings;
+        }
+        return next;
+    });
+}
+
 export function updateLine(drawing: Drawing, id: string, change: (line: Line) => Line): Drawing {
     return { ...drawing, lines: drawing.lines.map((line) => (line.id === id ? change(line) : line)) };
 }
@@ -864,8 +926,14 @@ function join(drawing: Drawing, first: { line: Line; end: "from" | "to" }, secon
     const out = second.end === "from" ? b : [...b].reverse(); // away from it
     const far = (line: Line, end: "from" | "to") => (end === "to" ? line.from : line.to);
     const joined = simplify([...into, ...out]);
+    // Each far end keeps what was chosen of its fitting.
+    const near = first.line.fittings?.[first.end === "to" ? "from" : "to"];
+    const beyond = second.line.fittings?.[second.end === "from" ? "to" : "from"];
+    const unfitted: Line = { ...first.line };
+    delete unfitted.fittings;
     return {
-        ...first.line,
+        ...unfitted,
+        ...(near || beyond ? { fittings: { ...(near ? { from: near } : {}), ...(beyond ? { to: beyond } : {}) } } : {}),
         from: far(first.line, first.end),
         to: far(second.line, second.end),
         points: joined.slice(1, -1),

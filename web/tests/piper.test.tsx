@@ -1590,3 +1590,40 @@ test("Help says what Piper does, and how", async () => {
         expect(screen.getByRole("region", { name: topic })).toBeTruthy();
     }
 });
+
+test("a port said in the inspector makes its tube's fitting, which the Fittings and Tubing tabs list and total", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    const first = place(drawing, "ball-valve", 0, 0);
+    const second = place(drawing, "ball-valve", 200, 0);
+    drawing.value = connect(drawing.value, { part: first, port: "b" }, { part: second, port: "a" })!.drawing;
+    const made = await team.diagram(team.chief, "Fitted", drawing.value);
+
+    const editor = renderApp(team.chief, `/piper/diagrams/${made.id}?part=${first}`);
+    await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
+    await userEvent.click(inspector.getByText("Ports"));
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Port B (right) type" }), "NPT");
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Port B (right) size" }), "1/4");
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Port B (right) sex" }), "female");
+    // On the drawing, an adapter at each end of the tube.
+    expect(drawingArea().querySelectorAll('[data-fitting="adapter"]')).toHaveLength(2);
+    expect(drawingArea().textContent).toContain("1/4 NPT male × 1/4 AN male + B-nut & sleeve");
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.parts.find((part) => part.id === first)!;
+        expect(saved.ports).toEqual({ b: { type: "NPT", size: "1/4", sex: "female" } });
+    });
+    editor.unmount();
+
+    renderApp(team.chief, `/piper/diagrams/${made.id}/parts`);
+    await userEvent.click(await screen.findByRole("tab", { name: "Fittings" }));
+    const fittings = () => within(screen.getByRole("table", { name: "Fittings" }));
+    expect(fittings().getAllByRole("row").slice(1)).toHaveLength(6); // two adapters, each with a B-nut and a sleeve
+    await userEvent.click(screen.getByRole("button", { name: "Totals" }));
+    expect(fittings().getByRole("columnheader", { name: "Qty" })).toBeTruthy();
+    expect(fittings().getByText("1/4 NPT male × 1/4 AN male")).toBeTruthy();
+    await userEvent.click(screen.getByRole("tab", { name: "Tubing" }));
+    const tubing = within(screen.getByRole("table", { name: "Tubing" }));
+    expect(tubing.getByText("1 without a length")).toBeTruthy();
+});

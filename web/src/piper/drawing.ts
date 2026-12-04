@@ -3,7 +3,7 @@
 // (server/src/yjsp_server/piper/schemas.py checks its shape), and readDocument reads it back, filling in what an older
 // drawing didn't have (one from before pages is a page of its own), so a drawing never has to be upgraded on the
 // server. Its format says what a Piper must know to keep all of it: 2 pages, 3 parts' and lines' simulation settings,
-// 4 parts' links.
+// 4 parts' links, 5 ports' connections and lines' fittings.
 //
 // The editor works on a page at a time: a Drawing, its parts and lines with the fluids and style (pageOf), which is
 // what every change (edit.ts) and what's drawn (DiagramView) takes; withPage puts it back in its document.
@@ -40,6 +40,34 @@ export interface Part {
     unlisted?: boolean;
     sim?: PartSim; // what it is in the diagram's simulation, if that's been set: left out, as its kind makes it
     links?: PartLink[]; // pages about it, opened from it: left out, none
+    ports?: Record<string, Connection>; // what each of its ports is, by the port's id: left out, nothing said
+}
+
+export const CONNECTION_TYPES = ["NPT", "AN", "Swage", "ORB", "ORFS"] as const;
+export type ConnectionType = (typeof CONNECTION_TYPES)[number];
+
+/** The sizes of ports, fittings, and tubes, in inches. */
+export const CONNECTION_SIZES = ["1/16", "1/8", "1/4", "3/8", "1/2", "3/4", "1", "1 1/4", "1 1/2"] as const;
+export type ConnectionSize = (typeof CONNECTION_SIZES)[number];
+
+export const SEXES = ["male", "female"] as const;
+export type Sex = (typeof SEXES)[number];
+
+/** What a port, or one side of a fitting, is: as much of it as has been said. */
+export interface Connection {
+    type?: ConnectionType;
+    size?: ConnectionSize;
+    sex?: Sex;
+}
+
+/**
+ * What's been set by hand of the fitting at a line's end (fittings.ts works out the rest from the port and the tube, so
+ * it follows them): the side in the component's port, the side the tube's on, and whether it has a B-nut and sleeve.
+ */
+export interface FittingChoice {
+    port?: Connection;
+    tube?: Connection;
+    nut?: boolean;
 }
 
 /** A link on a part, to a page about it: its Notion page, its spec sheet, someone to ask. */
@@ -161,6 +189,7 @@ export interface Line {
     props: Record<string, string>; // size, wall, material, length...
     shown: string[]; // what its label shows: "tag", "fluid", and property keys
     sim?: LineSim; // what it is in the diagram's simulation, if that's been set
+    fittings?: { from?: FittingChoice; to?: FittingChoice }; // set by hand, by end: left out, as worked out
 }
 
 /**
@@ -225,7 +254,7 @@ export interface Page {
 
 /** A diagram's drawing as it's saved: its pages, and the fluids, style, and simulation's units all of them share. */
 export interface Document {
-    format: 4;
+    format: 5;
     pages: Page[];
     fluids: Fluid[]; // the diagram's own fluids, and its changes to the standard ones (by id)
     style: Style;
@@ -263,7 +292,7 @@ export const isPortEnd = (end: End): end is { part: string; port: string } => "p
 /** A document of one page, from a page's drawing: a new diagram's, or one from before pages. */
 export function documentOf(drawing: Drawing, name = "Page 1"): Document {
     return {
-        format: 4,
+        format: 5,
         pages: [{ id: newId("g"), name, parts: drawing.parts, lines: drawing.lines, sheet: drawing.sheet ?? null }],
         fluids: drawing.fluids,
         style: drawing.style,
@@ -415,6 +444,48 @@ export function readLinks(value: unknown): PartLink[] {
         .slice(0, MAX_LINKS);
 }
 
+/** A connection as it was sent or pasted: what isn't one of the choices left out. */
+export function readConnection(value: unknown): Connection {
+    const found = isObject(value) ? value : {};
+    const type = CONNECTION_TYPES.find((entry) => entry === found.type);
+    const size = CONNECTION_SIZES.find((entry) => entry === found.size);
+    const sex = SEXES.find((entry) => entry === found.sex);
+    return { ...(type ? { type } : {}), ...(size ? { size } : {}), ...(sex ? { sex } : {}) };
+}
+
+const said = (value: object): boolean => Object.keys(value).length > 0;
+
+function partPorts(value: unknown): { ports?: Record<string, Connection> } {
+    if (!isObject(value)) {
+        return {};
+    }
+    const ports = Object.entries(value)
+        .map(([id, entry]) => [id, readConnection(entry)] as const)
+        .filter(([, entry]) => said(entry));
+    return ports.length > 0 ? { ports: Object.fromEntries(ports) } : {};
+}
+
+function fittingChoice(value: unknown): FittingChoice | null {
+    if (!isObject(value)) {
+        return null;
+    }
+    const port = readConnection(value.port);
+    const tube = readConnection(value.tube);
+    const choice: FittingChoice = {
+        ...(said(port) ? { port } : {}),
+        ...(said(tube) ? { tube } : {}),
+        ...(typeof value.nut === "boolean" ? { nut: value.nut } : {}),
+    };
+    return said(choice) ? choice : null;
+}
+
+function lineFittings(value: unknown): Pick<Line, "fittings"> {
+    const found = isObject(value) ? value : {};
+    const from = fittingChoice(found.from);
+    const to = fittingChoice(found.to);
+    return from || to ? { fittings: { ...(from ? { from } : {}), ...(to ? { to } : {}) } } : {};
+}
+
 function partLinks(value: unknown): { links?: PartLink[] } {
     const links = readLinks(value);
     return links.length > 0 ? { links } : {};
@@ -488,6 +559,7 @@ function part(value: unknown): Part | null {
         ...(value.unlisted === true ? { unlisted: true } : {}),
         ...partSim(value.sim),
         ...partLinks(value.links),
+        ...partPorts(value.ports),
     };
 }
 
@@ -523,6 +595,7 @@ function line(value: unknown, parts: Set<string>): Line | null {
         props,
         shown,
         ...lineSim(value.sim),
+        ...lineFittings(value.fittings),
     };
 }
 
@@ -580,7 +653,7 @@ export function readDocument(value: unknown): Document {
     }
     const shared = readDrawing({ fluids: found.fluids, style: found.style, sim: found.sim });
     return {
-        format: 4,
+        format: 5,
         pages: pages.map((page, index) => ({
             id: str(page.id) || newId("g"),
             name: str(page.name) || `Page ${index + 1}`,

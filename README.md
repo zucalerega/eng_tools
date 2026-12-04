@@ -429,6 +429,14 @@ the keys.
   and are taken out of the parts list, so it has each part once; **In the parts list**, in a
   part's panel, takes one out or puts it back. Once a diagram has
   pages, a tab opened before Piper had them is told to reload rather than save one page of it.
+- **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
+  Swage, ORB, or ORFS; 1/16 to 1 1/2; male or female). Every pipe, tube, flex hose, and
+  pneumatic line gets a fitting where it meets a part: male AN on the tube's side, the other
+  side to suit the port, in the sizes the port and line say, with a B-nut and sleeve (not on
+  flex hose). A port that's already male AN needs only the B-nut and sleeve. A small mark on
+  the drawing shows each; a line's panel changes it under **Fittings**. Tees are fittings too.
+  **Parts** has **Fittings** and **Tubing** tabs, listing each or their **Totals**, saved as
+  CSV there or from **Export**.
 - **Parts**: drag one from the library on the left (search it: valve, PT, COPV, cav, 3x2...), or
   click it and click where it goes. Valves (ball, solenoid, pneumatic, motorized, needle,
   check, relief, regulators, burst discs, quick disconnects, 3/2 and 5/2 solenoid valves...),

@@ -1,3 +1,4 @@
+import { endFitting, fittingSummary, LINE_ENDS } from "./fittings";
 import { memo, useMemo, type ReactNode } from "react";
 import { normalFill, normalState, type Palette } from "./colors";
 import type { Drawing, Line, Part, Point } from "./drawing";
@@ -154,6 +155,7 @@ export function DiagramView({
                     box={kindOf(part.kind).box(part, drawing)}
                 />
             ))}
+            <FittingMarks drawing={drawing} parts={parts} paths={paths} palette={palette} interactive={interactive} />
             {labelled.map((part) => (
                 <PartLabel
                     key={`label-${part.id}`}
@@ -318,6 +320,67 @@ const LineView = memo(function LineView({
         </g>
     );
 });
+
+/** How far along a line from the symbol it meets a fitting's mark is, and half its length across the line. */
+const MARK = { along: 4, half: 4.5 };
+
+/**
+ * The fittings at tubes' ends, each a small mark across the tube beside the component: a block where there's an adapter,
+ * a bar where it's only a B-nut and sleeve. What it is shows on pointing at it; a tee's is its dot.
+ */
+function FittingMarks({
+    drawing,
+    parts,
+    paths,
+    palette,
+    interactive,
+}: {
+    drawing: Drawing;
+    parts: Map<string, Part>;
+    paths: Map<string, Point[]>;
+    palette: Palette;
+    interactive: boolean;
+}) {
+    return drawing.lines.flatMap((line) =>
+        LINE_ENDS.map((end) => {
+            const fitting = endFitting(parts, line, end);
+            const path = paths.get(line.id) ?? [];
+            if (!fitting || (!fitting.adapter && !fitting.nut) || path.length < 2) {
+                return null;
+            }
+            const [a, b] = end === "from" ? [path[0]!, path[1]!] : [path[path.length - 1]!, path[path.length - 2]!];
+            const length = Math.hypot(b.x - a.x, b.y - a.y);
+            if (length < 1) {
+                return null;
+            }
+            const along = Math.min(MARK.along, length / 2);
+            const x = a.x + ((b.x - a.x) / length) * along;
+            const y = a.y + ((b.y - a.y) / length) * along;
+            const level = Math.abs(a.y - b.y) < 1e-6;
+            const wide = fitting.adapter ? 3 : 1.2;
+            const color = fluidOf(drawing, line.fluid)?.color ?? palette.ink;
+            const segment = end === "from" ? 0 : path.length - 2;
+            return (
+                <g
+                    key={`fitting-${line.id}-${end}`}
+                    data-fitting={fitting.adapter ? "adapter" : "nut"}
+                    data-hit={interactive ? `segment:${line.id}:${segment}` : undefined}
+                >
+                    {interactive && <title>{fittingSummary(fitting)}</title>}
+                    <rect
+                        x={x - (level ? wide / 2 : MARK.half)}
+                        y={y - (level ? MARK.half : wide / 2)}
+                        width={level ? wide : 2 * MARK.half}
+                        height={level ? 2 * MARK.half : wide}
+                        fill={fitting.adapter ? palette.paper : color}
+                        stroke={color}
+                        strokeWidth={fitting.adapter ? 1 : 0}
+                    />
+                </g>
+            );
+        }),
+    );
+}
 
 /** Whether a part can be drawn bigger or smaller: not what's sized by its width and height, nor a tee, nor what reads
  * the drawing (a legend, a title block), whose size is their words'. */

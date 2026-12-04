@@ -1,0 +1,160 @@
+import { expect, test } from "vitest";
+import { documentOf, emptyDrawing, readDocument, type Drawing, type Line, type Part } from "../src/piper/drawing";
+import { addPart, connect, reconnect, setFitting, setPorts, splitLine, updateLine } from "../src/piper/edit";
+import { endFitting, fittingSummary, junctionFitting, tubeSizeOf } from "../src/piper/fittings";
+import { presetOf } from "../src/piper/library/index";
+import { fittingsOf, totalsOf, tubingOf } from "../src/piper/lists";
+import { partsOf } from "../src/piper/parts";
+import { partsById } from "../src/piper/ports";
+
+// The fittings between tubes and ports (fittings.ts), and their lists and the tubing's (lists.ts).
+
+/** Two ball valves with a tube between them. */
+function two(): { drawing: Drawing; first: string; second: string; line: string } {
+    const one = addPart(emptyDrawing(), presetOf("ball-valve")!, { x: 0, y: 0 });
+    const other = addPart(one.drawing, presetOf("ball-valve")!, { x: 300, y: 0 });
+    const drawn = connect(other.drawing, { part: one.id, port: "b" }, { part: other.id, port: "a" })!;
+    return { drawing: drawn.drawing, first: one.id, second: other.id, line: drawn.id };
+}
+
+const lineOf = (drawing: Drawing, id: string): Line => drawing.lines.find((line) => line.id === id)!;
+const at = (drawing: Drawing, line: string, end: "from" | "to") =>
+    endFitting(partsById(drawing), lineOf(drawing, line), end)!;
+const sized = (drawing: Drawing, line: string, size: string) =>
+    updateLine(drawing, line, (now) => ({ ...now, props: { ...now.props, size } }));
+const port = (drawing: Drawing, part: string, id: string, spec: Record<string, string>) =>
+    Object.entries(spec).reduce(
+        (next, [key, value]) => setPorts(next, part, [id], key as "type" | "size" | "sex", value),
+        drawing,
+    );
+
+test("a tube drawn to a port has a male AN fitting on it, with a B-nut and sleeve, before anything's said", () => {
+    const { drawing, line } = two();
+    const fitting = at(drawing, line, "from");
+    expect(fitting.tube).toEqual({ type: "AN", sex: "male" });
+    expect([fitting.adapter, fitting.nut]).toEqual([true, true]);
+    expect(fittingSummary(fitting)).toBe("unspecified × ? AN male + B-nut & sleeve");
+});
+
+test("a fitting follows its port and its tube as they're said: the port's type, the other sex, and the sizes", () => {
+    let { drawing, first, line } = two();
+    drawing = port(drawing, first, "b", { type: "NPT", sex: "female", size: "1/4" });
+    // The tube has no size of its own yet: the fitting's is the port's.
+    expect(fittingSummary(at(drawing, line, "from"))).toBe("1/4 NPT male × 1/4 AN male + B-nut & sleeve");
+    drawing = sized(drawing, line, "1/2 in");
+    const reducing = at(drawing, line, "from");
+    expect(fittingSummary(reducing)).toBe("1/4 NPT male × 1/2 AN male + B-nut & sleeve");
+    expect(reducing.reducing).toBe(true);
+    // The other end's port says nothing: its size is the tube's.
+    expect(at(drawing, line, "to").tube.size).toBe("1/2");
+});
+
+test("a port that's male AN in the tube's size takes the tube itself: only a B-nut and sleeve", () => {
+    let { drawing, first, line } = two();
+    drawing = port(sized(drawing, line, "1/4 in"), first, "b", { type: "AN", sex: "male" });
+    expect(fittingSummary(at(drawing, line, "from"))).toBe("B-nut & sleeve");
+    drawing = port(drawing, first, "b", { size: "3/8" });
+    expect(at(drawing, line, "from").adapter).toBe(true);
+});
+
+test("what's chosen of a fitting stays as its port and tube change, and the rest follows", () => {
+    let { drawing, first, line } = two();
+    drawing = setFitting(drawing, line, "from", () => ({ tube: { type: "Swage" } }));
+    drawing = port(sized(drawing, line, "3/8 in"), first, "b", { type: "ORB", sex: "female" });
+    const fitting = at(drawing, line, "from");
+    expect(fittingSummary(fitting)).toBe("3/8 ORB male × 3/8 Swage male");
+    drawing = setFitting(drawing, line, "from", () => null);
+    expect(at(drawing, line, "from").tube.type).toBe("AN");
+    expect(lineOf(drawing, line).fittings).toBeUndefined();
+});
+
+test("a flex hose has no B-nut, and an electrical line no fittings", () => {
+    let { drawing, line } = two();
+    drawing = updateLine(drawing, line, (now) => ({ ...now, kind: "hose" }));
+    expect(at(drawing, line, "from").nut).toBe(false);
+    drawing = updateLine(drawing, line, (now) => ({ ...now, kind: "electric" }));
+    expect(endFitting(partsById(drawing), lineOf(drawing, line), "from")).toBeNull();
+    expect(fittingsOf(documentOf(drawing))).toEqual([]);
+});
+
+test("tubes meeting make a tee, and the line split for it keeps each end's choice and its length once", () => {
+    let { drawing, line } = two();
+    drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/4 in", length: "30 in" } }));
+    drawing = setFitting(drawing, line, "to", () => ({ nut: false }));
+    const split = splitLine(drawing, line, { x: 150, y: 0 })!;
+    const [near, far] = split.drawing.lines;
+    expect([near!.fittings, far!.fittings]).toEqual([undefined, { to: { nut: false } }]);
+    expect([near!.props.length, far!.props.length]).toEqual(["30 in", undefined]);
+    const branch = connect(split.drawing, { part: split.junction, port: "c" }, { x: 150, y: 200 })!;
+    const junction = branch.drawing.parts.find((part: Part) => part.id === split.junction)!;
+    expect(junctionFitting(branch.drawing, junction)!.name).toBe("Tee");
+    // Moving an end away leaves what was chosen of it behind.
+    const moved = reconnect(split.drawing, far!.id, "to", { x: 400, y: 100 });
+    expect(moved.lines.find((entry) => entry.id === far!.id)?.fittings).toBeUndefined();
+});
+
+test("fittings and tubing are listed each, and totalled with what's the same together", () => {
+    let { drawing, first, second, line } = two();
+    drawing = port(drawing, first, "b", { type: "NPT", sex: "female" });
+    drawing = port(drawing, second, "a", { type: "NPT", sex: "female" });
+    drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/4 in", length: "2 ft" } }));
+    const another = connect(drawing, { part: first, port: "a" }, { x: -200, y: 0 })!;
+    drawing = sized(another.drawing, another.id, '1/4" OD');
+    const document = documentOf(drawing);
+    const fittings = totalsOf(fittingsOf(document), "fittings").rows.map((row) => [
+        row.cells.count,
+        row.cells.what,
+        row.cells.spec,
+    ]);
+    expect(fittings).toEqual([
+        ["2", "Adapter", "1/4 NPT male × 1/4 AN male"],
+        ["1", "Adapter", "1/4 unspecified × 1/4 AN male"],
+        ["3", "B-nut", "1/4 AN"],
+        ["3", "Sleeve", "1/4 AN"],
+    ]);
+    const tubes = totalsOf(tubingOf(document), "tubing").rows;
+    expect(tubes.map((row) => [row.cells.count, row.cells.size, row.cells.total])).toEqual([
+        ["2", "1/4 in", "24 in, 1 without a length"],
+    ]);
+});
+
+test("caps, reducers, and flex hose parts are listed with the fittings and tubing, not the parts", () => {
+    let drawing = emptyDrawing();
+    for (const [preset, x] of [
+        ["cap", 0],
+        ["reducer", 100],
+        ["hose", 200],
+        ["manifold", 400],
+    ] as const) {
+        drawing = addPart(drawing, presetOf(preset)!, { x, y: 0 }).drawing;
+    }
+    const document = documentOf(drawing);
+    expect(partsOf(document).map((row) => row.kind)).toEqual(["manifold"]);
+    expect(fittingsOf(document).map((row) => row.cells.what)).toEqual(["Cap", "Reducer"]);
+    expect(tubingOf(document).map((row) => row.cells.what)).toEqual(["Flex hose"]);
+});
+
+test("ports and chosen fittings are read back as saved, and what isn't one of the choices left out", () => {
+    let { drawing, first, line } = two();
+    drawing = port(drawing, first, "b", { type: "ORFS", size: "1 1/4" });
+    drawing = setFitting(drawing, line, "from", () => ({ port: { sex: "female" }, nut: false }));
+    const read = readDocument(JSON.parse(JSON.stringify(documentOf(drawing))));
+    expect(read.pages[0]!.parts[0]!.ports).toEqual({ b: { type: "ORFS", size: "1 1/4" } });
+    expect(read.pages[0]!.lines[0]!.fittings).toEqual({ from: { port: { sex: "female" }, nut: false } });
+    const odd = JSON.parse(JSON.stringify(documentOf(drawing)));
+    odd.pages[0].parts[0].ports = { b: { type: "BSP", size: "2" } };
+    odd.pages[0].lines[0].fittings = { from: "all of it" };
+    expect(readDocument(odd).pages[0]!.parts[0]!.ports).toBeUndefined();
+    expect(readDocument(odd).pages[0]!.lines[0]!.fittings).toBeUndefined();
+});
+
+test("a tube's size is read from how it was typed before sizes were chosen", () => {
+    expect(['1/2" OD', "1/4 in", "0.375 in", "1 1/2", "1-1/4 in"].map(tubeSizeOf)).toEqual([
+        "1/2",
+        "1/4",
+        "3/8",
+        "1 1/2",
+        "1 1/4",
+    ]);
+    expect(["", "5/8 in", "DN15"].map(tubeSizeOf)).toEqual([undefined, undefined, undefined]);
+});

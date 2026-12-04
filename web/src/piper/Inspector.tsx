@@ -24,6 +24,7 @@ import {
     type Alignment,
 } from "./edit";
 import { fitSheet, PAPERS } from "./pdf";
+import { FittingsSection, JunctionSection, PortsSection } from "./Connections";
 import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker } from "./fields";
 import {
     applyScheme,
@@ -438,6 +439,8 @@ function PartPanel({
             {part.kind === "offpage" && <JumpSettings store={store} commands={commands} part={part} />}
             {part.kind === "picture" && <PictureSettings store={store} part={part} />}
             <ComesFrom store={store} commands={commands} part={part} />
+            <PortsSection store={store} part={part} />
+            <JunctionSection drawing={drawing} part={part} />
             {fields.map((field) =>
                 field.key === "normal" ? (
                     <Row
@@ -825,6 +828,7 @@ function LinePanel({
                 taken={[...LINE_FIELDS.map((field) => field.key), ...Object.keys(line.props)]}
                 onAdd={(name) => setProp(name, "")}
             />
+            <FittingsSection store={store} drawing={drawing} line={line} />
             <p className="piper-route muted">
                 {line.auto
                     ? "Routed for itself: moving its parts routes it again."

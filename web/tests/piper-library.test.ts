@@ -321,7 +321,7 @@ test("a part sent to the back is drawn under the lines, its tag still over every
         );
         const drawn = new DOMParser().parseFromString(markup, "image/svg+xml");
         // What's drawn, in its order: parts (each placed by its transform), lines (drawn where they are), and tags.
-        return Array.from(drawn.querySelectorAll("g.piper-drawing > *"), (element) =>
+        return Array.from(drawn.querySelectorAll("g.piper-drawing > *:not([data-fitting])"), (element) =>
             element.tagName === "text"
                 ? `tag ${element.textContent}`
                 : element.hasAttribute("transform")

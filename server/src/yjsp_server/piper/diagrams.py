@@ -43,7 +43,8 @@ class Changed(Conflict):
 
 class DrawingNewer(Conflict):
     """A save in an older format than the diagram's drawing is in: from a tab still running an older Piper, which would
-    leave out what it doesn't know of (all but a page of it, its simulation's settings, or its parts' links)."""
+    leave out what it doesn't know of (all but a page of it, its simulation's settings, its parts' links, or its ports'
+    connections and lines' fittings)."""
 
     code = "drawing_newer"
 
@@ -55,7 +56,7 @@ class Locked(Conflict):
 
 
 # What each format of drawing added, which a tab from before it would leave out: said when its save is refused.
-ADDED = {2: "pages", 3: "simulation settings", 4: "links on its parts"}
+ADDED = {2: "pages", 3: "simulation settings", 4: "links on its parts", 5: "port types and fittings"}
 
 
 def stored(db: Session) -> int:

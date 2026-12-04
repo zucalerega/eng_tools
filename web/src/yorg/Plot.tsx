@@ -699,7 +699,10 @@ function draw(
 }
 
 /** A plot as it's drawn on screen, for a video's frames: what it shows, and the room for axes beside it. */
-export type StillPlot = Omit<Drawn, "measure" | "data"> & { gutters: { left: number; right: number } };
+export type StillPlot = Omit<Drawn, "measure" | "data" | "setpoints"> & {
+    setpoints: Setpoint[]; // not left out: a video shows them as the screen does
+    gutters: { left: number; right: number };
+};
 
 /** Where a still's plot area is, and each axis's range, to put a cursor and the channels' points on it. */
 export interface StillGeometry {
@@ -723,7 +726,7 @@ export function drawStill(
     data: boolean,
 ): StillGeometry {
     const g = geometryOf(width, height, plot.gutters);
-    const ranges = rangesOf(plot.axes, plot.series, plot.window);
+    const ranges = rangesOf(plot.axes, plot.series, plot.window, plot.setpoints);
     draw(canvas, g, { ...plot, measure: null, data }, ranges, ratio);
     return { left: g.left, right: g.right, top: g.top, bottom: g.bottom, ranges };
 }
@@ -746,11 +749,12 @@ const geometryOf = (width: number, height: number, gutters: { left: number; righ
     bottom: height - BOTTOM,
 });
 
-function rangesOf(axes: AxisSpec[], series: PlotSeries[], window: [number, number]): Ranges {
+function rangesOf(axes: AxisSpec[], series: PlotSeries[], window: [number, number], setpoints: Setpoint[]): Ranges {
     const found = new Map<string, [number, number]>();
     for (const axis of axes) {
         const on = series.filter((one) => one.axis === axis.id);
-        const range = axisRange(axis, on, window);
+        const levels = setpoints.filter((one) => one.axis === axis.id).map((one) => one.value);
+        const range = axisRange(axis, on, window, levels);
         if (range) {
             found.set(axis.id, range);
         }
@@ -850,18 +854,10 @@ export function Plot(props: Props) {
         () => geometryOf(width, props.height, props.gutters),
         [width, props.height, props.gutters.left, props.gutters.right],
     );
-    const ranges: Ranges = useMemo(() => {
-        const found = new Map<string, [number, number]>();
-        for (const axis of props.axes) {
-            const on = props.series.filter((one) => one.axis === axis.id);
-            const levels = (props.setpoints ?? []).filter((one) => one.axis === axis.id).map((one) => one.value);
-            const range = axisRange(axis, on, props.window, levels);
-            if (range) {
-                found.set(axis.id, range);
-            }
-        }
-        return found;
-    }, [props.axes, props.series, props.window, props.setpoints]);
+    const ranges: Ranges = useMemo(
+        () => rangesOf(props.axes, props.series, props.window, props.setpoints ?? []),
+        [props.axes, props.series, props.window, props.setpoints],
+    );
     const geometryRef = useRef(geometry);
     geometryRef.current = geometry;
     const rangesRef = useRef(ranges);

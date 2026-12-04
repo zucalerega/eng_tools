@@ -255,6 +255,7 @@ function videoOf(
                 marks: on.marks,
                 shading: on.shading,
                 notes: panel.notes,
+                setpoints: panel.setpoints,
                 colors: on.colors,
                 gutters: on.gutters,
             },

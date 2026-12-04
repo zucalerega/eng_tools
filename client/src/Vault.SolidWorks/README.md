@@ -140,7 +140,8 @@ While you work:
   other CAD) file placed with 3D Interconnect is named in the file by the copy SolidWorks
   made of it in its temporary folder (`...\Temp\swx19380\IC~~\BMS.step.SLDASM`), which is
   never on disk: Vault gets the file it was made from (`BMS.step`), and of two with its
-  name, the one in the folder most like the assembly's. Parts that aren't in the vault are
+  name, the one in the folder most like the assembly's; checking the assembly in records that
+  STEP file, and takes it along if it's new. Parts that aren't in the vault are
   named on the tab (a STEP file by its own name), with their old paths in the log. When
   SolidWorks can't find a part, Vault points it at the vault's copy, found the same way (or,
   for a path from elsewhere, by its name, when only one file in the vault has it).
@@ -429,9 +430,12 @@ these on SolidWorks 2026, and 22 to 24 on 2025 as well:
     `<name>.step.SLDASM`. Delete the STEP file from `C:\VLT` and open the assembly again: it
     comes back. Delete both STEP files in the web app and open the assembly: the tab names
     the STEP file, as `<name>.step`. In the web app, Caliper shows the board, drawn
-    from the STEP file. Then check the assembly out and check it in from SolidWorks, and
-    write down what happens: if the check-in refuses the STEP file's copy in SolidWorks'
-    temporary folder (`...\IC~~\...`), that's still to fix.
+    from the STEP file. Then check the assembly out and check it in from SolidWorks: it goes
+    in, and on its page in the web app it uses the STEP file from its own folder, not
+    `<name>.step.SLDASM`. Insert a STEP file that isn't in the vault the same way, from a
+    folder in `C:\VLT`, and check the assembly in: the STEP file goes in with it. Suppress
+    the board, save, close, and on the other PC open the assembly from Browse and
+    unsuppress it: the board comes back.
 36. Titles: in the web app, give a test part a title (Edit title… on its page). Within 20
     seconds Browse shows it after the part's name, in quotes, and with the part open, the card
     shows it under the name. Right-click the part in Browse > Edit title…, change it, and

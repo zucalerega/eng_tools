@@ -1414,6 +1414,9 @@ public sealed class Workspace : IDisposable
         {
             everything[VaultPaths.Key(status.VaultPath)] = status;
         }
+        // For STEP files placed with 3D Interconnect (see MadeFrom): the vault's live files, and new ones here, by name.
+        var live = everything.Where(pair => pair.Value.State != FileState.DeletedInVault).ToDictionary(pair => pair.Key, pair => pair.Value.VaultPath, StringComparer.Ordinal);
+        var liveByName = live.Keys.ToLookup(key => key.Substring(key.LastIndexOf('/') + 1), StringComparer.Ordinal);
         var included = new HashSet<string>(items.Select(s => VaultPaths.Key(s.VaultPath)), StringComparer.Ordinal);
         var result = new Dictionary<string, List<CheckinReference>>(StringComparer.Ordinal);
         var queue = new Queue<FileStatus>(items);
@@ -1426,12 +1429,24 @@ public sealed class Workspace : IDisposable
             var uses = new List<CheckinReference>();
             foreach (var localPath in referencesOf(item.LocalPath).Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                var vaultPath = UnderRoot(localPath) == null ? null : ToVaultPath(localPath);
+                // A STEP file placed with 3D Interconnect is reported as the document SolidWorks made of it in its temporary
+                // folder: it means the STEP file of its name, in the vault or new here, nearest the file that uses it, as
+                // opening does (FindUsedFiles). Its reference is to that file, which goes in with it if it's new.
+                var vaultPath = UnderRoot(localPath) == null
+                    ? MadeFrom(localPath, live, liveByName, VaultPaths.Key(item.VaultPath).Split('/'))
+                    : ToVaultPath(localPath);
                 var key = vaultPath == null ? null : VaultPaths.Key(vaultPath);
                 FileStatus? used = null;
                 if (key == null || !everything.TryGetValue(key, out used))
                 {
-                    (vaultPath == null && File.Exists(localPath) ? outside : missing).Add(localPath);
+                    if (InterconnectSource(localPath) is { } source)
+                    {
+                        missing.Add($"{source} (placed with 3D Interconnect: put it in the vault, beside {Path.GetFileName(item.VaultPath)})");
+                    }
+                    else
+                    {
+                        (vaultPath == null && File.Exists(localPath) ? outside : missing).Add(localPath);
+                    }
                     user ??= item.VaultPath;
                     continue;
                 }

@@ -366,7 +366,9 @@ on top of it.
   SolidWorks made of it in its temporary folder (`...\IC~~\BMS.step.SLDASM`), never on disk,
   so where no vault file has that name, it means the vault file of the name it was made
   from (`BMS.step`): of several, the one whose folders, from the top, are most like those
-  of the file that uses it (none if two are as like). The file itself keeps the STEP file's
+  of the file that uses it (none if two are as like). A check-in records it the same way:
+  the reference is to that STEP file, among the vault's and the new ones here (which go in
+  with it), and one that can't be found is named by its own name. The file itself keeps the STEP file's
   path too (`swImportedPath`, which the server reads), but `GetDocumentDependencies2` gives
   only the document's, and the add-in reads what files use before they're open. Opening a
   file that's here goes through every level too, since a sub-assembly

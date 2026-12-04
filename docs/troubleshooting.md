@@ -121,6 +121,18 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   taking out of the assembly. A file outside `C:\VLT`, like a Toolbox part in `C:\SOLIDWORKS Data`,
   needs moving into it first (Pack and Go can), and a file in a folder you can't see counts as
   missing.
+- **Check in names a file in `...\AppData\Local\Temp\swx...\IC~~\`, like `BMS.step.SLDASM`.** That's
+  the copy SolidWorks makes of a STEP file placed with 3D Interconnect, never a real file. An add-in
+  before 0.7.1 refused it; update the add-in (*Update* in the Vault tab, or Vault-Setup.exe from the
+  SolidWorks page). From 0.7.1 the check-in records the STEP file itself (`BMS.step`): the one in the
+  vault, or new in `C:\VLT`, nearest the assembly. If it's nowhere, or there are two of its name
+  equally near, the check-in names it: put it in the vault beside the assembly, then check in again.
+- **A STEP part placed with 3D Interconnect won't unsuppress, or SolidWorks says it can't find it.**
+  SolidWorks rebuilds it from the STEP file, so that file has to be on this computer. Right-click the
+  assembly in Browse > *Get latest*, or open it from Browse: Vault gets the STEP files it uses too.
+  If the Vault tab then names the STEP file as missing, it isn't in the vault: upload it beside the
+  assembly. Still missing? `%LOCALAPPDATA%\Vault\addin.log` has a line "SolidWorks couldn't find ..."
+  with the path SolidWorks looked for: send it to an admin.
 - **Check in says a part uses an assembly that was deleted.** The part was edited in the context
   of that assembly, so SolidWorks links it there. The add-in checks such a part in without the
   link, and the assemblies that use it too. An older add-in refuses them: restore the assembly from

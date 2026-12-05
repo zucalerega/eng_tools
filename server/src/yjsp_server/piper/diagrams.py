@@ -56,7 +56,13 @@ class Locked(Conflict):
 
 
 # What each format of drawing added, which a tab from before it would leave out: said when its save is refused.
-ADDED = {2: "pages", 3: "simulation settings", 4: "links on its parts", 5: "port types and fittings"}
+ADDED = {
+    2: "pages",
+    3: "simulation settings",
+    4: "links on its parts",
+    5: "port types and fittings",
+    6: "direct connections and fittings' materials",
+}
 
 
 def stored(db: Session) -> int:

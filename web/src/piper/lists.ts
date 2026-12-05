@@ -3,7 +3,8 @@ import {
     describe,
     endFitting,
     hasConnections,
-    isTube,
+    isTubing,
+    jointFitting,
     junctionFitting,
     LINE_ENDS,
     nutParts,
@@ -107,7 +108,10 @@ function row(
     };
 }
 
-/** Every fitting on a diagram's pages: adapters, B-nuts and sleeves, tees, and the caps and reducers drawn on it. */
+/**
+ * Every fitting on a diagram's pages: adapters, B-nuts and sleeves, tees, the caps and reducers drawn on it, and the
+ * fittings and flanges that join parts with no tube. Fittings the same but for their material aren't counted together.
+ */
 export function fittingsOf(document: Document): ItemRow[] {
     const rows = document.pages.flatMap((_, page) => {
         const drawing = pageOf(document, page);
@@ -121,19 +125,27 @@ export function fittingsOf(document: Document): ItemRow[] {
             spec: string,
             where: string,
             fluids: string[],
+            material: string,
             note = "",
             same = spec,
         ) =>
             found.push(
-                row(document, drawing, page, id, at, `${what}|${same}`, fluids, {
+                row(document, drawing, page, id, at, `${what}|${same}|${material.toLowerCase()}`, fluids, {
                     what,
                     spec,
+                    material,
                     where,
                     note,
                 }),
             );
-        const addNuts = (id: string, at: string, tube: Parameters<typeof nutParts>[0], where: string, fluid: string) =>
-            nutParts(tube).forEach(({ what, spec }) => add(`${id}-${what}`, at, what, spec, where, [fluid]));
+        const addNuts = (
+            id: string,
+            at: string,
+            tube: Parameters<typeof nutParts>[0],
+            where: string,
+            fluid: string,
+            material: string,
+        ) => nutParts(tube).forEach(({ what, spec }) => add(`${id}-${what}`, at, what, spec, where, [fluid], material));
         for (const line of drawing.lines) {
             for (const end of LINE_ENDS) {
                 const fitting = endFitting(parts, line, end);
@@ -150,13 +162,34 @@ export function fittingsOf(document: Document): ItemRow[] {
                         sides.join(" × "),
                         where,
                         [line.fluid],
+                        fitting.material,
                         fitting.reducing ? "Reducing" : "",
                         [...sides].sort().join(" × "), // either way round, it's the same fitting
                     );
                 }
                 if (fitting.nut) {
-                    addNuts(`${line.id}-${end}`, fitting.part.id, fitting.tube, where, line.fluid);
+                    addNuts(`${line.id}-${end}`, fitting.part.id, fitting.tube, where, line.fluid, fitting.material);
                 }
+            }
+            const joint = jointFitting(parts, line);
+            if (!joint || joint.kind === "screw" || copied.has(line.id)) {
+                continue;
+            }
+            const at = joint.sides.find((entry) => entry.part)?.part?.id ?? "";
+            const where = `${endName(drawing, parts, line.from)} to ${endName(drawing, parts, line.to)}`;
+            if (joint.kind === "fitting") {
+                const sides = joint.sides.map((entry) => describe(entry.side));
+                const note = joint.reducing ? "Reducing" : "";
+                const same = [...sides].sort().join(" × ");
+                add(line.id, at, "Adapter", sides.join(" × "), where, [line.fluid], joint.material, note, same);
+            } else {
+                const size = joint.size ? `${joint.size} in` : "unspecified";
+                for (const side of joint.sides) {
+                    add(`${line.id}-${side.end}`, at, "Flange", size, where, [line.fluid], joint.material);
+                }
+                // A gasket's and bolts' materials are rarely the flanges', so they aren't said to be.
+                add(`${line.id}-gasket`, at, "Gasket", size, where, [line.fluid], "");
+                add(`${line.id}-bolts`, at, "Bolt set", size, where, [line.fluid], "");
             }
         }
         for (const part of drawing.parts) {
@@ -175,11 +208,13 @@ export function fittingsOf(document: Document): ItemRow[] {
                     sides.join(" × "),
                     tee.name,
                     fluids,
+                    tee.material,
                     tee.reducing ? "Reducing" : "",
                     [...sides].sort().join(" × "),
                 );
                 for (const leg of legs.filter((entry) => entry.nut)) {
-                    addNuts(`${part.id}-${leg.line.id}-${leg.end}`, part.id, leg.tube, tee.name, leg.line.fluid);
+                    const id = `${part.id}-${leg.line.id}-${leg.end}`;
+                    addNuts(id, part.id, leg.tube, tee.name, leg.line.fluid, leg.material);
                 }
             } else if ((part.kind === "cap" || part.kind === "reducer") && !part.unlisted) {
                 const ports = kindOf(part.kind)
@@ -189,7 +224,9 @@ export function fittingsOf(document: Document): ItemRow[] {
                 const sides = ports.some((port) => Object.keys(port).length > 0) ? ports.map(describe) : [];
                 const spec = sides.join(" × ") || typed || "unspecified";
                 const fluids = linesOn(drawing, part.id).map(({ line }) => line.fluid);
-                add(part.id, part.id, kindOf(part.kind).name, spec, nameOf(part), fluids, part.props.notes ?? "");
+                const material = (part.props.material ?? "").trim();
+                const name = kindOf(part.kind).name;
+                add(part.id, part.id, name, spec, nameOf(part), fluids, material, part.props.notes ?? "");
             }
         }
         return found;
@@ -230,7 +267,7 @@ export function tubingOf(document: Document): ItemRow[] {
             });
         };
         const lines = drawing.lines
-            .filter((line) => isTube(line) && !copied.has(line.id))
+            .filter((line) => isTubing(line) && !copied.has(line.id))
             .map((line) => {
                 const at = [line.from, line.to].find(isPortEnd);
                 const kind = LINE_KINDS.find((entry) => entry.value === line.kind)!.label;
@@ -273,6 +310,7 @@ export function fittingColumns(document: Document, rows: ItemRow[]): PartsColumn
     return columns(rows, [
         ["what", "Fitting", true],
         ["spec", "Connections", true],
+        ["material", "Material"],
         ["where", "At", true],
         ...(document.pages.length > 1 ? [["page", "Page", true] as [string, string, boolean]] : []),
         ["fluids", "Fluid"],
@@ -347,6 +385,7 @@ export function totalsOf(rows: ItemRow[], list: "fittings" | "tubing"): { column
                   ["count", "Qty", true],
                   ["what", "Fitting", true],
                   ["spec", "Connections", true],
+                  ["material", "Material"],
               ]
             : [
                   ["count", "Qty", true],

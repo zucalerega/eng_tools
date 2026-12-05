@@ -2077,3 +2077,20 @@
     border-bottom-color: var(--accent);
     color: var(--accent);
 }
+
+/* A tank's or a manifold's stretch handles, each its way as the part's turned. */
+.piper-stretch-ew {
+    cursor: ew-resize;
+}
+
+.piper-stretch-ns {
+    cursor: ns-resize;
+}
+
+.piper-stretch-nwse {
+    cursor: nwse-resize;
+}
+
+.piper-stretch-nesw {
+    cursor: nesw-resize;
+}

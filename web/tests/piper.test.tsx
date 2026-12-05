@@ -1669,3 +1669,28 @@ test("a line made a flange in the inspector is drawn with one mark at its middle
     await userEvent.click(screen.getByRole("tab", { name: "Tubing" }));
     expect(screen.queryByRole("table", { name: "Tubing" })).toBeNull();
 });
+
+test("a diffuser put inside a tank from its panel is drawn just inside the tank's port, and saved there", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    const tank = place(drawing, "tank", 0, 0); // TK-1
+    const diffuser = place(drawing, "diffuser", 200, 0);
+    const made = await team.diagram(team.chief, "Inside", drawing.value);
+    renderApp(team.chief, `/piper/diagrams/${made.id}?part=${diffuser}`);
+    await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    const inside = await screen.findByRole("combobox", { name: "Inside" });
+    await userEvent.selectOptions(inside, `${tank}|top`);
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.parts.find((part) => part.id === diffuser)!;
+        expect([saved.inside, saved.x, saved.y, saved.rotation]).toEqual([{ part: tank, port: "top" }, 0, -40, 90]);
+    });
+    // Its own ports are gone, so nothing's drawn to them.
+    expect(drawingArea().querySelector(`[data-hit^="port:${diffuser}:"]`)).toBeNull();
+    expect(screen.queryByText("Ports")).toBeNull();
+    await userEvent.selectOptions(inside, "");
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.parts.find((part) => part.id === diffuser)!;
+        expect(saved.inside).toBeUndefined();
+    });
+});

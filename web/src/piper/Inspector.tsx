@@ -15,7 +15,10 @@ import {
 import {
     carryFluid,
     drawingBox,
+    goesInside,
+    holdsParts,
     listParts,
+    putInside,
     rerouteLines,
     sharedTags,
     updateLine,
@@ -25,7 +28,7 @@ import {
 } from "./edit";
 import { fitSheet, PAPERS } from "./pdf";
 import { FittingsSection, JunctionSection, PortsSection } from "./Connections";
-import { jointOf } from "./fittings";
+import { jointOf, portName } from "./fittings";
 import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker } from "./fields";
 import {
     applyScheme,
@@ -440,6 +443,7 @@ function PartPanel({
             {part.kind === "offpage" && <JumpSettings store={store} commands={commands} part={part} />}
             {part.kind === "picture" && <PictureSettings store={store} part={part} />}
             <ComesFrom store={store} commands={commands} part={part} />
+            {goesInside(part) && <InsidePicker store={store} drawing={drawing} part={part} />}
             <PortsSection store={store} part={part} />
             <JunctionSection store={store} drawing={drawing} part={part} />
             {fields.map((field) =>
@@ -849,6 +853,40 @@ function LinePanel({
                 </button>
             </div>
         </>
+    );
+}
+
+/**
+ * Which vessel on the page a diffuser is inside, and at which of its ports: there it's drawn just inside, facing in, and
+ * moves with the vessel; the line to that port feeds it.
+ */
+function InsidePicker({ store, drawing, part }: { store: EditorStore; drawing: Drawing; part: Part }) {
+    const vessels = drawing.parts.filter(holdsParts);
+    const value = part.inside ? `${part.inside.part}|${part.inside.port}` : "";
+    const choose = (chosen: string) => {
+        const [host, port] = chosen.split("|");
+        const now = store.getState().drawing;
+        store.commit(putInside(now, part.id, host && port ? { part: host, port } : null));
+    };
+    return (
+        <Row label="Inside">
+            {(id) => (
+                <select id={id} value={value} onChange={(event) => choose(event.target.value)}>
+                    <option value="">Not inside a tank</option>
+                    {vessels.map((vessel) => (
+                        <optgroup key={vessel.id} label={vessel.tag || kindOf(vessel.kind).name}>
+                            {kindOf(vessel.kind)
+                                .ports(vessel)
+                                .map((port) => (
+                                    <option key={port.id} value={`${vessel.id}|${port.id}`}>
+                                        {`${vessel.tag || kindOf(vessel.kind).name} · ${portName(vessel, port.id)}`}
+                                    </option>
+                                ))}
+                        </optgroup>
+                    ))}
+                </select>
+            )}
+        </Row>
     );
 }
 

@@ -3,7 +3,8 @@
 // (server/src/yjsp_server/piper/schemas.py checks its shape), and readDocument reads it back, filling in what an older
 // drawing didn't have (one from before pages is a page of its own), so a drawing never has to be upgraded on the
 // server. Its format says what a Piper must know to keep all of it: 2 pages, 3 parts' and lines' simulation settings,
-// 4 parts' links, 5 ports' connections and lines' fittings, 6 lines' joints and fittings' materials.
+// 4 parts' links, 5 ports' connections and lines' fittings, 6 lines' joints and fittings'
+// materials, 7 parts inside others (a diffuser in a tank).
 //
 // The editor works on a page at a time: a Drawing, its parts and lines with the fluids and style (pageOf), which is
 // what every change (edit.ts) and what's drawn (DiagramView) takes; withPage puts it back in its document.
@@ -40,6 +41,9 @@ export interface Part {
     unlisted?: boolean;
     sim?: PartSim; // what it is in the diagram's simulation, if that's been set: left out, as its kind makes it
     links?: PartLink[]; // pages about it, opened from it: left out, none
+    // Inside another part, at one of its ports: a diffuser in a tank, fed through the tank's port. It's placed there
+    // (edit.ts settleInside), and has no ports of its own while it is. Left out, it's where it's put.
+    inside?: { part: string; port: string };
     ports?: Record<string, Connection>; // what each of its ports is, by the port's id: left out, nothing said
 }
 
@@ -275,7 +279,7 @@ export interface Page {
 
 /** A diagram's drawing as it's saved: its pages, and the fluids, style, and simulation's units all of them share. */
 export interface Document {
-    format: 6;
+    format: 7;
     pages: Page[];
     fluids: Fluid[]; // the diagram's own fluids, and its changes to the standard ones (by id)
     style: Style;
@@ -313,7 +317,7 @@ export const isPortEnd = (end: End): end is { part: string; port: string } => "p
 /** A document of one page, from a page's drawing: a new diagram's, or one from before pages. */
 export function documentOf(drawing: Drawing, name = "Page 1"): Document {
     return {
-        format: 6,
+        format: 7,
         pages: [{ id: newId("g"), name, parts: drawing.parts, lines: drawing.lines, sheet: drawing.sheet ?? null }],
         fluids: drawing.fluids,
         style: drawing.style,
@@ -518,6 +522,12 @@ function lineFittings(value: unknown): Pick<Line, "fittings"> {
     return from || to ? { fittings: { ...(from ? { from } : {}), ...(to ? { to } : {}) } } : {};
 }
 
+function partInside(value: unknown): Pick<Part, "inside"> {
+    const part = isObject(value) ? str(value.part) : "";
+    const port = isObject(value) ? str(value.port) : "";
+    return part && port ? { inside: { part, port } } : {};
+}
+
 function partLinks(value: unknown): { links?: PartLink[] } {
     const links = readLinks(value);
     return links.length > 0 ? { links } : {};
@@ -591,6 +601,7 @@ function part(value: unknown): Part | null {
         ...(value.unlisted === true ? { unlisted: true } : {}),
         ...partSim(value.sim),
         ...partLinks(value.links),
+        ...partInside(value.inside),
         ...partPorts(value.ports),
     };
 }
@@ -686,7 +697,7 @@ export function readDocument(value: unknown): Document {
     }
     const shared = readDrawing({ fluids: found.fluids, style: found.style, sim: found.sim });
     return {
-        format: 6,
+        format: 7,
         pages: pages.map((page, index) => ({
             id: str(page.id) || newId("g"),
             name: str(page.name) || `Page ${index + 1}`,

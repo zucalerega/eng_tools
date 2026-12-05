@@ -926,6 +926,21 @@ def test_a_save_from_before_joints_is_refused_over_a_drawing_saved_since(team):
     assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(joined)
 
 
+def test_a_save_from_before_parts_inside_tanks_is_refused_over_a_drawing_saved_since(team):
+    """A tab opened before a diffuser could be inside a tank would take it out: it's told to reload."""
+    alice = team.member("alice@x.test")
+    made = make(team, alice, drawing=drawing(part("tk1"), part("d1")))
+    inside = {
+        **pages(("a", drawing(part("tk1"), part("d1", inside={"part": "tk1", "port": "top"})))),
+        "format": 7,
+    }
+    after = saved(team, alice, made, inside, 1)
+    old = save(team, alice, made, {**pages(("a", drawing(part("tk1"), part("d1")))), "format": 6}, after["version"])
+    assert (old.status_code, old.json()["error"]) == (409, "drawing_newer"), old.text
+    assert "parts inside tanks" in old.json()["message"]
+    assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(inside)
+
+
 # --- releases -----------------------------------------------------------------------------------------------------
 
 

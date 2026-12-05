@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { emptyDocument, pageOf, withPage, type Document, type Drawing, type Point } from "./drawing";
+import { settleInside } from "./edit";
 import type { Box } from "./geometry";
 import type { Guide } from "./snap";
 
@@ -156,7 +157,9 @@ export class EditorStore {
      * A change made: what undo goes back to, and what's saved. selection: what to select after it. merge: changes with
      * the same key (typing in one field), each within a couple of seconds of the last, undo as one.
      */
-    commit(drawing: Drawing, selection?: string[], merge?: string): void {
+    commit(changed: Drawing, selection?: string[], merge?: string): void {
+        // What's inside a part (a diffuser in a tank) goes where that part now is, however it was changed.
+        const drawing = settleInside(changed);
         if (drawing !== this.state.drawing && this.state.readOnly) {
             this.set({ shown: this.state.drawing, ...CLEAR }); // a change, not taken: as it was, selection and all
             return;
@@ -188,11 +191,14 @@ export class EditorStore {
     }
 
     /** What a drag would make of the drawing, shown until it's dropped (commit) or let go of (cancel). */
-    preview(shown: Drawing, extras: Partial<Pick<EditorState, "guides" | "aim" | "sketch" | "into" | "marquee">> = {}) {
-        if (this.state.readOnly && (shown !== this.state.drawing || extras.sketch)) {
+    preview(
+        dragged: Drawing,
+        extras: Partial<Pick<EditorState, "guides" | "aim" | "sketch" | "into" | "marquee">> = {},
+    ) {
+        if (this.state.readOnly && (dragged !== this.state.drawing || extras.sketch)) {
             return; // only what's selected, looked at
         }
-        this.set({ shown, ...CLEAR, ...extras });
+        this.set({ shown: settleInside(dragged), ...CLEAR, ...extras });
     }
 
     /** A drag let go of: the drawing as it was. */

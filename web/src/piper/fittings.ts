@@ -6,6 +6,7 @@ import {
     type ConnectionSize,
     type Drawing,
     type FittingChoice,
+    type Joint,
     type Line,
     type LineKind,
     type Part,
@@ -17,13 +18,24 @@ import { linesOn } from "./ports";
 
 // The fittings between tubes and what they connect. None is placed by hand: each is worked out from the port it's in
 // and the tube on it, so it follows them as they're said, but for what's been chosen of it at the line's end
-// (Line.fittings). A tube is a line that's physically one: pipe, tubing, flex hose, or a pneumatic line.
+// (Line.fittings). A tube is a line that's physically one: pipe, tubing, flex hose, or a pneumatic line. A tube's line
+// said to be a joint (Line.joint) has no tube at all: its ends are joined by one fitting, a thread straight in a port,
+// or a flange.
 
 export type LineEnd = "from" | "to";
 export const LINE_ENDS: LineEnd[] = ["from", "to"];
 
 const TUBES = new Set<LineKind>(["pipe", "tube", "hose", "pneumatic"]);
 export const isTube = (line: Line): boolean => TUBES.has(line.kind);
+
+/** How a line's ends are joined with no tube, if they are: only a tube's line can be (an electrical one can't). */
+export const jointOf = (line: Line): Joint | null => (isTube(line) && line.joint ? line.joint : null);
+
+/** Whether a line is a length of tube, for the tubing list: a tube's line that isn't a joint. */
+export const isTubing = (line: Line): boolean => isTube(line) && !jointOf(line);
+
+/** A line's material as it's said, which its fittings are unless said otherwise. */
+const lineMaterial = (line: Line): string => (line.props.material ?? "").trim();
 
 /** Whether a part's ports are hardware a fitting goes in: not a tee (a fitting itself), nor a connector to a page. */
 export const hasConnections = (part: Part): boolean =>
@@ -91,7 +103,7 @@ function tubeSide(line: Line, choice: FittingChoice, port: Connection): Connecti
 
 /** Whether a tube's end has a B-nut and sleeve: on male AN, unless it's a hose, whose ends are made on it. */
 const nutOn = (line: Line, choice: FittingChoice, tube: Connection): boolean =>
-    choice.nut ?? (line.kind !== "hose" && tube.type === "AN" && tube.sex === "male");
+    !jointOf(line) && (choice.nut ?? (line.kind !== "hose" && tube.type === "AN" && tube.sex === "male"));
 
 /** The fitting where a tube meets a component's port. */
 export interface EndFitting {
@@ -102,13 +114,14 @@ export interface EndFitting {
     adapter: boolean; // false: the port is what the tube goes on already, so there's nothing between them
     nut: boolean; // a B-nut and sleeve on the tube
     reducing: boolean; // its two sides are different sizes
+    material: string; // its, and its B-nut and sleeve's: "" if not said
 }
 
 /** The fitting at a line's end, if it's a tube's end on a component's port. */
 export function endFitting(parts: Map<string, Part>, line: Line, end: LineEnd): EndFitting | null {
     const at = line[end];
     const part = isPortEnd(at) ? parts.get(at.part) : undefined;
-    if (!isTube(line) || !isPortEnd(at) || !part || !hasConnections(part)) {
+    if (!isTubing(line) || !isPortEnd(at) || !part || !hasConnections(part)) {
         return null;
     }
     const choice = line.fittings?.[end] ?? {};
@@ -128,7 +141,73 @@ export function endFitting(parts: Map<string, Part>, line: Line, end: LineEnd): 
         adapter: !direct,
         nut: nutOn(line, choice, tube),
         reducing: !direct && differ(inPort.size, tube.size),
+        material: choice.material ?? lineMaterial(line),
     };
+}
+
+/** One end of a joint: what's there, and the side of its fitting in it (none on what isn't a component's port). */
+export interface JointSide {
+    end: LineEnd;
+    part: Part | null;
+    port: string;
+    side: Connection;
+}
+
+/** How a line's ends are joined with no tube between them: its fitting's two sides, or its flange's. */
+export interface JointFitting {
+    kind: Joint["kind"];
+    sides: JointSide[]; // one for each end, from then to
+    size: ConnectionSize | undefined; // a flange's: its sides', else the line's
+    material: string; // the fitting's, or the flanges': "" if not said
+    reducing: boolean;
+}
+
+/**
+ * The joint a line is, if it is one. A fitting's side in a port is the port's type, of the other sex, in its size (as
+ * a tube's end's fitting is), unless chosen at that end; a side on a tee, or on nothing, is only the line's size.
+ */
+export function jointFitting(parts: Map<string, Part>, line: Line): JointFitting | null {
+    const joint = jointOf(line);
+    if (!joint) {
+        return null;
+    }
+    const size = tubeSizeOf(line.props.size);
+    const sides = LINE_ENDS.map((end): JointSide => {
+        const at = line[end];
+        const found = isPortEnd(at) ? parts.get(at.part) : undefined;
+        const part = found && hasConnections(found) ? found : null;
+        const choice = line.fittings?.[end]?.port ?? {};
+        const port = part && isPortEnd(at) ? portConnection(part, at.port) : {};
+        return {
+            end,
+            part,
+            port: isPortEnd(at) ? at.port : "",
+            side: compact({
+                type: choice.type ?? port.type,
+                sex: choice.sex ?? opposite(port.sex),
+                size: choice.size ?? port.size ?? size,
+            }),
+        };
+    });
+    const [a, b] = sides.map((entry) => entry.side.size);
+    return {
+        kind: joint.kind,
+        sides,
+        size: a ?? b ?? size,
+        material: joint.material ?? lineMaterial(line),
+        reducing: joint.kind === "fitting" && differ(a, b),
+    };
+}
+
+/** A joint in a few words: its fitting's sides, or what it is. */
+export function jointSummary(joint: JointFitting): string {
+    if (joint.kind === "screw") {
+        return "Screwed straight in: no fitting";
+    }
+    if (joint.kind === "flange") {
+        return `${joint.size ? `${joint.size} in` : "Unsized"} flanges, gasket & bolt set`;
+    }
+    return joint.sides.map((entry) => describe(entry.side)).join(" × ");
 }
 
 /** One tube's end at a tee. */
@@ -137,6 +216,7 @@ export interface Leg {
     end: LineEnd;
     tube: Connection;
     nut: boolean;
+    material: string; // its B-nut and sleeve's
 }
 
 /** The fitting where tubes meet each other: a union, a tee, a cross. */
@@ -144,6 +224,7 @@ export interface JunctionFitting {
     name: string;
     legs: Leg[];
     reducing: boolean;
+    material: string; // as said on the tee, else its first leg's line's: "" if neither
 }
 
 export function junctionFitting(drawing: Drawing, part: Part): JunctionFitting | null {
@@ -155,14 +236,15 @@ export function junctionFitting(drawing: Drawing, part: Part): JunctionFitting |
         .map(({ line, end }) => {
             const choice = line.fittings?.[end] ?? {};
             const tube = tubeSide(line, choice, {});
-            return { line, end, tube, nut: nutOn(line, choice, tube) };
+            return { line, end, tube, nut: nutOn(line, choice, tube), material: choice.material ?? lineMaterial(line) };
         });
     if (legs.length < 2) {
         return null;
     }
     const name = ["Union", "Tee", "Cross"][legs.length - 2] ?? `${legs.length}-way fitting`;
     const sizes = new Set(legs.map((leg) => leg.tube.size).filter(Boolean));
-    return { name, legs, reducing: sizes.size > 1 };
+    const material = (part.props.material ?? "").trim() || lineMaterial(legs[0]!.line);
+    return { name, legs, reducing: sizes.size > 1, material };
 }
 
 /** What a B-nut and sleeve are called, for a tube's end. */

@@ -2,20 +2,25 @@ import {
     CONNECTION_SIZES,
     CONNECTION_TYPES,
     isPortEnd,
+    JOINT_KINDS,
+    MAX_MATERIAL,
     SEXES,
     type Connection,
     type Drawing,
     type FittingChoice,
+    type JointKind,
     type Line,
     type Part,
 } from "./drawing";
-import { setFitting, setPorts } from "./edit";
+import { setFitting, setJoint, setPorts, updatePart } from "./edit";
 import {
     describe,
     endFitting,
     fittingSummary,
     hasConnections,
     isTube,
+    jointFitting,
+    jointSummary,
     junctionFitting,
     LINE_ENDS,
     portConnection,
@@ -27,7 +32,8 @@ import { partsById } from "./ports";
 import type { EditorStore } from "./store";
 
 // The inspector's connections, folded away until they're wanted: what each of a part's ports is, and the fitting at each
-// of a line's ends, as worked out, with what can be chosen of it instead.
+// of a line's ends, as worked out, with what can be chosen of it instead; or, for a line that's a joint with no tube,
+// its one fitting or its flange.
 
 const KEYS = [
     { key: "type", label: "type", options: CONNECTION_TYPES },
@@ -86,6 +92,32 @@ function ConnectionRow({
 
 const BLANK: Record<keyof Connection, string> = { type: "Type", size: "Size", sex: "M/F" };
 
+/** A fitting's material: left blank, it's what `standard` says (its line's), else nothing. */
+function MaterialInput({
+    name,
+    value,
+    standard,
+    onChange,
+}: {
+    name: string;
+    value: string;
+    standard: string;
+    onChange: (value: string) => void;
+}) {
+    return (
+        <label className="piper-fitting-material">
+            Material
+            <input
+                aria-label={name}
+                value={value}
+                maxLength={MAX_MATERIAL}
+                placeholder={standard ? `${standard}, the line's` : "316 SS"}
+                onChange={(event) => onChange(event.target.value)}
+            />
+        </label>
+    );
+}
+
 /** What each of a part's ports is; with more than one, a row that says them all at once. */
 export function PortsSection({ store, part }: { store: EditorStore; part: Part }) {
     if (!hasConnections(part)) {
@@ -143,12 +175,25 @@ export function PortsSection({ store, part }: { store: EditorStore; part: Part }
     );
 }
 
-/** A tee's fitting, as its lines make it: each leg is chosen on its line. */
-export function JunctionSection({ drawing, part }: { drawing: Drawing; part: Part }) {
+/** A tee's fitting, as its lines make it: each leg is chosen on its line, and its material here. */
+export function JunctionSection({ store, drawing, part }: { store: EditorStore; drawing: Drawing; part: Part }) {
     const tee = junctionFitting(drawing, part);
     if (!tee) {
         return null;
     }
+    const first = (tee.legs[0]!.line.props.material ?? "").trim();
+    const setMaterial = (value: string) =>
+        store.commit(
+            updatePart(store.getState().drawing, part.id, (now) => {
+                const props: Record<string, string> = { ...now.props, material: value };
+                if (!value) {
+                    delete props.material;
+                }
+                return { ...now, props };
+            }),
+            undefined,
+            `${part.id}:material`,
+        );
     return (
         <div className="piper-connections-tee">
             <h3 className="piper-subhead">{tee.name}</h3>
@@ -160,6 +205,12 @@ export function JunctionSection({ drawing, part }: { drawing: Drawing; part: Par
                     </li>
                 ))}
             </ul>
+            <MaterialInput
+                name={`${tee.name} material`}
+                value={part.props.material ?? ""}
+                standard={first}
+                onChange={setMaterial}
+            />
             <p className="muted piper-small">
                 {tee.reducing && "Reducing: its legs aren't all one size. "}
                 Select a line to change its leg.
@@ -168,12 +219,14 @@ export function JunctionSection({ drawing, part }: { drawing: Drawing; part: Par
     );
 }
 
-/** The fittings at a line's ends, each folded to a line that says what it is. */
+/** The fittings at a line's ends, each folded to a line that says what it is; or, for a joint, its one fitting. */
 export function FittingsSection({ store, drawing, line }: { store: EditorStore; drawing: Drawing; line: Line }) {
     if (!isTube(line)) {
         return null;
     }
     const parts = partsById(drawing);
+    const material = (line.props.material ?? "").trim();
+    const nameOf = (part: Part, port: string) => `${part.tag || kindOf(part.kind).name} · ${portName(part, port)}`;
     const ends = LINE_ENDS.flatMap((end): ShownEnd[] => {
         const at = line[end];
         const part = isPortEnd(at) ? parts.get(at.part) : undefined;
@@ -182,8 +235,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
         }
         const fitting = endFitting(parts, line, end);
         if (fitting) {
-            const where = `${part.tag || kindOf(part.kind).name} · ${portName(part, at.port)}`;
-            return [{ ...fitting, end, where, summary: fittingSummary(fitting) }];
+            return [{ ...fitting, end, where: nameOf(part, at.port), summary: fittingSummary(fitting) }];
         }
         const tee = junctionFitting(drawing, part);
         const leg = tee?.legs.find((entry) => entry.line.id === line.id && entry.end === end);
@@ -193,9 +245,6 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
         const summary = `${describe(leg.tube)}${leg.nut ? " + B-nut & sleeve" : ""}`;
         return [{ end, where: tee.name, summary, inPort: null, tube: leg.tube, nut: leg.nut, reducing: false }];
     });
-    if (ends.length === 0) {
-        return null;
-    }
     const choose = (end: LineEnd, change: (choice: FittingChoice) => FittingChoice | null) =>
         store.commit(
             setFitting(store.getState().drawing, line.id, end, change),
@@ -216,59 +265,177 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
             }
             return next;
         });
+    const setEndMaterial = (end: LineEnd, value: string) =>
+        choose(end, (now) => {
+            const next: FittingChoice = { ...now, material: value };
+            if (!value) {
+                delete next.material;
+            }
+            return next;
+        });
+    const joint = jointFitting(parts, line);
+    const setKind = (kind: JointKind | "") =>
+        store.commit(
+            setJoint(store.getState().drawing, line.id, (now) => (kind ? { ...now, kind } : null)),
+            undefined,
+            `${line.id}:joint`,
+        );
+    const auto = (connection: Connection) => (key: keyof Connection) => {
+        const value = connection[key];
+        return value ? (key === "sex" ? SHORT[value]! : value) : BLANK[key];
+    };
     return (
         <div className="piper-fittings">
             <h3 className="piper-subhead">Fittings</h3>
-            {ends.map(({ end, where, summary, inPort, tube, nut, reducing }) => {
-                const choice = line.fittings?.[end];
-                const auto = (connection: Connection) => (key: keyof Connection) => {
-                    const value = connection[key];
-                    return value ? (key === "sex" ? SHORT[value]! : value) : BLANK[key];
-                };
-                return (
-                    <details key={end} className="piper-connections">
-                        <summary>
-                            {where}
-                            <span className="muted">
-                                {summary}
-                                {choice && " (set by hand)"}
-                            </span>
-                        </summary>
-                        {reducing && (
-                            <p className="piper-warning">Reducing: the port and the tube are different sizes.</p>
-                        )}
-                        {inPort && (
+            <label className="piper-joint">
+                Connection
+                <select
+                    aria-label="Connection"
+                    value={line.joint?.kind ?? ""}
+                    onChange={(event) => setKind(event.target.value as JointKind | "")}
+                >
+                    <option value="">Tube</option>
+                    {JOINT_KINDS.map((entry) => (
+                        <option key={entry.value} value={entry.value}>
+                            {entry.label}
+                        </option>
+                    ))}
+                </select>
+            </label>
+            {joint ? (
+                <JointDetails store={store} line={line} joint={joint} material={material} auto={auto} side={side} />
+            ) : (
+                ends.map(({ end, where, summary, inPort, tube, nut, reducing }) => {
+                    const choice = line.fittings?.[end];
+                    return (
+                        <details key={end} className="piper-connections">
+                            <summary>
+                                {where}
+                                <span className="muted">
+                                    {summary}
+                                    {choice && " (set by hand)"}
+                                </span>
+                            </summary>
+                            {reducing && (
+                                <p className="piper-warning">Reducing: the port and the tube are different sizes.</p>
+                            )}
+                            {inPort && (
+                                <ConnectionRow
+                                    name={`${where} port side`}
+                                    label="Port side"
+                                    value={choice?.port ?? {}}
+                                    blank={auto(inPort)}
+                                    onChange={(key, value) => side(end, "port", key, value)}
+                                />
+                            )}
                             <ConnectionRow
-                                name={`${where} port side`}
-                                label="Port side"
-                                value={choice?.port ?? {}}
-                                blank={auto(inPort)}
-                                onChange={(key, value) => side(end, "port", key, value)}
+                                name={`${where} tube side`}
+                                label="Tube side"
+                                value={choice?.tube ?? {}}
+                                blank={auto(tube)}
+                                onChange={(key, value) => side(end, "tube", key, value)}
                             />
-                        )}
-                        <ConnectionRow
-                            name={`${where} tube side`}
-                            label="Tube side"
-                            value={choice?.tube ?? {}}
-                            blank={auto(tube)}
-                            onChange={(key, value) => side(end, "tube", key, value)}
-                        />
-                        <label className="check">
-                            <input
-                                type="checkbox"
-                                checked={nut}
-                                onChange={(event) => choose(end, (now) => ({ ...now, nut: event.target.checked }))}
+                            <label className="check">
+                                <input
+                                    type="checkbox"
+                                    checked={nut}
+                                    onChange={(event) => choose(end, (now) => ({ ...now, nut: event.target.checked }))}
+                                />
+                                B-nut &amp; sleeve
+                            </label>
+                            <MaterialInput
+                                name={`${where} material`}
+                                value={choice?.material ?? ""}
+                                standard={material}
+                                onChange={(value) => setEndMaterial(end, value)}
                             />
-                            B-nut &amp; sleeve
-                        </label>
-                        {choice && (
-                            <button type="button" className="button-small" onClick={() => choose(end, () => null)}>
-                                Back to automatic
-                            </button>
-                        )}
-                    </details>
-                );
-            })}
+                            {choice && (
+                                <button type="button" className="button-small" onClick={() => choose(end, () => null)}>
+                                    Back to automatic
+                                </button>
+                            )}
+                        </details>
+                    );
+                })
+            )}
+        </div>
+    );
+}
+
+/** A joint's fitting: each side, in the port at its end, and its material; or a flange's material. */
+function JointDetails({
+    store,
+    line,
+    joint,
+    material,
+    auto,
+    side,
+}: {
+    store: EditorStore;
+    line: Line;
+    joint: NonNullable<ReturnType<typeof jointFitting>>;
+    material: string;
+    auto: (connection: Connection) => (key: keyof Connection) => string;
+    side: (end: LineEnd, which: "port", key: keyof Connection, value: string) => void;
+}) {
+    const setMaterial = (value: string) =>
+        store.commit(
+            setJoint(store.getState().drawing, line.id, (now) => {
+                const kind = now!.kind;
+                return value ? { kind, material: value } : { kind };
+            }),
+            undefined,
+            `${line.id}:joint-material`,
+        );
+    const chosen = LINE_ENDS.some((end) => line.fittings?.[end]?.port) || !!line.joint?.material;
+    const automatic = () => {
+        let drawing = store.getState().drawing;
+        for (const end of LINE_ENDS) {
+            drawing = setFitting(drawing, line.id, end, (now) => {
+                const next = { ...now };
+                delete next.port;
+                return next;
+            });
+        }
+        drawing = setJoint(drawing, line.id, (now) => ({ kind: now!.kind }));
+        store.commit(drawing);
+    };
+    const name = joint.kind === "flange" ? "Flange" : "Fitting";
+    return (
+        <div className="piper-joint-details">
+            <p className="muted piper-small">{jointSummary(joint)}</p>
+            {joint.kind === "fitting" && (
+                <>
+                    {joint.reducing && <p className="piper-warning">Reducing: its sides are different sizes.</p>}
+                    {joint.sides.map((entry) => {
+                        const where = entry.part ? `${entry.part.tag || kindOf(entry.part.kind).name}` : "Other end";
+                        const label = entry.part ? portName(entry.part, entry.port) : "Other end";
+                        return (
+                            <ConnectionRow
+                                key={entry.end}
+                                name={`${where} ${label} side`}
+                                label={`${where} · ${label}`}
+                                value={line.fittings?.[entry.end]?.port ?? {}}
+                                blank={auto(entry.side)}
+                                onChange={(key, value) => side(entry.end, "port", key, value)}
+                            />
+                        );
+                    })}
+                </>
+            )}
+            {joint.kind !== "screw" && (
+                <MaterialInput
+                    name={`${name} material`}
+                    value={line.joint?.material ?? ""}
+                    standard={material}
+                    onChange={setMaterial}
+                />
+            )}
+            {chosen && (
+                <button type="button" className="button-small" onClick={automatic}>
+                    Back to automatic
+                </button>
+            )}
         </div>
     );
 }

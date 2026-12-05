@@ -1,4 +1,4 @@
-import { endFitting, fittingSummary, LINE_ENDS } from "./fittings";
+import { endFitting, fittingSummary, jointFitting, jointSummary, LINE_ENDS } from "./fittings";
 import { memo, useMemo, type ReactNode } from "react";
 import { normalFill, normalState, type Palette } from "./colors";
 import type { Drawing, Line, Part, Point } from "./drawing";
@@ -324,9 +324,29 @@ const LineView = memo(function LineView({
 /** How far along a line from the symbol it meets a fitting's mark is, and half its length across the line. */
 const MARK = { along: 4, half: 4.5 };
 
+/** The point halfway along a line's path, by length, and the segment it's on. */
+function middleOf(path: Point[]): { at: Point; segment: number; level: boolean } | null {
+    const lengths = path.slice(1).map((point, index) => Math.hypot(point.x - path[index]!.x, point.y - path[index]!.y));
+    let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+    for (const [index, length] of lengths.entries()) {
+        if (length > 0 && left <= length) {
+            const a = path[index]!;
+            const b = path[index + 1]!;
+            const at = { x: a.x + ((b.x - a.x) * left) / length, y: a.y + ((b.y - a.y) * left) / length };
+            return { at, segment: index, level: Math.abs(a.y - b.y) < 1e-6 };
+        }
+        left -= length;
+    }
+    return null;
+}
+
+/** A flange's bars, either side of its middle, across the line. */
+const FLANGE = { apart: 1.6, wide: 1.2, half: 5 };
+
 /**
  * The fittings at tubes' ends, each a small mark across the tube beside the component: a block where there's an adapter,
- * a bar where it's only a B-nut and sleeve. What it is shows on pointing at it; a tee's is its dot.
+ * a bar where it's only a B-nut and sleeve. What it is shows on pointing at it; a tee's is its dot. A line that's a joint
+ * has one mark, at its middle: a fitting's block, or a flange's two bars (a part screwed straight in has none).
  */
 function FittingMarks({
     drawing,
@@ -341,7 +361,42 @@ function FittingMarks({
     palette: Palette;
     interactive: boolean;
 }) {
-    return drawing.lines.flatMap((line) =>
+    const joints = drawing.lines.map((line) => {
+        const joint = jointFitting(parts, line);
+        const middle = joint && joint.kind !== "screw" ? middleOf(paths.get(line.id) ?? []) : null;
+        if (!joint || !middle) {
+            return null;
+        }
+        const { at, level } = middle;
+        const color = fluidOf(drawing, line.fluid)?.color ?? palette.ink;
+        const box = (offset: number, wide: number, half: number, fill: string, stroke: number, key: string) => (
+            <rect
+                key={key}
+                x={at.x + (level ? offset - wide / 2 : -half)}
+                y={at.y + (level ? -half : offset - wide / 2)}
+                width={level ? wide : 2 * half}
+                height={level ? 2 * half : wide}
+                fill={fill}
+                stroke={color}
+                strokeWidth={stroke}
+            />
+        );
+        return (
+            <g
+                key={`joint-${line.id}`}
+                data-fitting={joint.kind === "flange" ? "flange" : "joint"}
+                data-hit={interactive ? `segment:${line.id}:${middle.segment}` : undefined}
+            >
+                {interactive && <title>{jointSummary(joint)}</title>}
+                {joint.kind === "flange"
+                    ? [-FLANGE.apart, FLANGE.apart].map((offset) =>
+                          box(offset, FLANGE.wide, FLANGE.half, color, 0, String(offset)),
+                      )
+                    : box(0, 3, MARK.half, palette.paper, 1, "block")}
+            </g>
+        );
+    });
+    const ends = drawing.lines.flatMap((line) =>
         LINE_ENDS.map((end) => {
             const fitting = endFitting(parts, line, end);
             const path = paths.get(line.id) ?? [];
@@ -380,6 +435,7 @@ function FittingMarks({
             );
         }),
     );
+    return [...ends, ...joints];
 }
 
 /** Whether a part can be drawn bigger or smaller: not what's sized by its width and height, nor a tee, nor what reads

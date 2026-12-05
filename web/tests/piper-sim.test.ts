@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "vitest";
 import { documentOf, emptyDrawing, type Document, type Drawing, type Part } from "../src/piper/drawing";
-import { addPart, connect, updateLine, updatePart } from "../src/piper/edit";
+import { addPart, connect, putInside, updateLine, updatePart } from "../src/piper/edit";
 import { figureOf } from "../src/piper/library/figures";
 import { presetOf } from "../src/piper/library/index";
 import type { Catalog, ModelPart } from "../src/piper/sim/api";
@@ -130,6 +130,17 @@ test("a test without a part's channel: a valve stays where its settings have it,
     // A normally closed valve, without a command, is shut.
     const valve = built.model.edges.find((edge) => edge.name === "MOV-01")!;
     expect([valve.links, valve.settings.position]).toEqual([{}, 0]);
+});
+
+test("a diffuser inside a tank isn't part of the model, and nothing else changes for it", () => {
+    let drawing = coldFlow();
+    const tank = drawing.parts.find((part) => part.kind === "tank")!;
+    const added = addPart(drawing, presetOf("diffuser")!, { x: 0, y: 0 });
+    drawing = putInside(added.drawing, added.id, { part: tank.id, port: "left-upper" });
+    const without = buildModel(documentOf(coldFlow()), catalog, testWith("PT-TANK"));
+    const built = buildModel(documentOf(drawing), catalog, testWith("PT-TANK"));
+    expect([problems(built), notes(built)]).toEqual([problems(without), notes(without)]);
+    expect(built.model.edges.map((edge) => edge.name)).toEqual(without.model.edges.map((edge) => edge.name));
 });
 
 test("the pressurized flow: a regulator into tubing at its set pressure, and a tank under a gas ullage", () => {

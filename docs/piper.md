@@ -233,7 +233,14 @@ what it is, `data-hit`).
   Pc, O/F, propellants, MAWP) and its injector's (element type, elements, stiffness, each side's
   CdA, material), text as people write them; Simulation mode reads the stiffness. A diffuser
   goes into a line, as a tank's pressurant inlet has one: its body, a perforated face, and
-  arrows spreading out from it. Valves (ball, gate, globe,
+  arrows spreading out from it. Or it's inside a vessel, at one of its ports (`Part.inside`,
+  `putInside`): it then has no ports of its own, and every change the editor shows or saves
+  places it (`settleInside`, from the store's `commit` and `preview`), its inlet at the port,
+  facing in, after the vessel in the drawing's order so it's drawn over it; so it follows the
+  vessel moved, turned, scaled, or stretched. Put in, its lines move to the vessel's port, and
+  one between it and that port goes. Copying or deleting the vessel takes it along; copied
+  alone, or its vessel or port gone, it's no longer inside anything. Simulation mode doesn't
+  model it inside (a diffuser in a line, it does). Valves (ball, gate, globe,
   needle, butterfly, plug, solenoid, pneumatic, motorized, check, three-way, angle, relief,
   regulator, burst disc, quick disconnect, 3/2 and 5/2 solenoid); vessels (tanks, spheres,
   bottles and COPVs, dewars); flow elements (orifices, venturis, cavitating venturis, flow

@@ -444,7 +444,8 @@ the keys.
   click it and click where it goes. Valves (ball, solenoid, pneumatic, motorized, needle,
   check, relief, regulators, burst discs, quick disconnects, 3/2 and 5/2 solenoid valves...),
   tanks (1 to 5 ports on the top and on the bottom: **Top ports** and **Bottom ports**, on the
-  right; every port on its top is its ullage), bottles and COPVs, orifices and venturis, flow meters, filters, diffusers, instruments,
+  right; every port on its top is its ullage), bottles and COPVs, orifices and venturis, flow meters, filters, diffusers (in a line, or
+  inside a tank at its port: its **Inside**, on the right), instruments,
   engines (its injector and its chamber in one: fuel and ox into its injector's top, a tap each
   side of its chamber, and up to 2 ports on each of its injector's manifolds for their sensors,
   **Fuel manifold ports** and **Ox manifold ports**, on the right; its injector's element type,

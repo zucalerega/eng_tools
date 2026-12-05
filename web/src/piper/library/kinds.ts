@@ -107,6 +107,14 @@ export interface Kind {
     // The steps it's sized in, and its least size; and the shape it keeps, if it has one (a picture's): width over
     // height.
     resize?: { step: number; least: readonly [number, number]; aspect?: (part: Part) => number | null };
+    // Stretched wider or taller by its handles, as a tank or a manifold is: drawn to its width and height (Part.w and
+    // Part.h, its box's, before it's sized), its own size until they're set. Sized in steps from its own size, so its
+    // ports stay on the grid, and no smaller than its least.
+    stretch?: {
+        step: number;
+        own: (part: Part) => readonly [number, number];
+        least: (part: Part) => readonly [number, number];
+    };
     behind?: boolean; // drawn under everything else
     // Drawn on the drawing, not part of the system (a shape, an arrow): lines route through it and labels sit on it, as
     // they do on what's behind, and the parts list, the legend, and Find leave it out.
@@ -190,3 +198,11 @@ export const inlinePorts = (inset: number, half = 20): Port[] => [
     { id: "a", x: -half, y: 0, dir: "left", inset },
     { id: "b", x: half, y: 0, dir: "right", inset },
 ];
+
+/**
+ * A stretched part's width and height: as they're set (Part.w, Part.h), else its own; never less than `least` (a
+ * manifold's own, which grows with its ports).
+ */
+export function stretchedSize(part: Part, own: readonly [number, number], least = own): [number, number] {
+    return [Math.max(least[0], part.w > 0 ? part.w : own[0]), Math.max(least[1], part.h > 0 ? part.h : own[1])];
+}

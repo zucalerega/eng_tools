@@ -1627,3 +1627,30 @@ test("a port said in the inspector makes its tube's fitting, which the Fittings 
     const tubing = within(screen.getByRole("table", { name: "Tubing" }));
     expect(tubing.getByText("1 without a length")).toBeTruthy();
 });
+
+test("a selected tank has handles on its sides and corners that stretch it, and what it's stretched to is saved", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    const tank = place(drawing, "tank", 0, 0); // TK-1
+    const made = await team.diagram(team.chief, "Stretched", drawing.value);
+    renderApp(team.chief, `/piper/diagrams/${made.id}`);
+    const svg = await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    fireEvent.pointerDown(within(svg).getByRole("button", { name: "TK-1" }), at(0, 0));
+    fireEvent.pointerUp(svg, at(0, 0));
+    expect(await screen.findByRole("heading", { name: "Tank" })).toBeTruthy();
+    // Four sides and four corners; and no handle to size it as a whole, which its panel's Size does.
+    expect(svg.querySelectorAll(".piper-stretch")).toHaveLength(8);
+    expect(svg.querySelector(`[data-hit="scale:${tank}"]`)).toBeNull();
+    const bottom = svg.querySelector(`[data-hit="stretch:${tank}:0:1"]`)!;
+    fireEvent.pointerDown(bottom, at(0, 60));
+    fireEvent.pointerMove(svg, at(0, 100));
+    fireEvent.pointerUp(svg, at(0, 100));
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.parts[0]!;
+        expect([saved.w, saved.h, saved.x, saved.y]).toEqual([0, 160, 0, 20]);
+    });
+    // Its outline is drawn to its new height.
+    const drawn = [...svg.querySelectorAll('[data-kind="tank"] path')].map((path) => path.getAttribute("d") ?? "");
+    expect(drawn.some((d) => d.includes("V65"))).toBe(true);
+});

@@ -314,7 +314,19 @@ what it is, `data-hit`).
   line with its port, so lines between parts lined up stay straight. Drawn small, ports close
   together would meet on the grid, so then they go on the half grid, or, smaller still, just
   where they fall: a part's ports never meet. Not for what's sized by its
-  width and height (boxes, regions, text blocks, shapes), tees, legends, or title blocks. Each part's
+  width and height (boxes, regions, text blocks, shapes), tees, legends, or title blocks.
+- **Stretching**: vessels (tanks, dewars, spheres, bottles) and manifolds can be stretched
+  wider or taller as well (`Kind.stretch`): drawn to `w` and `h`, their box's before `scale`,
+  or their own size while those are 0. Handles on the selected part's sides and corners
+  (`stretch:{id}:{x}:{y}`, the side in its own frame) drag one side or two, the others staying
+  put (`stretchPart`, in its frame, so a turned part stretches along its own length). It goes
+  in steps of 20 from its own size, so its middle and ports stay on the grid, no smaller than
+  its least (a tank's ports across its ends need its own width; a manifold's least is its own,
+  which grows with its ports), and back at its own size it's 0 again. Its ports follow its
+  sides: a tank's side ports halfway out, its end ports spread wider with it; a bottle grows
+  at both ends, so its middle stays put; a manifold's ports spread evenly over a side that's
+  longer than its own, else 20 apart as before. Stretching keeps `scale`, so **Size** still
+  sizes it as a whole; the round scale handle is left off them. Each part's
   label can have a size of its own, in percent of the standard (`labelSize`, a number within
   `LABEL_SCALE`, half to three times; null, the diagram's). Before sizes were numbers they were
   small, normal, and large, which `readDrawing` reads as 0.8, 1, and 1.3.

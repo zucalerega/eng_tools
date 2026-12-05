@@ -465,7 +465,9 @@ the keys.
   note's, a region's, a legend's, or a title block's stay just as they were), and where parts overlap, **Bring to front** (**]**) and **Send to back** (**[**,
   under the lines too) choose which is on top. Drag the round handle at a selected part's corner (or type its **Size**, in percent)
   to draw it at any size from a quarter of its own to four times, and give it a **Label size**
-  of its own, in percent too. A **Text** note dragged
+  of its own, in percent too. Tanks, dewars, bottles, COPVs, spherical tanks, and manifolds
+  have square handles on their sides and corners instead, to stretch them wider or taller (a
+  manifold's ports spread out along it); **Size** still sizes them as a whole. A **Text** note dragged
   by its square handle becomes a block of that size, its words wrapped, in bold, italic, a serif
   or monospace font, aligned, and boxed as you choose.
 - **Shapes**: the library's **Shapes** (search *cosmetic*) are rectangles, rounded rectangles,

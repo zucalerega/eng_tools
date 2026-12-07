@@ -48,7 +48,8 @@ frame with them, and nothing else ([design.md](design.md) has those): its own ta
   Duplicate copies one.
 - **The drawing** is plain JSON (`web/src/piper/drawing.ts`): its pages, each with its id,
   name, parts, lines, and printed sheet, and the fluids, style, and simulation's units they
-  share (format 5, whose parts' ports can say what they are, `ports`, and lines what's been
+  share (format 6, whose lines can be joints with no tube, `joint`, and fittings can say their
+  material; format 5 had parts' ports saying what they are, `ports`, and lines what's been
   chosen of their fittings, `fittings`; format 4 had parts with links to pages about them, `links`; format 3 had parts
   and lines with their settings in a simulation, `sim`; format 2 had pages without them, and a
   drawing from before pages, format 1, has its parts and lines at the top, and is one page).
@@ -374,6 +375,16 @@ what it is, `data-hit`).
   exports mark each component end (a block for an adapter, a bar for a B-nut and sleeve
   alone). Working them out, rather than saving them, means drawings from before have them,
   and a port or size said later changes them with nothing to keep in step.
+- **Joints** (`Line.joint`, `jointFitting`): a tube's line can instead join its ends with no
+  tube: one **fitting** (each side worked out as an end's port side is, in the port at that
+  end, chosen at that end's `fittings[end].port`), a **screw-in** (one part's thread straight
+  in the other's port: nothing listed), or a **flange** (two flanges, a gasket, and a bolt set,
+  in its sides' size, else the line's). It's still drawn as a line, marked at its middle (a
+  block, two bars, or nothing), has no fittings at its ends, and isn't tubing; its panel hides
+  the wall and length. Split, its first part keeps the joint. Every fitting has a material
+  (`FittingChoice.material`, `Joint.material`, a tee's `props.material`), its line's until
+  said; B-nuts and sleeves are their fitting's, gaskets and bolt sets have none, and the
+  totals count materials apart.
 - **Links**: a part can link to pages about it (`links`: each a name and an address), as the
   Elytra P&ID's FMV to its Notion page, or a COTS valve to its spec sheet. The inspector lists
   them under the tag, each opening in a tab of its own (`rel="noopener noreferrer"`) for anyone
@@ -476,8 +487,8 @@ what it is, `data-hit`).
   of its own, so the drawing stays open, and yours if you were editing it): the parts list
   (`parts.ts`, every page's) in one table, beside tabs for its **Fittings** and **Tubing**
   (`lists.ts`), each listed or totalled (what's the same counted together; tubes' lengths
-  added up). Caps and reducers are listed with the fittings, flex hose parts with the tubing,
-  and what joins only copies left out of the parts list with neither. Parts only: not lines, and not what's only written or
+  added up). Caps, reducers, and joints' fittings and flanges are listed with the fittings,
+  flex hose parts with the tubing, and what joins only copies left out of the parts list with neither. Parts only: not lines, and not what's only written or
   drawn on a drawing (notes, regions, connectors, legends, title blocks, pictures, shapes, untagged
   figures). Each part's tag, what it is, its page (with more than one), the fluids on it (what
   it holds and what its lines carry), then each spec any part shown has (but not one that only

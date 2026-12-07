@@ -218,7 +218,7 @@ export const cap: Kind = {
     name: "Cap",
     box: () => [-20, -8, 0, 8],
     ports: () => [{ id: "in", x: -20, y: 0, dir: "left", inset: 0 }],
-    fields: [SIZE, MAWP, NOTES],
+    fields: [SIZE, MAWP, MATERIAL, NOTES],
     tag: "beside",
     draw: (_part, context) => (
         <>
@@ -233,7 +233,13 @@ export const reducer: Kind = {
     name: "Reducer",
     box: () => [-20, -10, 20, 10],
     ports: () => inlinePorts(10),
-    fields: [{ key: "sizes", label: "Sizes", type: "text", placeholder: "1/2 in × 1/4 in" }, MAWP, MODEL, NOTES],
+    fields: [
+        { key: "sizes", label: "Sizes", type: "text", placeholder: "1/2 in × 1/4 in" },
+        MAWP,
+        MATERIAL,
+        MODEL,
+        NOTES,
+    ],
     tag: "none",
     inline: ["a", "b"],
     through: true,

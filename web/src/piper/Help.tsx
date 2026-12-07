@@ -319,6 +319,19 @@ const TOPICS: Topic[] = [
                     and sexes; tubes by type, size, wall, and material, with their lengths together. Caps and reducers
                     are listed with the fittings, and flex hose parts with the tubing.
                 </li>
+                <li>
+                    When two parts are joined with no tube between them, select the line and set its <em>Connection</em>{" "}
+                    (under <em>Fittings</em>): <em>Fitting</em>, one fitting with a side in each part&apos;s port,
+                    marked by a block at the line&apos;s middle; <em>Screw-in</em>, one part threaded straight into the
+                    other (a PT into a manifold), with no fitting and no mark; or <em>Flange</em>, two bars at the
+                    middle, listed as two flanges, a gasket, and a bolt set. The line is still drawn, but it isn&apos;t
+                    listed as tubing. <em>Tube</em> puts it back.
+                </li>
+                <li>
+                    Each fitting has a <em>Material</em>: the line&apos;s, until you set it at the fitting (a tee&apos;s
+                    in its own panel). B-nuts and sleeves are their fitting&apos;s, and flanges the joint&apos;s;
+                    gaskets and bolt sets have none. <em>Totals</em> counts different materials apart.
+                </li>
             </ul>
         ),
     },

@@ -25,6 +25,7 @@ import {
 } from "./edit";
 import { fitSheet, PAPERS } from "./pdf";
 import { FittingsSection, JunctionSection, PortsSection } from "./Connections";
+import { jointOf } from "./fittings";
 import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker } from "./fields";
 import {
     applyScheme,
@@ -440,7 +441,7 @@ function PartPanel({
             {part.kind === "picture" && <PictureSettings store={store} part={part} />}
             <ComesFrom store={store} commands={commands} part={part} />
             <PortsSection store={store} part={part} />
-            <JunctionSection drawing={drawing} part={part} />
+            <JunctionSection store={store} drawing={drawing} part={part} />
             {fields.map((field) =>
                 field.key === "normal" ? (
                     <Row
@@ -784,7 +785,7 @@ function LinePanel({
                     </select>
                 )}
             </Row>
-            {LINE_FIELDS.map((field) => (
+            {LINE_FIELDS.filter((field) => !jointOf(line) || !NOT_ON_JOINTS.has(field.key)).map((field) => (
                 <Row
                     key={field.key}
                     label={field.label}
@@ -850,6 +851,9 @@ function LinePanel({
         </>
     );
 }
+
+/** What a line that's a joint, with no tube, has no use for. */
+const NOT_ON_JOINTS = new Set(["wall", "length"]);
 
 const ALIGNMENTS: [Alignment, string][] = [
     ["left", "Left"],

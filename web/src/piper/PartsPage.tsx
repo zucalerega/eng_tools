@@ -343,7 +343,7 @@ export function PartsPage({ id }: { id: number }) {
 const LEADS: Record<List, string> = {
     parts: "Every part on the diagram's pages, with what it is, the fluids on it, and its specs. A tag opens the drawing at it.",
     fittings:
-        "Every fitting on the diagram's pages: adapters, B-nuts and sleeves, tees, caps, and reducers. A fitting's name opens the drawing where it is; Totals counts those that are the same.",
+        "Every fitting on the diagram's pages: adapters, B-nuts and sleeves, tees, flanges, caps, and reducers. A fitting's name opens the drawing where it is; Totals counts those that are the same, material and all.",
     tubing: "Every pipe, tube, flex hose, and pneumatic line on the diagram's pages. A tag opens the drawing at an end of it; Totals counts those that are the same, with their length together.",
 };
 

@@ -62,6 +62,7 @@ ADDED = {
     4: "links on its parts",
     5: "port types and fittings",
     6: "direct connections and fittings' materials",
+    7: "parts inside tanks",
 }
 
 

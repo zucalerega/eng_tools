@@ -157,7 +157,11 @@ const TOPICS: Topic[] = [
                     <em>Ox manifold ports</em> (up to 2 each, on the right), on its injector's top outward from each
                     inlet; its injector is then drawn reaching out under them. Its injector's element type, elements,
                     stiffness, CdAs, and material are fields of its own. A <em>Diffuser</em> goes into a line, as a
-                    tank's pressurant inlet has one, its arrows the way the flow leaves it.
+                    tank's pressurant inlet has one, its arrows the way the flow leaves it. Or put it inside a tank: its{" "}
+                    <em>Inside</em>, on the right, picks a tank (or dewar, sphere, or bottle) and the port it&apos;s fed
+                    through. It&apos;s drawn just inside that port, facing in, and moves with the tank; the line to the
+                    port feeds it, and its own lines move to the port. Copying or deleting the tank takes it too.{" "}
+                    <em>Not inside a tank</em> takes it out.
                 </li>
                 <li>
                     Drag to move, <kbd>R</kbd> to turn a quarter, <kbd>F</kbd> to flip (a flip never mirrors the words

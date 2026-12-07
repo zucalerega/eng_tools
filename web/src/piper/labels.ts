@@ -82,6 +82,19 @@ export function labelPlace(
     }
     const kind = kindOf(part.kind);
     const below = box.y1 + size + 2;
+    if (part.inside) {
+        // Inside a tank (a diffuser at its port): past its face, the way in, so it's in the tank and not across its wall.
+        switch (part.rotation) {
+            case 90:
+                return { at: { x: part.x, y: below }, anchor: "middle" };
+            case 270:
+                return { at: { x: part.x, y: box.y0 - 4 }, anchor: "middle" };
+            case 180:
+                return { at: { x: box.x0 - 4, y: part.y + size / 3 }, anchor: "end" };
+            default:
+                return { at: { x: box.x1 + 4, y: part.y + size / 3 }, anchor: "start" };
+        }
+    }
     if (kind.tag === "side") {
         const y = part.y + size / 3;
         const sides = drawing ? tappedSides(drawing, part, box) : new Set<string>();

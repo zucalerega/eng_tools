@@ -140,10 +140,14 @@ export const diffuser: Kind = {
     id: "diffuser",
     name: "Diffuser",
     box: () => [-20, -11, 20, 11],
-    ports: () => [
-        { id: "a", x: -20, y: 0, dir: "left", inset: 11 },
-        { id: "b", x: 20, y: 0, dir: "right", inset: 5 },
-    ],
+    // Inside a tank, it's fed through the tank's port: it has none of its own to draw a line to.
+    ports: (part) =>
+        part.inside
+            ? []
+            : [
+                  { id: "a", x: -20, y: 0, dir: "left", inset: 11 },
+                  { id: "b", x: 20, y: 0, dir: "right", inset: 5 },
+              ],
     fields: [{ key: "holes", label: "Holes", type: "text", placeholder: "24 × 0.040 in" }, SIZE, MAWP, MODEL, NOTES],
     tag: "beside",
     inline: ["a", "b"],

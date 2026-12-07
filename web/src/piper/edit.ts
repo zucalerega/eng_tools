@@ -32,11 +32,12 @@ import {
     union,
     VECTORS,
     type Box,
+    type Dir,
 } from "./geometry";
 import { isGas } from "./fluids";
 import { boxOf, kindOf } from "./library/index";
 import type { Preset } from "./library/kinds";
-import { isTopPort } from "./library/vessels";
+import { isTopPort, VESSEL_KINDS } from "./library/vessels";
 import { isSignalEnd, linesOn, partsById, placeEnd, portOf, portsOf, runLines, type PlacedEnd } from "./ports";
 import { crosses, route, STUB } from "./route";
 
@@ -522,7 +523,7 @@ export function insertIntoLine(drawing: Drawing, partId: string, lineId: string,
     const kind = part ? kindOf(part.kind) : null;
     const run = line ? runOf(parts, line) : null;
     const nearest = run ? nearestOnPolyline(at, run) : null;
-    if (!part || !line || !kind?.inline || !run || !nearest || linesOn(drawing, partId).length > 0) {
+    if (!part || part.inside || !line || !kind?.inline || !run || !nearest || linesOn(drawing, partId).length > 0) {
         return null;
     }
     const a = run[nearest.segment]!;
@@ -1015,7 +1016,8 @@ function join(drawing: Drawing, first: { line: Line; end: "from" | "to" }, secon
  * joined up again; other lines on a deleted part stay, ending where its port was, to be drawn on to something else. A
  * junction left with two lines joins them, one with one is that line's end, and one with none goes.
  */
-export function deleteItems(drawing: Drawing, ids: Set<string>): Drawing {
+export function deleteItems(drawing: Drawing, chosen: Set<string>): Drawing {
+    const ids = withInside(drawing, chosen); // a tank goes with what's inside it
     let next: Drawing = { ...drawing, lines: drawing.lines.filter((line) => !ids.has(line.id)) };
     const deleting = drawing.parts.filter((part) => ids.has(part.id));
     for (const part of deleting) {
@@ -1103,7 +1105,8 @@ export interface Clip {
 }
 
 /** The parts and lines chosen, with the lines between the parts chosen, ready to paste anywhere. */
-export function copyItems(drawing: Drawing, ids: Set<string>): Clip | null {
+export function copyItems(drawing: Drawing, chosen: Set<string>): Clip | null {
+    const ids = withInside(drawing, chosen); // a tank's copied with what's inside it
     const parts = drawing.parts.filter((part) => ids.has(part.id));
     const kept = new Set(parts.map((part) => part.id));
     const placed = partsById(drawing);
@@ -1160,6 +1163,7 @@ export function pasteClip(drawing: Drawing, clip: Clip, by: Point): { drawing: D
             fresh.add(tag);
         }
         const pasted: Part = { ...part, id, tag, x: part.x + offset.x, y: part.y + offset.y };
+        delete pasted.inside; // put back inside its tank's copy below, if that was copied too
         if (copy) {
             pasted.unlisted = true;
         } else if (tag !== part.tag) {
@@ -1182,8 +1186,14 @@ export function pasteClip(drawing: Drawing, clip: Clip, by: Point): { drawing: D
             to: end(line.to),
             points: line.points.map(shift),
         }));
+    clip.parts.forEach((part, index) => {
+        const host = part.inside ? ids.get(part.inside.part) : undefined;
+        if (host) {
+            parts[index] = { ...parts[index]!, inside: { part: host, port: part.inside!.port } };
+        }
+    });
     return {
-        drawing: { ...drawing, parts: [...drawing.parts, ...parts], lines: [...drawing.lines, ...lines] },
+        drawing: settleInside({ ...drawing, parts: [...drawing.parts, ...parts], lines: [...drawing.lines, ...lines] }),
         ids: [...parts.map((part) => part.id), ...lines.map((line) => line.id)],
     };
 }
@@ -1263,4 +1273,118 @@ export function drawingBox(drawing: Drawing, only: Set<string> | null = null): B
         ...points.map((point) => ({ x0: point.x, y0: point.y, x1: point.x, y1: point.y })),
     ]);
     return box ? grow(box, 40) : null;
+}
+
+// --- parts inside others ------------------------------------------------------------------------------------------
+
+/** What a part can go inside: a vessel (a tank, a dewar, a sphere, a bottle). */
+export const holdsParts = (part: Part): boolean => VESSEL_KINDS.some((kind) => kind.id === part.kind);
+
+/** What a part can be put inside another as: a diffuser, fed through the vessel's port. */
+export const goesInside = (part: Part): boolean => part.kind === "diffuser";
+
+/** Some parts and lines, and the parts inside any of those parts. */
+function withInside(drawing: Drawing, ids: Set<string>): Set<string> {
+    const found = new Set(ids);
+    for (const part of drawing.parts) {
+        if (part.inside && ids.has(part.inside.part)) {
+            found.add(part.id);
+        }
+    }
+    return found;
+}
+
+/** The way into a vessel from its port (the way the port faces, turned around), and that port's point. */
+function intoFrom(host: Part, port: string): { at: Point; dir: Dir } | null {
+    const found = portsOf(host).find((entry) => entry.id === port);
+    return found?.dir ? { at: found.at, dir: OPPOSITE[found.dir] } : null;
+}
+
+/** How a diffuser's turned to face into a vessel: its inlet (its left) to the port, its face the way in. */
+const FACING: Record<Dir, Part["rotation"]> = { right: 0, down: 90, left: 180, up: 270 };
+
+/**
+ * The parts inside others put where they go, as the editor shows and saves every change: each just inside its vessel at
+ * its port, turned to face in, and drawn over it. One whose vessel or port is gone is left where it is, no longer inside
+ * anything. The same drawing if nothing moved.
+ */
+export function settleInside(drawing: Drawing): Drawing {
+    if (!drawing.parts.some((part) => part.inside)) {
+        return drawing;
+    }
+    const parts = partsById(drawing);
+    let changed = false;
+    const placed = drawing.parts.map((part) => {
+        if (!part.inside) {
+            return part;
+        }
+        const host = parts.get(part.inside.part);
+        const into = host && holdsParts(host) ? intoFrom(host, part.inside.port) : null;
+        if (!into) {
+            changed = true;
+            const loose = { ...part };
+            delete loose.inside;
+            return loose;
+        }
+        // Its inlet, 20 behind its middle, at the port.
+        const reach = 20 * (part.scale ?? 1);
+        const x = into.at.x + VECTORS[into.dir].x * reach;
+        const y = into.at.y + VECTORS[into.dir].y * reach;
+        const rotation = FACING[into.dir];
+        if (part.x === x && part.y === y && part.rotation === rotation && !part.flip) {
+            return part;
+        }
+        changed = true;
+        return { ...part, x, y, rotation, flip: false };
+    });
+    // Each over its vessel: after it in the drawing's order.
+    const index = new Map(placed.map((part, at) => [part.id, at]));
+    const under = placed.some((part) => part.inside && index.get(part.inside.part)! > index.get(part.id)!);
+    const ordered = under
+        ? placed
+              .filter((part) => !part.inside)
+              .flatMap((part) => [part, ...placed.filter((entry) => entry.inside?.part === part.id)])
+        : placed;
+    return changed || under ? { ...drawing, parts: ordered } : drawing;
+}
+
+/**
+ * A part put inside a vessel at its port, or taken out (null). Put in, the lines on it are moved to the vessel's port,
+ * as it's fed through that now; a line between it and that port goes, as there's nothing left between them.
+ */
+export function putInside(drawing: Drawing, id: string, inside: { part: string; port: string } | null): Drawing {
+    const part = drawing.parts.find((entry) => entry.id === id);
+    if (!part) {
+        return drawing;
+    }
+    if (!inside) {
+        return updatePart(drawing, id, (now) => {
+            const next = { ...now };
+            delete next.inside;
+            return next;
+        });
+    }
+    const host = drawing.parts.find((entry) => entry.id === inside.part);
+    if (!host || !holdsParts(host) || !goesInside(part) || !intoFrom(host, inside.port)) {
+        return drawing;
+    }
+    const port: End = { part: inside.part, port: inside.port };
+    const on = (end: End) => isPortEnd(end) && end.part === id;
+    const at = (end: End) => isPortEnd(end) && end.part === port.part && end.port === port.port;
+    const moved = new Set<string>();
+    const lines = drawing.lines
+        .filter((line) => !((on(line.from) && at(line.to)) || (on(line.to) && at(line.from))))
+        .map((line) => {
+            if (!on(line.from) && !on(line.to)) {
+                return line;
+            }
+            moved.add(line.id);
+            return { ...line, from: on(line.from) ? port : line.from, to: on(line.to) ? port : line.to };
+        });
+    const next = settleInside({
+        ...drawing,
+        lines,
+        parts: drawing.parts.map((entry) => (entry.id === id ? { ...entry, inside } : entry)),
+    });
+    return moved.size > 0 ? rerouteLines(next, moved) : next;
 }

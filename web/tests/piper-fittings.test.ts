@@ -1,7 +1,24 @@
 import { expect, test } from "vitest";
 import { documentOf, emptyDrawing, readDocument, type Drawing, type Line, type Part } from "../src/piper/drawing";
-import { addPart, connect, reconnect, setFitting, setPorts, splitLine, updateLine } from "../src/piper/edit";
-import { endFitting, fittingSummary, junctionFitting, tubeSizeOf } from "../src/piper/fittings";
+import {
+    addPart,
+    connect,
+    reconnect,
+    setFitting,
+    setJoint,
+    setPorts,
+    splitLine,
+    updatePart,
+    updateLine,
+} from "../src/piper/edit";
+import {
+    endFitting,
+    fittingSummary,
+    jointFitting,
+    jointSummary,
+    junctionFitting,
+    tubeSizeOf,
+} from "../src/piper/fittings";
 import { presetOf } from "../src/piper/library/index";
 import { fittingsOf, totalsOf, tubingOf } from "../src/piper/lists";
 import { partsOf } from "../src/piper/parts";
@@ -157,4 +174,106 @@ test("a tube's size is read from how it was typed before sizes were chosen", () 
         "1 1/4",
     ]);
     expect(["", "5/8 in", "DN15"].map(tubeSizeOf)).toEqual([undefined, undefined, undefined]);
+});
+
+const joined = (drawing: Drawing, line: string) => jointFitting(partsById(drawing), lineOf(drawing, line))!;
+const listed = (drawing: Drawing) =>
+    fittingsOf(documentOf(drawing)).map((row) => [row.cells.what, row.cells.spec, row.cells.material]);
+
+test("a line made a fitting has one, its sides in the ports at its ends, and no tube or fittings at its ends", () => {
+    let { drawing, first, second, line } = two();
+    drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/2 in", length: "3 in" } }));
+    drawing = port(drawing, first, "b", { type: "NPT", sex: "male", size: "1/4" });
+    drawing = port(drawing, second, "a", { type: "AN", sex: "female" });
+    drawing = setJoint(drawing, line, () => ({ kind: "fitting" }));
+    const joint = joined(drawing, line);
+    expect(jointSummary(joint)).toBe("1/4 NPT female × 1/2 AN male");
+    expect(joint.reducing).toBe(true);
+    expect(at(drawing, line, "from")).toBeNull();
+    expect(listed(drawing)).toEqual([["Adapter", "1/4 NPT female × 1/2 AN male", ""]]);
+    expect(tubingOf(documentOf(drawing))).toEqual([]);
+    // A side chosen by hand stays as its port changes.
+    drawing = setFitting(drawing, line, "to", () => ({ port: { type: "ORFS" } }));
+    drawing = port(drawing, second, "a", { size: "3/8" });
+    expect(jointSummary(joined(drawing, line))).toBe("1/4 NPT female × 3/8 ORFS male");
+    // Back to a tube, its ends' fittings are back.
+    drawing = setJoint(drawing, line, () => null);
+    expect(lineOf(drawing, line).joint).toBeUndefined();
+    expect(at(drawing, line, "from").adapter).toBe(true);
+});
+
+test("a part screwed straight in lists nothing, and a flange its two flanges, a gasket, and a bolt set", () => {
+    let { drawing, line } = two();
+    drawing = sized(drawing, line, "1 in");
+    drawing = setJoint(drawing, line, () => ({ kind: "screw" }));
+    expect(listed(drawing)).toEqual([]);
+    expect(tubingOf(documentOf(drawing))).toEqual([]);
+    drawing = setJoint(drawing, line, (now) => ({ ...now!, kind: "flange", material: "304 SS" }));
+    expect(listed(drawing)).toEqual([
+        ["Bolt set", "1 in", ""],
+        ["Flange", "1 in", "304 SS"],
+        ["Flange", "1 in", "304 SS"],
+        ["Gasket", "1 in", ""],
+    ]);
+    const totals = totalsOf(fittingsOf(documentOf(drawing)), "fittings").rows;
+    expect(totals.map((row) => [row.cells.count, row.cells.what])).toEqual([
+        ["1", "Bolt set"],
+        ["2", "Flange"],
+        ["1", "Gasket"],
+    ]);
+});
+
+test("a fitting's material is its line's until it's said, and fittings of different materials are counted apart", () => {
+    let { drawing, line } = two();
+    drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/4 in", material: "316 SS" } }));
+    expect(at(drawing, line, "from").material).toBe("316 SS");
+    drawing = setFitting(drawing, line, "to", () => ({ material: "Brass" }));
+    const totals = totalsOf(fittingsOf(documentOf(drawing)), "fittings").rows;
+    expect(totals.map((row) => [row.cells.count, row.cells.what, row.cells.material])).toEqual([
+        ["1", "Adapter", "316 SS"],
+        ["1", "Adapter", "Brass"],
+        ["1", "B-nut", "316 SS"],
+        ["1", "B-nut", "Brass"],
+        ["1", "Sleeve", "316 SS"],
+        ["1", "Sleeve", "Brass"],
+    ]);
+    // A joint's fitting is the line's material too, until it's said.
+    drawing = setJoint(drawing, line, () => ({ kind: "fitting" }));
+    expect(joined(drawing, line).material).toBe("316 SS");
+});
+
+test("a tee's material is said on it, else its first leg's line's", () => {
+    let { drawing, line } = two();
+    drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/4 in", material: "316 SS" } }));
+    const split = splitLine(drawing, line, { x: 150, y: 0 })!;
+    drawing = connect(split.drawing, { part: split.junction, port: "c" }, { x: 150, y: 100 })!.drawing;
+    const tee = () =>
+        junctionFitting(
+            drawing,
+            drawing.parts.find((part) => part.id === split.junction)!,
+        )!;
+    expect(tee().material).toBe("316 SS");
+    drawing = updatePart(drawing, split.junction, (now) => ({ ...now, props: { ...now.props, material: "Brass" } }));
+    expect(tee().material).toBe("Brass");
+});
+
+test("a line split where it's a joint keeps the joint on its first part only", () => {
+    let { drawing, line } = two();
+    drawing = setJoint(drawing, line, () => ({ kind: "flange" }));
+    drawing = splitLine(drawing, line, { x: 150, y: 0 })!.drawing;
+    expect(drawing.lines.map((entry) => entry.joint?.kind ?? "tube")).toEqual(["flange", "tube"]);
+});
+
+test("joints and materials are read back as saved, and what isn't one of the choices left out", () => {
+    let { drawing, line } = two();
+    drawing = setJoint(drawing, line, () => ({ kind: "fitting", material: "Monel" }));
+    drawing = setFitting(drawing, line, "from", () => ({ material: "Brass" }));
+    const saved = JSON.parse(JSON.stringify(documentOf(drawing)));
+    const read = readDocument(saved).pages[0]!.lines[0]!;
+    expect([read.joint, read.fittings]).toEqual([
+        { kind: "fitting", material: "Monel" },
+        { from: { material: "Brass" } },
+    ]);
+    saved.pages[0].lines[0].joint = { kind: "weld" };
+    expect(readDocument(saved).pages[0]!.lines[0]!.joint).toBeUndefined();
 });

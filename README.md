@@ -436,7 +436,10 @@ the keys.
   flex hose). A port that's already male AN needs only the B-nut and sleeve. A small mark on
   the drawing shows each; a line's panel changes it under **Fittings**. Tees are fittings too.
   **Parts** has **Fittings** and **Tubing** tabs, listing each or their **Totals**, saved as
-  CSV there or from **Export**.
+  CSV there or from **Export**. Parts joined with no tube: a line's **Connection** makes it one
+  **Fitting** (a block at its middle), a **Screw-in** (no fitting), or a **Flange** (two flanges,
+  a gasket, and a bolt set), and it's left off the tubing. Each fitting has a **Material**, the
+  line's until it's set, and **Totals** counts materials apart.
 - **Parts**: drag one from the library on the left (search it: valve, PT, COPV, cav, 3x2...), or
   click it and click where it goes. Valves (ball, solenoid, pneumatic, motorized, needle,
   check, relief, regulators, burst discs, quick disconnects, 3/2 and 5/2 solenoid valves...),

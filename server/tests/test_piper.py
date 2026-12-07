@@ -911,6 +911,21 @@ def test_a_save_from_before_fittings_is_refused_over_a_drawing_saved_since(team)
     assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(fitted)
 
 
+def test_a_save_from_before_joints_is_refused_over_a_drawing_saved_since(team):
+    """A tab opened before lines could be joined with no tube would save them as tubes: it's told to reload."""
+    alice = team.member("alice@x.test")
+    made = make(team, alice, drawing=drawing(part("v1"), part("v2")))
+    joined = {
+        **pages(("a", drawing(part("v1"), part("v2"), lines=(line("l1", "v1", "v2", joint={"kind": "flange"}),)))),
+        "format": 6,
+    }
+    after = saved(team, alice, made, joined, 1)
+    old = save(team, alice, made, {**pages(("a", drawing(part("v1"), part("v2")))), "format": 5}, after["version"])
+    assert (old.status_code, old.json()["error"]) == (409, "drawing_newer"), old.text
+    assert "direct connections" in old.json()["message"]
+    assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(joined)
+
+
 # --- releases -----------------------------------------------------------------------------------------------------
 
 

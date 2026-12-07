@@ -13,6 +13,7 @@ import {
     readConnection,
     type Connection,
     type FittingChoice,
+    type Joint,
 } from "./drawing";
 import {
     dirOf,
@@ -416,11 +417,16 @@ function without(line: Line, end: "from" | "to"): Line {
     return next;
 }
 
-/** What the rest of a line split in two has said of it: not its length again, so the tubing's total has it once. */
+/**
+ * What the rest of a line split in two has said of it: not its length again, so the tubing's total has it once, nor
+ * that it's a joint, whose fitting or flange the first part keeps.
+ */
 function rest(line: Line): Line {
     const props = { ...line.props };
     delete props.length;
-    return { ...without(line, "from"), props, shown: once(line.shown).filter((key) => key !== "length") };
+    const next: Line = { ...without(line, "from"), props, shown: once(line.shown).filter((key) => key !== "length") };
+    delete next.joint;
+    return next;
 }
 
 /**
@@ -891,6 +897,20 @@ export function setFitting(
         const next: Line = { ...line, fittings };
         if (Object.keys(fittings).length === 0) {
             delete next.fittings;
+        }
+        return next;
+    });
+}
+
+/** How a line's ends are joined with no tube, changed: null, and it's a tube again. */
+export function setJoint(drawing: Drawing, id: string, change: (joint: Joint | null) => Joint | null): Drawing {
+    return updateLine(drawing, id, (line) => {
+        const joint = change(line.joint ?? null);
+        const next: Line = { ...line };
+        if (joint) {
+            next.joint = joint;
+        } else {
+            delete next.joint;
         }
         return next;
     });

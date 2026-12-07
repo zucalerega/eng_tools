@@ -673,7 +673,9 @@ in the frame the site gives both apps (design.md, "The web app").
   - A folder's trash, with a Restore for each folder and file deleted from it.
   - SolidWorks: the add-in's installer, and Connect SolidWorks (see "The SolidWorks
     add-in").
-  - Checked out (who has what, with check-in and undo for your own), activity, and admin
+  - Checked out (who has what, with check-in and undo for your own, one at a time or ticked
+    together: undo for any of yours, and one check-in of all the files ticked, if each is
+    checked out in the web app, since the others' changes are on their computers), activity, and admin
     (people and the whitelist for admins; access for admins and folder leads), which is in
     the account menu.
 

@@ -46,70 +46,136 @@ export function CheckOutDialog({ files, onClose }: { files: VaultFile[]; onClose
     );
 }
 
+interface Picked {
+    name: string;
+    data: Uint8Array<ArrayBuffer>;
+    sha256: string;
+}
+
 /**
- * Check in a file checked out here: its new version, uploaded, with a comment. A drawing stays linked to what
- * it shows; an assembly's new version records no parts, which the web app can't read.
+ * Check in files checked out here: each one's new version, uploaded, with one comment, all together. A drawing
+ * stays linked to what it shows; an assembly's new version records no parts, which the web app can't read.
  */
-export function CheckinDialog({ file, onClose }: { file: VaultFile; onClose: () => void }) {
+export function CheckinDialog({ files, onClose }: { files: VaultFile[]; onClose: () => void }) {
     const vault = useVault();
     const { busy, problem, run } = useChange(onClose);
-    const [picked, setPicked] = useState<{ name: string; data: Uint8Array<ArrayBuffer>; sha256: string } | null>(null);
-    const [reading, setReading] = useState(false);
+    const [picked, setPicked] = useState<ReadonlyMap<number, Picked>>(new Map());
+    const [reading, setReading] = useState(0);
     const [comment, setComment] = useState("");
-    const kind = kindOf(file.name);
-    const shows = kind === "drawing" ? keptReferences(vault, file) : [];
-    const unlinked = kind === "drawing" && shows.length === 0;
-    const wrongType = picked !== null && extension(picked.name) !== extension(file.name);
-    const same = picked !== null && picked.sha256 === file.sha256;
+    const one = files.length === 1;
+    const shows = (file: VaultFile) => (kindOf(file.name) === "drawing" ? keptReferences(vault, file) : []);
+    const unlinked = (file: VaultFile) => kindOf(file.name) === "drawing" && shows(file).length === 0;
+    const wrongType = (file: VaultFile) => {
+        const chosen = picked.get(file.id);
+        return chosen !== undefined && extension(chosen.name) !== extension(file.name);
+    };
+    const ready = files.every((file) => picked.has(file.id) && !wrongType(file) && !unlinked(file));
+    const allSame = files.every((file) => picked.get(file.id)?.sha256 === file.sha256);
 
-    async function pick(chosen: File | undefined) {
-        setPicked(null);
+    async function pick(file: VaultFile, chosen: File | undefined) {
+        setPicked((was) => {
+            const now = new Map(was);
+            now.delete(file.id);
+            return now;
+        });
         if (!chosen) {
             return;
         }
-        setReading(true);
+        setReading((count) => count + 1);
         try {
             const data = new Uint8Array(await chosen.arrayBuffer());
-            setPicked({ name: chosen.name, data, sha256: await sha256(data) });
+            const read = { name: chosen.name, data, sha256: await sha256(data) };
+            setPicked((was) => new Map(was).set(file.id, read));
         } finally {
-            setReading(false);
+            setReading((count) => count - 1);
         }
     }
 
     const checkIn = async () => {
-        if (!picked) {
-            return;
+        const items = [];
+        for (const file of files) {
+            const chosen = picked.get(file.id)!;
+            if (!(await vaultApi.hasBlob(chosen.sha256))) {
+                await vaultApi.uploadBlob(chosen.sha256, chosen.data);
+            }
+            const references = shows(file).map((path) => ({ path }));
+            items.push({ path: file.path, sha256: chosen.sha256, size: chosen.data.length, references });
         }
-        if (!(await vaultApi.hasBlob(picked.sha256))) {
-            await vaultApi.uploadBlob(picked.sha256, picked.data);
-        }
-        const references = shows.map((path) => ({ path }));
-        const item = { path: file.path, sha256: picked.sha256, size: picked.data.length, references };
-        await vaultApi.checkin({ comment: comment.trim(), host: WEB_HOST, items: [item] });
+        await vaultApi.checkin({ comment: comment.trim(), host: WEB_HOST, items });
     };
 
     return (
         <Dialog
-            title={`Check in ${file.name}`}
-            confirm={same ? "End the check-out" : "Check in"}
+            title={one ? `Check in ${files[0]!.name}` : `Check in ${files.length} files`}
+            confirm={allSame ? (one ? "End the check-out" : "End the check-outs") : "Check in"}
             busy={busy}
-            disabled={!picked || reading || wrongType || unlinked}
+            disabled={!ready || reading > 0}
             onConfirm={() => run(checkIn)}
             onCancel={onClose}
         >
+            {!one && (
+                <p className="muted">
+                    Pick each one's new version. They're checked in together, with one comment, or none of them is.
+                </p>
+            )}
+            {files.map((file) => (
+                <NewVersion
+                    key={file.id}
+                    file={file}
+                    label={one ? "The new version" : `New ${file.path}`}
+                    picked={picked.get(file.id)}
+                    wrongType={wrongType(file)}
+                    unlinked={unlinked(file)}
+                    shows={shows(file)}
+                    busy={busy}
+                    onPick={(chosen) => void pick(file, chosen)}
+                />
+            ))}
+            <label className="field">
+                What changed? (shown in the history)
+                <input value={comment} onChange={(event) => setComment(event.target.value)} maxLength={5000} />
+            </label>
+            {problem && <Notice tone="error">{problem}</Notice>}
+        </Dialog>
+    );
+}
+
+/** One file's new version, picked to check in, and what checking it in will do. */
+function NewVersion({
+    file,
+    label,
+    picked,
+    wrongType,
+    unlinked,
+    shows,
+    busy,
+    onPick,
+}: {
+    file: VaultFile;
+    label: string;
+    picked: Picked | undefined;
+    wrongType: boolean;
+    unlinked: boolean;
+    shows: string[];
+    busy: boolean;
+    onPick: (chosen: File | undefined) => void;
+}) {
+    const same = picked !== undefined && picked.sha256 === file.sha256;
+    return (
+        <div className="new-version">
             {unlinked ? (
                 <Notice tone="warning">
-                    This drawing isn't linked to the part or assembly it shows, so check it in from SolidWorks, where
+                    {file.name} isn't linked to the part or assembly it shows, so check it in from SolidWorks, where
                     Vault records what each drawing shows.
                 </Notice>
             ) : (
                 <label className="field">
-                    The new version
+                    {label}
                     <input
                         type="file"
                         accept={extension(file.name)}
                         disabled={busy}
-                        onChange={(event) => void pick(event.target.files?.[0])}
+                        onChange={(event) => onPick(event.target.files?.[0])}
                     />
                 </label>
             )}
@@ -125,10 +191,10 @@ export function CheckinDialog({ file, onClose }: { file: VaultFile; onClose: () 
                         : `It becomes v${file.version + 1} of ${file.name} (${formatSize(picked.data.length)}).`}
                 </p>
             )}
-            {kind === "assembly" && (
+            {kindOf(file.name) === "assembly" && (
                 <Notice tone="warning">
-                    The web app can't read which parts an assembly uses, so v{file.version + 1} won't list them until
-                    it's checked in from SolidWorks (check it out there, then in).
+                    The web app can't read which parts an assembly uses, so v{file.version + 1} of {file.name} won't
+                    list them until it's checked in from SolidWorks (check it out there, then in).
                 </Notice>
             )}
             {shows.length > 0 && (
@@ -136,12 +202,7 @@ export function CheckinDialog({ file, onClose }: { file: VaultFile; onClose: () 
                     It stays linked to {shows.map(nameOf).join(", ")}, as v{file.version} is.
                 </p>
             )}
-            <label className="field">
-                What changed? (shown in the history)
-                <input value={comment} onChange={(event) => setComment(event.target.value)} maxLength={5000} />
-            </label>
-            {problem && <Notice tone="error">{problem}</Notice>}
-        </Dialog>
+        </div>
     );
 }
 

@@ -210,6 +210,12 @@ replaces Kenesto.
   Vault tab offers to move it to that computer when you start changing the file. An
   assembly checked in on the web doesn't list its parts until it's next checked in from
   SolidWorks; a drawing stays linked to what it shows.
+- **Everything you have checked out, in one place:** the Checked out page (in Vault's top
+  bar) lists every check-out: whose, on which computer, and since when. Tick your own (or
+  tick the box at the top for all of them) to undo the check-outs together, or to check in
+  the ones checked out in the web app together, each with its new version and one comment
+  for them all; either they're all checked in, or none is. What's checked out on a
+  computer is checked in from SolidWorks on that computer, where the changes are.
 - **SolidWorks in one download:** the web app's SolidWorks page offers `Vault-Setup.exe`,
   which installs the add-in, and a button that connects it to the vault. When there's a
   newer add-in, **Update** appears at the top of the Vault tab: take it soon, since admins

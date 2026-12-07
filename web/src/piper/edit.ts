@@ -27,6 +27,8 @@ import {
     simplify,
     snapPoint,
     snapToGrid,
+    toLocal,
+    toWorld,
     union,
     VECTORS,
     type Box,
@@ -826,6 +828,52 @@ export function withPicture(part: Part, image: { sha256: string; width: number; 
             imageHeight: String(image.height),
         },
     };
+}
+
+/** Which of a part's sides a stretch handle moves, in its own frame: -1 its left (top), 1 its right (bottom), 0 neither. */
+export interface StretchSide {
+    x: -1 | 0 | 1;
+    y: -1 | 0 | 1;
+}
+
+/**
+ * A part stretched by its handle on `side` to where the pointer is (`at`, in the drawing), its other sides staying put:
+ * in its kind's steps from its own size, and no smaller than its least. Back at its own size, it's said to be its own
+ * (0), so a manifold given more ports later grows with them.
+ */
+export function stretchPart(drawing: Drawing, id: string, side: StretchSide, at: Point): Drawing {
+    return updatePart(drawing, id, (part) => {
+        const kind = kindOf(part.kind);
+        const stretch = kind.stretch;
+        if (!stretch) {
+            return part;
+        }
+        const own = stretch.own(part);
+        const least = stretch.least(part);
+        const box = kind.box(part, drawing);
+        const pointer = toLocal(part, at);
+        const sized = (axis: 0 | 1, way: -1 | 0 | 1): number => {
+            const [low, high] = axis === 0 ? [box[0], box[2]] : [box[1], box[3]];
+            if (way === 0) {
+                return high - low;
+            }
+            const wanted =
+                way > 0 ? (axis === 0 ? pointer.x : pointer.y) - low : high - (axis === 0 ? pointer.x : pointer.y);
+            const stepped = own[axis]! + Math.round((wanted - own[axis]!) / stretch.step) * stretch.step;
+            return Math.max(least[axis]!, stepped);
+        };
+        const w = sized(0, side.x);
+        const h = sized(1, side.y);
+        const next: Part = { ...part, w: w === own[0] ? 0 : w, h: h === own[1] ? 0 : h };
+        // Its sides that didn't move stay where they were: its middle moves by what its box moved by.
+        const moved = kind.box(next, drawing);
+        const shift = {
+            x: side.x > 0 ? box[0] - moved[0] : side.x < 0 ? box[2] - moved[2] : 0,
+            y: side.y > 0 ? box[1] - moved[1] : side.y < 0 ? box[3] - moved[3] : 0,
+        };
+        const middle = toWorld(part, shift);
+        return { ...next, x: middle.x, y: middle.y };
+    });
 }
 
 export function updatePart(drawing: Drawing, id: string, change: (part: Part) => Part): Drawing {

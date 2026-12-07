@@ -1,6 +1,18 @@
 import type { Part } from "../drawing";
 import { ink } from "./draw";
-import { inlinePorts, MATERIAL, MAWP, MODEL, NOTES, SIZE, TUBE_SIZE, type Field, type Kind, type Port } from "./kinds";
+import {
+    inlinePorts,
+    MATERIAL,
+    MAWP,
+    MODEL,
+    NOTES,
+    SIZE,
+    stretchedSize,
+    TUBE_SIZE,
+    type Field,
+    type Kind,
+    type Port,
+} from "./kinds";
 
 // What joins lines, ends them, and changes them: junctions (tees), manifolds, caps, reducers, and flexible hoses.
 
@@ -66,13 +78,39 @@ function sidesOf(part: Part): { top: number; bottom: number; left: number; right
  * end, and for its ends' ports 20 apart with 10 to spare at each corner. One with one port on each end is as tall as a
  * manifold always was.
  */
-function halvesOf(part: Part): { half: number; tall: number } {
+function ownHalves(part: Part): { half: number; tall: number } {
     const sides = sidesOf(part);
     return { half: 10 * Math.max(sides.top, sides.bottom) + 10, tall: 10 * Math.max(1, sides.left, sides.right) };
 }
 
-/** Where `count` ports sit along a side, 20 apart, centered, on the grid. */
-const along = (count: number): number[] => Array.from({ length: count }, (_, index) => (2 * index - count + 1) * 10);
+/** A manifold's own width and height, which are also the least it can be stretched to: room for its ports. */
+function ownSize(part: Part): readonly [number, number] {
+    const { half, tall } = ownHalves(part);
+    return [2 * half, 2 * tall];
+}
+
+/**
+ * A manifold's half width and half height: its own, or as it's been stretched; and whether it's been stretched longer
+ * (its top's and bottom's ports spread out) or taller (its ends').
+ */
+function halvesOf(part: Part): { half: number; tall: number; longer: boolean; taller: boolean } {
+    const own = ownSize(part);
+    const [w, h] = stretchedSize(part, own, own);
+    return { half: w / 2, tall: h / 2, longer: w > own[0], taller: h > own[1] };
+}
+
+/**
+ * Where `count` ports sit along a side: 20 apart, centered, as they always were; or, on a side stretched longer than its
+ * own (`half` each way from its middle), spread evenly over it, as far apart as keeps them on the grid.
+ */
+function along(count: number, half: number | null = null): number[] {
+    const grid = count % 2 === 0 ? 20 : 10; // an even count's are half a gap off the middle
+    // As near evenly as the grid allows, but the outermost no nearer its corner than 10.
+    const even = half === null ? 20 : Math.round((2 * half) / (count + 1) / grid) * grid;
+    const most = half === null || count < 2 ? Infinity : Math.floor((2 * (half - 10)) / (count - 1) / grid) * grid;
+    const apart = Math.max(20, Math.min(even, most));
+    return Array.from({ length: count }, (_, index) => (index - (count - 1) / 2) * apart);
+}
 
 /**
  * A manifold's ports on one end, named "in" (or "end"), then "in-2" to "in-5": the first is the one nearest the
@@ -80,8 +118,8 @@ const along = (count: number): number[] => Array.from({ length: count }, (_, ind
  * "in" and "end" where they were, and a port taken away is the last one added.
  */
 function endPortsOf(part: Part, side: "left" | "right"): Port[] {
-    const { half } = halvesOf(part);
-    const ys = along(sidesOf(part)[side]).sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
+    const { half, tall, taller } = halvesOf(part);
+    const ys = along(sidesOf(part)[side], taller ? tall : null).sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
     const name = side === "left" ? "in" : "end";
     return ys.map((y, index) => ({
         id: index === 0 ? name : `${name}-${index + 1}`,
@@ -98,12 +136,19 @@ function endPortsOf(part: Part, side: "left" | "right"): Port[] {
  */
 function manifoldPorts(part: Part): Port[] {
     const sides = sidesOf(part);
-    const { tall } = halvesOf(part);
+    const { half, tall, longer } = halvesOf(part);
+    const spread = longer ? half : null;
     return [
         ...endPortsOf(part, "left"),
         ...endPortsOf(part, "right"),
-        ...along(sides.top).map((x, index) => ({ id: String(index + 1), x, y: -tall, dir: "up" as const, inset: 0 })),
-        ...along(sides.bottom).map((x, index) => ({
+        ...along(sides.top, spread).map((x, index) => ({
+            id: String(index + 1),
+            x,
+            y: -tall,
+            dir: "up" as const,
+            inset: 0,
+        })),
+        ...along(sides.bottom, spread).map((x, index) => ({
             id: `bottom-${index + 1}`,
             x,
             y: tall,
@@ -129,6 +174,8 @@ export const manifold: Kind = {
     fields: [OUTLETS, BOTTOM_PORTS, LEFT_PORTS, RIGHT_PORTS, SIZE, MAWP, MATERIAL, MODEL, NOTES],
     tag: "beside",
     through: true,
+    // Stretched longer or taller, its ports spread out over it.
+    stretch: { step: 20, own: ownSize, least: ownSize },
     draw: (part, context) => {
         const { half, tall } = halvesOf(part);
         const ports = manifoldPorts(part);

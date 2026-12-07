@@ -1628,44 +1628,29 @@ test("a port said in the inspector makes its tube's fitting, which the Fittings 
     expect(tubing.getByText("1 without a length")).toBeTruthy();
 });
 
-test("a line made a flange in the inspector is drawn with one mark at its middle and listed as a flange's parts", async () => {
+test("a selected tank has handles on its sides and corners that stretch it, and what it's stretched to is saved", async () => {
     const team = await Team.create();
     const drawing = { value: emptyDrawing() };
-    const first = place(drawing, "ball-valve", 0, 0);
-    const second = place(drawing, "ball-valve", 200, 0);
-    const made = connect(drawing.value, { part: first, port: "b" }, { part: second, port: "a" })!;
-    drawing.value = made.drawing;
-    const saved = await team.diagram(team.chief, "Flanged", drawing.value);
-
-    const editor = renderApp(team.chief, `/piper/diagrams/${saved.id}`);
-    await screen.findByRole("application", { name: "Drawing" });
+    const tank = place(drawing, "tank", 0, 0); // TK-1
+    const made = await team.diagram(team.chief, "Stretched", drawing.value);
+    renderApp(team.chief, `/piper/diagrams/${made.id}`);
+    const svg = await screen.findByRole("application", { name: "Drawing" });
     await startEditing();
-    const segment = drawingArea().querySelector(`[data-hit="segment:${made.id}:0"]`)!;
-    fireEvent.pointerDown(segment, at(100, 0));
-    fireEvent.pointerUp(segment, at(100, 0));
-    const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
-    expect(drawingArea().querySelectorAll('[data-fitting="adapter"]')).toHaveLength(2);
-    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Connection" }), "fitting");
-    // One fitting, at its middle, in place of the two at its ends; and no length for a tube that isn't there.
-    expect(drawingArea().querySelectorAll("[data-fitting]")).toHaveLength(1);
-    expect(drawingArea().querySelector('[data-fitting="joint"]')).toBeTruthy();
-    expect(inspector.queryByLabelText("Length")).toBeNull();
-    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Connection" }), "flange");
-    await userEvent.type(inspector.getByRole("textbox", { name: "Flange material" }), "304 SS");
-    expect(drawingArea().querySelector('[data-fitting="flange"]')).toBeTruthy();
+    fireEvent.pointerDown(within(svg).getByRole("button", { name: "TK-1" }), at(0, 0));
+    fireEvent.pointerUp(svg, at(0, 0));
+    expect(await screen.findByRole("heading", { name: "Tank" })).toBeTruthy();
+    // Four sides and four corners; and no handle to size it as a whole, which its panel's Size does.
+    expect(svg.querySelectorAll(".piper-stretch")).toHaveLength(8);
+    expect(svg.querySelector(`[data-hit="scale:${tank}"]`)).toBeNull();
+    const bottom = svg.querySelector(`[data-hit="stretch:${tank}:0:1"]`)!;
+    fireEvent.pointerDown(bottom, at(0, 60));
+    fireEvent.pointerMove(svg, at(0, 100));
+    fireEvent.pointerUp(svg, at(0, 100));
     await waitFor(async () => {
-        const line = (await team.piperDiagram(team.chief, saved.id)).read.lines[0]!;
-        expect(line.joint).toEqual({ kind: "flange", material: "304 SS" });
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.parts[0]!;
+        expect([saved.w, saved.h, saved.x, saved.y]).toEqual([0, 160, 0, 20]);
     });
-    editor.unmount();
-
-    renderApp(team.chief, `/piper/diagrams/${saved.id}/parts`);
-    await userEvent.click(await screen.findByRole("tab", { name: "Fittings" }));
-    const fittings = within(screen.getByRole("table", { name: "Fittings" }));
-    expect(fittings.getAllByText("Flange")).toHaveLength(2);
-    expect(fittings.getAllByText("304 SS")).toHaveLength(2);
-    expect(fittings.getByText("Gasket")).toBeTruthy();
-    expect(fittings.getByText("Bolt set")).toBeTruthy();
-    await userEvent.click(screen.getByRole("tab", { name: "Tubing" }));
-    expect(screen.queryByRole("table", { name: "Tubing" })).toBeNull();
+    // Its outline is drawn to its new height.
+    const drawn = [...svg.querySelectorAll('[data-kind="tank"] path')].map((path) => path.getAttribute("d") ?? "");
+    expect(drawn.some((d) => d.includes("V65"))).toBe(true);
 });

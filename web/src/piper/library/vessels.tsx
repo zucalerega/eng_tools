@@ -6,6 +6,7 @@ import {
     MEOP,
     MODEL,
     NOTES,
+    stretchedSize,
     VOLUME,
     type DrawContext,
     type Field,
@@ -15,10 +16,26 @@ import {
 import type { Part } from "../drawing";
 
 // Vessels: what holds a fluid. Each shows what it holds in that fluid's color: a tank's liquid in its lower part, a gas
-// filling it, with the fluid's label inside.
+// filling it, with the fluid's label inside. Each can be stretched wider or taller (Kind.stretch): drawn to its width
+// and height, its ports where its sides and ends are, as many as it has.
 
-/** Ports around a vessel: top and bottom, and two on each side. */
-function around(halfWidth: number, halfHeight: number, side: number): Port[] {
+/** A vessel's half width and half height, stretched or its own. */
+function halves(part: Part, own: readonly [number, number]): { hw: number; hh: number } {
+    const [w, h] = stretchedSize(part, own);
+    return { hw: w / 2, hh: h / 2 };
+}
+
+const snap = (value: number) => Math.round(value / 10) * 10;
+
+/** Stretched in steps of 20, so a vessel's middle and its ports stay on the grid, from its own size. */
+const stretching = (own: readonly [number, number], least: readonly [number, number]) => ({
+    step: 20,
+    own: () => own,
+    least: () => least,
+});
+
+/** Ports around a vessel: top and bottom, and two on each side, halfway out from its middle. */
+function around(halfWidth: number, halfHeight: number, side = snap(halfHeight / 2)): Port[] {
     return [
         { id: "top", x: 0, y: -halfHeight, dir: "up", inset: 0 },
         { id: "bottom", x: 0, y: halfHeight, dir: "down", inset: 0 },
@@ -69,7 +86,10 @@ function endPorts(part: Part, key: "topPorts" | "bottomPorts"): number {
     return Number.isInteger(count) && count >= 1 && count <= 5 ? count : 1;
 }
 
-/** Where a tank's ports on an end sit across it, as many as it has: on the grid, spread over its head, symmetric. */
+/**
+ * Where a tank's ports on an end sit across it, as many as it has: on the grid, spread over its head, symmetric. A
+ * wider tank spreads them wider.
+ */
 const ACROSS: Record<number, number[]> = {
     1: [0],
     2: [-10, 10],
@@ -84,13 +104,14 @@ const ACROSS: Record<number, number[]> = {
  * and a port taken away is the last one added.
  */
 function endPortsOf(part: Part, end: "top" | "bottom"): Port[] {
-    const xs = [...ACROSS[endPorts(part, end === "top" ? "topPorts" : "bottomPorts")]!].sort(
+    const { hw, hh } = halves(part, TANK);
+    const xs = ACROSS[endPorts(part, end === "top" ? "topPorts" : "bottomPorts")]!.map((x) => snap((x * hw) / 30)).sort(
         (a, b) => Math.abs(a) - Math.abs(b) || a - b,
     );
     return xs.map((x, index) => ({
         id: index === 0 ? end : `${end}-${index + 1}`,
         x,
-        y: end === "top" ? -60 : 60,
+        y: end === "top" ? -hh : hh,
         dir: end === "top" ? ("up" as const) : ("down" as const),
         inset: 0,
     }));
@@ -114,103 +135,192 @@ const BOTTOM_PORTS = portCount("bottomPorts", "Bottom ports");
  * stays on the grid however the head curves under it.
  */
 function nozzles(part: Part): string {
-    const head = (x: number) => Math.round(100 * (45 + 15 * Math.sqrt(1 - (x / 30) ** 2))) / 100;
+    const { hw, hh, head: cap } = tankShape(part);
+    const head = (x: number) => Math.round(100 * (hh - cap + cap * Math.sqrt(1 - (x / hw) ** 2))) / 100;
     return [...endPortsOf(part, "top"), ...endPortsOf(part, "bottom")]
         .filter((port) => port.x !== 0)
         .map((port) => `M${port.x} ${Math.sign(port.y) * head(port.x)} V${port.y}`)
         .join(" ");
 }
 
+/** A tank's own width and height, before it's stretched. */
+const TANK = [60, 120] as const;
+
+/** A tank's half width and half height, and its heads' depth: half its half width, but never most of its height. */
+function tankShape(part: Part): { hw: number; hh: number; head: number } {
+    const { hw, hh } = halves(part, TANK);
+    return { hw, hh, head: Math.min(hw / 2, hh / 3) };
+}
+
 export const tank: Kind = {
     id: "tank",
     name: "Tank",
-    box: () => [-30, -60, 30, 60],
-    // Its sides' ports as they always were, and its ends' as many as it's set to have.
-    ports: (part) => [
-        ...endPortsOf(part, "top"),
-        ...endPortsOf(part, "bottom"),
-        ...around(30, 60, 30).filter((port) => port.id !== "top" && port.id !== "bottom"),
-    ],
+    box: (part) => {
+        const { hw, hh } = halves(part, TANK);
+        return [-hw, -hh, hw, hh];
+    },
+    // Its sides' ports, and its ends' as many as it's set to have.
+    ports: (part) => {
+        const { hw, hh } = halves(part, TANK);
+        return [
+            ...endPortsOf(part, "top"),
+            ...endPortsOf(part, "bottom"),
+            ...around(hw, hh).filter((port) => port.id !== "top" && port.id !== "bottom"),
+        ];
+    },
     fields: [HOLDS, VOLUME, MEOP, MAWP, MATERIAL, TOP_PORTS, BOTTOM_PORTS, MODEL, NOTES],
     tag: "beside",
-    draw: (part, context) => (
-        <>
-            <path d={capsule(30, 60, 15)} fill={context.paper} stroke="none" />
-            <Contents
-                part={part}
-                context={context}
-                liquid="M-30 0 H30 V45 A30 15 0 0 1 -30 45 Z"
-                level="M-30 0 H30"
-                gas={capsule(30, 60, 15)}
-                labelAt={22}
-            />
-            <path d={capsule(30, 60, 15)} fill="none" {...ink(context)} />
-            {nozzles(part) && <path d={nozzles(part)} fill="none" {...ink(context)} />}
-        </>
-    ),
+    // No narrower than its own, for the ports across its ends.
+    stretch: stretching(TANK, [60, 80]),
+    draw: (part, context) => {
+        const { hw, hh, head } = tankShape(part);
+        const outline = capsule(hw, hh, head);
+        const bottom = hh - head;
+        return (
+            <>
+                <path d={outline} fill={context.paper} stroke="none" />
+                <Contents
+                    part={part}
+                    context={context}
+                    liquid={`M${-hw} 0 H${hw} V${bottom} A${hw} ${head} 0 0 1 ${-hw} ${bottom} Z`}
+                    level={`M${-hw} 0 H${hw}`}
+                    gas={outline}
+                    labelAt={Math.round((22 * bottom) / 45)}
+                />
+                <path d={outline} fill="none" {...ink(context)} />
+                {nozzles(part) && <path d={nozzles(part)} fill="none" {...ink(context)} />}
+            </>
+        );
+    },
 };
 
 export const dewar: Kind = {
     id: "dewar",
     name: "Dewar",
-    box: () => [-30, -60, 30, 60],
-    ports: () => around(30, 60, 30),
+    box: (part) => {
+        const { hw, hh } = halves(part, TANK);
+        return [-hw, -hh, hw, hh];
+    },
+    ports: (part) => {
+        const { hw, hh } = halves(part, TANK);
+        return around(hw, hh);
+    },
     fields: [HOLDS, VOLUME, MEOP, MAWP, MODEL, NOTES],
     tag: "beside",
-    draw: (part, context) => (
-        <>
-            <path d={capsule(30, 60, 15)} fill={context.paper} stroke="none" />
-            <Contents
-                part={part}
-                context={context}
-                liquid="M-24 4 H24 V42 A24 12 0 0 1 -24 42 Z"
-                level="M-24 4 H24"
-                gas={capsule(24, 54, 12)}
-                labelAt={24}
-            />
-            <path d={capsule(30, 60, 15)} fill="none" {...ink(context)} />
-            <path d={capsule(24, 54, 12)} fill="none" strokeDasharray="4 3" {...ink(context, 1.2)} />
-        </>
-    ),
+    stretch: stretching(TANK, [40, 80]),
+    draw: (part, context) => {
+        const { hw, hh, head } = tankShape(part);
+        // Its inner vessel, inside its vacuum jacket.
+        const inner = { hw: hw - 6, hh: hh - 6, head: head * 0.8 };
+        const bottom = inner.hh - inner.head;
+        return (
+            <>
+                <path d={capsule(hw, hh, head)} fill={context.paper} stroke="none" />
+                <Contents
+                    part={part}
+                    context={context}
+                    liquid={`M${-inner.hw} 4 H${inner.hw} V${bottom} A${inner.hw} ${inner.head} 0 0 1 ${-inner.hw} ${bottom} Z`}
+                    level={`M${-inner.hw} 4 H${inner.hw}`}
+                    gas={capsule(inner.hw, inner.hh, inner.head)}
+                    labelAt={Math.round((24 * bottom) / 42)}
+                />
+                <path d={capsule(hw, hh, head)} fill="none" {...ink(context)} />
+                <path
+                    d={capsule(inner.hw, inner.hh, inner.head)}
+                    fill="none"
+                    strokeDasharray="4 3"
+                    {...ink(context, 1.2)}
+                />
+            </>
+        );
+    },
 };
 
+const SPHERE = [80, 80] as const;
+
+/** A spherical tank: stretched, an ellipsoidal one. */
 export const sphere: Kind = {
     id: "sphere",
     name: "Spherical tank",
-    box: () => [-40, -40, 40, 40],
-    ports: () => [
-        { id: "top", x: 0, y: -40, dir: "up", inset: 0 },
-        { id: "bottom", x: 0, y: 40, dir: "down", inset: 0 },
-        { id: "left", x: -40, y: 0, dir: "left", inset: 0 },
-        { id: "right", x: 40, y: 0, dir: "right", inset: 0 },
-    ],
+    box: (part) => {
+        const { hw, hh } = halves(part, SPHERE);
+        return [-hw, -hh, hw, hh];
+    },
+    ports: (part) => {
+        const { hw, hh } = halves(part, SPHERE);
+        return [
+            { id: "top", x: 0, y: -hh, dir: "up", inset: 0 },
+            { id: "bottom", x: 0, y: hh, dir: "down", inset: 0 },
+            { id: "left", x: -hw, y: 0, dir: "left", inset: 0 },
+            { id: "right", x: hw, y: 0, dir: "right", inset: 0 },
+        ];
+    },
     fields: [HOLDS, VOLUME, MEOP, MAWP, MATERIAL, MODEL, NOTES],
     tag: "beside",
-    draw: (part, context) => (
-        <>
-            <circle r={40} fill={context.paper} stroke="none" />
-            <Contents
-                part={part}
-                context={context}
-                liquid="M-40 0 H40 A40 40 0 0 1 -40 0 Z"
-                level="M-40 0 H40"
-                gas="M-40 0 A40 40 0 0 1 40 0 A40 40 0 0 1 -40 0 Z"
-                labelAt={16}
-            />
-            <circle r={40} fill="none" {...ink(context)} />
-        </>
-    ),
+    stretch: stretching(SPHERE, [40, 40]),
+    draw: (part, context) => {
+        const { hw: rx, hh: ry } = halves(part, SPHERE);
+        // A path, not an ellipse, which the PDF export draws as it does every vessel's outline.
+        const outline = `M${-rx} 0 A${rx} ${ry} 0 0 1 ${rx} 0 A${rx} ${ry} 0 0 1 ${-rx} 0 Z`;
+        return (
+            <>
+                <path d={outline} fill={context.paper} stroke="none" />
+                <Contents
+                    part={part}
+                    context={context}
+                    liquid={`M${-rx} 0 H${rx} A${rx} ${ry} 0 0 1 ${-rx} 0 Z`}
+                    level={`M${-rx} 0 H${rx}`}
+                    gas={outline}
+                    labelAt={Math.round((16 * ry) / 40)}
+                />
+                <path d={outline} fill="none" {...ink(context)} />
+            </>
+        );
+    },
 };
 
-/** A gas bottle's outline: a domed cylinder with its valve's neck on top. */
-const BOTTLE = "M-20 -20 A20 20 0 0 1 20 -20 V50 A10 10 0 0 1 10 60 H-10 A10 10 0 0 1 -20 50 Z";
+/** A bottle's own width and height (its neck's top to its base), before it's stretched. */
+const BOTTLE = [40, 110] as const;
+
+/**
+ * A bottle's half width, and where its neck's top and its base are: stretched taller, it grows as much at each end, so
+ * its middle stays where it was.
+ */
+function bottleShape(part: Part): { hw: number; top: number; base: number } {
+    const [w, h] = stretchedSize(part, BOTTLE);
+    const more = (h - BOTTLE[1]) / 2;
+    return { hw: w / 2, top: -50 - more, base: 60 + more };
+}
+
+/** A gas bottle's outline: a domed cylinder, under its valve's neck. */
+function bottleOutline({ hw, top, base }: { hw: number; top: number; base: number }): string {
+    const shoulder = top + 30;
+    const corner = Math.min(10, hw);
+    return (
+        `M${-hw} ${shoulder} A${hw} 20 0 0 1 ${hw} ${shoulder} V${base - corner} ` +
+        `A${corner} ${corner} 0 0 1 ${hw - corner} ${base} H${-hw + corner} ` +
+        `A${corner} ${corner} 0 0 1 ${-hw} ${base - corner} Z`
+    );
+}
+
+/** A COPV's wrap: bands across it, 14 apart, from under its dome down to its base. */
+function wrapOf({ hw, top, base }: { hw: number; top: number; base: number }): string {
+    const bands: string[] = [];
+    for (let y = top + 44; y <= base - 10; y += 14) {
+        bands.push(`M${-hw} ${y} L${hw} ${y - 14}`);
+    }
+    return bands.join(" ");
+}
 
 /** A bottle: a gas cylinder, or a COPV (composite-wrapped), whose wrap is drawn across it. */
 export const bottle: Kind = {
     id: "bottle",
     name: "Gas bottle",
-    box: () => [-20, -50, 20, 60],
-    ports: () => [{ id: "top", x: 0, y: -50, dir: "up", inset: 0 }],
+    box: (part) => {
+        const { hw, top, base } = bottleShape(part);
+        return [-hw, top, hw, base];
+    },
+    ports: (part) => [{ id: "top", x: 0, y: bottleShape(part).top, dir: "up", inset: 0 }],
     fields: [
         HOLDS,
         VOLUME,
@@ -230,25 +340,25 @@ export const bottle: Kind = {
     ],
     title: (part) => (part.props.wrap === "composite" ? "COPV" : "Gas bottle"),
     tag: "beside",
-    draw: (part, context) => (
-        <>
-            <rect x={-5} y={-50} width={10} height={11} fill={context.paper} {...ink(context)} />
-            <path d={BOTTLE} fill={context.paper} stroke="none" />
-            {context.fluid && <path d={BOTTLE} fill={context.fluid} fillOpacity={0.2} stroke="none" />}
-            {part.props.wrap === "composite" && (
-                <path
-                    d="M-20 -6 L20 -20 M-20 8 L20 -6 M-20 22 L20 8 M-20 36 L20 22 M-20 50 L20 36"
-                    {...ink(context, 0.8)}
-                />
-            )}
-            <path d={BOTTLE} fill="none" {...ink(context)} />
-            {context.fluid && (
-                <Letters part={part} x={0} y={14} size={8} fill={context.fluid} bold>
-                    {context.fluidLabel}
-                </Letters>
-            )}
-        </>
-    ),
+    stretch: stretching(BOTTLE, [20, 70]),
+    draw: (part, context) => {
+        const shape = bottleShape(part);
+        const outline = bottleOutline(shape);
+        return (
+            <>
+                <rect x={-5} y={shape.top} width={10} height={11} fill={context.paper} {...ink(context)} />
+                <path d={outline} fill={context.paper} stroke="none" />
+                {context.fluid && <path d={outline} fill={context.fluid} fillOpacity={0.2} stroke="none" />}
+                {part.props.wrap === "composite" && <path d={wrapOf(shape)} {...ink(context, 0.8)} />}
+                <path d={outline} fill="none" {...ink(context)} />
+                {context.fluid && (
+                    <Letters part={part} x={0} y={14} size={8} fill={context.fluid} bold>
+                        {context.fluidLabel}
+                    </Letters>
+                )}
+            </>
+        );
+    },
 };
 
 export const VESSEL_KINDS: Kind[] = [tank, dewar, sphere, bottle];

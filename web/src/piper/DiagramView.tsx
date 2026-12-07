@@ -4,7 +4,7 @@ import { normalFill, normalState, type Palette } from "./colors";
 import type { Drawing, Line, Part, Point } from "./drawing";
 import { sharedTags } from "./edit";
 import { fluidOf, isGas } from "./fluids";
-import { grow, partTransform, segmentsOf } from "./geometry";
+import { grow, partTransform, segmentsOf, toWorld } from "./geometry";
 import { pathsWithHops } from "./hops";
 import { badgePlacer, labelPlace, lineLabelPlaces, partLabel, textSizes, type BadgePlace } from "./labels";
 import { FONT } from "./library/draw";
@@ -700,6 +700,49 @@ function Handles({
                     className="piper-resize"
                 />,
             );
+        } else if (kindOf(part.kind).stretch && selection.size === 1) {
+            // A tank, a manifold: stretched wider or taller by its sides and its corners, each handle just outside
+            // it, clear of the ports on its sides (a tank's top, a manifold's ends).
+            const [x0, y0, x1, y1] = kindOf(part.kind).box(part, drawing);
+            for (const sx of [-1, 0, 1] as const) {
+                for (const sy of [-1, 0, 1] as const) {
+                    if (sx === 0 && sy === 0) {
+                        continue;
+                    }
+                    const edge = toWorld(part, {
+                        x: sx < 0 ? x0 : sx > 0 ? x1 : (x0 + x1) / 2,
+                        y: sy < 0 ? y0 : sy > 0 ? y1 : (y0 + y1) / 2,
+                    });
+                    const way = toWorld({ x: 0, y: 0, rotation: part.rotation, flip: part.flip }, { x: sx, y: sy });
+                    const out = 10 / zoom; // past a port's ring and the handle's own half
+                    const at = { x: edge.x + way.x * out, y: edge.y + way.y * out };
+                    const cursor =
+                        Math.abs(way.x) < 1e-6
+                            ? "ns"
+                            : Math.abs(way.y) < 1e-6
+                              ? "ew"
+                              : way.x * way.y > 0
+                                ? "nwse"
+                                : "nesw";
+                    handles.push(
+                        <rect
+                            key={`stretch-${part.id}-${sx}-${sy}`}
+                            x={at.x - size / 2}
+                            y={at.y - size / 2}
+                            width={size}
+                            height={size}
+                            fill={palette.paper}
+                            stroke={palette.select}
+                            strokeWidth={1.5 / zoom}
+                            data-hit={`stretch:${part.id}:${sx}:${sy}`}
+                            data-stretch={`${sx} ${sy}`}
+                            className={`piper-stretch piper-stretch-${cursor}`}
+                        >
+                            <title>Drag to stretch it</title>
+                        </rect>,
+                    );
+                }
+            }
         } else if (scalable(part) && selection.size === 1) {
             // Any other part: dragged bigger or smaller, from half its size to double.
             handles.push(

@@ -175,6 +175,13 @@ const TOPICS: Topic[] = [
                     size of their own; left empty, they're the diagram's.
                 </li>
                 <li>
+                    Tanks, dewars, spherical tanks, gas bottles, COPVs, and manifolds have square handles on their sides
+                    and corners instead: drag one to make the part wider or taller, its other sides staying where they
+                    are. Its ports move with its sides, and a stretched manifold spreads its ports out along it. It goes
+                    in steps that keep its ports on the grid, and no smaller than room for its ports. Its <em>Size</em>,
+                    on the right, still makes it bigger or smaller as a whole.
+                </li>
+                <li>
                     A <em>Text</em> note is sized to its words until you drag its square corner handle: then it's a
                     block of that width and height, its words wrapped to it. Its weight (bold), slant (italic), font
                     (sans serif, serif, or monospace, which print as Helvetica, Times, and Courier), alignment, and a

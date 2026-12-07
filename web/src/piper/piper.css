@@ -2078,23 +2078,19 @@
     color: var(--accent);
 }
 
-.piper-joint,
-.piper-fitting-material {
-    display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr);
-    align-items: center;
-    gap: 0.4rem;
-    margin: 0.3rem 0;
-    font-size: 0.8rem;
+/* A tank's or a manifold's stretch handles, each its way as the part's turned. */
+.piper-stretch-ew {
+    cursor: ew-resize;
 }
 
-.piper-joint select,
-.piper-fitting-material input {
-    min-width: 0;
-    height: 1.7rem;
-    font-size: 0.8rem;
+.piper-stretch-ns {
+    cursor: ns-resize;
 }
 
-.piper-joint-details .piper-connection {
-    grid-template-columns: minmax(0, 1fr) 4.9rem 4.3rem 3.4rem;
+.piper-stretch-nwse {
+    cursor: nwse-resize;
+}
+
+.piper-stretch-nesw {
+    cursor: nesw-resize;
 }

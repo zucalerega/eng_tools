@@ -13,7 +13,9 @@ import {
     obstacles,
     reconnect,
     runOf,
+    stretchPart,
     updatePart,
+    type StretchSide,
     type Target,
 } from "./edit";
 import { distance, grow, inBox, snapPoint, type Box, type Dir } from "./geometry";
@@ -77,6 +79,7 @@ type Drag =
     | { kind: "end"; line: string; end: "from" | "to"; base: Drawing; moved: boolean; aim: Aim | null }
     | { kind: "label"; part: string; start: Point; offset: Point; base: Drawing; moved: boolean }
     | { kind: "resize"; part: string; start: Point; base: Drawing; moved: boolean }
+    | { kind: "stretch"; part: string; side: StretchSide; base: Drawing; moved: boolean }
     | { kind: "scale"; part: string; middle: Point; reach: number; scale: number; base: Drawing; moved: boolean }
     | { kind: "marquee"; start: Point; before: string[]; moved: boolean };
 
@@ -412,6 +415,12 @@ export function Canvas({
             case "resize":
                 drag.current = { kind: "resize", part: id, start: at, base: now.drawing, moved: false };
                 break;
+            case "stretch": {
+                const way = (value: string | undefined) => Math.sign(Number(value)) as -1 | 0 | 1;
+                const side = { x: way(detail), y: way(hit[3]) };
+                drag.current = { kind: "stretch", part: id, side, base: now.drawing, moved: false };
+                break;
+            }
             case "scale": {
                 // Bigger or smaller as the pointer goes out from its middle, or back toward it.
                 const part = now.drawing.parts.find((entry) => entry.id === id);
@@ -573,6 +582,10 @@ export function Canvas({
                 );
                 break;
             }
+            case "stretch":
+                current.moved = true;
+                store.preview(stretchPart(current.base, current.part, current.side, at));
+                break;
             case "scale": {
                 current.moved = true;
                 // Any size as the pointer goes, in steps of 5% (Alt: of 1%), from a quarter of its own to four times.

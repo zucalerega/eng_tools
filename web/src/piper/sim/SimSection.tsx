@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { formatValue } from "../../scale";
 import { STANDARD_SIM_UNITS, type Document, type Line, type Part, type SimUnits } from "../drawing";
 import { Row } from "../fields";
-import type { EditorStore } from "../store";
+import { useEditor, type EditorStore } from "../store";
+import { STANDARD_SETUP } from "../units";
 import type { TestDetail } from "../testdata";
 import type { Catalog, Link, ModelPart, Quantity, Role, Setting } from "./api";
 import {
@@ -497,23 +498,13 @@ export function LineSimSection({ store, sim, line }: { store: EditorStore; sim: 
 
 /** The diagram's simulation: the units it's shown in, and how a test's channels without them are read. */
 export function DiagramSimSection({ store, document }: { store: EditorStore; document: Document }) {
-    const units = document.sim ?? STANDARD_SIM_UNITS;
+    const setup = useEditor(store, (state) => state.drawing.units) ?? document.units ?? STANDARD_SETUP;
+    const saved = document.sim ?? STANDARD_SIM_UNITS;
+    const units = { ...saved, setup };
     const set = (change: Partial<SimUnits>) =>
-        store.commitDocument({ ...store.getState().document, sim: { ...units, ...change } });
+        store.commitDocument({ ...store.getState().document, sim: { ...saved, ...change } });
     return (
         <Box>
-            <Row label="Units">
-                {(id) => (
-                    <select
-                        id={id}
-                        value={units.units}
-                        onChange={(event) => set({ units: event.target.value as SimUnits["units"] })}
-                    >
-                        <option value="us">US: psi, °F, in, lbm/s</option>
-                        <option value="si">SI: bar, K, mm, kg/s</option>
-                    </select>
-                )}
-            </Row>
             <Row label="Pressures">
                 {(id) => (
                     <select
@@ -540,7 +531,8 @@ export function DiagramSimSection({ store, document }: { store: EditorStore; doc
                 />
             )}
             <p className="muted piper-small">
-                Channels without units are read in these. Each part&apos;s settings show when it&apos;s selected.
+                Values are in the diagram&apos;s units (Units, in the toolbar), and channels without units are read in
+                them. Each part&apos;s settings show when it&apos;s selected.
             </p>
         </Box>
     );

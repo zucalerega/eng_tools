@@ -1,94 +1,99 @@
 import type { SimUnits } from "../drawing";
+import { METRIC_SETUP, STANDARD_SETUP, unitOf as unitOfDimension, type Dimension, type UnitSetup } from "../units";
 import type { Quantity } from "./api";
 
-// A simulation keeps SI units (Pa absolute, K, m, m², m³, kg/s); Piper shows them in the diagram's units, US or SI
-// engineering units, with pressures gauge (above the atmosphere) or absolute. Channels compared with the model are put
-// in SI from their own units (PT-1 (psig)), or read in the diagram's when they have none, as Yorg does with the
-// channels a run follows (server/src/yjsp_server/yorg/system/channels.py).
+// A simulation keeps SI units (Pa absolute, K, m, m², m³, kg/s); Piper shows them in the diagram's unit setup
+// (../units.ts), with pressures gauge (above the atmosphere) or absolute. Channels compared with the model are put in SI
+// from their own units (PT-1 (psig)), or read in the diagram's when they have none, as Yorg does with the channels a run
+// follows (server/src/yjsp_server/yorg/system/channels.py).
 
-export const PSI = 6894.757;
+export const PSI = 6894.757293168; // Pa, as ../units.ts has it
 export const ATMOSPHERE = 101325;
 
-interface Unit {
-    label: string;
-    scale: number; // SI per unit
-    offset?: number; // for temperatures: display = SI / scale - offset
-}
+/** How a simulation's shown: the diagram's simulation settings, with the unit setup the diagram's shown in (left out,
+ * the one its US or SI settings were before there were unit setups). */
+export type SimDisplay = SimUnits & { setup?: UnitSetup };
 
-const FAHRENHEIT: Unit = { label: "°F", scale: 5 / 9, offset: 459.67 };
+/** The unit setup a simulation's shown in. */
+export const setupOfSim = (display: SimDisplay): UnitSetup =>
+    display.setup ?? (display.units === "si" ? METRIC_SETUP : STANDARD_SETUP);
 
-const US_PRESSURE: Unit = { label: "psi", scale: PSI };
-const SI_PRESSURE: Unit = { label: "bar", scale: 1e5 };
-
-const SYSTEMS: Record<SimUnits["units"], Partial<Record<Quantity, Unit>>> = {
-    us: {
-        pressure: US_PRESSURE,
-        pressure_abs: { label: "psia", scale: PSI },
-        pressure_drop: US_PRESSURE,
-        temperature: FAHRENHEIT,
-        length: { label: "ft", scale: 0.3048 },
-        diameter: { label: "in", scale: 0.0254 },
-        area: { label: "in²", scale: 0.00064516 },
-        volume: { label: "gal", scale: 0.003785411784 },
-        density: { label: "lbm/ft³", scale: 16.01846337 },
-        mass: { label: "lbm", scale: 0.45359237 },
-        specific_heat: { label: "BTU/lbm·°F", scale: 4186.8 },
-        conductance: { label: "BTU/hr·°F", scale: 0.52752793 },
-        mass_flow: { label: "lbm/s", scale: 0.45359237 },
-        time: { label: "s", scale: 1 },
-    },
-    si: {
-        pressure: SI_PRESSURE,
-        pressure_abs: { label: "bara", scale: 1e5 },
-        pressure_drop: SI_PRESSURE,
-        temperature: { label: "K", scale: 1 },
-        length: { label: "m", scale: 1 },
-        diameter: { label: "mm", scale: 0.001 },
-        area: { label: "mm²", scale: 1e-6 },
-        volume: { label: "L", scale: 0.001 },
-        density: { label: "kg/m³", scale: 1 },
-        mass: { label: "kg", scale: 1 },
-        specific_heat: { label: "J/kg·K", scale: 1 },
-        conductance: { label: "W/K", scale: 1 },
-        mass_flow: { label: "kg/s", scale: 1 },
-        time: { label: "s", scale: 1 },
-    },
+/** What each of the model's quantities is, of what the diagram's unit setup has; left out, it's a ratio or a number. */
+const DIMENSIONS: Partial<Record<Quantity, Dimension>> = {
+    pressure: "pressure",
+    pressure_abs: "pressure",
+    pressure_drop: "pressure",
+    temperature: "temperature",
+    length: "length",
+    diameter: "length",
+    area: "area",
+    volume: "volume",
+    density: "density",
+    mass: "mass",
+    specific_heat: "specificHeat",
+    conductance: "conductance",
+    mass_flow: "massFlow",
 };
 
+/** A quantity's unit in a display, as a linear map from SI; null where the model's number is what's shown. */
+function unitIn(quantity: Quantity, display: SimDisplay): { label: string; scale: number; offset: number } | null {
+    if (quantity === "time") {
+        return { label: "s", scale: 1, offset: 0 };
+    }
+    const dimension = DIMENSIONS[quantity];
+    if (!dimension) {
+        return null;
+    }
+    const unit = unitOfDimension(dimension, setupOfSim(display));
+    const zero = unit.fromSI(0);
+    return { label: unit.label, scale: unit.fromSI(1) - zero, offset: zero };
+}
+
+/** A pressure's unit, said gauge or absolute: psig, bara, kPa (g). */
+function pressureLabel(label: string, gauge: boolean): string {
+    return ["psi", "bar"].includes(label) ? `${label}${gauge ? "g" : "a"}` : `${label} (${gauge ? "g" : "a"})`;
+}
+
 /** What a quantity is shown in: "psig", "°F", "in²"; "" for ratios and raw numbers. */
-export function unitOf(quantity: Quantity, display: SimUnits): string {
-    const unit = SYSTEMS[display.units][quantity];
+export function unitOf(quantity: Quantity, display: SimDisplay): string {
+    const unit = unitIn(quantity, display);
     if (!unit) {
         return "";
     }
-    return quantity === "pressure" ? `${unit.label}${display.gauge ? "g" : "a"}` : unit.label;
+    if (quantity === "pressure") {
+        return pressureLabel(unit.label, display.gauge);
+    }
+    return quantity === "pressure_abs" ? pressureLabel(unit.label, false) : unit.label;
 }
 
 /** What's taken off before showing a quantity: the atmosphere, for a pressure shown gauge. */
-const gaugeOf = (quantity: Quantity, display: SimUnits) =>
+const gaugeOf = (quantity: Quantity, display: SimDisplay) =>
     quantity === "pressure" && display.gauge ? display.ambient : 0;
 
-export function toDisplay(quantity: Quantity, si: number, display: SimUnits): number {
-    const unit = SYSTEMS[display.units][quantity];
+export function toDisplay(quantity: Quantity, si: number, display: SimDisplay): number {
+    const unit = unitIn(quantity, display);
     if (!unit) {
         return si;
     }
-    return (si - gaugeOf(quantity, display)) / unit.scale - (unit.offset ?? 0);
+    return (si - gaugeOf(quantity, display)) * unit.scale + unit.offset;
 }
 
-export function fromDisplay(quantity: Quantity, value: number, display: SimUnits): number {
-    const unit = SYSTEMS[display.units][quantity];
+export function fromDisplay(quantity: Quantity, value: number, display: SimDisplay): number {
+    const unit = unitIn(quantity, display);
     if (!unit) {
         return value;
     }
-    return (value + (unit.offset ?? 0)) * unit.scale + gaugeOf(quantity, display);
+    return (value - unit.offset) / unit.scale + gaugeOf(quantity, display);
 }
 
 /** The units a run reads channels without a unit in: the model's. */
-export function readingFor(display: SimUnits): { pressure: string; temperature: string; mass_flow: string } {
-    return display.units === "us"
-        ? { pressure: "psi", temperature: "F", mass_flow: "lbm/s" }
-        : { pressure: "bar", temperature: "K", mass_flow: "kg/s" };
+export function readingFor(display: SimDisplay): { pressure: string; temperature: string; mass_flow: string } {
+    const setup = setupOfSim(display);
+    return {
+        pressure: unitOfDimension("pressure", setup).label,
+        temperature: unitOfDimension("temperature", setup).label.replace("°", ""),
+        mass_flow: unitOfDimension("massFlow", setup).label,
+    };
 }
 
 const PRESSURES: Record<string, number> = {
@@ -124,16 +129,16 @@ export interface Linear {
 }
 
 /** From SI to the model's units. */
-export function siToDisplayLinear(quantity: Quantity, display: SimUnits): Linear {
-    const unit = SYSTEMS[display.units][quantity];
+export function siToDisplayLinear(quantity: Quantity, display: SimDisplay): Linear {
+    const unit = unitIn(quantity, display);
     if (!unit) {
         return { scale: 1, offset: 0 };
     }
-    return { scale: 1 / unit.scale, offset: -gaugeOf(quantity, display) / unit.scale - (unit.offset ?? 0) };
+    return { scale: unit.scale, offset: unit.offset - gaugeOf(quantity, display) * unit.scale };
 }
 
 /** From a channel's values (in its unit, or the model's if it has none) to SI. */
-export function channelToSiLinear(quantity: Quantity, unit: string, display: SimUnits): Linear {
+export function channelToSiLinear(quantity: Quantity, unit: string, display: SimDisplay): Linear {
     const reading = readingFor(display);
     let found = key(unit);
     if (quantity === "pressure") {

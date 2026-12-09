@@ -118,7 +118,9 @@ test("each sensor has the fields that fit what it measures: its model, its range
         ).toBe(true); // what's said of one is read by any
         expect(keys, option.value).toEqual(expect.arrayContaining(["type", "model", "daq", "channel", "notes"]));
     }
-    expect(fields("pressure")).toEqual(expect.arrayContaining(["rangeLow", "rangeHigh", "output", "mawp"]));
+    expect(fields("pressure")).toEqual(
+        expect.arrayContaining(["rangeLow", "rangeHigh", "signal", "outputLow", "outputHigh", "mawp"]),
+    );
     // A thermocouple's own: its type, junction, probe, and sheath; no 0.5-4.5 V output.
     expect(fields("temperature")).toEqual(
         expect.arrayContaining([
@@ -132,7 +134,7 @@ test("each sensor has the fields that fit what it measures: its model, its range
             "mawp",
         ]),
     );
-    expect(fields("temperature")).not.toContain("output");
+    expect(fields("temperature")).not.toContain("outputHigh");
     expect(fields("rtd")).toEqual(expect.arrayContaining(["element", "wires", "probeDiameter", "probeLength"]));
     // Off the line, no MAWP: a load cell, a position sensor.
     expect(fields("force")).not.toContain("mawp");

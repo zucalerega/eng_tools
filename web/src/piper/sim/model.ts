@@ -1,4 +1,4 @@
-import { isKept } from "../units";
+import { isCustomary, isKept, STANDARD_SETUP } from "../units";
 import {
     isPortEnd,
     pageOf,
@@ -949,7 +949,17 @@ export function buildModel(document: Document, catalog: Catalog, test: TestDetai
         problem("Draw the system first: its tanks, the valves and lines from them, and where they lead.", []);
     }
     return {
-        model: { version: 1, nodes, edges, display: document.sim ?? STANDARD_SIM_UNITS },
+        model: {
+            version: 1,
+            nodes,
+            edges,
+            // In the units the diagram's shown in: the server's told US or SI, as it was before there were unit setups.
+            display: {
+                ...(document.sim ?? STANDARD_SIM_UNITS),
+                units: isCustomary(document.units ?? STANDARD_SETUP) ? "us" : "si",
+                setup: document.units ?? STANDARD_SETUP,
+            },
+        },
         origins,
         placed,
         links,

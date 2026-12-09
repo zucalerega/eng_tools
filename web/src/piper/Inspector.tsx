@@ -44,7 +44,7 @@ import {
 import { piper, type Scheme } from "./api";
 import { Link } from "../router";
 import { PartIcon } from "./icons";
-import { LINE_FIELDS, setupOf } from "./labels";
+import { keptAcross, LINE_FIELDS, setupOf } from "./labels";
 import { PartLinks } from "./links";
 import { isListable } from "./parts";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
@@ -313,7 +313,7 @@ function PartPanel({
     const change = (key: string, update: (part: Part) => Part) =>
         store.commit(updatePart(store.getState().drawing, part.id, update), undefined, `${part.id}:${key}`);
     const setProp = (key: string, value: string) =>
-        change(key, (now) => ({ ...now, props: { ...now.props, [key]: value } }));
+        change(key, (now) => keptAcross(drawing, now, { ...now, props: { ...now.props, [key]: value } }));
     const toggleShown = (key: string) =>
         change("shown", (now) => ({
             ...now,

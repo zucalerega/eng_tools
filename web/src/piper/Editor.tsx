@@ -30,7 +30,7 @@ import { TestPanel } from "./TestPanel";
 import { Toolbar, type ExportKind, type Panel, type PictureKind } from "./Toolbar";
 import { UnitMenu } from "./UnitMenu";
 import { upgradeUnits, unreadValues } from "./upgrade";
-import { STANDARD_SETUP } from "./units";
+import { isCustomary, STANDARD_SETUP } from "./units";
 import { useUnitView, withUnits } from "./unitView";
 import { findInDocument } from "./find";
 import { PageTabs } from "./PageTabs";
@@ -102,8 +102,11 @@ export function EditorPage({ id }: { id: number }) {
     // What Simulation mode's panel has (its settings, a run going, what it found), kept while the diagram's open.
     const [sim, setSim] = useState<SimState>(NO_SIM);
     const built = useMemo(
-        () => (simulating && catalog ? buildModel(pages, catalog, reading?.detail ?? null) : null),
-        [simulating, catalog, pages, reading?.detail],
+        () =>
+            simulating && catalog
+                ? buildModel(withUnits(pages, unitView.setup), catalog, reading?.detail ?? null)
+                : null,
+        [simulating, catalog, pages, reading?.detail, unitView.setup],
     );
 
     useEffect(() => {
@@ -442,11 +445,8 @@ export function EditorPage({ id }: { id: number }) {
                             store.commitDocument({
                                 ...now,
                                 units: setup,
-                                // What a simulation shows follows: US customary, or SI.
-                                sim: {
-                                    ...(now.sim ?? STANDARD_SIM_UNITS),
-                                    units: setup.system.startsWith("us") ? "us" : "si",
-                                },
+                                // What a simulation's server is told it's shown in follows: US customary, or SI.
+                                sim: { ...(now.sim ?? STANDARD_SIM_UNITS), units: isCustomary(setup) ? "us" : "si" },
                             });
                         }}
                         onReset={unitView.reset}

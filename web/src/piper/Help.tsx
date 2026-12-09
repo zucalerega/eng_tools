@@ -380,12 +380,12 @@ const TOPICS: Topic[] = [
                 <li>
                     Select a part to say what it is: a valve's body, actuation, normal state, size, Cv, and MAWP; a
                     tank's fluid, volume, MEOP, and MAWP; an orifice's diameter and discharge coefficient. A sensor has
-                    what fits what it measures, with its model and DAQ channel: a pressure transducer its range, output,
-                    and MAWP; a thermocouple its type (K, T...), junction, probe, sheath, range, and MAWP; an RTD its
-                    element and wires; a load cell its range and output (mV/V). Change what it measures, and what it
-                    said before stays, as a field of its own, to keep or remove. Every part that holds pressure, and
-                    every line, has its MAWP. Type just the number: its unit is beside the box, in the diagram's units
-                    (see <em>Units</em>, below).
+                    what fits what it measures, with its model and DAQ channel: a pressure transducer its range, output
+                    signal (a voltage, a 4-20 mA current, or mV/V) and output range, and MAWP; a thermocouple its type
+                    (K, T...), junction, probe, sheath, range, and MAWP; an RTD its element and wires; a load cell its
+                    range and output (mV/V). Change what it measures, and what it said before stays, as a field of its
+                    own, to keep or remove. Every part that holds pressure, and every line, has its MAWP. Type just the
+                    number: its unit is beside the box, in the diagram's units (see <em>Units</em>, below).
                 </li>
                 <li>
                     The eye beside a property shows it under the part's tag on the drawing. <em>Add a field</em> gives a
@@ -400,21 +400,24 @@ const TOPICS: Topic[] = [
         body: (
             <ul>
                 <li>
-                    <strong>Units</strong>, in the toolbar, picks how the diagram's values are shown and typed: a unit
-                    system (metric in m, cm, mm, or µm; U.S. Customary in ft or in), an angle, a rotational velocity,
-                    and a temperature, or a unit for one quantity (pressure in bar while the rest is in psi). Every
-                    value, in the panel, the parts list, the drawing, and the exports, changes to it at once, and
-                    nothing is lost by changing back.
+                    <strong>Units</strong>, in the toolbar (it says the setup: <em>(in, lbm, lbf, psi, °F, V, mA)</em>),
+                    picks the unit of each thing Piper measures, each on its own: length, area, volume, mass, force,
+                    pressure, temperature, flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv),
+                    density, specific heat, and thermal conductance. Every value, in the panel, the parts list, the
+                    drawing, the exports, and Simulation mode, changes to it at once, and nothing is lost by changing
+                    back. A filter&apos;s microns, a percentage, and a load cell&apos;s mV/V are always in those.
                 </li>
                 <li>
                     A field takes just the number: its unit is beside it. A number typed with a unit (
                     <code>500 psi</code>) is converted. A range, a probe, or a hole pattern is a few boxes on one line.
+                    So is a sensor&apos;s output, in its signal&apos;s unit: change the signal (or what it measures),
+                    and what it said is kept as text, as it read, never read as something else.
                 </li>
                 <li>
                     What you pick is yours, and kept in this browser. <em>Make the diagram&apos;s</em> saves it with the
                     diagram, for everyone who opens it; <em>Back to the diagram&apos;s</em> drops yours. Values written
                     before units are read as numbers when the diagram opens; any that can&apos;t be are marked, to type
-                    again. Tube and fitting sizes stay as nominal fractions (1/4 in) in every system.
+                    again. Tube, fitting, and valve sizes stay as nominal fractions (1/4 in) whatever the units.
                 </li>
             </ul>
         ),

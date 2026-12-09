@@ -1,9 +1,9 @@
 import { usePopover } from "../components";
-import { DIMENSION_NAMES, SETTABLE, SYSTEMS, UNITS, sameSetup, unitOf, type Dimension, type UnitSetup } from "./units";
+import { CHOSEN, DIMENSION_NAMES, UNITS, sameSetup, setupText, type UnitSetup } from "./units";
 
-// The unit menu: the unit systems (as engineering software lists them), the angle, rotational velocity, and temperature
-// they use, and a unit for any one quantity of its own. Choosing changes what's shown, to the person who chose it; a
-// person editing the diagram can make it the diagram's own, which everyone sees, and exports follow.
+// The unit menu: a unit for each thing Piper measures, each chosen on its own. Choosing changes what's shown, to the
+// person who chose it; a person editing the diagram can make it the diagram's own, which everyone sees, and exports
+// follow.
 
 function Check({ on }: { on: boolean }) {
     return (
@@ -29,93 +29,43 @@ export function UnitMenu({
     onReset: () => void;
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
-    const system = SYSTEMS.find((one) => one.id === setup.system) ?? SYSTEMS[SYSTEMS.length - 1]!;
-    const us = system.family === "us";
     const differs = !sameSetup(setup, saved);
-    const choice = (label: string, on: boolean, change: UnitSetup, disabled = false) => (
-        <button
-            key={label}
-            type="button"
-            role="menuitemradio"
-            aria-checked={on}
-            disabled={disabled}
-            className="menu-item piper-unit-choice"
-            onClick={() => onChoose(change)}
-        >
-            <Check on={on} />
-            {label}
-        </button>
-    );
     return (
         <div className="popover" ref={within}>
             <button
                 type="button"
-                className="menu-button"
+                className="menu-button piper-unit-button"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                title={`Units: ${system.label}`}
+                aria-label={`Units ${setupText(setup)}`}
+                title={`Units: ${setupText(setup, CHOSEN)}`}
                 onClick={() => setOpen(!open)}
             >
-                {us ? "US" : "Metric"} · {unitOf("length", setup).label}
+                {setupText(setup)}
             </button>
             {open && (
                 <div className="menu piper-unit-menu" role="menu" aria-label="Units">
-                    <p className="menu-label">Unit systems</p>
-                    {SYSTEMS.map((one) =>
-                        choice(one.label, one.id === setup.system, { ...setup, system: one.id, overrides: {} }),
-                    )}
-                    <p className="menu-label">Angle</p>
-                    {choice("Degrees", setup.angle === "deg", { ...setup, angle: "deg" })}
-                    {choice("Radians", setup.angle === "rad", { ...setup, angle: "rad" })}
-                    <p className="menu-label">Rotational velocity</p>
-                    {choice("rad/s", setup.speed === "rad/s", { ...setup, speed: "rad/s" })}
-                    {choice("RPM", setup.speed === "rpm", { ...setup, speed: "rpm" })}
-                    <p className="menu-label">Temperature</p>
-                    {choice(
-                        "Celsius (for metric systems)",
-                        setup.temperature === "C",
-                        { ...setup, temperature: "C" },
-                        us,
-                    )}
-                    {choice(
-                        "Kelvin (for metric systems)",
-                        setup.temperature === "K",
-                        { ...setup, temperature: "K" },
-                        us,
-                    )}
-                    <p className="menu-label">A unit for one quantity</p>
-                    <div className="piper-unit-each">
-                        {SETTABLE.map((dimension: Dimension) => (
-                            <label key={dimension}>
-                                <span>{DIMENSION_NAMES[dimension]}</span>
-                                <select
-                                    value={setup.overrides[dimension] ?? ""}
-                                    onChange={(event) => {
-                                        const overrides = { ...setup.overrides };
-                                        if (event.target.value) {
-                                            overrides[dimension] = event.target.value;
-                                        } else {
-                                            delete overrides[dimension];
-                                        }
-                                        onChoose({ ...setup, overrides });
-                                    }}
-                                >
-                                    <option value="">
-                                        {
-                                            unitOf(dimension, {
-                                                ...setup,
-                                                overrides: { ...setup.overrides, [dimension]: undefined },
-                                            }).label
-                                        }{" "}
-                                        (the system's)
-                                    </option>
-                                    {UNITS[dimension].map((unit) => (
-                                        <option key={unit.label} value={unit.label}>
+                    <div className="piper-unit-sections">
+                        {CHOSEN.map((dimension) => (
+                            <div key={dimension} role="group" aria-label={DIMENSION_NAMES[dimension]}>
+                                <p className="menu-label">{DIMENSION_NAMES[dimension]}</p>
+                                {UNITS[dimension].map((unit) => {
+                                    const on = setup[dimension] === unit.label;
+                                    return (
+                                        <button
+                                            key={unit.label}
+                                            type="button"
+                                            role="menuitemradio"
+                                            aria-checked={on}
+                                            className="menu-item piper-unit-choice"
+                                            onClick={() => onChoose({ ...setup, [dimension]: unit.label })}
+                                        >
+                                            <Check on={on} />
                                             {unit.label}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
+                                        </button>
+                                    );
+                                })}
+                            </div>
                         ))}
                     </div>
                     {differs && (
@@ -136,7 +86,7 @@ export function UnitMenu({
                             <button
                                 type="button"
                                 className="button-small"
-                                title={`Back to the diagram's: ${(SYSTEMS.find((one) => one.id === saved.system) ?? system).label}`}
+                                title={`Back to the diagram's: ${setupText(saved, CHOSEN)}`}
                                 onClick={onReset}
                             >
                                 Back to the diagram's

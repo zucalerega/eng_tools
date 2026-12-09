@@ -2,7 +2,7 @@ import type { Document, Line, Part } from "./drawing";
 import { fieldsOf } from "./library/index";
 import type { Field } from "./library/kinds";
 import { LINE_FIELDS } from "./labels";
-import { isKept, keep, readOldRange, readOldValue, type Dimension } from "./units";
+import { isKept, keep, METRIC_SETUP, readOldRange, readOldValue, type Dimension } from "./units";
 
 // A drawing from before units (format 7) has every value as text with its unit ("500 psi", "0.062 in", "0-1000 psi",
 // "24 × 0.040 in"). Opening it reads each into the number it's kept as (units.ts), field by field, and splits the ones
@@ -29,6 +29,22 @@ function split(group: string, text: string, fields: Field[]): Record<string, str
     if (!first || !second) {
         return null;
     }
+    if (group === "output") {
+        // "0.5-4.5 V", "4-20 mA", "2 mV/V": its signal is what its unit measures, if not the one its kind usually has.
+        for (const signal of ["voltage", "current", "ratio"] as const) {
+            const range = readOldRange(text, signal);
+            const one = range ? null : readOldValue(text, signal);
+            if (!range && one === null) {
+                continue;
+            }
+            const read = range ?? (signal === "ratio" ? [keep(0), one!] : null);
+            return {
+                ...(signal === first.quantity ? {} : { signal }),
+                ...(read ? { [first.key]: read[0], [second.key]: read[1] } : { [second.key]: one! }),
+            };
+        }
+        return null;
+    }
     if (group === "range") {
         const range = readOldRange(text, first.quantity!);
         if (range) {
@@ -51,7 +67,7 @@ function split(group: string, text: string, fields: Field[]): Record<string, str
 }
 
 /** What a written-before-units property key was, for the group it became: probe, holes, range. */
-const LEGACY_KEYS: Record<string, string> = { probe: "probe", holes: "holes", range: "range" };
+const LEGACY_KEYS: Record<string, string> = { probe: "probe", holes: "holes", range: "range", output: "output" };
 
 /** A thing's properties, with its values' units read; and its shown ones with them. */
 function upgradeProps(
@@ -99,6 +115,8 @@ export function upgradeUnits(document: Document): Document {
     return {
         ...document,
         format: 8,
+        // A simulation that was shown in SI is a diagram that was: it starts in metric.
+        ...(!document.units && document.sim?.units === "si" ? { units: METRIC_SETUP } : {}),
         pages: document.pages.map((page) => ({
             ...page,
             parts: page.parts.map(upgradePart),

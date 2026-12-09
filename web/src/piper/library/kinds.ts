@@ -202,6 +202,8 @@ export const rangeOf = (quantity: Dimension, low: string, high: string): Field[]
     { key: "rangeLow", label: "Range min", type: "text", placeholder: low, quantity, group: RANGE_GROUP },
     { key: "rangeHigh", label: "Range max", type: "text", placeholder: high, quantity, group: RANGE_GROUP },
 ];
+/** A sensor's output as it was written before outputs were a signal and its range ("0.5-4.5 V"): kept while it can't
+ * be read as them. */
 export const OUTPUT: Field = { key: "output", label: "Output", type: "text", placeholder: "0.5-4.5 V" };
 export const HOLDS: Field = { key: "fluid", label: "Holds", type: "fluid" };
 export const VOLUME: Field = { key: "volume", label: "Volume", type: "text", placeholder: "10 L", quantity: "volume" };

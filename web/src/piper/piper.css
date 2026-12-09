@@ -2138,7 +2138,7 @@
 .piper-unit-menu {
     left: auto;
     right: 0;
-    min-width: 21rem;
+    min-width: 36rem;
     max-height: min(36rem, calc(100vh - 6rem));
     overflow-y: auto;
 }
@@ -2154,24 +2154,22 @@
     font-weight: 700;
 }
 
-.piper-unit-each {
+.piper-unit-sections {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.35rem 0.6rem;
-    padding: 0.2rem 0.65rem 0.4rem;
-    font-size: 0.82rem;
+    grid-template-columns: repeat(4, minmax(8.5rem, 1fr));
+    gap: 0.2rem 0.4rem;
 }
 
-.piper-unit-each label {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    color: var(--muted);
+.piper-unit-sections .menu-item {
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+    font-size: 0.85rem;
 }
 
-.piper-unit-each select {
-    height: 1.7rem;
-    font-size: 0.82rem;
+.piper-unit-button {
+    padding-inline: 0.5rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
 }
 
 .piper-unit-actions {

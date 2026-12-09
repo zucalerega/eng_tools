@@ -1,12 +1,12 @@
 // Piper's units. A value with a unit (a MAWP, a diameter, a thrust) is kept as one number in SI (Pa, m, N...) and
-// shown in the diagram's unit setup, so changing the setup changes what everything reads, the parts list and the
-// exports too, and nothing is lost to rounding on the way back. People type the number; the unit is beside it.
+// shown in the diagram's unit setup, so changing the setup changes what everything reads, the parts list, the
+// simulation, and the exports too, and nothing is lost to rounding on the way back. People type the number; the unit is
+// beside it.
 //
-// A setup is one of the unit systems the way engineering software has them (Metric (mm, kg, N, s, mV, mA), U.S.
-// Customary (in, lbm, lbf, °F, s, V, A)...), the angle, rotational velocity, and temperature it uses, and the units
-// a person has set for single quantities, say pressure in bar while the rest is in millimeters.
+// A setup is a unit for each thing Piper measures (length, mass, force, pressure...), each chosen on its own in the
+// unit menu. What's always in one unit (a filter's microns, a percentage, a load cell's mV/V) isn't chosen.
 
-/** What a value measures. Each is kept in one SI unit (CANONICAL). */
+/** What a value measures. Each is kept in one SI unit, the first of its UNITS. */
 export type Dimension =
     | "length"
     | "area"
@@ -14,16 +14,19 @@ export type Dimension =
     | "mass"
     | "force"
     | "pressure"
+    | "temperature"
     | "flow" // volume per time
     | "massFlow"
     | "power"
     | "voltage"
-    | "temperature"
-    | "flowCoef" // a valve's Cv (US) or Kv (metric), kept as its Cv
+    | "current"
+    | "flowCoef" // a valve's Cv or Kv, kept as its Cv
+    | "density"
+    | "specificHeat"
+    | "conductance" // thermal: heat per time per degree
     | "percent"
     | "micron" // a filter's rating: always in microns
-    | "angle"
-    | "speed"; // rotational
+    | "ratio"; // a ratiometric output, a load cell's: always in mV/V
 
 export interface Unit {
     label: string;
@@ -43,6 +46,7 @@ const GAL = 0.003785411784;
 const LBF = 4.4482216152605;
 const LBM = 0.45359237;
 const PSI = 6894.757293168;
+const BTU = 1055.05585262;
 const KV_PER_CV = (GAL / 60 / Math.sqrt(PSI)) * 3600 * Math.sqrt(1e5); // m³/h per √bar, from gpm per √psi
 
 /** Every unit a dimension can be shown in, the first being the one its SI value is in. */
@@ -55,33 +59,32 @@ export const UNITS: Record<Dimension, Unit[]> = {
         linear("ft", FT),
         linear("in", IN),
     ],
-    area: [
-        linear("m²", 1),
-        linear("cm²", 1e-4),
-        linear("mm²", 1e-6),
-        linear("µm²", 1e-12),
-        linear("ft²", FT * FT),
-        linear("in²", IN * IN),
-    ],
+    area: [linear("m²", 1), linear("cm²", 1e-4), linear("mm²", 1e-6), linear("ft²", FT * FT), linear("in²", IN * IN)],
     volume: [
         linear("m³", 1),
         linear("L", 1e-3),
         linear("mL", 1e-6),
         linear("cm³", 1e-6),
-        linear("mm³", 1e-9),
         linear("gal", GAL),
         linear("ft³", FT ** 3),
         linear("in³", IN ** 3),
     ],
-    mass: [linear("kg", 1), linear("g", 1e-3), linear("t", 1000), linear("dat", 10000), linear("lbm", LBM)],
-    force: [linear("N", 1), linear("dyne", 1e-5), linear("kN", 1000), linear("µN", 1e-6), linear("lbf", LBF)],
+    mass: [linear("kg", 1), linear("g", 1e-3), linear("t", 1000), linear("lbm", LBM)],
+    force: [linear("N", 1), linear("kN", 1000), linear("lbf", LBF), linear("kip", 1000 * LBF)],
     pressure: [
         linear("Pa", 1),
         linear("kPa", 1e3),
         linear("MPa", 1e6),
         linear("bar", 1e5),
         linear("psi", PSI),
+        linear("ksi", 1000 * PSI),
         linear("atm", 101325),
+    ],
+    temperature: [
+        linear("K", 1),
+        { label: "°C", toSI: (value) => value + 273.15, fromSI: (value) => value - 273.15 },
+        { label: "°F", toSI: (value) => ((value + 459.67) * 5) / 9, fromSI: (value) => (value * 9) / 5 - 459.67 },
+        linear("°R", 5 / 9),
     ],
     flow: [
         linear("m³/s", 1),
@@ -90,6 +93,7 @@ export const UNITS: Record<Dimension, Unit[]> = {
         linear("m³/h", 1 / 3600),
         linear("gpm", GAL / 60),
         linear("ft³/s", FT ** 3),
+        linear("ft³/min", FT ** 3 / 60),
     ],
     massFlow: [
         linear("kg/s", 1),
@@ -98,182 +102,125 @@ export const UNITS: Record<Dimension, Unit[]> = {
         linear("lbm/s", LBM),
         linear("lbm/min", LBM / 60),
     ],
-    power: [linear("W", 1), linear("mW", 1e-3), linear("kW", 1e3), linear("hp", 745.69987158227)],
+    power: [linear("W", 1), linear("kW", 1e3), linear("hp", 745.69987158227), linear("BTU/hr", BTU / 3600)],
     voltage: [linear("V", 1), linear("mV", 1e-3)],
-    temperature: [
-        linear("K", 1),
-        { label: "°C", toSI: (value) => value + 273.15, fromSI: (value) => value - 273.15 },
-        { label: "°F", toSI: (value) => ((value + 459.67) * 5) / 9, fromSI: (value) => (value * 9) / 5 - 459.67 },
-    ],
+    current: [linear("A", 1), linear("mA", 1e-3)],
     flowCoef: [linear("Cv", 1), linear("Kv", 1 / KV_PER_CV)],
+    density: [
+        linear("kg/m³", 1),
+        linear("g/cm³", 1000),
+        linear("kg/L", 1000),
+        linear("lbm/ft³", LBM / FT ** 3),
+        linear("lbm/in³", LBM / IN ** 3),
+    ],
+    specificHeat: [linear("J/kg·K", 1), linear("kJ/kg·K", 1000), linear("BTU/lbm·°F", (BTU / LBM) * (9 / 5))],
+    conductance: [linear("W/K", 1), linear("BTU/hr·°F", (BTU / 3600) * (9 / 5))],
     percent: [linear("%", 1)],
     micron: [linear("µm", 1)],
-    angle: [linear("rad", 1), linear("°", Math.PI / 180)],
-    speed: [linear("rad/s", 1), linear("RPM", (2 * Math.PI) / 60)],
+    ratio: [linear("mV/V", 1)],
 };
 
-/** What each dimension is called, for the unit menu's own list. */
-export const DIMENSION_NAMES: Partial<Record<Dimension, string>> = {
+/** What each dimension that's chosen is called, in the unit menu's order: every one Piper keeps, but those with one
+ * unit. */
+export const DIMENSION_NAMES = {
     length: "Length",
     area: "Area",
     volume: "Volume",
     mass: "Mass",
     force: "Force",
     pressure: "Pressure",
+    temperature: "Temperature",
     flow: "Flow",
     massFlow: "Mass flow",
     power: "Power",
     voltage: "Voltage",
-    temperature: "Temperature",
+    current: "Current",
     flowCoef: "Flow coefficient",
-};
+    density: "Density",
+    specificHeat: "Specific heat",
+    conductance: "Thermal conductance",
+} as const;
 
-/** The dimensions a person can set a unit of by themselves, in the menu's order. */
-export const SETTABLE: Dimension[] = [
-    "pressure",
-    "length",
-    "area",
-    "volume",
-    "force",
-    "flow",
-    "massFlow",
-    "power",
-    "voltage",
-    "temperature",
-    "flowCoef",
-];
+export type Chosen = keyof typeof DIMENSION_NAMES;
+export const CHOSEN = Object.keys(DIMENSION_NAMES) as Chosen[];
 
-export interface UnitSystem {
-    id: string;
-    label: string; // as the menu says it: "Metric (mm, kg, N, s, mV, mA)"
-    family: "metric" | "us";
-    units: Partial<Record<Dimension, string>>; // the unit of each dimension, by label
-}
+/** The unit of each dimension, by label. */
+export type UnitSetup = Record<Chosen, string>;
 
-const METRIC_PRACTICE: Partial<Record<Dimension, string>> = { volume: "L", flow: "L/min", power: "kW", flowCoef: "Kv" };
-const US_PRACTICE: Partial<Record<Dimension, string>> = {
-    pressure: "psi",
-    volume: "gal",
-    flow: "gpm",
-    power: "hp",
-    flowCoef: "Cv",
-    temperature: "°F",
-    force: "lbf",
-    mass: "lbm",
-    massFlow: "lbm/s",
-};
-
-const metric = (
-    id: string,
-    label: string,
-    length: string,
-    mass: string,
-    force: string,
-    voltage: string,
-    pressure: string,
-): UnitSystem => ({
-    id,
-    label,
-    family: "metric",
-    units: {
-        ...METRIC_PRACTICE,
-        length,
-        area: `${length}²`,
-        mass,
-        force,
-        voltage,
-        pressure,
-        massFlow: mass === "g" ? "g/s" : "kg/s",
-    },
-});
-
-/** The unit systems, the way engineering software lists them: what each is in, by length, mass, force, time... */
-export const SYSTEMS: UnitSystem[] = [
-    metric("metric-m", "Metric (m, kg, N, s, V, A)", "m", "kg", "N", "V", "bar"),
-    metric("metric-cm", "Metric (cm, g, dyne, s, V, A)", "cm", "g", "dyne", "V", "bar"),
-    metric("metric-mm", "Metric (mm, kg, N, s, mV, mA)", "mm", "kg", "N", "mV", "MPa"),
-    metric("metric-mm-t", "Metric (mm, t, N, s, mV, mA)", "mm", "t", "N", "mV", "MPa"),
-    metric("metric-mm-dat", "Metric (mm, dat, N, s, mV, mA)", "mm", "dat", "N", "mV", "MPa"),
-    metric("metric-mm-kn", "Metric (mm, kg, kN, ms, mV, mA)", "mm", "kg", "kN", "mV", "MPa"),
-    metric("metric-mm-g", "Metric (mm, g, N, ms, V, A)", "mm", "g", "N", "V", "MPa"),
-    metric("metric-um", "Metric (µm, kg, µN, s, V, mA)", "µm", "kg", "µN", "V", "MPa"),
-    {
-        id: "us-ft",
-        label: "U.S. Customary (ft, lbm, lbf, °F, s, V, A)",
-        family: "us",
-        units: { ...US_PRACTICE, length: "ft", area: "ft²", voltage: "V" },
-    },
-    {
-        id: "us-in",
-        label: "U.S. Customary (in, lbm, lbf, °F, s, V, A)",
-        family: "us",
-        units: { ...US_PRACTICE, length: "in", area: "in²", voltage: "V" },
-    },
-];
-
-export interface UnitSetup {
-    system: string; // a system's id
-    angle: "deg" | "rad";
-    speed: "rad/s" | "rpm";
-    temperature: "C" | "K"; // for metric systems: a U.S. one is in °F
-    overrides: Partial<Record<Dimension, string>>; // a unit set for one dimension, by label
-}
-
+/** What a diagram's in until it's given units of its own: the team's, in inches and psi. */
 export const STANDARD_SETUP: UnitSetup = {
-    system: "us-in",
-    angle: "deg",
-    speed: "rad/s",
-    temperature: "C",
-    overrides: {},
+    length: "in",
+    area: "in²",
+    volume: "gal",
+    mass: "lbm",
+    force: "lbf",
+    pressure: "psi",
+    temperature: "°F",
+    flow: "gpm",
+    massFlow: "lbm/s",
+    power: "hp",
+    voltage: "V",
+    current: "mA",
+    flowCoef: "Cv",
+    density: "lbm/ft³",
+    specificHeat: "BTU/lbm·°F",
+    conductance: "BTU/hr·°F",
 };
 
-const systemOf = (setup: UnitSetup): UnitSystem => SYSTEMS.find((system) => system.id === setup.system) ?? SYSTEMS[9]!;
+/** Metric, in millimeters and bar: what a diagram whose simulation was in SI before units starts in. */
+export const METRIC_SETUP: UnitSetup = {
+    length: "mm",
+    area: "mm²",
+    volume: "L",
+    mass: "kg",
+    force: "N",
+    pressure: "bar",
+    temperature: "K",
+    flow: "L/min",
+    massFlow: "kg/s",
+    power: "kW",
+    voltage: "V",
+    current: "mA",
+    flowCoef: "Kv",
+    density: "kg/m³",
+    specificHeat: "J/kg·K",
+    conductance: "W/K",
+};
 
-/** The unit a dimension is shown in under a setup: one set for it, else its system's. */
+/** The unit a dimension is shown in under a setup. */
 export function unitOf(dimension: Dimension, setup: UnitSetup = STANDARD_SETUP): Unit {
     const choices = UNITS[dimension];
-    const named = (label: string | undefined) => choices.find((unit) => unit.label === label);
-    const system = systemOf(setup);
-    if (dimension === "angle") {
-        return named(setup.angle === "rad" ? "rad" : "°")!;
-    }
-    if (dimension === "speed") {
-        return named(setup.speed === "rpm" ? "RPM" : "rad/s")!;
-    }
-    if (dimension === "temperature" && !setup.overrides.temperature) {
-        return named(system.family === "us" ? "°F" : setup.temperature === "K" ? "K" : "°C")!;
-    }
-    return named(setup.overrides[dimension]) ?? named(system.units[dimension]) ?? choices[0]!;
+    const label = (setup as Partial<Record<Dimension, string>>)[dimension] ?? STANDARD_SETUP[dimension as Chosen];
+    return choices.find((unit) => unit.label === label) ?? choices[0]!;
 }
 
-/** Reads a setup that was saved (or typed into a URL, or sent by anyone): what can't be read is left out. */
+/** Reads a setup that was saved (or sent by anyone): a unit that can't be read is the standard one. */
 export function readSetup(value: unknown): UnitSetup | undefined {
-    if (typeof value !== "object" || value === null) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
         return undefined;
     }
     const found = value as Record<string, unknown>;
-    if (!SYSTEMS.some((system) => system.id === found.system)) {
-        return undefined;
-    }
-    const overrides: Partial<Record<Dimension, string>> = {};
-    if (typeof found.overrides === "object" && found.overrides !== null) {
-        for (const [key, label] of Object.entries(found.overrides)) {
-            const dimension = key as Dimension;
-            if (SETTABLE.includes(dimension) && UNITS[dimension].some((unit) => unit.label === label)) {
-                overrides[dimension] = label as string;
-            }
+    const setup = { ...STANDARD_SETUP };
+    for (const dimension of CHOSEN) {
+        const label = found[dimension];
+        if (typeof label === "string" && UNITS[dimension].some((unit) => unit.label === label)) {
+            setup[dimension] = label;
         }
     }
-    return {
-        system: found.system as string,
-        angle: found.angle === "rad" ? "rad" : "deg",
-        speed: found.speed === "rpm" ? "rpm" : "rad/s",
-        temperature: found.temperature === "K" ? "K" : "C",
-        overrides,
-    };
+    return setup;
 }
 
-export const sameSetup = (a: UnitSetup, b: UnitSetup): boolean => JSON.stringify(a) === JSON.stringify(b);
+export const sameSetup = (a: UnitSetup, b: UnitSetup): boolean =>
+    CHOSEN.every((dimension) => unitOf(dimension, a).label === unitOf(dimension, b).label);
+
+/** The setup in a line, as the unit menu's button says it: its length, mass, force, pressure, temperature, voltage, and
+ * current, "(in, lbm, lbf, psi, °F, V, mA)". */
+export const setupText = (setup: UnitSetup, dimensions: readonly Chosen[] = SUMMARY): string =>
+    `(${dimensions.map((dimension) => unitOf(dimension, setup).label).join(", ")})`;
+const SUMMARY: Chosen[] = ["length", "mass", "force", "pressure", "temperature", "voltage", "current"];
+
+/** Whether a setup's pressures are in U.S. units: what a simulation tells the server it's shown in. */
+export const isCustomary = (setup: UnitSetup): boolean => ["psi", "ksi"].includes(unitOf("pressure", setup).label);
 
 // --- numbers ------------------------------------------------------------------------------------------------------
 
@@ -335,7 +282,7 @@ export function quantityText(value: string, dimension: Dimension, setup: UnitSet
         return value;
     }
     const label = unitOf(dimension, setup).label;
-    return `${number}${label === "%" || label === "°" ? "" : " "}${label}`;
+    return `${number}${label === "%" ? "" : " "}${label}`;
 }
 
 // --- text from before there were units ----------------------------------------------------------------------------
@@ -379,6 +326,9 @@ const ALIASES: [RegExp, Dimension, string][] = [
     [/^hp$/, "power", "hp"],
     [/^v$/, "voltage", "V"],
     [/^mv$/, "voltage", "mV"],
+    [/^a$/, "current", "A"],
+    [/^ma$/, "current", "mA"],
+    [/^mv\/v$/, "ratio", "mV/V"],
     [/^(°c|c|celsius)$/, "temperature", "°C"],
     [/^(°f|f|fahrenheit)$/, "temperature", "°F"],
     [/^(k|kelvin)$/, "temperature", "K"],
@@ -407,10 +357,12 @@ const BARE: Partial<Record<Dimension, string>> = {
     massFlow: "lbm/s",
     power: "kW",
     voltage: "V",
+    current: "mA",
     temperature: "°C",
     flowCoef: "Cv",
     percent: "%",
     micron: "µm",
+    ratio: "mV/V",
 };
 
 /**

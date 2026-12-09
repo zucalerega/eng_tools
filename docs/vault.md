@@ -752,8 +752,25 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   checked in, which Caliper may show with newer parts. None: a model from before the add-in
   sent them, one the server read from the file, or a part an assembly uses in another
   configuration than SolidWorks last had its document in (SolidWorks weighs the one it has
-  open). Estimating them for those, from the solids the server reads, is next (see
-  "Roadmap").
+  open).
+- **Estimated mass properties**, for those (`weigh.ts`): from the triangles Caliper draws,
+  each solid body's volume and first and second moments by the divergence theorem
+  (`estimateMass`), with the density of its material, in SolidWorks' positive tensor
+  notation (Lxy is the integral of xy dm), so they read as its dialog does; checked against
+  the team's blocks (`server/tests/fixtures/solidworks/README.md`). Facets cut across curved
+  faces, so curved bodies come out slightly light (about 0.3% for a hole of 24 facets), and
+  mass overrides aren't seen. The materials come from the server (`POST /api/caliper/materials`,
+  `vault.caliper_materials`), which reads a part's file for them (`solidworks.read_materials`:
+  its MATERIALTREE, with each material's density, and which body's is which from its display
+  list's appearances): a body's own; else the part's, or the only one it names; else water's,
+  where it names none, as SolidWorks takes. Where it names several and can't tell whose a
+  body is (a part read from its solid, or another configuration), or the file is STEP, IGES,
+  or STL, it isn't known: someone who edits the folder picks one in the panel, from SolidWorks'
+  own library (`materials.ts`, from `solidworks materials.sldmat`), kept for that version and
+  configuration for everyone (`caliper_material_picks`; `PUT .../caliper/material`). What's
+  picked stands only where the file's material isn't known. An assembly's estimate adds up its
+  parts as Caliper shows them (each at the version and configuration shown, hidden ones too),
+  and counts those it can't weigh.
 - **An assembly's components**, as a tree beside the view: show or hide each (hidden as
   SolidWorks had them, to start with), isolate one (show only it), or open one in its own
   Caliper page, at the version and in the configuration the assembly uses. A STEP file's
@@ -1061,6 +1078,8 @@ are in [design.md](design.md#api).
 | `GET/PUT /api/grants?path=` | who has access to a folder; change it |
 | `GET /api/files/{id}/caliper` | a file's 3D models, for Caliper: each version's, in each configuration, with where it's from (`source`: `solidworks`, `view`, `solid`, or `file`) |
 | `PUT /api/files/{id}/caliper` | save a version's model `{version, configuration, units, mesh or components, mass}` (upload a mesh first: `PUT /api/blobs`); a component whose file isn't in the vault has `path`, where SolidWorks had it, and may have a `mesh`; `mass`, optional, is its mass properties as SolidWorks gives them, in kilograms and meters (`mass`, `volume`, `area`, `density`, `center`, `inertia` and `inertia_at_origin` by rows, `principal_moments`, `principal_axes`, `materials`), which every model the API returns carries (`null` if it has none) |
+| `POST /api/caliper/materials` | what these `{models: [{file_id, version, configuration}]}` (parts, and STEP, IGES, and STL files, configuration `""`) are estimated with: each one's `bodies` with materials of their own (`material`, `density` in kg/m³), the rest's `material`, `density`, and `source` (`file`, `none`, `picked`, or null: not known), what's `picked`, and whether you `can_pick` |
+| `PUT /api/files/{id}/caliper/material` | pick the material `{version, configuration, material, density}` a version's mass properties are estimated with, for everyone (`material: null` takes it away); editors of the folder |
 | `POST /api/files/{id}/caliper/make` | read a version's model `{version}` from the 3D view SolidWorks saved in the file (or get the one it has); with `configuration`, in that one, which a part's is read from the solid SolidWorks kept of it; `unreadable_file`, `configuration_not_saved`, or `no_configuration` says why not |
 | `GET /api/files/{id}/caliper/configurations?version=` | a version's configurations, as its file lists them: whether SolidWorks had each open when it saved the file (`active`) and kept it up to date then (`saved`: the server can read it), and whether it has a model; then any others with models (`unreadable` says why the file's list couldn't be read) |
 | `POST /api/caliper/missing` | which of these `{models: [{file_id, version, configuration}]}` have no model made in SolidWorks yet (one the server read counts as missing), of files you can see: what the add-in makes |
@@ -1112,10 +1131,9 @@ McMaster-Carr's come last, as their numbers are rarely on eBay.
    C) for flight hardware, and rename/move with reference repair. In Caliper: exploded
    views, and models of the files from Kenesto that the server can't read (saved without
    their 3D views, or used in configurations their files have none of), and PDFs of the
-   drawings from there, made on a computer that only makes them. Mass properties estimated
-   by the server for the models SolidWorks gave none with: volume, center of mass, and
-   inertia from the solids it reads, and density from the material the file names, or one
-   picked in Caliper and kept with the version for everyone.
+   drawings from there, made on a computer that only makes them. Mass overrides in the
+   estimated mass properties (SolidWorks keeps them in the configuration's record, which isn't
+   worked out yet), and the parts' masses rolled up in Buildflow.
 
 ## Open questions
 

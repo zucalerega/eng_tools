@@ -5,7 +5,7 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, BigInteger, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, text
+from sqlalchemy import JSON, BigInteger, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..db import Base, UTCDateTime, enum_column, utcnow
@@ -255,6 +255,23 @@ class CaliperModel(Base):
     # Its mass properties, as SolidWorks worked them out (schemas.CaliperMass): Vault for SolidWorks sends them. None:
     # one from before it did, or one the server read from the file.
     mass: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+
+class MaterialPick(Base):
+    """The material someone picked for a version, in one configuration, for Caliper to estimate its mass properties
+    with where its file gives no density: a STEP, IGES, or STL file, or a SolidWorks part whose bodies' materials
+    the server can't tell (vault.caliper_materials). Everyone sees it; picking again replaces it."""
+
+    __tablename__ = "caliper_material_picks"
+    __table_args__ = (UniqueConstraint("version_id", "configuration", name="uq_caliper_material_picks_version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("versions.id"))
+    configuration: Mapped[str] = mapped_column(String(255))  # "" for a file without configurations (STEP, STL)
+    material: Mapped[str] = mapped_column(String(255))  # its name, as SolidWorks' library has it: "6061-T6 (SS)"
+    density: Mapped[float] = mapped_column(Float)  # kg/m³
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
 
 
 class DrawingPdf(Base):

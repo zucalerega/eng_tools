@@ -196,6 +196,24 @@ export interface CaliperMass {
     materials: string[]; // a part's materials, each once; none: SolidWorks was given none (and took water's density)
 }
 
+/**
+ * What Caliper estimates a part's, or a STEP, IGES, or STL file's, mass properties with where SolidWorks gave none:
+ * the materials its bodies are of, as its file keeps them, or as someone picked.
+ */
+export interface CaliperMaterial {
+    file_id: number;
+    version: number;
+    configuration: string; // "" for a STEP, IGES, or STL file
+    bodies: Record<string, { material: string; density: number }>; // by body name: those with their own (kg/m³)
+    // The other bodies': their material (null: none named, or not known), density (kg/m³; null: not known), and where
+    // it's from: the file; none (no material in the file, so SolidWorks takes water's); picked; or null, not known.
+    material: string | null;
+    density: number | null;
+    source: "file" | "none" | "picked" | null;
+    picked: { material: string; density: number; created_at: string; created_by: UserRef } | null;
+    can_pick: boolean; // whether you may pick one: editor rights to the folder
+}
+
 /** A model, by the file version and configuration it's of. */
 export interface CaliperModelKey {
     file_id: number;
@@ -377,6 +395,19 @@ export const vaultApi = {
             version,
             configuration,
             pinned: pinned ?? undefined,
+        }),
+    /** What these parts', and STEP, IGES, and STL files', mass properties are estimated with: their materials. */
+    caliperMaterials: (models: CaliperModelKey[]) =>
+        request<{ materials: CaliperMaterial[] }>("POST", "/api/caliper/materials", { models }).then(
+            (result) => result.materials,
+        ),
+    /** Pick the material a version's mass properties are estimated with, for everyone; or, with null, take it away. */
+    pickMaterial: (fileId: number, model: CaliperModelKey, material: { name: string; density: number } | null) =>
+        request<CaliperMaterial>("PUT", `/api/files/${fileId}/caliper/material`, {
+            version: model.version,
+            configuration: model.configuration,
+            material: material?.name ?? null,
+            density: material?.density,
         }),
     /** A part's mesh (caliper/format.ts), or with mesh, a virtual part's that an assembly's model carries. */
     caliperMesh: (fileId: number, version: number, configuration: string, mesh?: string) =>

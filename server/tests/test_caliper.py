@@ -520,7 +520,13 @@ def test_a_model_carries_its_mass_properties(team, client):
     assert model["mass"] is None
 
     # What can't be a mass property isn't kept.
-    for wrong in ({"mass": -1.0}, {"center": [0.0, 0.0]}, {"inertia": [0.0] * 8}, {"principal_moments": []}, {"materials": ["x" * 256]}):
+    for wrong in (
+        {"mass": -1.0},
+        {"center": [0.0, 0.0]},
+        {"inertia": [0.0] * 8},
+        {"principal_moments": []},
+        {"materials": ["x" * 256]},
+    ):
         refused = put_model(team, chief, fin, mesh=sha, mass={**MASS, **wrong})
         assert refused.status_code == 422, wrong
 

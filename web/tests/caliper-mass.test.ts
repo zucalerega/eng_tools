@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { CaliperMass } from "../src/vault/api";
-import { figures, formatMass, massReadings, massUnitsFor } from "../src/vault/caliper/mass";
+import { estimateMass, figures, formatMass, massReadings, massUnitsFor } from "../src/vault/caliper/mass";
 
 // A model's mass properties in the units chosen: lengths in the length units, mass in the mass units beside them.
 
@@ -71,4 +71,64 @@ test("each reading is in the units chosen", () => {
 
     // An assembly's has no one density: none is listed.
     expect(massReadings({ ...BLOCK, density: null, materials: [] }, "m", "kg").summary[0]!.label).toBe("Mass");
+});
+
+/** A box's six faces, as triangles in mm, from one corner to the other (outward, or inside out). */
+function box(low: number[], high: number[], inward = false) {
+    const corners: number[] = [];
+    for (let i = 0; i < 8; i++) {
+        corners.push(i & 1 ? high[0]! : low[0]!, i & 2 ? high[1]! : low[1]!, i & 4 ? high[2]! : low[2]!);
+    }
+    const quads = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    const indices = quads.flatMap(([a, b, c, d]) => (inward ? [a, c, b, a, d, c] : [a, b, c, a, c, d]) as number[]);
+    return { positions: new Float32Array(corners), indices: new Uint32Array(indices) };
+}
+
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const INCH = 25.4;
+
+test("a block's mass properties come out as SolidWorks gives them", () => {
+    // Block-6061.SLDPRT (server/tests/fixtures/solidworks/README.md): 2 x 3 x 1 in, from (0, 0, -1) in, of 6061.
+    const block = box([0, 0, -INCH], [2 * INCH, 3 * INCH, 0]);
+    const mass = estimateMass([{ ...block, matrix: IDENTITY, material: "6061-T6 (SS)", density: 2700 }])!;
+    const lb = massReadings(mass, "in", "lb");
+    const value = (label: string) => lb.summary.find((reading) => reading.label === label)?.value;
+    expect([value("Mass"), value("Volume"), value("Surface area")]).toEqual(["0.58526 lb", "6.0000 in³", "22.000 in²"]);
+    expect(lb.center.map((reading) => reading.value)).toEqual(["1.0000 in", "1.5000 in", "-0.5000 in"]);
+    // As SolidWorks lists them: Px along Y, the smallest; Ixy at the origin positive, Ixz negative.
+    expect(lb.principal.map((reading) => [reading.label, reading.value])).toEqual([
+        ["Px (0.000, 1.000, 0.000)", "0.24386 lb·in²"],
+        ["Py (1.000, 0.000, 0.000)", "0.48772 lb·in²"],
+        ["Pz (0.000, 0.000, 1.000)", "0.63403 lb·in²"],
+    ]);
+    expect(lb.atOrigin.map((row) => row.map((v) => Number(v).toFixed(2)))).toEqual([
+        ["1.95", "0.88", "-0.29"],
+        ["0.88", "0.98", "-0.44"],
+        ["-0.29", "-0.44", "2.54"],
+    ]);
+    expect(mass.materials).toEqual(["6061-T6 (SS)"]);
+    expect(mass.density).toBe(2700);
+});
+
+test("bodies of different materials, placed by their matrices, and wound either way, add up", () => {
+    // Block-two-materials.SLDPRT: the block split at x = 1 in, PTFE above, 6061 below; mass 0.54 lb, x 0.96 in.
+    const half = box([0, 0, -INCH], [INCH, 3 * INCH, 0]);
+    const moved = [...IDENTITY.slice(0, 12), INCH, 0, 0, 1]; // the same half, 1 in along X
+    const mass = estimateMass([
+        { ...half, matrix: moved, material: "PTFE (general)", density: 2320 },
+        { ...box([0, 0, -INCH], [INCH, 3 * INCH, 0], true), matrix: IDENTITY, material: "6061-T6 (SS)", density: 2700 },
+    ])!;
+    const lb = massReadings(mass, "in", "lb");
+    expect(lb.summary.find((reading) => reading.label === "Mass")?.value).toBe("0.54408 lb");
+    expect(lb.center[0]!.value).toBe("0.9622 in");
+    expect(mass.density).toBeNull();
+    expect(mass.materials).toEqual(["PTFE (general)", "6061-T6 (SS)"]);
+    expect(estimateMass([])).toBeNull();
 });

@@ -173,8 +173,14 @@ replaces Kenesto.
   moments of inertia (principal, about the center of mass, and about the origin). Pick the
   mass units beside the length units (grams with mm or cm, kg with m, and pounds with
   inches or feet, to start). An assembly's are of it as it was checked in, all of it,
-  whatever's hidden in Caliper. Versions checked in before Vault for SolidWorks 0.7.1, and
-  views the server read from the file, have none. An assembly shows
+  whatever's hidden in Caliper. Where SolidWorks gave none (a version checked in before Vault
+  for SolidWorks 0.7.1, or a view the server read from the file), Caliper **estimates** them
+  from the 3D view and the materials the file names, marked with ≈: close to SolidWorks'
+  (curved faces come out a touch light), but blind to mass overrides. An assembly's estimate
+  adds up its parts as shown, and says how many it couldn't count. A STEP, IGES, or STL file
+  names no material, nor can Caliper always tell a multi-material part's bodies apart: if you
+  edit the folder, pick its material from SolidWorks' list in the panel, and everyone sees the
+  estimate with it. An assembly shows
   the latest version of every part in it, as SolidWorks opens it, each where the assembly
   last had it; pick an older version of the assembly to see it as it was checked in.
   SolidWorks parts and assemblies show the 3D model Vault for SolidWorks makes of each

@@ -857,9 +857,75 @@ test("a model's mass from SolidWorks is on the strip, and the rest of its mass p
     expect(screen.queryByRole("complementary", { name: "Mass properties" })).toBeNull();
     page.unmount();
 
-    // A model SolidWorks gave none with shows none, nor offers mass units.
+    // A model SolidWorks gave none with has an estimate, from its 3D view: here, of no material, so water's density.
     renderApp(team.chief, caliperUrl(tab!.id));
     const tabAbout = within(await screen.findByRole("status", { name: "What this view shows" }));
-    await screen.findByRole("checkbox", { name: "Show Tab" });
-    expect(tabAbout.queryByRole("button", { name: /^Mass:/ })).toBeNull();
+    await userEvent.click(await tabAbout.findByRole("button", { name: "Mass: ≈ 0.16667 g" }));
+    const estimate = within(screen.getByRole("complementary", { name: "Mass properties" }));
+    expect(estimate.getByText("Mass properties, estimated")).toBeTruthy();
+    expect(estimate.getByText(/no material set, so the density of water, as SolidWorks takes/)).toBeTruthy();
+    expect(estimate.getByText(/Checking it in from SolidWorks gives its exact mass properties/)).toBeTruthy();
+    expect(estimate.queryByRole("combobox")).toBeNull(); // the file's say stands: nothing to pick
+});
+
+test("an assembly SolidWorks gave no mass is estimated from its parts, hidden ones too", async () => {
+    const team = await Team.create();
+    const { rocket: assembly } = await rocket(team);
+
+    renderApp(team.chief, caliperUrl(assembly.id));
+    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
+    // Two fins, one hidden, each a tetrahedron of no material (water's density); the motor's grain has no model, so
+    // nothing to weigh.
+    await userEvent.click(await about.findByRole("button", { name: "Mass: ≈ 0.33333 g" }));
+    const panel = within(screen.getByRole("complementary", { name: "Mass properties" }));
+    expect(panel.getByText(/Estimated from its parts' 3D views and their files' materials/)).toBeTruthy();
+});
+
+test("a material is picked, for everyone, for a file that names none", async () => {
+    const team = await Team.create();
+    const facet = (a: number[], b: number[], c: number[]) =>
+        `facet normal 0 0 0\nouter loop\nvertex ${a.join(" ")}\nvertex ${b.join(" ")}\nvertex ${c.join(" ")}\nendloop\nendfacet\n`;
+    const p = (i: number, j: number, k: number) => [10 * i, 10 * j, 10 * k];
+    const quads = [
+        [p(0, 0, 0), p(0, 1, 0), p(1, 1, 0), p(1, 0, 0)],
+        [p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)],
+        [p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1)],
+        [p(0, 1, 0), p(0, 1, 1), p(1, 1, 1), p(1, 1, 0)],
+        [p(0, 0, 0), p(0, 0, 1), p(0, 1, 1), p(0, 1, 0)],
+        [p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)],
+    ];
+    const cube = quads.map(([a, b, c, d]) => facet(a!, b!, c!) + facet(a!, c!, d!)).join("");
+    const [stl] = await team.checkin(team.chief, { "Cube.STL": `solid cube\n${cube}endsolid cube\n` });
+
+    renderApp(team.chief, caliperUrl(stl!.id));
+    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
+    await userEvent.click(await about.findByRole("button", { name: "Mass: material not known" }));
+    const panel = within(screen.getByRole("complementary", { name: "Mass properties" }));
+    expect(panel.getByText(/a STEP, IGES, or STL file names none/)).toBeTruthy();
+
+    // A 10 mm cube of 6061: 2.7 g.
+    await userEvent.selectOptions(panel.getByRole("combobox", { name: /Material, for everyone/ }), "6061-T6 (SS)");
+    expect(await about.findByRole("button", { name: "Mass: ≈ 2.7000 g" })).toBeTruthy();
+    expect(panel.getByText(/6061-T6 \(SS\), which chief picked/)).toBeTruthy();
+
+    // Taken away again.
+    await userEvent.click(panel.getByRole("button", { name: "Clear" }));
+    expect(await about.findByRole("button", { name: "Mass: material not known" })).toBeTruthy();
+});
+
+test("a part of two materials is estimated from each body's, as its file keeps them", async () => {
+    const team = await Team.create();
+    const [block] = await team.checkin(team.chief, {
+        "Block-two-materials.SLDPRT": await servo("Block-two-materials.SLDPRT"),
+    });
+
+    renderApp(team.chief, caliperUrl(block!.id));
+    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
+    // In pounds, as the block is in inches: 0.54 lb, as SolidWorks' Mass Properties gives it
+    // (server/tests/fixtures/solidworks/README.md).
+    await userEvent.click(await about.findByRole("button", { name: "Mass: ≈ 0.54408 lb" }));
+    const panel = within(screen.getByRole("complementary", { name: "Mass properties" }));
+    expect(panel.getByText(/with each body's material in the file/)).toBeTruthy();
+    expect(panel.getByText("PTFE (general), 6061-T6 (SS)")).toBeTruthy();
+    expect(panel.queryByRole("combobox")).toBeNull(); // every body's known: nothing to pick
 });

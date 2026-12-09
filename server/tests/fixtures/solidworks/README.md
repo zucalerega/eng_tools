@@ -16,7 +16,7 @@ A box and its lid (product 11351), saved by SolidWorks 2014 or older, as an OLE 
 - `11351_body.SLDPRT` and `11351_lid.SLDPRT`.
 - `11351_assembly.SLDASM`: the two together, the box where it was drawn and the lid turned over onto it.
 
-The team's own, made for reading mass properties from files (the server's estimates where Vault for SolidWorks gave
+The team's own, made for reading materials from files (Caliper's mass estimates where Vault for SolidWorks gave
 none), under the repository's license: a 2 x 3 x 1 in block, its center of mass at (1, 1.5, -0.5) in, saved by
 SolidWorks 2026 in its Default configuration. What SolidWorks' Mass Properties gives for each, in pounds and inches
 (products of inertia in its positive tensor notation, so Ixy at the origin is Lxy plus the mass times x and y):

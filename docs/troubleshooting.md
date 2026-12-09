@@ -267,12 +267,17 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   browser, fetching its STEP and IGES reader (7 MB) the first time. STL keeps no units, so its
   numbers are taken as mm, and a text STL that doesn't end with `endsolid` was cut off, which
   Caliper says.
-- **Caliper shows no mass for a part or assembly.** Its mass comes from SolidWorks, which Vault for
-  SolidWorks (0.7.1 and later) asks when it makes the 3D view, at check-in. A version checked in
-  before, or from the web, or one whose view the server read from the file, has none: check a new
-  version in from SolidWorks. A part an assembly uses in another configuration than SolidWorks has
-  its file open in gets none from that assembly's check-in either: open the part itself, show that
-  configuration, and check it in.
+- **Caliper's mass has a ≈, or says "estimated".** SolidWorks gave none for that version (one
+  checked in before Vault for SolidWorks 0.7.1, from the web, or whose view the server read from
+  the file), so Caliper estimated it from the 3D view and the file's materials. It's close, but
+  curved faces come out slightly light and mass overrides aren't seen. Check a new version in from
+  SolidWorks for its exact mass properties. A part an assembly uses in another configuration than
+  SolidWorks has its file open in gets none from that assembly's check-in: open the part itself,
+  show that configuration, and check it in.
+- **Caliper says a file's material isn't known.** A STEP, IGES, or STL file names none, and for a
+  part of several materials Caliper can't always tell which body is which. Someone who edits the
+  folder picks its material in the mass panel, for everyone. An assembly's estimate leaves such
+  parts out, and says how many: open each in Caliper to pick its material.
 - **Caliper's mass doesn't match what you expect.** It's what SolidWorks' Mass Properties gives for
   that configuration, overrides included: a part with no material is taken as water (1000 kg/m³),
   which the panel says. Set the material in SolidWorks and check the part in again. An assembly's

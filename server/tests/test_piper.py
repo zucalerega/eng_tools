@@ -941,6 +941,18 @@ def test_a_save_from_before_parts_inside_tanks_is_refused_over_a_drawing_saved_s
     assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(inside)
 
 
+def test_a_save_from_before_fittings_had_masses_is_refused_over_a_drawing_saved_since(team):
+    """A tab opened before fittings could say their mass would leave it out: it's told to reload."""
+    alice = team.member("alice@x.test")
+    made = make(team, alice, drawing=drawing(part("a1"), part("b1")))
+    weighed = {**pages(("a", drawing(part("a1"), part("b1", props={"mass": "2.5 lb"})))), "format": 8}
+    after = saved(team, alice, made, weighed, 1)
+    old = save(team, alice, made, {**pages(("a", drawing(part("a1"), part("b1")))), "format": 7}, after["version"])
+    assert (old.status_code, old.json()["error"]) == (409, "drawing_newer"), old.text
+    assert "fittings' masses" in old.json()["message"]
+    assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(weighed)
+
+
 # --- releases -----------------------------------------------------------------------------------------------------
 
 

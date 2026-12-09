@@ -45,6 +45,7 @@ test("the parts list has each part, with the fluids on it, and not its lines or 
         "Actuation",
         "MAWP",
         "Model", // said of none, but every part has one
+        "Mass", // every part has one, said or not
         "Range",
         "Test channel", // one's been given that isn't its tag
         "Notes",
@@ -57,6 +58,7 @@ test("the parts list has each part, with the fluids on it, and not its lines or 
         "Fluid",
         "MAWP",
         "Model",
+        "Mass",
         "Range",
         "Test channel",
     ]);
@@ -76,8 +78,8 @@ test("the parts list's CSV has its columns, quoted where a cell has to be", () =
     const document = documentOf(drawing);
     const text = partsList(document);
     const [head, ...lines] = text.trimEnd().split("\r\n");
-    expect(head).toBe("Tag,What,Fluid,Actuation,MAWP,Model,Range,Test channel,Notes");
-    expect(lines[1]).toBe('TK-1,Tank,"LOX, GN2",,500 psi,,,,');
+    expect(head).toBe("Tag,What,Fluid,Actuation,MAWP,Model,Mass,Range,Test channel,Notes");
+    expect(lines[1]).toBe('TK-1,Tank,"LOX, GN2",,500 psi,,,,,');
     expect(lines).toHaveLength(3); // no line, nor the note
     const rows = partsOf(document);
     expect(csvOf([{ key: "notes", label: "Notes" }], rows.slice(0, 1))).toBe('Notes\r\n"Hand, at the stand"\r\n');

@@ -362,6 +362,23 @@ internal sealed class CaliperModelRequest
 
     /// <summary>An assembly's.</summary>
     public List<CaliperComponentRequest>? Components { get; set; }
+
+    /// <summary>As SolidWorks works them out (CaliperMass); null if it gave none.</summary>
+    public CaliperMassRequest? Mass { get; set; }
+}
+
+internal sealed class CaliperMassRequest
+{
+    public double Mass { get; set; }
+    public double Volume { get; set; }
+    public double Area { get; set; }
+    public double? Density { get; set; }
+    public double[] Center { get; set; } = Array.Empty<double>();
+    public double[] Inertia { get; set; } = Array.Empty<double>();
+    public double[] InertiaAtOrigin { get; set; } = Array.Empty<double>();
+    public double[] PrincipalMoments { get; set; } = Array.Empty<double>();
+    public double[] PrincipalAxes { get; set; } = Array.Empty<double>();
+    public List<string> Materials { get; set; } = new List<string>();
 }
 
 internal sealed class CaliperComponentRequest

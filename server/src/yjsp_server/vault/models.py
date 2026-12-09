@@ -252,6 +252,9 @@ class CaliperModel(Base):
     # "view" (the triangles SolidWorks saved) or its "solid" (triangles the server made of it), an assembly's "file".
     # None: made before the server noted it (vault.py tells Vault for SolidWorks' by the reader).
     source: Mapped[str | None] = mapped_column(String(16))
+    # Its mass properties, as SolidWorks worked them out (schemas.CaliperMass): Vault for SolidWorks sends them. None:
+    # one from before it did, or one the server read from the file.
+    mass: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class DrawingPdf(Base):

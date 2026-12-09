@@ -2398,9 +2398,12 @@ def put_caliper_model(
     units: str,
     mesh: str | None = None,
     components: list[dict[str, Any]] | None = None,
+    mass: dict[str, Any] | None = None,
 ) -> ModelView:
     """Save a version's 3D model in one configuration, for Caliper: a part's mesh (vault/caliper.py; upload it first,
-    PUT /api/blobs/{sha256}), or an assembly's components.
+    PUT /api/blobs/{sha256}), or an assembly's components; and its mass properties as SolidWorks worked them out in that
+    configuration (schemas.CaliperMass), if they're known. A model made again without them has none: they were of the
+    one it replaces.
 
     Anyone who may upload contents and can see the file may add a model its version doesn't have yet, as Vault for
     SolidWorks does for each part of an assembly it checks in. Making one again, in place of the one there, takes
@@ -2454,6 +2457,7 @@ def put_caliper_model(
         # file is nobody's: SolidWorks' own takes its place, from anyone who may add one.
         access.require(file.folder_id, Role.EDITOR, f"make the 3D model of {path} v{version} again")
     model.units, model.mesh_sha256, model.components, model.reader = units, mesh, components, _UPLOADED
+    model.mass = mass
     model.source, model.created_at, model.created_by = "solidworks", utcnow(), user.id
     db.commit()
     return ModelView(model, version, user, "solidworks")

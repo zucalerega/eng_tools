@@ -267,6 +267,17 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   browser, fetching its STEP and IGES reader (7 MB) the first time. STL keeps no units, so its
   numbers are taken as mm, and a text STL that doesn't end with `endsolid` was cut off, which
   Caliper says.
+- **Caliper shows no mass for a part or assembly.** Its mass comes from SolidWorks, which Vault for
+  SolidWorks (0.7.1 and later) asks when it makes the 3D view, at check-in. A version checked in
+  before, or from the web, or one whose view the server read from the file, has none: check a new
+  version in from SolidWorks. A part an assembly uses in another configuration than SolidWorks has
+  its file open in gets none from that assembly's check-in either: open the part itself, show that
+  configuration, and check it in.
+- **Caliper's mass doesn't match what you expect.** It's what SolidWorks' Mass Properties gives for
+  that configuration, overrides included: a part with no material is taken as water (1000 kg/m³),
+  which the panel says. Set the material in SolidWorks and check the part in again. An assembly's
+  mass is of it as it was checked in, with every component, hidden ones too: parts checked in
+  since, which Caliper shows, aren't in it until the assembly is checked in again.
 - **A file from SolidWorks 2014 or older measures in mm.** Its units aren't saved where the server
   reads them, so it starts in mm: pick its units in Caliper.
 

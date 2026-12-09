@@ -108,6 +108,34 @@ public sealed class CaliperTests : IDisposable
     }
 
     [Fact]
+    public void MassPropertiesAreKeptAsSolidWorksGivesThem()
+    {
+        double[] center = [0.0025, 0.0025, 0.0025];
+        double[] inertia = [3e-9, 7.5e-10, 7.5e-10, 7.5e-10, 3e-9, 7.5e-10, 7.5e-10, 7.5e-10, 3e-9];
+        double[] atOrigin = [8.6e-9, -2e-9, -2e-9, -2e-9, 8.6e-9, -2e-9, -2e-9, -2e-9, 8.6e-9];
+        double[] moments = [1.5e-9, 3.75e-9, 3.75e-9];
+        List<double[]?> axes = [[0.577, 0.577, 0.577], [0, 0.707, -0.707], [-0.816, 0.408, 0.408]];
+        // Two bodies of 6061, one the part's own material, and one of a material of its own: no one density.
+        var mass = CaliperMass.FromSolidWorks(0.00045, 1.6667e-7, 2.366e-4, 2700, center, inertia, atOrigin, moments, axes, ["6061 Alloy", " 6061 Alloy", "", null, "PEEK"])!;
+        Assert.Equal((0.00045, 1.6667e-7, 2.366e-4, (double?)null), (mass.Mass, mass.Volume, mass.Area, mass.Density));
+        Assert.Equal(2700, CaliperMass.FromSolidWorks(0.00045, 1.6667e-7, 2.366e-4, 2700, center, inertia, atOrigin, moments, axes, ["6061 Alloy"])!.Density);
+        Assert.Equal(center, mass.Center);
+        Assert.Equal(inertia, mass.Inertia);
+        Assert.Equal(atOrigin, mass.InertiaAtOrigin);
+        Assert.Equal(moments, mass.PrincipalMoments);
+        Assert.Equal([0.577, 0.577, 0.577, 0, 0.707, -0.707, -0.816, 0.408, 0.408], mass.PrincipalAxes);
+        Assert.Equal(["6061 Alloy", "PEEK"], mass.Materials);
+        Assert.Null(CaliperMass.FromSolidWorks(0.00045, 1.6667e-7, 2.366e-4, 0, center, inertia, atOrigin, moments, axes, [])!.Density);
+
+        // What isn't mass properties: none given, numbers that aren't, or nothing to weigh (a part that's only surfaces).
+        Assert.Null(CaliperMass.FromSolidWorks(1, 1, 1, 1000, null, inertia, atOrigin, moments, axes, []));
+        Assert.Null(CaliperMass.FromSolidWorks(1, 1, 1, 1000, center, [0, 0, 0], atOrigin, moments, axes, []));
+        Assert.Null(CaliperMass.FromSolidWorks(1, 1, 1, 1000, center, inertia, atOrigin, moments, [axes[0], null, axes[2]], []));
+        Assert.Null(CaliperMass.FromSolidWorks(double.NaN, 1, 1, 1000, center, inertia, atOrigin, moments, axes, []));
+        Assert.Null(CaliperMass.FromSolidWorks(0, 0, 0.01, 1000, center, inertia, atOrigin, moments, axes, []));
+    }
+
+    [Fact]
     public async Task ModelsAreMadeOfVersionsThatHaveNoneYet()
     {
         var alice = await WorkspaceAsync("alice");
@@ -139,9 +167,12 @@ public sealed class CaliperTests : IDisposable
             new CaliperComponent { Name = "Draft-1", LocalPath = draft, Configuration = "Default", Mesh = bracket },
             new CaliperComponent { Name = "Screw-1", LocalPath = Path.Combine(_temp, "Toolbox", "Screw.SLDPRT"), Configuration = "M3" },
         };
+        double[] diagonal = [1e-8, 0, 0, 0, 2e-8, 0, 0, 0, 3e-8];
+        List<double[]?> along = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+        var finMass = CaliperMass.FromSolidWorks(0.002, 7.4e-7, 4e-4, 2700, [0.005, 0.01, 0], diagonal, diagonal, [1e-8, 2e-8, 3e-8], along, ["6061 Alloy"]);
         var saved = await models.SaveAsync(
             plan,
-            [new CaliperPart(fin, "Default", "in", finMesh)],
+            [new CaliperPart(fin, "Default", "in", finMesh, finMass)],
             [new CaliperAssembly(can, "Default", "mm", components)]);
         Assert.Equal(2, saved.Made);
         Assert.Empty(saved.Problems);
@@ -165,6 +196,12 @@ public sealed class CaliperTests : IDisposable
         Assert.Equal(finMesh.ToArray(), mesh); // sent as it's kept: gzip, which a browser unpacks on the way
         var finModel = Assert.Single(await alice.Api.CaliperModelsAsync(ids["Fin.SLDPRT"]));
         Assert.Equal(("part", "in", "Default"), (finModel.Kind, finModel.Units, finModel.Configuration));
+        // Its mass properties, as SolidWorks gave them; the assembly was given none, so has none.
+        var weighed = JsonNode.Parse(await http.GetStringAsync($"api/files/{ids["Fin.SLDPRT"]}/caliper"))!["models"]![0]!["mass"]!;
+        Assert.Equal((0.002, 2700.0, "6061 Alloy"), (weighed["mass"]!.GetValue<double>(), weighed["density"]!.GetValue<double>(), weighed["materials"]![0]!.GetValue<string>()));
+        Assert.Equal([0.005, 0.01, 0], weighed["center"]!.AsArray().Select(v => v!.GetValue<double>()));
+        Assert.Equal([1, 0, 0, 0, 1, 0, 0, 0, 1], weighed["principal_axes"]!.AsArray().Select(v => v!.GetValue<double>()));
+        Assert.Null(assembly["model"]!["mass"]);
 
         // Made, they aren't asked for again; the Long configuration still is.
         var again = await models.PlanAsync([new CaliperWant(can, "Default"), new CaliperWant(fin, "Default"), new CaliperWant(fin, "Long")]);

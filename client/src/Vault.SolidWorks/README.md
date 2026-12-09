@@ -152,7 +152,8 @@ While you work:
   workspace, and checks it in at once, checked out to you. Everyone sees it's there and
   yours; design it, then check it in.
 - **3D views for Caliper**, the web app's 3D viewer: checking in a part or an assembly makes
-  its 3D view (what SolidWorks shows of it, and for an assembly, where each part is), and
+  its 3D view (what SolidWorks shows of it, and for an assembly, where each part is, with its
+  mass properties as SolidWorks' Mass Properties gives them), and
   those of the parts and sub-assemblies it uses that have none made in SolidWorks yet (one
   the server read from a file gives way to SolidWorks' own), from what SolidWorks has
   open, in the configurations it shows (Caliper reads a file's other configurations from the
@@ -352,7 +353,11 @@ these on SolidWorks 2026, and 22 to 24 on 2025 as well:
     red (Appearance on the face), in inches. Check it in: the tab says it made a 3D view. In
     the web app, Open in Caliper shows it in its colors, red face and all, with its edges,
     and measures in inches. Measure the hole, the countersink, and the distance between two
-    faces: the same as SolidWorks' Measure gives.
+    faces: the same as SolidWorks' Measure gives. Give the part a material (6061-T6, say) and
+    check it in again: the strip shows its mass in pounds; click it, and the panel's density,
+    mass, volume, surface area, center of mass, and moments of inertia match Tools > Evaluate >
+    Mass Properties in SolidWorks (set its units to IPS to compare). Select a face, then check
+    in: the mass is still the whole part's.
 27. Caliper, an assembly: put that part in an assembly twice, the second turned 90° and
     moved, with a sub-assembly of two other parts, a virtual part, and a component colored
     blue in the assembly (its appearance there). Hide one component, then check the

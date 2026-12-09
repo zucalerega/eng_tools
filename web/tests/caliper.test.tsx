@@ -807,3 +807,59 @@ test("a part kept inside its assembly with no shape there (a routed tube) says s
         within(tree().getByRole("checkbox", { name: "Show Embout-1" }).closest("li")!).queryByText(/No shape|No 3D/),
     ).toBeNull();
 });
+
+/** Mass properties as Vault for SolidWorks sends them: in kilograms and meters. */
+const FIN_MASS = {
+    mass: 0.0123456,
+    volume: 4.5724e-6,
+    area: 0.0021,
+    density: 2700,
+    center: [0.01, 0.02, 0.003],
+    inertia: [1e-6, 0, 0, 0, 2e-6, 0, 0, 0, 3e-6],
+    inertia_at_origin: [6e-6, -2.5e-6, 0, -2.5e-6, 3.3e-6, 0, 0, 0, 9.2e-6],
+    principal_moments: [1e-6, 2e-6, 3e-6],
+    principal_axes: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    materials: ["6061-T6 (SS)"],
+};
+
+test("a model's mass from SolidWorks is on the strip, and the rest of its mass properties a click away", async () => {
+    const team = await Team.create();
+    const [fin, tab] = await team.checkin(team.chief, { "Fin.SLDPRT": "fin", "Tab.SLDPRT": "tab" });
+    await team.model(team.chief, fin!, { mesh: tetrahedra("Fin"), mass: FIN_MASS });
+    await team.model(team.chief, tab!, { mesh: tetrahedra("Tab") });
+
+    const page = renderApp(team.chief, caliperUrl(fin!.id));
+    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
+    // In grams, as SolidWorks pairs them with millimeters, the part's units.
+    const weigh = await about.findByRole("button", { name: "Mass: 12.346 g" });
+    expect(screen.queryByRole("complementary", { name: "Mass properties" })).toBeNull();
+
+    await userEvent.click(weigh);
+    const panel = within(screen.getByRole("complementary", { name: "Mass properties" }));
+    expect(panel.getByText("6061-T6 (SS)")).toBeTruthy();
+    const reading = (label: string) => panel.getByText(label).nextElementSibling?.textContent;
+    expect(reading("Density")).toBe("0.0027000 g/mm³");
+    expect(reading("Mass")).toBe("12.346 g");
+    expect(reading("Volume")).toBe("4572.4 mm³");
+    expect(reading("Surface area")).toBe("2100.0 mm²");
+    expect(["X", "Y", "Z"].map(reading)).toEqual(["10.000 mm", "20.000 mm", "3.000 mm"]);
+    expect(reading("Px (1.000, 0.000, 0.000)")).toBe("1000.0 g·mm²");
+    expect(panel.getByText(/About the center of mass, along the model's axes/)).toBeTruthy();
+
+    // Esc puts it away. (The mass units, beside the length units, are in the view's toolbar, which jsdom doesn't show:
+    // caliper-mass.test.ts has them.)
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary", { name: "Mass properties" })).toBeNull();
+    await userEvent.click(weigh);
+    await userEvent.click(
+        within(screen.getByRole("complementary", { name: "Mass properties" })).getByRole("button", { name: "Close" }),
+    );
+    expect(screen.queryByRole("complementary", { name: "Mass properties" })).toBeNull();
+    page.unmount();
+
+    // A model SolidWorks gave none with shows none, nor offers mass units.
+    renderApp(team.chief, caliperUrl(tab!.id));
+    const tabAbout = within(await screen.findByRole("status", { name: "What this view shows" }));
+    await screen.findByRole("checkbox", { name: "Show Tab" });
+    expect(tabAbout.queryByRole("button", { name: /^Mass:/ })).toBeNull();
+});

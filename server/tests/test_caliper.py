@@ -471,3 +471,62 @@ def test_solidworks_own_model_takes_the_place_of_one_the_server_read(team, clien
     assert (model["source"], model["created_by"]["email"]) == ("solidworks", "bob@x.test")
     assert missing() == []
     assert put_model(team, bob, spline, mesh=second, configuration=name).status_code == 403
+
+
+# Mass properties as Vault for SolidWorks sends them, in kilograms and meters (made up, near a small aluminum tetrahedron's).
+MASS = {
+    "mass": 0.00045,
+    "volume": 1.6667e-7,
+    "area": 2.3660e-4,
+    "density": 2700.0,
+    "center": [0.0025, 0.0025, 0.0025],
+    "inertia": [3.0e-9, 7.5e-10, 7.5e-10, 7.5e-10, 3.0e-9, 7.5e-10, 7.5e-10, 7.5e-10, 3.0e-9],
+    "inertia_at_origin": [8.6e-9, -2.06e-9, -2.06e-9, -2.06e-9, 8.6e-9, -2.06e-9, -2.06e-9, -2.06e-9, 8.6e-9],
+    "principal_moments": [1.5e-9, 3.75e-9, 3.75e-9],
+    "principal_axes": [0.577, 0.577, 0.577, 0.0, 0.707, -0.707, -0.816, 0.408, 0.408],
+    "materials": ["6061 Alloy"],
+}
+
+
+def test_a_model_carries_its_mass_properties(team, client):
+    """Vault for SolidWorks sends each model's mass properties as SolidWorks works them out, and every way Caliper gets
+    a model gives them back. Without them (an older add-in, or a model the server read from the file), it has none."""
+    chief = team.member("chief@x.test", admin=True)
+    made = files(team.checkin(chief, {"Fins/Fin.SLDPRT": b"fin"}))
+    fin = made["Fin.SLDPRT"]
+    can = files(team.checkin(chief, {"Fins/Can.SLDASM": b"can"}, refs={"Fins/Can.SLDASM": ["Fins/Fin.SLDPRT"]}))
+    assembly = can["Can.SLDASM"]
+    sha = team.upload(chief, mesh())
+
+    made = put_model(team, chief, fin, mesh=sha, mass=MASS)
+    assert made.status_code == 200, made.text
+    assert made.json()["mass"] == MASS
+    [model] = client.get(f"/api/files/{fin['id']}/caliper", headers=chief).json()["models"]
+    assert model["mass"] == MASS
+    best = client.post(f"/api/files/{fin['id']}/caliper/best", json={"version": 1}, headers=chief)
+    assert best.json()["model"]["mass"] == MASS
+
+    # An assembly's are its own, of all its parts as SolidWorks had them; it names no materials of its own.
+    whole = {**MASS, "mass": 0.0009, "density": None, "materials": []}
+    response = put_model(team, chief, assembly, components=[component("Fin-1", fin)], mass=whole)
+    assert response.status_code == 200, response.text
+    params = {"version": 1, "configuration": "Default"}
+    got = client.get(f"/api/files/{assembly['id']}/caliper/assembly", params=params, headers=chief).json()
+    assert got["model"]["mass"] == whole
+
+    # Made again without them, as an add-in from before they were sent makes it: they were the old model's.
+    assert put_model(team, chief, fin, mesh=sha).json()["mass"] is None
+    [model] = client.get(f"/api/files/{fin['id']}/caliper", headers=chief).json()["models"]
+    assert model["mass"] is None
+
+    # What can't be a mass property isn't kept.
+    for wrong in ({"mass": -1.0}, {"center": [0.0, 0.0]}, {"inertia": [0.0] * 8}, {"principal_moments": []}, {"materials": ["x" * 256]}):
+        refused = put_model(team, chief, fin, mesh=sha, mass={**MASS, **wrong})
+        assert refused.status_code == 422, wrong
+
+
+def test_a_model_read_from_the_file_has_no_mass_properties(team, client):
+    chief = team.member("chief@x.test", admin=True)
+    spline = files(team.checkin(chief, {"Embout.SLDPRT": FIXTURE.read_bytes()}))["Embout.SLDPRT"]
+    read = client.post(f"/api/files/{spline['id']}/caliper/make", json={"version": 1}, headers=chief)
+    assert (read.status_code, read.json()["source"], read.json()["mass"]) == (200, "view", None)

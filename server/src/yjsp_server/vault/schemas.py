@@ -493,6 +493,32 @@ class GrantIn(BaseModel):
     role: Role | None  # null: remove the grant
 
 
+Measure = Annotated[FiniteFloat, Field(ge=0)]  # a mass, volume, area, or density: never less than none
+Nine = Annotated[list[FiniteFloat], Field(min_length=9, max_length=9)]  # a 3 x 3 matrix, by rows
+
+
+class CaliperMass(BaseModel):
+    """A model's mass properties, as SolidWorks works them out (Evaluate > Mass Properties) for the model's
+    configuration: in SI units (kilograms and meters), in the model's own coordinates (a part's, or the assembly's)."""
+
+    mass: Measure  # kg
+    volume: Measure  # m³
+    area: Measure  # m²: its surface's
+    density: Measure | None = None  # kg/m³, as SolidWorks has it; None: not given
+    center: Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]  # its center of mass (m)
+    # Its moments of inertia (kg·m²), as SolidWorks lists them, about its center of mass along its coordinates' axes
+    # (Lxx, Lxy, Lxz, Lyx, Lyy, Lyz, Lzx, Lzy, Lzz); and about its coordinates' origin (Ixx, Ixy, ... Izz).
+    inertia: Nine
+    inertia_at_origin: Nine
+    # Its principal moments of inertia about its center of mass (kg·m²), smallest first, and their axes (Px, Py, Pz:
+    # three unit vectors, one after the other).
+    principal_moments: Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]
+    principal_axes: Nine
+    # Its parts' materials, each once (a part's own, or its bodies'); none: SolidWorks was given none, so took the
+    # density of water. An assembly's: none, as it has its parts'.
+    materials: Annotated[list[Annotated[str, Field(max_length=255)]], Field(max_length=100)] = []
+
+
 class CaliperModelOut(BaseModel):
     version: int
     configuration: str
@@ -505,6 +531,9 @@ class CaliperModelOut(BaseModel):
     # from the solid it kept ("solid": triangles of the server's own, close to SolidWorks'); an assembly's components,
     # or a part's from before the server noted which ("file").
     source: vault.Source
+    # Its mass properties, as SolidWorks worked them out when Vault for SolidWorks made it. None: not given (a model
+    # from before Vault for SolidWorks sent them, or one the server read from the file).
+    mass: CaliperMass | None = None
 
     @classmethod
     def of(cls, view: vault.ModelView) -> "CaliperModelOut":
@@ -517,6 +546,7 @@ class CaliperModelOut(BaseModel):
             created_at=model.created_at,
             created_by=UserRef.of(view.created_by),
             source=view.source,
+            mass=None if model.mass is None else CaliperMass.model_validate(model.mass),
         )
 
 
@@ -605,6 +635,7 @@ class CaliperModelIn(BaseModel):
     units: vault.Units
     mesh: Sha256 | None = None  # a part's: upload it first (PUT /api/blobs/{sha256})
     components: list[CaliperComponentIn] | None = None  # an assembly's
+    mass: CaliperMass | None = None  # as SolidWorks works them out, in this configuration; None: not known
 
 
 class CaliperWantIn(BaseModel):

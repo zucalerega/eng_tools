@@ -9,6 +9,8 @@ import { About, Details } from "./About";
 import { ComponentTree } from "./ComponentTree";
 import { useBelowTopBar } from "./layout";
 import { assemblyModel, cadModel, partModel } from "./load";
+import { formatMass, MASS_UNITS, massUnitsFor, type MassUnits } from "./mass";
+import { MassPanel } from "./MassPanel";
 import { formatLength, measureOne, measureTwo, UNITS } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
 import { initiallyHidden, shownNodes, tally, walk, type Model, type Units } from "./model";
@@ -402,6 +404,8 @@ function CaliperView({
     const [picks, setPicks] = useState<Pick[]>([]);
     const [hovering, setHovering] = useState<Pick["entity"] | null>(null);
     const [units, setUnits] = useState<Units>("mm");
+    const [massUnits, setMassUnits] = useState<MassUnits>("g");
+    const [weighing, setWeighing] = useState(false); // the mass properties shown
     const [edges, setEdges] = useState(true);
     const [perspective, setPerspective] = useState(false);
     const [origin, setOrigin] = useState(false);
@@ -432,6 +436,7 @@ function CaliperView({
                 setLoaded(result);
                 setHidden(initiallyHidden(result.model));
                 setUnits(result.model.units);
+                setMassUnits(massUnitsFor(result.model.units));
                 // A STEP file's top product open, to show what's in it; an assembly's components, each closed.
                 const top = result.model.nodes.length === 1 ? result.model.nodes[0] : undefined;
                 setOpen(new Set(top && top.children.length > 0 ? [top.id] : []));
@@ -528,6 +533,8 @@ function CaliperView({
                     setPicks([]);
                 } else if (measuring) {
                     setMeasuring(false);
+                } else if (weighing) {
+                    setWeighing(false);
                 } else {
                     setSelected(null);
                 }
@@ -535,7 +542,7 @@ function CaliperView({
         };
         window.addEventListener("keydown", key);
         return () => window.removeEventListener("keydown", key);
-    }, [picks, measuring]);
+    }, [picks, measuring, weighing]);
 
     const toggle = (set: ReadonlySet<string>, id: string): Set<string> => {
         const changed = new Set(set);
@@ -554,6 +561,7 @@ function CaliperView({
         setSelected(id);
         viewer.current?.fit(new Set([id]));
     };
+    const mass = info?.mass ?? null; // its mass properties, from SolidWorks, if they're known
     const counted = useMemo(() => (loaded && info?.kind === "assembly" ? tally(loaded.model) : null), [loaded, info]);
     const isolatedName = isolated && loaded ? nameOf(loaded.model, [...isolated][0]!) : null;
     // Components checked in since the assembly was loaded, as the vault's index has them now: it's shown as it was a
@@ -575,7 +583,26 @@ function CaliperView({
 
     return (
         <>
-            <About fileId={fileId} version={version} latest={latest} model={info} tally={counted} />
+            <About fileId={fileId} version={version} latest={latest} model={info} tally={counted}>
+                {mass && (
+                    <>
+                        {" "}
+                        <button
+                            type="button"
+                            className="button-small caliper-about-mass"
+                            aria-expanded={weighing}
+                            title="Mass properties, from SolidWorks"
+                            onClick={() => {
+                                setWeighing(!weighing);
+                                setMeasuring(false);
+                                setPicks([]);
+                            }}
+                        >
+                            Mass: {formatMass(mass.mass, massUnits)}
+                        </button>
+                    </>
+                )}
+            </About>
             {since > 0 && (
                 <Notice tone="warning">
                     {since === 1 ? "A part of this assembly was" : `${since} parts of this assembly were`} checked in
@@ -648,6 +675,7 @@ function CaliperView({
                                 title="Measure faces, edges, and corners (Esc to stop)"
                                 onClick={() => {
                                     setMeasuring(!measuring);
+                                    setWeighing(false);
                                     setPicks([]);
                                 }}
                             >
@@ -668,6 +696,19 @@ function CaliperView({
                                     ))}
                                 </select>
                             </label>
+                            {mass && (
+                                <label>
+                                    <span className="visually-hidden">Mass units</span>
+                                    <select
+                                        value={massUnits}
+                                        onChange={(event) => setMassUnits(event.target.value as MassUnits)}
+                                    >
+                                        {MASS_UNITS.map((unit) => (
+                                            <option key={unit}>{unit}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                            )}
                         </div>
                     )}
                     {noWebgl && (
@@ -701,6 +742,15 @@ function CaliperView({
                             one={measureOne}
                             two={measureTwo}
                             hint="Click a face, an edge, or a corner. Click a second to measure between them; a third starts over."
+                        />
+                    )}
+                    {weighing && mass && info && (
+                        <MassPanel
+                            model={info}
+                            mass={mass}
+                            units={units}
+                            massUnits={massUnits}
+                            close={() => setWeighing(false)}
                         />
                     )}
                 </section>

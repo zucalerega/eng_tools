@@ -280,7 +280,7 @@ test("an engine's injector manifolds: a transducer on a tap reads its inlet's, i
     const draw = sketch();
     const engine = draw.place("engine", 0, 200, {
         tag: "ENG-1",
-        props: { fuelTaps: "2", oxTaps: "1", stiffness: "25 %" },
+        props: { fuelTaps: "2", oxTaps: "1", stiffness: "25" },
     });
     // Water into its fuel inlet, through a valve; nothing into its ox inlet.
     const tank = draw.place("tank", 0, 0, { tag: "TK-1", props: { fluid: "water" } });
@@ -320,7 +320,7 @@ test("an engine's injector manifolds: a transducer on a tap reads its inlet's, i
     expect(notes(built)).toEqual([
         "PT-OX-INJ taps ENG-1's ox manifold, which nothing flows into in the model: draw a line from its ox inlet to what feeds it.",
     ]);
-    // A stiffness written as a ratio is the same; one the model can't read is left out, and said so.
+    // A stiffness is a percentage: one the model can't read (past 1000 %, or words) is left out, and said so.
     const stiffness = (said: string) =>
         buildModel(
             documentOf(
@@ -329,8 +329,8 @@ test("an engine's injector manifolds: a transducer on a tap reads its inlet's, i
             catalog,
             null,
         );
-    expect(nodeOf(stiffness("0.25"), engine)!.settings).toEqual({ stiffness: 0.25 });
-    for (const said of ["", "25", "high"]) {
+    expect(nodeOf(stiffness("25"), engine)!.settings).toEqual({ stiffness: 0.25 });
+    for (const said of ["", "1500", "high"]) {
         const without = stiffness(said);
         expect(nodeOf(without, engine)!.settings, said).toEqual({});
         expect(
@@ -339,7 +339,7 @@ test("an engine's injector manifolds: a transducer on a tap reads its inlet's, i
         ).toEqual(
             said
                 ? [
-                      `ENG-1's injector stiffness, ${said}, isn't one the model can use (write it as 20 % or 0.2), so it's left out: its inlets are at its chamber's pressure.`,
+                      `ENG-1's injector stiffness, ${said}, isn't one the model can use (a percentage from 0 to 1000), so it's left out: its inlets are at its chamber's pressure.`,
                   ]
                 : [],
         );

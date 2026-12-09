@@ -118,22 +118,31 @@ test("each sensor has the fields that fit what it measures: its model, its range
         ).toBe(true); // what's said of one is read by any
         expect(keys, option.value).toEqual(expect.arrayContaining(["type", "model", "daq", "channel", "notes"]));
     }
-    expect(fields("pressure")).toEqual(expect.arrayContaining(["range", "output", "mawp"]));
+    expect(fields("pressure")).toEqual(expect.arrayContaining(["rangeLow", "rangeHigh", "output", "mawp"]));
     // A thermocouple's own: its type, junction, probe, and sheath; no 0.5-4.5 V output.
     expect(fields("temperature")).toEqual(
-        expect.arrayContaining(["tc", "junction", "probe", "sheath", "range", "mawp"]),
+        expect.arrayContaining([
+            "tc",
+            "junction",
+            "probeDiameter",
+            "probeLength",
+            "sheath",
+            "rangeLow",
+            "rangeHigh",
+            "mawp",
+        ]),
     );
     expect(fields("temperature")).not.toContain("output");
-    expect(fields("rtd")).toEqual(expect.arrayContaining(["element", "wires", "probe"]));
+    expect(fields("rtd")).toEqual(expect.arrayContaining(["element", "wires", "probeDiameter", "probeLength"]));
     // Off the line, no MAWP: a load cell, a position sensor.
     expect(fields("force")).not.toContain("mawp");
     expect(fields("position")).not.toContain("mawp");
     expect(fields("switch")).toEqual(expect.arrayContaining(["set", "mawp"]));
     // Each with an example in its own units.
     const range = (type: string) =>
-        fieldsOf(newPart("instrument", { x: 0, y: 0 }, { props: { type } })).find((field) => field.key === "range")
+        fieldsOf(newPart("instrument", { x: 0, y: 0 }, { props: { type } })).find((field) => field.key === "rangeHigh")
             ?.placeholder;
-    expect([range("pressure"), range("temperature"), range("force")]).toEqual(["0-1000 psi", "0-1000 °F", "0-500 lbf"]);
+    expect([range("pressure"), range("temperature"), range("force")]).toEqual(["1000 psi", "1000 °F", "500 lbf"]);
 });
 
 /** A part as the library draws it: its symbol's markup. */

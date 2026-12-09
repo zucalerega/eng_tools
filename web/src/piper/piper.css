@@ -576,6 +576,45 @@
     font-size: 0.88rem;
 }
 
+/* A value with a unit: the number, then its unit; and fields that are one value, side by side. */
+.piper-unit-input {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.piper-unit-input > input {
+    flex: 1;
+    min-width: 0;
+    height: 1.9rem;
+    font-size: 0.88rem;
+}
+
+.piper-unit-input > input[aria-invalid="true"] {
+    border-color: var(--warning, #d9822b);
+}
+
+.piper-unit {
+    flex: none;
+    min-width: 2.2ch;
+    font-size: 0.82rem;
+    white-space: nowrap;
+}
+
+.piper-pair {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.piper-join {
+    flex: none;
+}
+
 .piper-row-input > textarea {
     height: auto;
     padding: 0.35rem 0.6rem;
@@ -2093,4 +2132,52 @@
 
 .piper-stretch-nesw {
     cursor: nesw-resize;
+}
+
+/* The unit menu: its systems with a check beside the one in use, as engineering software has them. */
+.piper-unit-menu {
+    left: auto;
+    right: 0;
+    min-width: 21rem;
+    max-height: min(36rem, calc(100vh - 6rem));
+    overflow-y: auto;
+}
+
+.piper-unit-choice {
+    gap: 0.5rem;
+}
+
+.piper-check {
+    flex: none;
+    width: 1.1rem;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.piper-unit-each {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem 0.6rem;
+    padding: 0.2rem 0.65rem 0.4rem;
+    font-size: 0.82rem;
+}
+
+.piper-unit-each label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    color: var(--muted);
+}
+
+.piper-unit-each select {
+    height: 1.7rem;
+    font-size: 0.82rem;
+}
+
+.piper-unit-actions {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.5rem 0.65rem 0.25rem;
+    border-top: 1px solid var(--border);
+    margin-top: 0.4rem;
 }

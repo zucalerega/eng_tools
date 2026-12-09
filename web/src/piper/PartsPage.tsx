@@ -4,6 +4,10 @@ import { Notice } from "../components";
 import { Link } from "../router";
 import { piper, type DiagramDetail } from "./api";
 import { pageOf, readDocument } from "./drawing";
+import { STANDARD_SETUP } from "./units";
+import { UnitMenu } from "./UnitMenu";
+import { upgradeUnits } from "./upgrade";
+import { useUnitView, withUnits } from "./unitView";
 import { download, fileName } from "./exports";
 import { fluidOf } from "./fluids";
 import { fittingColumns, fittingsOf, totalsOf, tubingColumns, tubingOf, type ItemRow } from "./lists";
@@ -82,7 +86,10 @@ export function PartsPage({ id }: { id: number }) {
         };
     }, [id]);
 
-    const drawn = useMemo(() => (diagram ? readDocument(diagram.drawing) : null), [diagram]);
+    const saved = useMemo(() => (diagram ? upgradeUnits(readDocument(diagram.drawing)) : null), [diagram]);
+    // In the units this viewer set for the diagram (the same ones its drawing's tab shows), else the diagram's own.
+    const unitView = useUnitView(id, saved?.units);
+    const drawn = useMemo(() => (saved ? withUnits(saved, unitView.setup) : null), [saved, unitView.setup]);
     const all = useMemo(() => {
         if (!drawn) {
             return [];
@@ -176,6 +183,14 @@ export function PartsPage({ id }: { id: number }) {
                     <h1>{LISTS.find((each) => each.value === list)!.label}</h1>
                 </div>
                 <div className="page-actions">
+                    <UnitMenu
+                        setup={unitView.setup}
+                        saved={saved?.units ?? STANDARD_SETUP}
+                        canSave={false}
+                        onChoose={unitView.choose}
+                        onSave={() => undefined}
+                        onReset={unitView.reset}
+                    />
                     <Link to={`/piper/diagrams/${id}`} className="button">
                         Open the drawing
                     </Link>

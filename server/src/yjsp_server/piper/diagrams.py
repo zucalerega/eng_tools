@@ -43,8 +43,8 @@ class Changed(Conflict):
 
 class DrawingNewer(Conflict):
     """A save in an older format than the diagram's drawing is in: from a tab still running an older Piper, which would
-    leave out what it doesn't know of (all but a page of it, its simulation's settings, its parts' links, or its ports'
-    connections and lines' fittings)."""
+    leave out what it doesn't know of (all but a page of it, its simulation's settings, its parts' links, its ports'
+    connections and lines' fittings), or, for values kept as numbers in SI, write text over them."""
 
     code = "drawing_newer"
 
@@ -63,6 +63,7 @@ ADDED = {
     5: "port types and fittings",
     6: "direct connections and fittings' materials",
     7: "parts inside tanks",
+    8: "values kept in units",
 }
 
 

@@ -1,17 +1,18 @@
 import type { Drawing, Line, Part, Point } from "./drawing";
 import { fluidOf } from "./fluids";
 import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
-import { boxOf, kindOf } from "./library/index";
+import { boxOf, fieldsOf, kindOf } from "./library/index";
 import { MAWP, type Field, TUBE_SIZE } from "./library/kinds";
 import { linesOn, portOf, portsOf, runLines } from "./ports";
+import { isKept, quantityText, shownNumber, STANDARD_SETUP, unitOf, type UnitSetup } from "./units";
 
 // What's written beside parts and on lines: a part's tag and the properties it shows, a line's tag, fluid, and size.
 
 export const LINE_FIELDS: Field[] = [
     TUBE_SIZE,
-    { key: "wall", label: "Wall", type: "text", placeholder: "0.035 in" },
+    { key: "wall", label: "Wall", type: "text", placeholder: "0.035 in", quantity: "length" },
     { key: "material", label: "Material", type: "text", placeholder: "316 SS" },
-    { key: "length", label: "Length", type: "text", placeholder: "36 in" },
+    { key: "length", label: "Length", type: "text", placeholder: "36 in", quantity: "length" },
     MAWP,
     { key: "notes", label: "Notes", type: "long" },
 ];
@@ -23,6 +24,36 @@ export const LINE_FIELDS: Field[] = [
 export function textSizes(drawing: Drawing, part?: Part): { tag: number; row: number; line: number; gap: number } {
     const scale = part?.labelSize ?? drawing.style.labels;
     return { tag: 8 * scale, row: 7 * scale, line: 7 * scale, gap: 9 * scale };
+}
+
+/** The units a drawing is shown in: its page's, which are its document's unless someone looking set their own. */
+export const setupOf = (drawing: Drawing): UnitSetup => drawing.units ?? STANDARD_SETUP;
+
+/**
+ * What a group of fields (a range's ends, a probe's diameter and length) says as one value: "0–69 bar", "3.175 mm ×
+ * 152.4 mm", "24 × Ø1.016 mm". Nothing if none of them says anything.
+ */
+export function groupText(drawing: Drawing, fields: Field[], id: string, props: Record<string, string>): string {
+    const members = fields.filter((field) => field.group?.id === id);
+    const values = members.map((field) => props[field.key] ?? "");
+    const first = members[0];
+    if (!first?.group || values.every((value) => !value)) {
+        return "";
+    }
+    const setup = setupOf(drawing);
+    const quantity = first.quantity;
+    // A range's ends are in one unit: said once.
+    if (quantity && first.group.join === "–" && values.every((value) => isKept(value))) {
+        const unit = unitOf(quantity, setup).label;
+        return `${values.map((value) => shownNumber(value, quantity, setup)).join("–")} ${unit}`;
+    }
+    return values
+        .map((value, at) => {
+            const field = members[at]!;
+            return value && field.quantity ? quantityText(value, field.quantity, setup) : value;
+        })
+        .filter(Boolean)
+        .join(first.group.join);
 }
 
 /** A property as it reads on the drawing: a choice's short name, a fluid's label, a value with its prefix. */
@@ -42,7 +73,7 @@ export function readValue(drawing: Drawing, fields: Field[], key: string, value:
         case "fluid":
             return fluidOf(drawing, value)?.label || value;
         default:
-            return `${field.prefix ?? ""}${value}`;
+            return `${field.prefix ?? ""}${field.quantity ? quantityText(value, field.quantity, setupOf(drawing)) : value}`;
     }
 }
 
@@ -56,8 +87,19 @@ export function partLabel(drawing: Drawing, part: Part): { text: string; tag: bo
     if ((kind.tag === "beside" || kind.tag === "side") && part.tag) {
         rows.push({ text: part.tag, tag: true });
     }
+    const fields = fieldsOf(part);
+    const grouped = new Set<string>(); // a group of fields (a range's ends) is one row, where any of them is shown
     for (const key of part.shown) {
-        const text = readValue(drawing, kind.fields, key, part.props[key] ?? "");
+        const group = fields.find((field) => field.key === key)?.group;
+        if (group && grouped.has(group.id)) {
+            continue;
+        }
+        if (group) {
+            grouped.add(group.id);
+        }
+        const text = group
+            ? groupText(drawing, fields, group.id, part.props)
+            : readValue(drawing, fields, key, part.props[key] ?? "");
         if (text) {
             rows.push({ text, tag: false });
         }

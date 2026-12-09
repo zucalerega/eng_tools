@@ -1,5 +1,5 @@
 {
- "format": 7,
+ "format": 8,
  "pages": [
   {
    "id": "gmtim7pc017u2l5",
@@ -15,8 +15,8 @@
      "tag": "B-1",
      "props": {
       "fluid": "gn2",
-      "volume": "49 L",
-      "meop": "4500 psi"
+      "volume": "0.049",
+      "meop": "31026407.8193"
      },
      "shown": [],
      "label": null,
@@ -57,7 +57,7 @@
      "flip": false,
      "tag": "REG-1",
      "props": {
-      "set": "500 psi"
+      "set": "3447378.64658"
      },
      "shown": [
       "set"
@@ -96,7 +96,8 @@
      "tag": "PT-1",
      "props": {
       "type": "pressure",
-      "range": "0-1000 psi"
+      "rangeLow": "0",
+      "rangeHigh": "6894757.29317"
      },
      "shown": [],
      "label": null,
@@ -133,8 +134,8 @@
      "tag": "TK-1",
      "props": {
       "fluid": "rp1",
-      "volume": "6 L",
-      "meop": "750 psi"
+      "volume": "0.006",
+      "meop": "5171067.96988"
      },
      "shown": [],
      "label": null,
@@ -154,8 +155,8 @@
      "tag": "TK-2",
      "props": {
       "fluid": "lox",
-      "volume": "6 L",
-      "meop": "750 psi"
+      "volume": "0.006",
+      "meop": "5171067.96988"
      },
      "shown": [],
      "label": null,
@@ -284,8 +285,8 @@
      "flip": false,
      "tag": "ENG-1",
      "props": {
-      "thrust": "500 lbf",
-      "pc": "300 psi",
+      "thrust": "2224.11080763",
+      "pc": "2068427.18795",
       "propellants": "LOX/RP-1"
      },
      "shown": [],
@@ -347,7 +348,7 @@
      "flip": false,
      "tag": "OR-1",
      "props": {
-      "diameter": "0.070 in"
+      "diameter": "0.001778"
      },
      "shown": [
       "diameter"
@@ -369,7 +370,7 @@
      "tag": "CAV-1",
      "props": {
       "cavitating": "yes",
-      "throat": "0.089 in"
+      "throat": "0.0022606"
      },
      "shown": [
       "throat"
@@ -391,7 +392,8 @@
      "tag": "PT-4",
      "props": {
       "type": "pressure",
-      "range": "0-500 psi"
+      "rangeLow": "0",
+      "rangeHigh": "3447378.64658"
      },
      "shown": [],
      "label": null,

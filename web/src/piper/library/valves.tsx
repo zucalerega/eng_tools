@@ -194,7 +194,7 @@ export const check: Kind = {
     box: () => [-20, -11, 20, 10],
     ports: () => inlinePorts(20 + HINGE.x), // lines end at the seats
     fields: [
-        { key: "cracking", label: "Cracking pressure", type: "text", placeholder: "1 psi" },
+        { key: "cracking", label: "Cracking pressure", type: "text", placeholder: "1 psi", quantity: "pressure" },
         SIZE,
         CV,
         MAWP,
@@ -226,7 +226,7 @@ export const relief: Kind = {
     fields: [
         SET,
         SIZE,
-        { key: "capacity", label: "Flow capacity", type: "text", placeholder: "0.5 lbm/s" },
+        { key: "capacity", label: "Flow capacity", type: "text", placeholder: "0.5 lbm/s", quantity: "massFlow" },
         MAWP,
         MODEL,
         NOTES,
@@ -304,7 +304,13 @@ export const burst: Kind = {
     name: "Burst disc",
     box: () => [-20, -10, 20, 10],
     ports: () => inlinePorts(16),
-    fields: [{ key: "burst", label: "Burst pressure", type: "text", placeholder: "900 psi" }, SIZE, MAWP, MODEL, NOTES],
+    fields: [
+        { key: "burst", label: "Burst pressure", type: "text", placeholder: "900 psi", quantity: "pressure" },
+        SIZE,
+        MAWP,
+        MODEL,
+        NOTES,
+    ],
     tag: "beside",
     inline: ["a", "b"],
     through: true,

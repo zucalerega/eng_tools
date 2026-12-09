@@ -1,5 +1,5 @@
 {
- "format": 7,
+ "format": 8,
  "pages": [
   {
    "id": "gmtim7pc029z8tw",
@@ -15,7 +15,7 @@
      "tag": "B-1",
      "props": {
       "fluid": "gn2",
-      "volume": "49 L"
+      "volume": "0.049"
      },
      "shown": [],
      "label": null,
@@ -130,7 +130,7 @@
      "tag": "TK-1",
      "props": {
       "fluid": "water",
-      "volume": "20 L"
+      "volume": "0.02"
      },
      "shown": [],
      "label": null,

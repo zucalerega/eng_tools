@@ -12,7 +12,7 @@ import { usePalette, withStates } from "./colors";
 import { commandsOf, useEditorKeys } from "./commands";
 import { DiagramView } from "./DiagramView";
 import { useEditLock } from "./editing";
-import { pageOf, readDocument, type Document, type Drawing, type Point } from "./drawing";
+import { pageOf, readDocument, STANDARD_SIM_UNITS, type Document, type Drawing, type Point } from "./drawing";
 import { addPart, drawingBox, updatePart, withPicture } from "./edit";
 import { download, fileName, legendBeside, pngOf, printDrawing, svgOf } from "./exports";
 import { fittingsList, tubingList } from "./lists";
@@ -28,6 +28,10 @@ import { channelNames, findChannel, plotLink, type Samples } from "./testdata";
 import { legendSheet, PAPERS, pdfOfPages, type Sheet } from "./pdf";
 import { TestPanel } from "./TestPanel";
 import { Toolbar, type ExportKind, type Panel, type PictureKind } from "./Toolbar";
+import { UnitMenu } from "./UnitMenu";
+import { upgradeUnits, unreadValues } from "./upgrade";
+import { STANDARD_SETUP } from "./units";
+import { useUnitView, withUnits } from "./unitView";
 import { findInDocument } from "./find";
 import { PageTabs } from "./PageTabs";
 import { readers, useTest } from "./useTest";
@@ -70,7 +74,7 @@ export function EditorPage({ id }: { id: number }) {
     const page = useEditor(store, (state) => state.page);
     const pageCount = useEditor(store, (state) => state.document.pages.length);
     // A revision looked at: all its pages, and which of them is shown.
-    const lookedAt = useMemo(() => (looking ? readDocument(looking.drawing) : null), [looking]);
+    const lookedAt = useMemo(() => (looking ? upgradeUnits(readDocument(looking.drawing)) : null), [looking]);
     const [lookPage, setLookPage] = useState(0);
     const palette = withStates(usePalette(), drawing);
     const saving = useSaving(store, diagram, setDiagram);
@@ -89,6 +93,10 @@ export function EditorPage({ id }: { id: number }) {
     const canSimulate = me?.is_admin === true;
     const simulating = canSimulate && search.get("sim") === "1";
     const pages = useEditor(store, (state) => state.document); // all its pages: the model is all of them
+    // The units this viewer sees it in: the diagram's, or ones they've set for themselves; exports follow them.
+    const savedUnits = useEditor(store, (state) => state.document.units);
+    const unitView = useUnitView(id, savedUnits);
+    useEffect(() => store.setViewUnits(unitView.own), [store, unitView.own]);
     const [catalog, setCatalog] = useState<Catalog | null>(null);
     const [catalogProblem, setCatalogProblem] = useState<string | null>(null);
     // What Simulation mode's panel has (its settings, a run going, what it found), kept while the diagram's open.
@@ -103,8 +111,19 @@ export function EditorPage({ id }: { id: number }) {
         piper.diagram(id).then(
             (found) => {
                 if (current) {
-                    store.load(readDocument(found.drawing));
+                    const opened = upgradeUnits(readDocument(found.drawing));
+                    store.load(opened);
                     setDiagram(found);
+                    // Values written before units that aren't numbers stay as written, marked, to be fixed.
+                    const unread = unreadValues(opened);
+                    if (unread.length > 0) {
+                        const first = unread[0]!;
+                        setNotice(
+                            `${unread.length} value${unread.length === 1 ? "" : "s"} written before values had units ` +
+                                `couldn't be read as numbers (${first.tag || "a part"}'s ${first.label.toLowerCase()}, "${first.text}"` +
+                                `${unread.length > 1 ? ", and more" : ""}). They're shown as written, marked in the inspector: type a number to replace each.`,
+                        );
+                    }
                 }
             },
             (error: unknown) => {
@@ -227,7 +246,7 @@ export function EditorPage({ id }: { id: number }) {
     };
     // What's shown: the page worked on, or the revision's looked at.
     const shownPage = lookedAt ? Math.min(lookPage, lookedAt.pages.length - 1) : page;
-    const whole = (): Document => lookedAt ?? store.getState().document;
+    const whole = (): Document => withUnits(lookedAt ?? store.getState().document, unitView.setup);
 
     /** Simulation mode on, or off: kept in the address, as the test is. */
     function simulate(on: boolean) {
@@ -412,6 +431,27 @@ export function EditorPage({ id }: { id: number }) {
                 onExport={(as) => void exportAs(as)}
                 simulating={simulating}
                 onSimulate={canSimulate ? simulate : null}
+                units={
+                    <UnitMenu
+                        setup={unitView.setup}
+                        saved={savedUnits ?? STANDARD_SETUP}
+                        canSave={lock.mine && !lookedAt}
+                        onChoose={unitView.choose}
+                        onSave={(setup) => {
+                            const now = store.getState().document;
+                            store.commitDocument({
+                                ...now,
+                                units: setup,
+                                // What a simulation shows follows: US customary, or SI.
+                                sim: {
+                                    ...(now.sim ?? STANDARD_SIM_UNITS),
+                                    units: setup.system.startsWith("us") ? "us" : "si",
+                                },
+                            });
+                        }}
+                        onReset={unitView.reset}
+                    />
+                }
             />
             {saving.status === "changed" && saving.changed && (
                 <div className="piper-banner" role="alert">
@@ -530,7 +570,10 @@ export function EditorPage({ id }: { id: number }) {
                             onPicture={(file, at) => void dropPicture(file, at)}
                         />
                     ) : (
-                        <StillDrawing drawing={lookedAt ? pageOf(lookedAt, shownPage) : drawing} meta={meta} />
+                        <StillDrawing
+                            drawing={lookedAt ? pageOf(lookedAt, shownPage, unitView.setup) : drawing}
+                            meta={meta}
+                        />
                     )}
                     {looking && (
                         <div className="piper-banner piper-looking" role="status">

@@ -1,7 +1,20 @@
 import type { Part } from "../drawing";
 import { transducers } from "../testdata";
 import { ink, Letters } from "./draw";
-import { CHANNEL, DAQ, MAWP, MODEL, NOTES, OUTPUT, RANGE, SET, type Field, type Kind, type Port } from "./kinds";
+import {
+    CHANNEL,
+    DAQ,
+    MAWP,
+    MODEL,
+    NOTES,
+    OUTPUT,
+    RANGE,
+    rangeOf,
+    SET,
+    type Field,
+    type Kind,
+    type Port,
+} from "./kinds";
 
 // Instruments, as ISA 5.1 draws them: a bubble with the first letter of what it measures (P for pressure, T for
 // temperature), whatever its tag says, and its whole tag at its side, connected to the line it measures by a tap from any
@@ -95,7 +108,26 @@ export const JUNCTION: Field = {
     ],
 };
 
-export const PROBE: Field = { key: "probe", label: "Probe", type: "text", placeholder: "1/8 in × 6 in" };
+const PROBE_GROUP = { id: "probe", label: "Probe", join: " × " };
+/** A probe's size: its diameter and its length, in one row. */
+export const PROBE: Field[] = [
+    {
+        key: "probeDiameter",
+        label: "Probe diameter",
+        type: "text",
+        placeholder: "1/8 in",
+        quantity: "length",
+        group: PROBE_GROUP,
+    },
+    {
+        key: "probeLength",
+        label: "Probe length",
+        type: "text",
+        placeholder: "6 in",
+        quantity: "length",
+        group: PROBE_GROUP,
+    },
+];
 export const SHEATH: Field = { key: "sheath", label: "Sheath", type: "text", placeholder: "316 SS" };
 
 export const ELEMENT: Field = {
@@ -121,12 +153,12 @@ export const WIRES: Field = {
     ],
 };
 
-/** A field with an example of its own: a range in its sensor's units. */
+/** A field with an example of its own. */
 const withExample = (field: Field, placeholder: string): Field => ({ ...field, placeholder });
 
 const SPECS: Record<string, Field[]> = {
     pressure: [
-        withExample(RANGE, "0-1000 psi"),
+        ...rangeOf("pressure", "0 psi", "1000 psi"),
         withExample(OUTPUT, "0.5-4.5 V"),
         MAWP,
         withExample(MODEL, "Omega PX309-1KG5V"),
@@ -134,32 +166,36 @@ const SPECS: Record<string, Field[]> = {
     temperature: [
         TC_TYPE,
         JUNCTION,
-        PROBE,
+        ...PROBE,
         SHEATH,
-        withExample(RANGE, "0-1000 °F"),
+        ...rangeOf("temperature", "0 °F", "1000 °F"),
         MAWP,
         withExample(MODEL, "Omega KMQSS-125U-6"),
     ],
     rtd: [
         ELEMENT,
         WIRES,
-        PROBE,
+        ...PROBE,
         SHEATH,
-        withExample(RANGE, "0-500 °F"),
+        ...rangeOf("temperature", "0 °F", "500 °F"),
         MAWP,
         withExample(MODEL, "Omega PR-21-2-100-1/8-6"),
     ],
     flow: [
-        withExample(RANGE, "0-5 gpm"),
+        ...rangeOf("flow", "0 gpm", "5 gpm"),
         withExample(OUTPUT, "4-20 mA"),
         MAWP,
         withExample(MODEL, "Flow Technology FT4-8"),
     ],
-    force: [withExample(RANGE, "0-500 lbf"), withExample(OUTPUT, "2 mV/V"), withExample(MODEL, "Interface 1210")],
-    level: [withExample(RANGE, "0-24 in"), withExample(OUTPUT, "4-20 mA"), MAWP, MODEL],
-    position: [withExample(RANGE, "0-2 in"), withExample(OUTPUT, "0-10 V"), MODEL],
+    force: [
+        ...rangeOf("force", "0 lbf", "500 lbf"),
+        withExample(OUTPUT, "2 mV/V"),
+        withExample(MODEL, "Interface 1210"),
+    ],
+    level: [...rangeOf("length", "0 in", "24 in"), withExample(OUTPUT, "4-20 mA"), MAWP, MODEL],
+    position: [...rangeOf("length", "0 in", "2 in"), withExample(OUTPUT, "0-10 V"), MODEL],
     switch: [withExample(SET, "500 psi"), MAWP, MODEL],
-    dp: [withExample(RANGE, "0-50 psid"), withExample(OUTPUT, "0.5-4.5 V"), MAWP, MODEL],
+    dp: [...rangeOf("pressure", "0 psi", "50 psi"), withExample(OUTPUT, "0.5-4.5 V"), MAWP, MODEL],
     other: [RANGE, OUTPUT, MAWP, MODEL],
 };
 
@@ -252,7 +288,7 @@ export const gauge: Kind = {
     name: "Pressure gauge",
     box: () => [-15, -15, 15, 20],
     ports: () => [{ id: "bottom", x: 0, y: 20, dir: "down", inset: 5 }],
-    fields: [RANGE, MAWP, MODEL, NOTES],
+    fields: [...rangeOf("pressure", "0 psi", "100 psi"), MAWP, MODEL, NOTES],
     tag: "beside",
     draw: (_part, context) => (
         <>

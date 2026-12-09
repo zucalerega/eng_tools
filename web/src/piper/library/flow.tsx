@@ -1,8 +1,9 @@
 import { ink } from "./draw";
-import { CHANNEL, DAQ, inlinePorts, MAWP, MODEL, NOTES, RANGE, SIZE, type Field, type Kind } from "./kinds";
+import { CHANNEL, DAQ, inlinePorts, MAWP, MODEL, NOTES, rangeOf, SIZE, type Field, type Kind } from "./kinds";
 
 // What's put into a line to measure or shape its flow: orifices, venturis, flow meters, filters.
 
+const HOLES = { id: "holes", label: "Holes", join: " × Ø" };
 const CD: Field = { key: "cd", label: "Discharge coefficient", type: "text", placeholder: "0.61", prefix: "Cd " };
 
 export const orifice: Kind = {
@@ -13,7 +14,7 @@ export const orifice: Kind = {
     // (half a valve's length in all), not a fitting as long as a valve.
     ports: () => inlinePorts(0, 10),
     fields: [
-        { key: "diameter", label: "Diameter", type: "text", placeholder: "0.062 in", prefix: "Ø " },
+        { key: "diameter", label: "Diameter", type: "text", placeholder: "0.062 in", prefix: "Ø ", quantity: "length" },
         CD,
         MAWP,
         MODEL,
@@ -39,7 +40,14 @@ export const venturi: Kind = {
     box: () => [-20, -9, 20, 9],
     ports: () => inlinePorts(0),
     fields: [
-        { key: "throat", label: "Throat diameter", type: "text", placeholder: "0.080 in", prefix: "Ø " },
+        {
+            key: "throat",
+            label: "Throat diameter",
+            type: "text",
+            placeholder: "0.080 in",
+            prefix: "Ø ",
+            quantity: "length",
+        },
         CD,
         {
             key: "cavitating",
@@ -81,7 +89,7 @@ export const flowmeter: Kind = {
                 { value: "other", label: "Other" },
             ],
         },
-        RANGE,
+        ...rangeOf("flow", "0 gpm", "5 gpm"),
         SIZE,
         MAWP,
         MODEL,
@@ -106,7 +114,13 @@ export const filter: Kind = {
     name: "Filter",
     box: () => [-20, -12, 20, 12],
     ports: () => inlinePorts(8),
-    fields: [{ key: "rating", label: "Rating", type: "text", placeholder: "10 µm" }, SIZE, MAWP, MODEL, NOTES],
+    fields: [
+        { key: "rating", label: "Rating", type: "text", placeholder: "10 µm", quantity: "micron" },
+        SIZE,
+        MAWP,
+        MODEL,
+        NOTES,
+    ],
     tag: "beside",
     inline: ["a", "b"],
     through: true,
@@ -148,7 +162,21 @@ export const diffuser: Kind = {
                   { id: "a", x: -20, y: 0, dir: "left", inset: 11 },
                   { id: "b", x: 20, y: 0, dir: "right", inset: 5 },
               ],
-    fields: [{ key: "holes", label: "Holes", type: "text", placeholder: "24 × 0.040 in" }, SIZE, MAWP, MODEL, NOTES],
+    fields: [
+        { key: "holeCount", label: "Holes", type: "text", placeholder: "24", group: HOLES },
+        {
+            key: "holeDiameter",
+            label: "Hole diameter",
+            type: "text",
+            placeholder: "0.040 in",
+            quantity: "length",
+            group: HOLES,
+        },
+        SIZE,
+        MAWP,
+        MODEL,
+        NOTES,
+    ],
     tag: "beside",
     inline: ["a", "b"],
     through: true,

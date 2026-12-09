@@ -384,13 +384,38 @@ const TOPICS: Topic[] = [
                     and MAWP; a thermocouple its type (K, T...), junction, probe, sheath, range, and MAWP; an RTD its
                     element and wires; a load cell its range and output (mV/V). Change what it measures, and what it
                     said before stays, as a field of its own, to keep or remove. Every part that holds pressure, and
-                    every line, has its MAWP. Write values with their units (<code>0.062 in</code>).
+                    every line, has its MAWP. Type just the number: its unit is beside the box, in the diagram's units
+                    (see <em>Units</em>, below).
                 </li>
                 <li>
                     The eye beside a property shows it under the part's tag on the drawing. <em>Add a field</em> gives a
                     part (or a line) anything else the team wants to keep: a part number, a torque.
                 </li>
                 <li>A tag two parts share is marked, in the drawing and on the right.</li>
+            </ul>
+        ),
+    },
+    {
+        title: "Units",
+        body: (
+            <ul>
+                <li>
+                    <strong>Units</strong>, in the toolbar, picks how the diagram's values are shown and typed: a unit
+                    system (metric in m, cm, mm, or µm; U.S. Customary in ft or in), an angle, a rotational velocity,
+                    and a temperature, or a unit for one quantity (pressure in bar while the rest is in psi). Every
+                    value, in the panel, the parts list, the drawing, and the exports, changes to it at once, and
+                    nothing is lost by changing back.
+                </li>
+                <li>
+                    A field takes just the number: its unit is beside it. A number typed with a unit (
+                    <code>500 psi</code>) is converted. A range, a probe, or a hole pattern is a few boxes on one line.
+                </li>
+                <li>
+                    What you pick is yours, and kept in this browser. <em>Make the diagram&apos;s</em> saves it with the
+                    diagram, for everyone who opens it; <em>Back to the diagram&apos;s</em> drops yours. Values written
+                    before units are read as numbers when the diagram opens; any that can&apos;t be are marked, to type
+                    again. Tube and fitting sizes stay as nominal fractions (1/4 in) in every system.
+                </li>
             </ul>
         ),
     },

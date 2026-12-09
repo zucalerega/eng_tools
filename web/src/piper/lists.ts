@@ -15,7 +15,9 @@ import {
 import { fluidOf } from "./fluids";
 import { csvOf, type PartsColumn, type PartsRow } from "./parts";
 import { kindOf } from "./library/index";
+import { setupOf } from "./labels";
 import { linesOn, partsById } from "./ports";
+import { formatNumber, isKept, quantityText, unitOf, UNITS } from "./units";
 
 // A diagram's fittings and its tubing, as the parts page lists them beside its parts: each one, and how many there are
 // of each that's the same. A fitting or a tube at copies of parts drawn on another page too (left out of the parts
@@ -249,10 +251,12 @@ export function tubingOf(document: Document): ItemRow[] {
             cells: Record<string, string>,
         ) => {
             const size = tubeSizeOf(props.size);
+            const setup = setupOf(drawing);
+            const written = (key: string) => (props[key] ? quantityText(props[key], "length", setup) : "");
             const said = {
                 what,
                 size: size ? `${size} in` : (props.size ?? ""),
-                wall: props.wall ?? "",
+                wall: written("wall"),
                 material: props.material ?? "",
             };
             const same = Object.values(said)
@@ -261,8 +265,11 @@ export function tubingOf(document: Document): ItemRow[] {
             return row(document, drawing, page, id, at, same, fluids, {
                 ...cells,
                 ...said,
-                length: props.length ?? "",
-                mawp: props.mawp ?? "",
+                length: written("length"),
+                // What the total of tubes' lengths is added from, and in what unit it's said.
+                lengthSI: isKept(props.length ?? "") ? props.length! : "",
+                lengthUnit: unitOf("length", setup).label,
+                mawp: props.mawp ? quantityText(props.mawp, "pressure", setup) : "",
                 notes: props.notes ?? "",
             });
         };
@@ -335,21 +342,14 @@ export function tubingColumns(document: Document, rows: ItemRow[]): PartsColumn[
     ]);
 }
 
-const UNITS: Record<string, number> = { in: 1, '"': 1, ft: 12, "'": 12, mm: 1 / 25.4, cm: 1 / 2.54, m: 1000 / 25.4 };
-
-/** A length in inches, from what's said ("36 in", "3 ft", "500 mm"); null if it can't be read. */
-export function inchesOf(text: string): number | null {
-    const found = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(in|"|ft|'|mm|cm|m)\.?\s*$/i.exec(text);
-    return found ? Number(found[1]) * UNITS[found[2]!.toLowerCase()]! : null;
-}
-
-/** The lengths of some tubes added up, saying how many have none that can be read. */
+/** The lengths of some tubes added up, in the diagram's unit, saying how many have none that can be read. */
 function totalLength(rows: ItemRow[]): string {
-    const lengths = rows.map((entry) => inchesOf(entry.cells.length ?? ""));
+    const lengths = rows.map((entry) => (entry.cells.lengthSI ? Number(entry.cells.lengthSI) : null));
     const known = lengths.filter((length) => length !== null);
     const missing = lengths.length - known.length;
+    const unit = UNITS.length.find((one) => one.label === rows[0]?.cells.lengthUnit) ?? UNITS.length[0]!;
     const sum = known.reduce((total, length) => total + length, 0);
-    const said = known.length > 0 ? `${Math.round(sum * 100) / 100} in` : "";
+    const said = known.length > 0 ? `${formatNumber(Math.round(unit.fromSI(sum) * 100) / 100)} ${unit.label}` : "";
     return [said, missing > 0 ? `${missing} without a length` : ""].filter(Boolean).join(", ");
 }
 

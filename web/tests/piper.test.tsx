@@ -323,7 +323,7 @@ test("an engine's injector ports and its fields are set on the right, and a line
     expect(svg.querySelector('[data-kind="engine"] rect[height="8"]')).toBeNull(); // its injector as an engine's always was
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Fuel manifold ports" }), "2");
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Ox manifold ports" }), "1");
-    await userEvent.type(screen.getByRole("textbox", { name: "Injector stiffness" }), "20 %");
+    await userEvent.type(screen.getByRole("textbox", { name: "Injector stiffness" }), "20");
     await userEvent.type(screen.getByRole("textbox", { name: "Element type" }), "Unlike doublet");
     // Its injector reaches out under its taps, past its chamber.
     expect(svg.querySelector('[data-kind="engine"] rect[height="8"]')!.getAttribute("width")).toBe("60");
@@ -332,7 +332,7 @@ test("an engine's injector ports and its fields are set on the right, and a line
         expect(saved.parts[0]!.props).toMatchObject({
             fuelTaps: "2",
             oxTaps: "1",
-            stiffness: "20 %",
+            stiffness: "20",
             injector: "Unlike doublet",
         });
     });
@@ -1164,7 +1164,9 @@ test("a sensor's fields fit what it measures: a thermocouple's type and probe, a
     await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Measures" }), "temperature");
     expect(await inspector.findByRole("combobox", { name: "Thermocouple type" })).toBeTruthy();
     expect(inspector.getByRole("textbox", { name: "Probe" })).toBeTruthy();
-    expect(inspector.getByRole("textbox", { name: "Range" }).getAttribute("placeholder")).toBe("0-1000 °F");
+    // Its range is two numbers in a row, with the unit after them: an example of the low end, in the diagram's units.
+    expect(inspector.getByRole("textbox", { name: "Range" }).getAttribute("placeholder")).toBe("0");
+    expect(inspector.getByRole("textbox", { name: "Range max" }).getAttribute("placeholder")).toBe("1000");
     expect((inspector.getByRole("textbox", { name: "Output" }) as HTMLInputElement).value).toBe("0.5-4.5 V");
     expect(inspector.getByRole("button", { name: "Remove Output" })).toBeTruthy();
     await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Thermocouple type" }), "K");
@@ -1180,6 +1182,36 @@ test("a sensor's fields fit what it measures: a thermocouple's type and probe, a
     expect(table.getByRole("columnheader", { name: "Thermocouple type" })).toBeTruthy();
     expect(table.getByText("Type K")).toBeTruthy();
     expect(table.getByText("Thermocouple")).toBeTruthy();
+});
+
+test("a value is typed as a number in the diagram's unit, and switching the unit setup converts it, here and on the parts page", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    place(drawing, "pressure-transducer", 0, 0);
+    const made = await team.diagram(team.chief, "Unitful", drawing.value);
+    const editor = renderApp(team.chief, `/piper/diagrams/${made.id}`);
+    const svg = await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    fireEvent.pointerDown(within(svg).getByRole("button", { name: "PT-1" }), at(0, 0));
+    fireEvent.pointerUp(svg, at(0, 0));
+    const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
+    await userEvent.type(inspector.getByRole("textbox", { name: "MAWP" }), "1000");
+    // The unit is beside the box, and the value is kept in SI, whatever it's shown in.
+    expect(inspector.getAllByText("psi", { selector: ".piper-unit" }).length).toBeGreaterThan(0);
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.parts[0]!;
+        expect(Number(saved.props.mawp)).toBeCloseTo(6894757.29, 0);
+    });
+    await userEvent.click(screen.getByRole("button", { name: /^US · / }));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Metric (mm, kg, N, s, mV, mA)" }));
+    expect((inspector.getByRole("textbox", { name: "MAWP" }) as HTMLInputElement).value).toBe("6.89476");
+    expect(inspector.getAllByText("MPa", { selector: ".piper-unit" }).length).toBeGreaterThan(0);
+    editor.unmount();
+
+    // On the parts page, the same choice (kept for the diagram by this browser) shows the value in it.
+    renderApp(team.chief, `/piper/diagrams/${made.id}/parts`);
+    const table = within(await screen.findByRole("table", { name: "Parts" }));
+    expect(await table.findByText(/6\.89476 MPa/)).toBeTruthy();
 });
 
 test("a diagram takes a scheme's colors, and says when the scheme has changed since", async () => {

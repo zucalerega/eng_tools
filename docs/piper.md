@@ -365,8 +365,11 @@ what it is, `data-hit`).
   has a MAWP (`mawp`); drawings from before it called a valve's or line's "Pressure rating"
   `rating`, which `readDrawing` reads as its MAWP (a filter's `rating` is its microns, and
   stays). Any part or line can have
-  more, named as the team likes. Values are text, with their units ("0.062 in"), as people
-  write them. Any of them can show under the part's tag (the eye beside it).
+  more, named as the team likes. Anything that is a value with a unit (a pressure, a size, a flow...) is a
+  **quantity** (`quantity` on its `Field`, `units.ts`): it's kept as an SI number in `props` ("1378951"), and
+  shown and typed in the diagram's unit setup (see Units), the unit beside the box. Ranges, probes, and
+  hole counts are separate fields (`group`) shown on one line. Other values are text. Any of them can show under the
+  part's tag (the eye beside it).
 - **Fittings** (`fittings.ts`): none is placed or kept as a thing of its own. Each part's
   ports can say their type (NPT, AN, Swage, ORB, ORFS), size (1/16 to 1 1/2 in), and sex
   (`Part.ports`, by port id; the inspector's **Ports**, folded away, `Connections.tsx`). A
@@ -549,6 +552,25 @@ what it is, `data-hit`).
     it is, its page (with more than one), fluids, every property any part has, and notes, on
     every page: a valve list or an instrument list, filtered in a spreadsheet. Lines aren't in it:
     **Fittings list** and **Tubing list** (`fittingsList`, `tubingList`) save theirs.
+
+## Units
+
+A diagram is looked at in a **unit setup** (`UnitSetup` in `units.ts`; the toolbar's **Units** menu): a system (Metric
+in m, cm, mm, or µm; U.S. Customary in ft or in; or SI-based mixes as listed in `SYSTEMS`), an angle unit, a rotational
+velocity, a temperature, and, per quantity, an override (pressure in bar while the rest is in psi). What a quantity
+is kept as never changes (SI, 12 significant digits), so switching converts the inspector, the parts list, the
+drawing's labels, the PDF and other exports, and the page alike, and switching back loses nothing.
+
+- **Saved with the diagram** (`Document.units`, format 8), the setup everyone starts from; **Make the diagram's**
+  saves yours as it. **Per person**: what someone picks is theirs alone (kept by the browser, `unitView.ts`, per
+  diagram, and shared by its tabs and parts page) until **Back to the diagram's**.
+- **Written before units** (format 7, text like "500 psi") is read into numbers when a diagram is opened
+  (`upgrade.ts`), and saved as format 8 on the next change. Text that can't be read as a number is left as it was,
+  marked, and listed in a notice. The server's `drawing_newer` guard (`ADDED[8]`) keeps a tab from before units from
+  saving over a format 8 drawing.
+- **Tube and fitting sizes** stay nominal fractions (1/4 in) in every setup. Values typed with a unit ("500 psi") are
+  converted. Angle and rotational velocity are chosen but no field takes them yet.
+- Injector stiffness is a percentage; flow coefficients are Cv or Kv (Kv = Cv × 0.865).
 
 ## Importing from Visio
 

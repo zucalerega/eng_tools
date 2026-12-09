@@ -1,8 +1,10 @@
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Palette } from "./colors";
 import type { Drawing } from "./drawing";
+import { setupOf } from "./labels";
 import { fluidOf, fluidsOf } from "./fluids";
-import type { Option } from "./library/kinds";
+import type { Field, Option } from "./library/kinds";
+import { formatNumber, keepTyped, readOldValue, shownNumber, unitOf, type Dimension, type UnitSetup } from "./units";
 import type { TestChannel } from "./testdata";
 
 // The inspector's fields: text with its units, choices, a valve's normal state, a fluid, a test's channel, and whether
@@ -304,3 +306,86 @@ export function FluidSelect({
         </span>
     );
 }
+
+/** An example in the diagram's unit, rounded to what a person would write: "0 °F" in Celsius is -17.8, and what the
+ * conversion leaves of a round number (0 °C as kelvin and back) is that number, not a hair off it. */
+function exampleShown(example: string, dimension: Dimension, setup: UnitSetup): string | undefined {
+    const shown = shownNumber(example, dimension, setup);
+    if (shown === null) {
+        return undefined;
+    }
+    const number = Number(shown);
+    return formatNumber(Math.abs(number) < 1e-6 ? 0 : Number(number.toPrecision(4)));
+}
+
+/**
+ * A value with a unit: its number, typed in the diagram's unit for what it measures, and that unit beside it. What's
+ * kept is the SI number (units.ts), so a different unit setup shows the same value another way. Where a number would be
+ * written with its unit ("500 psi"), it's read, so a value pasted in any unit is converted to the one shown. Text from
+ * before units that couldn't be read is shown as it was, marked, until a number replaces it.
+ */
+export function UnitInput({
+    id,
+    field,
+    dimension,
+    value,
+    setup,
+    unit = true,
+    onChange,
+    name,
+}: {
+    id: string;
+    field: Field;
+    dimension: Dimension;
+    value: string;
+    setup: UnitSetup;
+    unit?: boolean; // its unit's shown beside it (not on a range's low end, whose high end has it)
+    onChange: (value: string) => void;
+    name?: string; // what it's called, where its row's label is another's (a range's high end)
+}) {
+    const label = unitOf(dimension, setup).label;
+    const shown = value === "" ? "" : shownNumber(value, dimension, setup);
+    const unread = value !== "" && shown === null;
+    const [typed, setTyped] = useState<string | null>(null); // while it's being typed in; else it shows the value
+    const example = field.placeholder ? readOldValue(field.placeholder, dimension) : null;
+    return (
+        <span className="piper-unit-input">
+            <input
+                id={id}
+                inputMode="decimal"
+                autoComplete="off"
+                value={typed ?? shown ?? value}
+                placeholder={example !== null ? exampleShown(example, dimension, setup) : field.placeholder}
+                aria-label={name}
+                aria-invalid={unread || undefined}
+                aria-describedby={unit ? `${id}-unit` : undefined}
+                title={
+                    unread
+                        ? "This was written before values had units, and isn't a number: type one to replace it."
+                        : undefined
+                }
+                onFocus={() => setTyped(shown ?? value)}
+                onBlur={() => setTyped(null)}
+                onChange={(event) => {
+                    const text = event.target.value;
+                    setTyped(text);
+                    if (text.trim() === "") {
+                        onChange("");
+                        return;
+                    }
+                    const kept = keepTyped(text, dimension, setup) ?? readOldValue(text, dimension);
+                    if (kept !== null) {
+                        onChange(kept);
+                    }
+                }}
+            />
+            {unit && (
+                <span id={`${id}-unit`} className="piper-unit muted">
+                    {label}
+                </span>
+            )}
+        </span>
+    );
+}
+
+export { setupOf };

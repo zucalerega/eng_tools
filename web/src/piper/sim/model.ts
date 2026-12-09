@@ -1,3 +1,4 @@
+import { isKept } from "../units";
 import {
     isPortEnd,
     pageOf,
@@ -148,17 +149,16 @@ const upper = (port: string): boolean => isTopPort(port) || port === "left-upper
 
 /**
  * An engine's injector stiffness, as the model has it: its field's, the drop across its injector over its chamber's
- * pressure, as people write it ("20 %", or "0.2"), up to the model's most, 1000 %. Null: an engine without one, one
- * the model can't read, or not an engine.
+ * pressure, kept as a percentage (20 is 20 %), as a fraction of one, up to the model's most, 1000 %. Null: an engine
+ * without one, one the model can't read, or not an engine.
  */
 export function stiffnessOf(part: Part): number | null {
-    const found = part.kind === "engine" ? /^([0-9]*\.?[0-9]+)\s*(%?)$/.exec(part.props.stiffness?.trim() ?? "") : null;
-    if (!found) {
+    const text = part.kind === "engine" ? (part.props.stiffness?.trim() ?? "") : "";
+    if (!isKept(text)) {
         return null;
     }
-    // A number alone past 1 might be a percentage without its sign: it's not guessed at.
-    const value = Number(found[1]) / (found[2] ? 100 : 1);
-    return value <= (found[2] ? 10 : 1) ? value : null;
+    const value = Number(text) / 100;
+    return value >= 0 && value <= 10 ? value : null;
 }
 
 export type Phase = "liquid" | "gas";
@@ -718,7 +718,7 @@ export function buildModel(document: Document, catalog: Catalog, test: TestDetai
             settings.stiffness = stiffness;
         } else if (part.kind === "engine" && part.props.stiffness?.trim()) {
             note(
-                `${nameOf(part)}'s injector stiffness, ${part.props.stiffness.trim()}, isn't one the model can use (write it as 20 % or 0.2), so it's left out: its inlets are at its chamber's pressure.`,
+                `${nameOf(part)}'s injector stiffness, ${part.props.stiffness.trim()}, isn't one the model can use (a percentage from 0 to 1000), so it's left out: its inlets are at its chamber's pressure.`,
                 [owner],
             );
         }

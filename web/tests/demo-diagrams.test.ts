@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { documentOf, type Drawing } from "../src/piper/drawing";
 import { example } from "../src/piper/example";
+import { upgradeUnits } from "../src/piper/upgrade";
 import { coldFlow, pressurizedFlow } from "../src/piper/sim/examples";
 
 // The demo's P&IDs (server/src/yjsp_server/demo/diagrams), which its seed saves as Piper's: the examples a new diagram
@@ -34,6 +35,7 @@ afterEach(() => {
 });
 
 test.each(DIAGRAMS)("the demo's %s is Piper's example as it's drawn now", async (name, drawing) => {
-    const saved = JSON.stringify(documentOf(drawing()), null, 1) + "\n";
+    // Written with units ("500 psi"), as the examples are, then read into the numbers a diagram keeps them as.
+    const saved = JSON.stringify(upgradeUnits({ ...documentOf(drawing()), format: 7 }), null, 1) + "\n";
     await expect(saved).toMatchFileSnapshot(`../../server/src/yjsp_server/demo/diagrams/${name}.json`);
 });

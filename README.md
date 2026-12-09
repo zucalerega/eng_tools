@@ -429,6 +429,10 @@ the keys.
   and are taken out of the parts list, so it has each part once; **In the parts list**, in a
   part's panel, takes one out or puts it back. Once a diagram has
   pages, a tab opened before Piper had them is told to reload rather than save one page of it.
+- **Units**: **Units**, in the toolbar, picks how a diagram's values are shown and typed (metric in m, cm, mm,
+  or µm; U.S. Customary in ft or in; angle, rotational velocity, temperature; or one quantity's own unit). A field
+  takes just the number, with its unit beside it, and everything (the panel, the parts list, the drawing, the
+  exports) converts at once. What you pick is yours; **Make the diagram's** saves it with the diagram.
 - **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
   Swage, ORB, or ORFS; 1/16 to 1 1/2; male or female). Every pipe, tube, flex hose, and
   pneumatic line gets a fitting where it meets a part: male AN on the tube's side, the other

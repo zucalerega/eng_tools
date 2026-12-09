@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import type { Palette } from "./colors";
 import type { Commands } from "./commands";
 import { LINE_STYLES, scalable } from "./DiagramView";
@@ -29,7 +29,7 @@ import {
 import { fitSheet, PAPERS } from "./pdf";
 import { FittingsSection, JunctionSection, PortsSection } from "./Connections";
 import { jointOf, portName } from "./fittings";
-import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker } from "./fields";
+import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker, UnitInput } from "./fields";
 import {
     applyScheme,
     fluidOf,
@@ -44,7 +44,7 @@ import {
 import { piper, type Scheme } from "./api";
 import { Link } from "../router";
 import { PartIcon } from "./icons";
-import { LINE_FIELDS } from "./labels";
+import { LINE_FIELDS, setupOf } from "./labels";
 import { PartLinks } from "./links";
 import { isListable } from "./parts";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
@@ -134,6 +134,8 @@ function FieldInput({
     part,
     test,
     onChange,
+    unit = true,
+    name,
 }: {
     id: string;
     field: Field;
@@ -142,7 +144,23 @@ function FieldInput({
     part?: Part;
     test?: TestReading | null;
     onChange: (value: string) => void;
+    unit?: boolean; // for a value with a unit: its unit's shown beside it
+    name?: string; // what it's called, where its row's label is another field's (a range's high end)
 }) {
+    if (field.quantity && field.type === "text") {
+        return (
+            <UnitInput
+                id={id}
+                field={field}
+                dimension={field.quantity}
+                value={value}
+                setup={setupOf(drawing)}
+                unit={unit}
+                name={name}
+                onChange={onChange}
+            />
+        );
+    }
     switch (field.type) {
         case "select":
             return (
@@ -308,7 +326,69 @@ function PartPanel({
     const custom = Object.keys(part.props).filter(
         (key) => !fields.some((field) => field.key === key) && !OWN_PROPS[part.kind]?.has(key),
     );
-    const nameOf = (key: string) => kind.fields.find((field) => field.key === key)?.label ?? key;
+    // A value kept from another type of the part (a thermocouple's output, said as a transducer) keeps its name.
+    const nameOf = (key: string) =>
+        (fields.find((field) => field.key === key) ?? kindOf(part.kind).fields.find((field) => field.key === key))
+            ?.label ?? key;
+    const setShown = (keys: string[], on: boolean) =>
+        change("shown", (now) => ({
+            ...now,
+            shown: on
+                ? [...now.shown.filter((key) => !keys.includes(key)), ...keys]
+                : now.shown.filter((key) => !keys.includes(key)),
+        }));
+    // Fields that are one value (a range's two ends, a probe's diameter and length) are one row, side by side, with the
+    // unit after the last of them that has one.
+    const groupRow = (first: Field) => {
+        const group = first.group!;
+        const members = fields.filter((field) => field.group?.id === group.id);
+        if (members[0] !== first) {
+            return null;
+        }
+        const last = members.filter((field) => field.quantity).at(-1);
+        const on = members.some((field) => part.shown.includes(field.key));
+        return (
+            <Row
+                key={`group-${group.id}`}
+                label={group.label}
+                after={
+                    kind.tag !== "none" && (
+                        <ShowToggle
+                            label={group.label}
+                            on={on}
+                            onToggle={() =>
+                                setShown(
+                                    members.map((field) => field.key),
+                                    !on,
+                                )
+                            }
+                        />
+                    )
+                }
+            >
+                {(id) => (
+                    <span className="piper-pair">
+                        {members.map((field, at) => (
+                            <Fragment key={field.key}>
+                                {at > 0 && <span className="piper-join muted">{group.join.trim()}</span>}
+                                <FieldInput
+                                    id={at === 0 ? id : `${id}-${at}`}
+                                    field={field}
+                                    value={part.props[field.key] ?? ""}
+                                    drawing={drawing}
+                                    part={part}
+                                    test={test}
+                                    unit={field === last}
+                                    name={at > 0 ? field.label : undefined}
+                                    onChange={(value) => setProp(field.key, value)}
+                                />
+                            </Fragment>
+                        ))}
+                    </span>
+                )}
+            </Row>
+        );
+    };
     const category = CATEGORIES.find(
         (entry) => entry.id === PRESETS.find((preset) => preset.kind === part.kind)?.category,
     );
@@ -447,7 +527,9 @@ function PartPanel({
             <PortsSection store={store} part={part} />
             <JunctionSection store={store} drawing={drawing} part={part} />
             {fields.map((field) =>
-                field.key === "normal" ? (
+                field.group ? (
+                    groupRow(field)
+                ) : field.key === "normal" ? (
                     <Row
                         key={field.key}
                         label={field.label}

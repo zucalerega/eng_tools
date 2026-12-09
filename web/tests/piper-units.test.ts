@@ -69,7 +69,7 @@ test("each quantity has its own unit, chosen apart from the rest; temperature co
     expect(unitOf("pressure", MM).label).toBe("MPa");
     expect(unitOf("pressure", { ...MM, pressure: "bar" }).label).toBe("bar");
     expect(unitOf("length", { ...MM, pressure: "bar" }).label).toBe("mm");
-    expect(unitOf("temperature", US).label).toBe("°F");
+    expect(unitOf("temperature", US).label).toBe("K");
     expect(unitOf("current", US).label).toBe("mA");
     // What's always in one unit isn't chosen: a filter's microns, a load cell's mV/V.
     expect([unitOf("micron", MM).label, unitOf("ratio", US).label, unitOf("percent", MM).label]).toEqual([
@@ -79,10 +79,10 @@ test("each quantity has its own unit, chosen apart from the rest; temperature co
     ]);
     // 100 °C is 212 °F, and 373.15 K.
     const kept = keepTyped("100", "temperature", MM)!;
-    expect(shownNumber(kept, "temperature", US)).toBe("212");
+    expect(shownNumber(kept, "temperature", { ...US, temperature: "°F" })).toBe("212");
     expect(shownNumber(kept, "temperature", { ...MM, temperature: "K" })).toBe("373.15");
     // The menu's button says the setup the way engineering software does.
-    expect(setupText(US)).toBe("(in, lbm, lbf, psi, °F, V, mA)");
+    expect(setupText(US)).toBe("(in, lbm, lbf, psi, K, V, mA)");
     expect(setupText(MM)).toBe("(mm, kg, N, MPa, °C, V, mA)");
 });
 
@@ -280,9 +280,9 @@ test("a simulation's values are shown in the diagram's units, pressures gauge or
     expect(simUnitOf("specific_heat", display(US))).toBe("BTU/lbm·°F");
     // 0 psig is the atmosphere; 300 K is 80.33 °F; and each way is the other's inverse.
     expect(toDisplay("pressure", 101325, display(US))).toBeCloseTo(0, 9);
-    expect(toDisplay("temperature", 300, display(US))).toBeCloseTo(80.33, 2);
+    expect(toDisplay("temperature", 300, display({ ...US, temperature: "°F" }))).toBeCloseTo(80.33, 2);
     expect(fromDisplay("temperature", toDisplay("temperature", 300, display(MM)), display(MM))).toBeCloseTo(300, 9);
-    const linear = siToDisplayLinear("temperature", display(US));
+    const linear = siToDisplayLinear("temperature", display({ ...US, temperature: "°F" }));
     expect(300 * linear.scale + linear.offset).toBeCloseTo(80.33, 2);
     // A channel without a unit is read in the diagram's: its pressure, temperature, and mass flow.
     expect(readingFor(display(MM))).toEqual({ pressure: "MPa", temperature: "C", mass_flow: "kg/s" });

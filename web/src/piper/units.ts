@@ -147,18 +147,18 @@ export const CHOSEN = Object.keys(DIMENSION_NAMES) as Chosen[];
 /** The unit of each dimension, by label. */
 export type UnitSetup = Record<Chosen, string>;
 
-/** What a diagram's in until it's given units of its own: the team's, in inches and psi. */
+/** What a diagram's in until it's given units of its own: the team's: inches, liters, psi, and kelvin. */
 export const STANDARD_SETUP: UnitSetup = {
     length: "in",
     area: "in²",
-    volume: "gal",
+    volume: "L",
     mass: "lbm",
     force: "lbf",
     pressure: "psi",
-    temperature: "°F",
+    temperature: "K",
     flow: "gpm",
     massFlow: "lbm/s",
-    power: "hp",
+    power: "kW",
     voltage: "V",
     current: "mA",
     flowCoef: "Cv",

@@ -10,12 +10,20 @@ import {
     toDisplay,
     unitOf,
     type Linear,
+    type SimDisplay,
 } from "../src/piper/sim/units";
+import { STANDARD_SETUP } from "../src/piper/units";
 
 // A simulation's units: settings in SI shown in the diagram's units, a test's channels read in theirs, and how far a
 // run is from what was measured. No server: these are the web app's.
 
-const US_GAUGE: SimUnits = { units: "us", gauge: true, ambient: ATMOSPHERE };
+// In psi and °F: a diagram can be in any units, and these are what the numbers below are in.
+const US_GAUGE: SimDisplay = {
+    units: "us",
+    gauge: true,
+    ambient: ATMOSPHERE,
+    setup: { ...STANDARD_SETUP, temperature: "°F" },
+};
 const SI_ABSOLUTE: SimUnits = { units: "si", gauge: false, ambient: ATMOSPHERE };
 
 test("settings show in the diagram's units, gauge or absolute, and go back to SI", () => {

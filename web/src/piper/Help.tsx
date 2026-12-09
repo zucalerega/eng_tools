@@ -400,7 +400,7 @@ const TOPICS: Topic[] = [
         body: (
             <ul>
                 <li>
-                    <strong>Units</strong>, in the toolbar (it says the setup: <em>(in, lbm, lbf, psi, °F, V, mA)</em>),
+                    <strong>Units</strong>, in the toolbar (it says the setup: <em>(in, lbm, lbf, psi, K, V, mA)</em>),
                     picks the unit of each thing Piper measures, each on its own: length, area, volume, mass, force,
                     pressure, temperature, flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv),
                     density, specific heat, and thermal conductance. Every value, in the panel, the parts list, the

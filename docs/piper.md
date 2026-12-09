@@ -558,14 +558,14 @@ what it is, `data-hit`).
 A diagram is looked at in a **unit setup** (`UnitSetup` in `units.ts`; the toolbar's **Units** menu): a unit for each
 thing Piper measures, each chosen on its own (`CHOSEN`): length, area, volume, mass, force, pressure, temperature,
 flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv, Kv = Cv × 0.865), density, specific heat, and
-thermal conductance. The menu's button says the setup the way engineering software does, "(in, lbm, lbf, psi, °F, V,
+thermal conductance. The menu's button says the setup the way engineering software does, "(in, lbm, lbf, psi, K, V,
 mA)", and its title lists every unit. What's always in one unit isn't chosen: a filter's microns, a percentage
 (injector stiffness), and a load cell's mV/V. What a quantity is kept as never changes (SI, 12 significant digits), so
 switching converts the inspector, the parts list, the drawing's labels, the PDF and other exports, the page, and
 Simulation mode's settings and plots alike, and switching back loses nothing.
 
-- **Saved with the diagram** (`Document.units`, format 8), the setup everyone starts from (`STANDARD_SETUP`, in
-  inches and psi, until one's saved); **Make the diagram's** saves yours as it. **Per person**: what someone picks
+- **Saved with the diagram** (`Document.units`, format 8), the setup everyone starts from (`STANDARD_SETUP`: in,
+  L, lbm, lbf, psi, K, gpm, kW, V, mA, and Cv, until one's saved); **Make the diagram's** saves yours as it. **Per person**: what someone picks
   is theirs alone (kept by the browser, `unitView.ts`, per diagram, and shared by its tabs and parts page) until
   **Back to the diagram's**.
 - **Written before units** (format 7, text like "500 psi") is read into numbers when a diagram is opened

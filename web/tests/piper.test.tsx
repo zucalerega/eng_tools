@@ -1169,8 +1169,8 @@ test("a sensor's fields fit what it measures: a thermocouple's type and probe, a
     expect(await inspector.findByRole("combobox", { name: "Thermocouple type" })).toBeTruthy();
     expect(inspector.getByRole("textbox", { name: "Probe" })).toBeTruthy();
     // Its range is two numbers in a row, with the unit after them: an example of the low end, in the diagram's units.
-    expect(inspector.getByRole("textbox", { name: "Range" }).getAttribute("placeholder")).toBe("0");
-    expect(inspector.getByRole("textbox", { name: "Range max" }).getAttribute("placeholder")).toBe("1000");
+    expect(inspector.getByRole("textbox", { name: "Range" }).getAttribute("placeholder")).toBe("300");
+    expect(inspector.getByRole("textbox", { name: "Range max" }).getAttribute("placeholder")).toBe("1300");
     expect((inspector.getByRole("textbox", { name: "Output" }) as HTMLInputElement).value).toBe("0.5–4.5 V");
     expect(inspector.getByRole("button", { name: "Remove Output" })).toBeTruthy();
     await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Thermocouple type" }), "K");
@@ -1207,13 +1207,13 @@ test("a value is typed as a number in the diagram's unit, and switching the unit
         const saved = (await team.piperDiagram(team.chief, made.id)).read.parts[0]!;
         expect(Number(saved.props.mawp)).toBeCloseTo(6894757.29, 0);
     });
-    await userEvent.click(screen.getByRole("button", { name: "Units (in, lbm, lbf, psi, °F, V, mA)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Units (in, lbm, lbf, psi, K, V, mA)" }));
     // Each quantity has its own: pressure in MPa, the rest as they were.
     const menu = within(screen.getByRole("menu", { name: "Units" }));
     await userEvent.click(
         within(menu.getByRole("group", { name: "Pressure" })).getByRole("menuitemradio", { name: "MPa" }),
     );
-    expect(screen.getByRole("button", { name: "Units (in, lbm, lbf, MPa, °F, V, mA)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Units (in, lbm, lbf, MPa, K, V, mA)" })).toBeTruthy();
     expect((inspector.getByRole("textbox", { name: "MAWP" }) as HTMLInputElement).value).toBe("6.89476");
     expect(inspector.getAllByText("MPa", { selector: ".piper-unit" }).length).toBeGreaterThan(0);
     editor.unmount();

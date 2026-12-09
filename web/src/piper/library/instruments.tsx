@@ -204,7 +204,7 @@ const specsOf = (type: string, signal?: string): Field[] => {
                 JUNCTION,
                 ...PROBE,
                 SHEATH,
-                ...rangeOf("temperature", "0 °F", "1000 °F"),
+                ...rangeOf("temperature", "300 K", "1300 K"),
                 MAWP,
                 withExample(MODEL, "Omega KMQSS-125U-6"),
             ];
@@ -214,7 +214,7 @@ const specsOf = (type: string, signal?: string): Field[] => {
                 WIRES,
                 ...PROBE,
                 SHEATH,
-                ...rangeOf("temperature", "0 °F", "500 °F"),
+                ...rangeOf("temperature", "250 K", "500 K"),
                 MAWP,
                 withExample(MODEL, "Omega PR-21-2-100-1/8-6"),
             ];

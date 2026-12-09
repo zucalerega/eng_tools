@@ -144,7 +144,7 @@ test("each sensor has the fields that fit what it measures: its model, its range
     const range = (type: string) =>
         fieldsOf(newPart("instrument", { x: 0, y: 0 }, { props: { type } })).find((field) => field.key === "rangeHigh")
             ?.placeholder;
-    expect([range("pressure"), range("temperature"), range("force")]).toEqual(["1000 psi", "1000 °F", "500 lbf"]);
+    expect([range("pressure"), range("temperature"), range("force")]).toEqual(["1000 psi", "1300 K", "500 lbf"]);
 });
 
 /** A part as the library draws it: its symbol's markup. */

@@ -5,8 +5,9 @@ import { reading, type Resolved } from "./Workspace";
 
 // A video of the plots: the time in view played from its start, at a speed, as an MP4 file made in the browser
 // (WebCodecs encodes it, mediabunny puts it in the file). Each frame is the plots as the PNG export has them, the time
-// from T0 in the top right corner, and under each channel's name in a plot's legend its reading at that time. Either the
-// channels draw in as time passes, or they're there whole and a cursor sweeps across them.
+// from T0 in the top right corner, and under each channel's name in a plot's legend its reading at that time (and, if
+// the layout asks, its statistics over the whole time in view). Either the channels draw in as time passes, or they're
+// there whole and a cursor sweeps across them.
 
 /** The speeds a video plays at: 0.1× to 2×, in tenths. */
 export const SPEEDS: number[] = Array.from({ length: 20 }, (_, i) => (i + 1) / 10);
@@ -49,6 +50,7 @@ export interface VideoSource {
     t0: number | null;
     seconds: (x: number) => number;
     colors: PlotColors;
+    stats: ReadonlyMap<string, string[]>; // by series: the lines under its reading
 }
 
 /** How many frames a video of the view has: one at its start, and one every frame after, to its end. */
@@ -87,6 +89,7 @@ export async function canMakeVideo(width: number, height: number): Promise<boole
 const BASE_HEIGHT = 540; // the frame's height in the plots' own pixels, at most: bigger videos draw them bigger
 const TOP_BAR = 38;
 const HEAD = 42; // a plot's title and legend: its channels' names, and their readings under them
+const STAT = 13; // and each line of statistics under those
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
 interface Laid {
@@ -163,15 +166,21 @@ function layOut(source: VideoSource, w: number, h: number, ratio: number, contex
     let top = TOP_BAR;
     return source.panels.map((panel, index) => {
         const share = index === source.panels.length - 1 ? h - top : Math.round((room * panel.weight) / weights);
-        const plotHeight = Math.max(40, share - HEAD);
+        const lines = Math.max(0, ...panel.series.map((one) => source.stats.get(one.spec.id)?.length ?? 0));
+        const head = HEAD + lines * STAT;
+        const plotHeight = Math.max(40, share - head);
         const bare = document.createElement("canvas");
         const full = document.createElement("canvas");
         drawStill(bare, w, plotHeight, ratio, panel.plot, false);
         const still = drawStill(full, w, plotHeight, ratio, panel.plot, true);
         const columns = panel.series.map((one) =>
-            Math.max(context.measureText(nameOf(one)).width, context.measureText("−0000.000").width),
+            Math.max(
+                context.measureText(nameOf(one)).width,
+                context.measureText("−0000.000").width,
+                ...(source.stats.get(one.spec.id) ?? []).map((text) => context.measureText(text).width),
+            ),
         );
-        const placed = { panel, top, plotTop: top + HEAD, plotHeight, bare, full, still, columns };
+        const placed = { panel, top, plotTop: top + head, plotHeight, bare, full, still, columns };
         top += share;
         return placed;
     });
@@ -248,6 +257,13 @@ function drawFrame(
             context.font = `600 12px ${MONO}`;
             context.fillStyle = series.spec.color;
             context.fillText(value, left + 14, one.top + 30);
+            context.font = `11px ${colors.font}`;
+            context.fillStyle = colors.text;
+            context.globalAlpha = 0.75;
+            (source.stats.get(series.spec.id) ?? []).forEach((text, line) => {
+                context.fillText(text, left + 14, one.top + 30 + (line + 1) * STAT);
+            });
+            context.globalAlpha = 1;
             left += 14 + column + 18;
         });
 

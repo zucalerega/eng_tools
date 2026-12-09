@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { drawStill, type StillPlot } from "../src/yorg/Plot";
-import { Samples } from "../src/yorg/samples";
+import { Samples, visibleStats } from "../src/yorg/samples";
 
 // The tests' canvas has no context (setup.ts), so drawing stops before it starts; here one that notes what's asked of
 // it stands in, to run the drawing itself.
@@ -84,4 +84,18 @@ test("a video's still makes room on its axis for a setpoint above the data", () 
         true,
     );
     expect(still.ranges.get("psi")![1]).toBeGreaterThanOrEqual(500);
+});
+
+test("statistics are of the samples in view, as placed, without the missing ones", () => {
+    const samples = new Samples(Float64Array.of(0, 1, 2, 3, 4), Float64Array.of(10, 20, NaN, 60, 1000));
+    const placed = { shift: 100, scale: 1, offset: 0 };
+    expect(visibleStats(samples, 100, 103, placed)).toEqual({ average: 30, minimum: 10, maximum: 60 });
+    // A negative scale turns the lowest into the highest.
+    expect(visibleStats(samples, 100, 103, { shift: 100, scale: -2, offset: 5 })).toEqual({
+        average: -55,
+        minimum: -115,
+        maximum: -15,
+    });
+    expect(visibleStats(samples, 102, 102, placed)).toBeNull(); // only a missing one
+    expect(visibleStats(samples, 200, 300, placed)).toBeNull(); // none there
 });

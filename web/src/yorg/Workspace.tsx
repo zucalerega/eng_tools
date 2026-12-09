@@ -61,7 +61,7 @@ import {
     type Shading,
     type TimeAxis,
 } from "./Plot";
-import { sampleAt, Samples, type Placement } from "./samples";
+import { sampleAt, Samples, type Placement, visibleStats } from "./samples";
 import { clockTicks, formatClock, formatDuration, formatTick, formatValue, ticks } from "../scale";
 import { Sidebar } from "./Sidebar";
 import { SplitDialog } from "./Split";
@@ -227,6 +227,7 @@ function videoOf(
     layout: Layout,
     resolved: ReadonlyMap<string, Resolved[]>,
     plotted: ReadonlyMap<string, PlotSeries[]>,
+    stats: ReadonlyMap<string, string[]>,
     on: {
         title: string;
         view: [number, number];
@@ -243,6 +244,7 @@ function videoOf(
         t0: layout.t0,
         seconds: on.time.number,
         colors: on.colors,
+        stats,
         panels: layout.panels.map((panel) => ({
             title: panel.title,
             weight: panel.height ?? 260,
@@ -270,6 +272,47 @@ export function reading(series: Resolved, value: number): string {
         return series.channel.labels[value] ?? formatValue(value);
     }
     return formatValue(value, plain ? (series.channel?.decimals ?? null) : null);
+}
+
+/**
+ * What a legend says of a channel over the time in view, a line for each the layout asks for: "avg 512.3 psi". A
+ * state's (a valve's) has none.
+ */
+function statLines(
+    layout: Layout,
+    view: [number, number],
+    series: { samples: Samples | null; placement: Placement; unit: string },
+    write: (value: number) => string,
+): string[] {
+    const wanted = (
+        [
+            ["average", "avg"],
+            ["minimum", "min"],
+            ["maximum", "max"],
+        ] as const
+    ).filter(([stat]) => layout[stat]);
+    if (wanted.length === 0 || !series.samples) {
+        return [];
+    }
+    const found = visibleStats(series.samples, view[0], view[1], series.placement);
+    if (!found) {
+        return [];
+    }
+    return wanted.map(([stat, short]) => `${short} ${write(found[stat])}${series.unit ? ` ${series.unit}` : ""}`);
+}
+
+/** The lines under a channel in a legend, on screen and in exports. */
+function Stats({ lines }: { lines: string[] | undefined }) {
+    if (!lines?.length) {
+        return null;
+    }
+    return (
+        <span className="yorg-stats">
+            {lines.map((line) => (
+                <span key={line}>{line}</span>
+            ))}
+        </span>
+    );
 }
 
 /**
@@ -651,6 +694,23 @@ export function Workspace({
         return found;
     }, [cursor, resolved]);
 
+    // Each channel's average, lowest, and highest over the time in view, as the layout asks (not at the cursor, so
+    // moving it doesn't go through every sample again).
+    const stats = useMemo(() => {
+        const found = new Map<string, string[]>();
+        for (const list of resolved.values()) {
+            for (const one of list) {
+                if (one.channel?.kind !== "state") {
+                    found.set(
+                        one.spec.id,
+                        statLines(layout, view, one, (value) => reading(one, value)),
+                    );
+                }
+            }
+        }
+        return found;
+    }, [resolved, view[0], view[1], layout.average, layout.minimum, layout.maximum]);
+
     // Room on each side of every plot for as many axes as any plot has there, so their time axes line up.
     const gutters = useMemo(() => {
         const most = { left: 0, right: 0 };
@@ -971,7 +1031,7 @@ export function Workspace({
                             items={[
                                 {
                                     label: "Image of the plots (PNG)",
-                                    onSelect: () => exportImage(root.current, layout, resolved, colors),
+                                    onSelect: () => exportImage(root.current, layout, resolved, stats, colors),
                                 },
                                 {
                                     label: "Data in view (CSV)",
@@ -1013,6 +1073,7 @@ export function Workspace({
                                 shading,
                                 cursor,
                                 readouts,
+                                stats,
                                 gutters,
                                 colors,
                                 onCursor,
@@ -1168,7 +1229,7 @@ export function Workspace({
             )}
             {filming && (
                 <VideoDialog
-                    source={videoOf(layout, resolved, plotted, {
+                    source={videoOf(layout, resolved, plotted, stats, {
                         title: primary?.name ?? "Yorg",
                         view,
                         time,
@@ -1504,6 +1565,24 @@ function OptionsMenu({
                         />
                         Show events ({events})
                     </label>
+                    {(
+                        [
+                            ["average", "Show average values"],
+                            ["minimum", "Show min values"],
+                            ["maximum", "Show max values"],
+                        ] as const
+                    ).map(([stat, label]) => (
+                        <label key={stat} className="check">
+                            <input
+                                type="checkbox"
+                                checked={layout[stat]}
+                                onChange={(event) =>
+                                    dispatch({ type: "options", change: { [stat]: event.target.checked } })
+                                }
+                            />
+                            {label}
+                        </label>
+                    ))}
                     <hr />
                     <p className="menu-label">
                         Keys <Link to="/yorg/help">(everything Yorg does: Help)</Link>
@@ -1786,6 +1865,7 @@ interface PlotBits {
     shading: Shading[];
     cursor: number | null;
     readouts: ReadonlyMap<string, { x: number; y: number } | null>;
+    stats: ReadonlyMap<string, string[]>;
     gutters: { left: number; right: number };
     colors: ReturnType<typeof usePlotColors>;
     onCursor: (x: number | null) => void;
@@ -1943,6 +2023,7 @@ function ExtraPanel({
                                         {point && !Number.isNaN(point.y) ? formatValue(point.y) : ""}
                                     </span>
                                     <span className="yorg-unit">{one.unit}</span>
+                                    <Stats lines={statLines(layout, view, one, formatValue)} />
                                 </li>
                             );
                         })}
@@ -2123,6 +2204,7 @@ function PanelView({
                     series={series}
                     others={others}
                     readouts={plot.readouts}
+                    stats={plot.stats}
                     dropTarget={dropTarget}
                     dispatch={dispatch}
                     placeFor={placeFor}
@@ -2152,6 +2234,7 @@ function Legend({
     series,
     others,
     readouts,
+    stats,
     dropTarget,
     dispatch,
     placeFor,
@@ -2162,6 +2245,7 @@ function Legend({
     series: Resolved[];
     others: PanelSpec[];
     readouts: ReadonlyMap<string, { x: number; y: number } | null>;
+    stats: ReadonlyMap<string, string[]>;
     dropTarget: string | null;
     dispatch: (action: Action) => void;
     placeFor: Place;
@@ -2194,6 +2278,7 @@ function Legend({
                                         panel={panel}
                                         others={others}
                                         point={readouts.get(one.spec.id) ?? null}
+                                        stats={stats.get(one.spec.id)}
                                         dispatch={dispatch}
                                         placeFor={placeFor}
                                     />
@@ -2241,6 +2326,7 @@ function LegendRow({
     panel,
     others,
     point,
+    stats,
     dispatch,
     placeFor,
 }: {
@@ -2249,6 +2335,7 @@ function LegendRow({
     panel: PanelSpec;
     others: PanelSpec[];
     point: { x: number; y: number } | null;
+    stats: string[] | undefined;
     dispatch: (action: Action) => void;
     placeFor: Place;
 }) {
@@ -2295,6 +2382,7 @@ function LegendRow({
                 {series.problem ? "⚠" : series.loading ? "…" : value}
             </span>
             <span className="yorg-unit">{series.unit}</span>
+            <Stats lines={stats} />
             {series.problem && <span className="yorg-problem visually-hidden">{series.problem}</span>}
         </li>
     );

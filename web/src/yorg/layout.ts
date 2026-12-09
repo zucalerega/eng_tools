@@ -122,6 +122,10 @@ export interface Layout {
     masks: Mask[];
     events: boolean; // show the datasets' events (a sequence's steps) as markers
     time: TimeMode;
+    // Under each channel in the legends, over the time in view: its average, lowest, and highest values.
+    average: boolean;
+    minimum: boolean;
+    maximum: boolean;
 }
 
 const OLD_PANEL_HEIGHT = 260; // every plot's height before plots filled the window: read as filling it
@@ -181,6 +185,9 @@ export function newLayout(dataset: number): Layout {
         masks: [],
         events: true,
         time: "auto",
+        average: false,
+        minimum: false,
+        maximum: false,
     };
 }
 
@@ -242,7 +249,7 @@ export type Action =
     | { type: "addDataset"; dataset: number; shift: number }
     | { type: "removeDataset"; dataset: number }
     | { type: "shiftDataset"; dataset: number; shift: number }
-    | { type: "options"; change: Partial<Pick<Layout, "events" | "time">> }
+    | { type: "options"; change: Partial<Pick<Layout, "events" | "time" | "average" | "minimum" | "maximum">> }
     | { type: "replace"; layout: Layout };
 
 const mapPanel = (layout: Layout, id: string, change: (panel: PanelSpec) => PanelSpec): Layout => ({
@@ -590,5 +597,8 @@ export function readLayout(value: unknown, dataset: number): Layout {
             .filter((entry) => entry !== null),
         events: found.events !== false,
         time: timeMode(found),
+        average: found.average === true,
+        minimum: found.minimum === true,
+        maximum: found.maximum === true,
     };
 }

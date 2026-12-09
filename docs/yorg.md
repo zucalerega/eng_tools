@@ -88,6 +88,12 @@ in `web/src/yorg/index.tsx`).
   adds the legend (each channel's reading at the time under its name, as the cursor's) and the
   clock in the top right corner (seconds from T0, or from the start without one). Nothing goes
   to the server.
+- **Statistics** (Options): the average, lowest, and highest of each channel's samples in
+  view (`visibleStats` in `samples.ts`; a plain mean of the samples, not weighted by time,
+  leaving out missing and masked ones; none for states), under it in the legend, cursor or
+  not. Off to start, and kept in the layout, so views and links keep them. The PNG and the
+  video show them under each channel's name; the video's are of the whole time in view, so
+  they don't change as it plays.
 - **Time** reads from T0 (T−10, T0, T+15 on the axis, at the cursor, and in the window's
   inputs; seconds from the start without a T0), or as time of day, in UTC or this
   computer's zone: dated data (Unix times) reads as time of day until there's a T0, and

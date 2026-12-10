@@ -176,6 +176,12 @@ export function HelpPage() {
                             <code>21:15:00</code> to <code>21:16:00</code>.
                         </li>
                         <li>The legend reads every channel at the cursor, and the cursor's time shows bottom right.</li>
+                        <li>
+                            <em>Options → Show average values</em>, <em>Show min values</em>, and{" "}
+                            <em>Show max values</em> put those under each channel in the legend, over the time in view
+                            (without what masks hide). Valve states have none. Views, links, and exported images and
+                            videos keep them.
+                        </li>
                     </ul>
                 </>
             ),

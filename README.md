@@ -335,6 +335,10 @@ the keys.
   video (MP4) of the time in view played at 0.1× to 2×, with the time from T0 in the corner and
   each channel's reading in the legend: the channels draw in as time passes, or a cursor sweeps
   across them whole. It's made in the browser (up to 1080p, 30 fps), with a bar and Cancel.
+- **Averages, lows, and highs:** Options > Show average values, Show min values, and Show max
+  values put each channel's under it in the legend, over the time in view (without what masks
+  hide; valve states have none). Views and links keep the choice, and exported images and
+  videos show them.
 - **Views' folders:** the Views tab keeps views in folders of their own (not the datasets'),
   and works as the datasets' list does. New folder makes one where you are; open one to see
   what's in it, with the way back up above its name, and rename it, or delete it once it's

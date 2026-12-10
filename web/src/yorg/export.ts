@@ -16,11 +16,12 @@ export function download(blob: Blob, name: string): void {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** The plots, one under another, each with its title and channels above it. */
+/** The plots, one under another, each with its title and channels (and their statistics under them) above it. */
 export function exportImage(
     root: HTMLElement | null,
     layout: Layout,
     resolved: ReadonlyMap<string, Resolved[]>,
+    stats: ReadonlyMap<string, string[]>,
     colors: PlotColors,
 ): void {
     const canvases = [
@@ -30,9 +31,15 @@ export function exportImage(
         return;
     }
     const ratio = window.devicePixelRatio || 1;
-    const head = Math.round(26 * ratio);
+    // Each plot's header: a line of names, and one more for each statistic any of its channels has.
+    const line = Math.round(14 * ratio);
+    const heads = layout.panels.map((panel) => {
+        const shown = (resolved.get(panel.id) ?? []).filter((series) => !series.spec.hidden);
+        const most = Math.max(0, ...shown.map((series) => stats.get(series.spec.id)?.length ?? 0));
+        return Math.round(26 * ratio) + most * line;
+    });
     const width = Math.max(...canvases.map((canvas) => canvas.width));
-    const height = canvases.reduce((total, canvas) => total + canvas.height + head, 0);
+    const height = canvases.reduce((total, canvas, index) => total + canvas.height + (heads[index] ?? 0), 0);
     const image = document.createElement("canvas");
     image.width = width;
     image.height = height;
@@ -51,7 +58,8 @@ export function exportImage(
         context.font = `600 ${Math.round(12 * ratio)}px ${colors.font}`;
         context.textBaseline = "middle";
         let x = Math.round(10 * ratio);
-        const middle = top + head / 2;
+        const head = heads[index]!;
+        const middle = top + 13 * ratio;
         context.fillStyle = colors.text;
         const title = panel.title || `Plot ${index + 1}`;
         context.fillText(title, x, middle);
@@ -67,7 +75,16 @@ export function exportImage(
             context.fillStyle = colors.text;
             const name = series.unit ? `${series.name} (${series.unit})` : series.name;
             context.fillText(name, x, middle);
-            x += context.measureText(name).width + 14 * ratio;
+            let wide = context.measureText(name).width;
+            context.save();
+            context.font = `${Math.round(11 * ratio)}px ${colors.font}`;
+            context.globalAlpha = 0.75;
+            (stats.get(series.spec.id) ?? []).forEach((text, i) => {
+                context.fillText(text, x, middle + (i + 1) * line);
+                wide = Math.max(wide, context.measureText(text).width);
+            });
+            context.restore();
+            x += wide + 14 * ratio;
         }
         context.drawImage(canvas, 0, top + head);
         top += head + canvas.height;

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAdminMode } from "../admin";
 import { type VaultFile, vaultApi } from "../api";
 import { CheckinDialog, UndoCheckoutDialog } from "../checkin";
-import { WEB_HOST } from "../checkouts";
+import { on, WEB_HOST } from "../checkouts";
 import { Dialog, Notice, Time } from "../../components";
 import { FileName } from "../components";
 import { parentOf } from "../paths";
@@ -14,13 +14,20 @@ export function Locks() {
     const adminMode = useAdminMode(vault);
     const [onlyMine, setOnlyMine] = useState(false);
     const [releasing, setReleasing] = useState<VaultFile | null>(null);
-    const [mineAsking, setMineAsking] = useState<{ action: "checkin" | "undo"; file: VaultFile } | null>(null);
+    const [mineAsking, setMineAsking] = useState<{ action: "checkin" | "undo"; files: VaultFile[] } | null>(null);
+    // Your own check-outs, ticked to check in or undo together, by file id.
+    const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
 
     const locked = [...vault.files.values()]
         .filter((file) => file.checked_out && (!onlyMine || file.checked_out.user.id === vault.me?.id))
         .sort((a, b) => (a.checked_out!.since < b.checked_out!.since ? -1 : 1));
+    const yours = locked.filter((file) => file.checked_out!.user.id === vault.me?.id);
+    // What's ticked and still checked out to you: a check-in anywhere drops it.
+    const picked = yours.filter((file) => ticked.has(file.id));
+    const allTicked = yours.length > 0 && picked.length === yours.length;
+    const elsewhere = picked.filter((file) => file.checked_out!.host !== WEB_HOST);
 
     // Your own check-out here, in the web app: nothing to lose, so no asking first.
     async function undoHere(file: VaultFile) {
@@ -58,12 +65,54 @@ export function Locks() {
                 </label>
             </div>
             {problem && <Notice tone="error">{problem}</Notice>}
+            {picked.length > 0 && (
+                <div className="selection-bar" role="toolbar" aria-label="Selected">
+                    <span>
+                        {picked.length} selected
+                        {elsewhere.length > 0 && (
+                            <small className="selection-note">
+                                {" "}
+                                · check in what's checked out{" "}
+                                {[...new Set(elsewhere.map((file) => on(file.checked_out!.host)))].join(" and ")} from
+                                SolidWorks there
+                            </small>
+                        )}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setMineAsking({ action: "checkin", files: picked })}
+                        disabled={elsewhere.length > 0}
+                        title={
+                            elsewhere.length > 0
+                                ? `Check in what's checked out ${on(elsewhere[0]!.checked_out!.host)} from SolidWorks there`
+                                : undefined
+                        }
+                    >
+                        Check in…
+                    </button>
+                    <button type="button" onClick={() => setMineAsking({ action: "undo", files: picked })}>
+                        {picked.length === 1 ? "Undo check-out" : `Undo ${picked.length} check-outs`}
+                    </button>
+                </div>
+            )}
             {locked.length === 0 ? (
                 <p className="empty">{onlyMine ? "You don't have anything checked out." : "Nothing is checked out."}</p>
             ) : (
                 <table className="table">
                     <thead>
                         <tr>
+                            <th className="select">
+                                {yours.length > 0 && (
+                                    <input
+                                        type="checkbox"
+                                        aria-label="Select all of yours"
+                                        checked={allTicked}
+                                        onChange={() =>
+                                            setTicked(new Set(allTicked ? [] : yours.map((file) => file.id)))
+                                        }
+                                    />
+                                )}
+                            </th>
                             <th>File</th>
                             <th>By</th>
                             <th>On</th>
@@ -79,6 +128,22 @@ export function Locks() {
                             const mine = lock.user.id === vault.me?.id;
                             return (
                                 <tr key={file.id}>
+                                    <td className="select">
+                                        {mine && (
+                                            <input
+                                                type="checkbox"
+                                                aria-label={`Select ${file.path}`}
+                                                checked={ticked.has(file.id)}
+                                                onChange={() => {
+                                                    const now = new Set(ticked);
+                                                    if (!now.delete(file.id)) {
+                                                        now.add(file.id);
+                                                    }
+                                                    setTicked(now);
+                                                }}
+                                            />
+                                        )}
+                                    </td>
                                     <td>
                                         <FileName file={file} label={file.path} />
                                     </td>
@@ -92,7 +157,7 @@ export function Locks() {
                                             <button
                                                 type="button"
                                                 className="button-small"
-                                                onClick={() => setMineAsking({ action: "checkin", file })}
+                                                onClick={() => setMineAsking({ action: "checkin", files: [file] })}
                                             >
                                                 Check in…
                                             </button>
@@ -105,7 +170,7 @@ export function Locks() {
                                                 onClick={() =>
                                                     lock.host === WEB_HOST
                                                         ? undoHere(file)
-                                                        : setMineAsking({ action: "undo", file })
+                                                        : setMineAsking({ action: "undo", files: [file] })
                                                 }
                                             >
                                                 Undo check-out
@@ -128,10 +193,10 @@ export function Locks() {
                 </table>
             )}
             {mineAsking?.action === "checkin" && (
-                <CheckinDialog file={mineAsking.file} onClose={() => setMineAsking(null)} />
+                <CheckinDialog files={mineAsking.files} onClose={() => setMineAsking(null)} />
             )}
             {mineAsking?.action === "undo" && (
-                <UndoCheckoutDialog files={[mineAsking.file]} onClose={() => setMineAsking(null)} />
+                <UndoCheckoutDialog files={mineAsking.files} onClose={() => setMineAsking(null)} />
             )}
             {releasing?.checked_out && (
                 <Dialog

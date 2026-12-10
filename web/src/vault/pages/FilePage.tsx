@@ -306,7 +306,7 @@ export function FilePage({ id }: { id: number }) {
             {asking?.action === "delete" && (
                 <DeleteDialog files={[file]} folders={[]} onClose={() => setAsking(null)} />
             )}
-            {asking?.action === "checkin" && <CheckinDialog file={file} onClose={() => setAsking(null)} />}
+            {asking?.action === "checkin" && <CheckinDialog files={[file]} onClose={() => setAsking(null)} />}
             {asking?.action === "title" && <TitleDialog file={file} onClose={() => setAsking(null)} />}
             {asking?.action === "comment" && (
                 <CommentDialog

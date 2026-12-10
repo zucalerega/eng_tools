@@ -14,10 +14,11 @@ import {
 } from "./fittings";
 import { fluidOf } from "./fluids";
 import { csvOf, type PartsColumn, type PartsRow } from "./parts";
+import { addMass, noMass, showMass, type MassTotal } from "./mass";
 import { kindOf } from "./library/index";
 import { setupOf } from "./labels";
 import { linesOn, partsById } from "./ports";
-import { formatNumber, isKept, quantityText, unitOf, UNITS } from "./units";
+import { formatNumber, isKept, quantityText, STANDARD_SETUP, unitOf, UNITS, type UnitSetup } from "./units";
 
 // A diagram's fittings and its tubing, as the parts page lists them beside its parts: each one, and how many there are
 // of each that's the same. A fitting or a tube at copies of parts drawn on another page too (left out of the parts
@@ -120,6 +121,9 @@ export function fittingsOf(document: Document): ItemRow[] {
         const parts = partsById(drawing);
         const copied = copiedLines(drawing, parts);
         const found: ItemRow[] = [];
+        // What the thing being listed weighs, said once: by the first row it makes (an adapter, then its nuts), so a
+        // fitting's mass isn't counted for each of its parts. Rows with none to say have no mass cell.
+        let weight: string | undefined;
         const add = (
             id: string,
             at: string,
@@ -130,7 +134,7 @@ export function fittingsOf(document: Document): ItemRow[] {
             material: string,
             note = "",
             same = spec,
-        ) =>
+        ) => {
             found.push(
                 row(document, drawing, page, id, at, `${what}|${same}|${material.toLowerCase()}`, fluids, {
                     what,
@@ -138,8 +142,13 @@ export function fittingsOf(document: Document): ItemRow[] {
                     material,
                     where,
                     note,
+                    ...(weight === undefined
+                        ? {}
+                        : { mass: weight ? quantityText(weight, "mass", setupOf(drawing)) : "" }),
                 }),
             );
+            weight = undefined;
+        };
         const addNuts = (
             id: string,
             at: string,
@@ -155,6 +164,7 @@ export function fittingsOf(document: Document): ItemRow[] {
                     continue;
                 }
                 const where = endName(drawing, parts, line[end]);
+                weight = line.fittings?.[end]?.mass ?? "";
                 if (fitting.adapter) {
                     const sides = [describe(fitting.inPort), describe(fitting.tube)];
                     add(
@@ -172,12 +182,14 @@ export function fittingsOf(document: Document): ItemRow[] {
                 if (fitting.nut) {
                     addNuts(`${line.id}-${end}`, fitting.part.id, fitting.tube, where, line.fluid, fitting.material);
                 }
+                weight = undefined;
             }
             const joint = jointFitting(parts, line);
             if (!joint || joint.kind === "screw" || copied.has(line.id)) {
                 continue;
             }
             const at = joint.sides.find((entry) => entry.part)?.part?.id ?? "";
+            weight = line.joint?.mass ?? "";
             const where = `${endName(drawing, parts, line.from)} to ${endName(drawing, parts, line.to)}`;
             if (joint.kind === "fitting") {
                 const sides = joint.sides.map((entry) => describe(entry.side));
@@ -193,6 +205,7 @@ export function fittingsOf(document: Document): ItemRow[] {
                 add(`${line.id}-gasket`, at, "Gasket", size, where, [line.fluid], "");
                 add(`${line.id}-bolts`, at, "Bolt set", size, where, [line.fluid], "");
             }
+            weight = undefined;
         }
         for (const part of drawing.parts) {
             const tee = junctionFitting(drawing, part);
@@ -203,6 +216,7 @@ export function fittingsOf(document: Document): ItemRow[] {
                 }
                 const sides = tee.legs.map((leg) => describe(leg.tube));
                 const fluids = tee.legs.map((leg) => leg.line.fluid);
+                weight = part.props.mass ?? "";
                 add(
                     part.id,
                     part.id,
@@ -216,7 +230,9 @@ export function fittingsOf(document: Document): ItemRow[] {
                 );
                 for (const leg of legs.filter((entry) => entry.nut)) {
                     const id = `${part.id}-${leg.line.id}-${leg.end}`;
+                    weight = leg.line.fittings?.[leg.end]?.mass ?? "";
                     addNuts(id, part.id, leg.tube, tee.name, leg.line.fluid, leg.material);
+                    weight = undefined;
                 }
             } else if ((part.kind === "cap" || part.kind === "reducer") && !part.unlisted) {
                 const ports = kindOf(part.kind)
@@ -228,6 +244,7 @@ export function fittingsOf(document: Document): ItemRow[] {
                 const fluids = linesOn(drawing, part.id).map(({ line }) => line.fluid);
                 const material = (part.props.material ?? "").trim();
                 const name = kindOf(part.kind).name;
+                weight = part.props.mass ?? "";
                 add(part.id, part.id, name, spec, nameOf(part), fluids, material, part.props.notes ?? "");
             }
         }
@@ -270,6 +287,7 @@ export function tubingOf(document: Document): ItemRow[] {
                 lengthSI: isKept(props.length ?? "") ? props.length! : "",
                 lengthUnit: unitOf("length", setup).label,
                 mawp: props.mawp ? quantityText(props.mawp, "pressure", setup) : "",
+                mass: props.mass ? quantityText(props.mass, "mass", setup) : "",
                 notes: props.notes ?? "",
             });
         };
@@ -318,6 +336,7 @@ export function fittingColumns(document: Document, rows: ItemRow[]): PartsColumn
         ["what", "Fitting", true],
         ["spec", "Connections", true],
         ["material", "Material"],
+        ["mass", "Mass", true],
         ["where", "At", true],
         ...(document.pages.length > 1 ? [["page", "Page", true] as [string, string, boolean]] : []),
         ["fluids", "Fluid"],
@@ -333,6 +352,7 @@ export function tubingColumns(document: Document, rows: ItemRow[]): PartsColumn[
         ["wall", "Wall"],
         ["material", "Material"],
         ["length", "Length", true],
+        ["mass", "Mass", true],
         ["from", "From", true],
         ["to", "To", true],
         ...(document.pages.length > 1 ? [["page", "Page", true] as [string, string, boolean]] : []),
@@ -353,6 +373,16 @@ function totalLength(rows: ItemRow[]): string {
     return [said, missing > 0 ? `${missing} without a length` : ""].filter(Boolean).join(", ");
 }
 
+/** A group's mass, said: "" if none of it has one written. */
+function massCell(group: ItemRow[], setup: UnitSetup): string {
+    const total = massOfRows(group);
+    const short = total.unset + total.unreadable;
+    if (total.counted === 0) {
+        return "";
+    }
+    return short > 0 ? `${showMass(total.kg, setup)} (${short} not set)` : showMass(total.kg, setup);
+}
+
 /** A diagram's whole fittings list as a CSV file's text. */
 export function fittingsList(document: Document): string {
     const rows = fittingsOf(document);
@@ -365,8 +395,23 @@ export function tubingList(document: Document): string {
     return csvOf(tubingColumns(document, rows), rows);
 }
 
-/** How many there are of each that's the same: a row of each, with its count (and tubes' length together). */
-export function totalsOf(rows: ItemRow[], list: "fittings" | "tubing"): { columns: PartsColumn[]; rows: ItemRow[] } {
+/** What some rows weigh, those that have a mass cell (a fitting's other parts have none: its first row says it). */
+export function massOfRows(rows: PartsRow[]): MassTotal {
+    const total = noMass();
+    for (const entry of rows) {
+        if (entry.cells.mass !== undefined) {
+            addMass(total, entry.cells.mass);
+        }
+    }
+    return total;
+}
+
+/** How many there are of each that's the same: a row of each, with its count (and tubes' length, and mass, together). */
+export function totalsOf(
+    rows: ItemRow[],
+    list: "fittings" | "tubing",
+    setup: UnitSetup = STANDARD_SETUP,
+): { columns: PartsColumn[]; rows: ItemRow[] } {
     const groups = new Map<string, ItemRow[]>();
     for (const entry of rows) {
         groups.set(entry.same, [...(groups.get(entry.same) ?? []), entry]);
@@ -377,6 +422,7 @@ export function totalsOf(rows: ItemRow[], list: "fittings" | "tubing"): { column
             ...group[0]!.cells,
             count: String(group.length),
             total: list === "tubing" ? totalLength(group) : "",
+            mass: massCell(group, setup),
         },
     }));
     const shown: [string, string, boolean?][] =
@@ -386,6 +432,7 @@ export function totalsOf(rows: ItemRow[], list: "fittings" | "tubing"): { column
                   ["what", "Fitting", true],
                   ["spec", "Connections", true],
                   ["material", "Material"],
+                  ["mass", "Mass", true],
               ]
             : [
                   ["count", "Qty", true],
@@ -394,6 +441,7 @@ export function totalsOf(rows: ItemRow[], list: "fittings" | "tubing"): { column
                   ["wall", "Wall"],
                   ["material", "Material"],
                   ["total", "Total length", true],
+                  ["mass", "Mass", true],
               ];
     return { columns: columns(totals, shown), rows: totals };
 }

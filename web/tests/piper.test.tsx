@@ -1721,3 +1721,37 @@ test("a diffuser put inside a tank from its panel is drawn just inside the tank'
         expect(saved.inside).toBeUndefined();
     });
 });
+
+test("a line made a flange hides what's only its tube's, and takes a flange size when its ports have none", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    const first = place(drawing, "ball-valve", 0, 0);
+    const second = place(drawing, "ball-valve", 200, 0);
+    const drawn = connect(drawing.value, { part: first, port: "b" }, { part: second, port: "a" })!;
+    const made = await team.diagram(team.chief, "Flanged", drawn.drawing);
+
+    renderApp(team.chief, `/piper/diagrams/${made.id}?part=${first}`);
+    await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    const hit = drawingArea().querySelector(`[data-hit^="segment:${drawn.id}:"]`)!;
+    fireEvent.pointerDown(hit, at(100, 0));
+    fireEvent.pointerUp(hit, at(100, 0));
+    const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
+    const shown = () =>
+        ["Type", "Size", "Wall", "Material", "Length"].filter(
+            (label) => inspector.queryAllByLabelText(label, { selector: "input, select" }).length > 0,
+        );
+    await inspector.findByRole("combobox", { name: "Connection" });
+    expect(shown()).toEqual(["Type", "Size", "Wall", "Material", "Length"]);
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Connection" }), "flange");
+    expect(inspector.queryByRole("combobox", { name: "Type" })).toBeNull();
+    expect(inspector.queryByLabelText("Wall", { selector: "input" })).toBeNull();
+    expect(inspector.queryByLabelText("Length", { selector: "input" })).toBeNull();
+    for (const label of ["Tag", "Fluid", "Flow arrows", "MAWP", "Notes"]) {
+        expect(inspector.getByLabelText(label, { selector: "input, select, textarea" })).toBeTruthy();
+    }
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Flange size" }), "1/2");
+    expect(inspector.getByText("1/2 in flanges, gasket & bolt set")).toBeTruthy();
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Connection" }), "");
+    expect(shown()).toEqual(["Type", "Size", "Wall", "Material", "Length"]);
+});

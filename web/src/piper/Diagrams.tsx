@@ -837,7 +837,7 @@ function NewDialog({
                 folder_id: folder?.id ?? null,
                 // The examples are written with units ("500 psi"): read into numbers as any older drawing is.
                 drawing: await inTeamColors(
-                    upgradeUnits({ ...documentOf(chosen ? chosen.drawing() : emptyDrawing()), format: 7 }),
+                    upgradeUnits({ ...documentOf(chosen ? chosen.drawing() : emptyDrawing()), format: 8 }),
                 ),
             });
             // A P&ID to simulate opens in Simulation mode, with its test if it has one.

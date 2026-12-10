@@ -28,7 +28,7 @@ import {
 } from "./edit";
 import { fitSheet, PAPERS } from "./pdf";
 import { FittingsSection, JunctionSection, PortsSection } from "./Connections";
-import { jointOf, portName } from "./fittings";
+import { jointOf, NOT_ON_JOINTS, portName } from "./fittings";
 import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker, UnitInput } from "./fields";
 import {
     applyScheme,
@@ -47,6 +47,8 @@ import { PartIcon } from "./icons";
 import { keptAcross, LINE_FIELDS, setupOf } from "./labels";
 import { PartLinks } from "./links";
 import { isListable } from "./parts";
+import { massShortOf, showMass } from "./mass";
+import { lineHasMass, weighSelection } from "./weigh";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
 import { pictureAspect } from "./library/notes";
 import type { Field } from "./library/kinds";
@@ -839,23 +841,25 @@ function LinePanel({
             >
                 Carry {fluid ? fluid.label || fluid.name : "no fluid"} along its run
             </button>
-            <Row label="Type">
-                {(id) => (
-                    <select
-                        id={id}
-                        value={line.kind}
-                        onChange={(event) =>
-                            change("kind", (now) => ({ ...now, kind: event.target.value as Line["kind"] }))
-                        }
-                    >
-                        {LINE_KINDS.map((entry) => (
-                            <option key={entry.value} value={entry.value}>
-                                {entry.label}
-                            </option>
-                        ))}
-                    </select>
-                )}
-            </Row>
+            {!jointOf(line) && (
+                <Row label="Type">
+                    {(id) => (
+                        <select
+                            id={id}
+                            value={line.kind}
+                            onChange={(event) =>
+                                change("kind", (now) => ({ ...now, kind: event.target.value as Line["kind"] }))
+                            }
+                        >
+                            {LINE_KINDS.map((entry) => (
+                                <option key={entry.value} value={entry.value}>
+                                    {entry.label}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                </Row>
+            )}
             <Row label="Flow arrows">
                 {(id) => (
                     <select
@@ -871,7 +875,10 @@ function LinePanel({
                     </select>
                 )}
             </Row>
-            {LINE_FIELDS.filter((field) => !jointOf(line) || !NOT_ON_JOINTS.has(field.key)).map((field) => (
+            {LINE_FIELDS.filter(
+                (field) =>
+                    (!jointOf(line) || !NOT_ON_JOINTS.has(field.key)) && (field.key !== "mass" || lineHasMass(line)),
+            ).map((field) => (
                 <Row
                     key={field.key}
                     label={field.label}
@@ -972,9 +979,6 @@ function InsidePicker({ store, drawing, part }: { store: EditorStore; drawing: D
     );
 }
 
-/** What a line that's a joint, with no tube, has no use for. */
-const NOT_ON_JOINTS = new Set(["wall", "length"]);
-
 const ALIGNMENTS: [Alignment, string][] = [
     ["left", "Left"],
     ["center", "Center"],
@@ -1010,6 +1014,8 @@ function ManyPanel({
     const unlisted = listable.filter((part) => part.unlisted).length;
     const setLines = (update: (line: Line) => Line) =>
         store.commit({ ...drawing, lines: drawing.lines.map((line) => (ids.has(line.id) ? update(line) : line)) });
+    const system = setupOf(drawing);
+    const weight = weighSelection(drawing, parts, lines);
     const counted = [
         parts.length === 1 ? "1 part" : `${parts.length} parts`,
         lines.length === 1 ? "1 line" : `${lines.length} lines`,
@@ -1024,6 +1030,24 @@ function ManyPanel({
                     <p className="muted">What's set here is set on all of them.</p>
                 </div>
             </header>
+            <div className="piper-selection-mass" aria-label="Mass of the selection">
+                <h3 className="piper-subhead">Mass</h3>
+                <p className="piper-selection-total">
+                    <strong>{weight.all.counted > 0 ? showMass(weight.all.kg, system) : "None set"}</strong>
+                </p>
+                {weight.all.counted > 0 && (
+                    <p className="muted">
+                        {[
+                            weight.parts.counted > 0 && `parts ${showMass(weight.parts.kg, system)}`,
+                            weight.tubing.counted > 0 && `tubing ${showMass(weight.tubing.kg, system)}`,
+                            weight.fittings.counted > 0 && `fittings ${showMass(weight.fittings.kg, system)}`,
+                        ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                    </p>
+                )}
+                {massShortOf(weight.all) && <p className="muted">{massShortOf(weight.all)}</p>}
+            </div>
             {lines.length > 0 && (
                 <>
                     <Row label="Fluid">

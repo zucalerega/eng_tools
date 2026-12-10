@@ -48,7 +48,9 @@ frame with them, and nothing else ([design.md](design.md) has those): its own ta
   Duplicate copies one.
 - **The drawing** is plain JSON (`web/src/piper/drawing.ts`): its pages, each with its id,
   name, parts, lines, and printed sheet, and the fluids, style, and simulation's units they
-  share (format 6, whose lines can be joints with no tube, `joint`, and fittings can say their
+  share (format 9, whose values with units are numbers in SI and which has a unit setup, `units`; format 8 had
+  fittings and joints that can say their mass, `mass`; format 7 had parts
+  inside others, `inside`; format 6 had lines that can be joints with no tube, `joint`, and fittings that can say their
   material; format 5 had parts' ports saying what they are, `ports`, and lines what's been
   chosen of their fittings, `fittings`; format 4 had parts with links to pages about them, `links`; format 3 had parts
   and lines with their settings in a simulation, `sim`; format 2 had pages without them, and a
@@ -389,12 +391,14 @@ what it is, `data-hit`).
   tube: one **fitting** (each side worked out as an end's port side is, in the port at that
   end, chosen at that end's `fittings[end].port`), a **screw-in** (one part's thread straight
   in the other's port: nothing listed), or a **flange** (two flanges, a gasket, and a bolt set,
-  in its sides' size, else the line's). It's still drawn as a line, marked at its middle (a
-  block, two bars, or nothing), has no fittings at its ends, and isn't tubing; its panel hides
-  the wall and length. Split, its first part keeps the joint. Every fitting has a material
+  in its sides' size, picked in its panel when its ports have none, kept as each end's
+  `fittings[end].port.size`). It's still drawn as a line, marked at its middle (a
+  block, two bars, or nothing), has no fittings at its ends, and isn't tubing; its panel and
+  label hide the line's type, size, wall, material, and length, and the joint takes none of
+  them. Split, its first part keeps the joint. Every fitting has a material
   (`FittingChoice.material`, `Joint.material`, a tee's `props.material`), its line's until
-  said; B-nuts and sleeves are their fitting's, gaskets and bolt sets have none, and the
-  totals count materials apart.
+  said (a joint's own is never the line's); B-nuts and sleeves are their fitting's, gaskets and
+  bolt sets have none, and the totals count materials apart.
 - **Links**: a part can link to pages about it (`links`: each a name and an address), as the
   Elytra P&ID's FMV to its Notion page, or a COTS valve to its spec sheet. The inspector lists
   them under the tag, each opening in a tab of its own (`rel="noopener noreferrer"`) for anyone
@@ -493,6 +497,22 @@ what it is, `data-hit`).
   match), then by what it is or holds; a line by its tag or fluid. The tag that's it first,
   then tags that start with it. Picked, the view frames it, with room around it, and it's
   selected (`commands.show`).
+- **Mass** (`mass.ts`, `weigh.ts`): every part of hardware (not what's only written or drawn:
+  notes, regions, connectors, legends, title blocks, pictures, shapes) and every tube has a
+  **Mass** property, kept in kilograms and shown in the diagram's unit of mass like every value with a unit
+  (see Units; `library/kinds.ts` `MASS`, given to every kind by the library, so it's in every part's panel and
+  in the parts list's CSV). A mass written before units with no unit was in the diagram's own: pounds, or
+  kilograms where its simulation's units were SI, and `upgrade.ts` reads it so. A fitting at a tube's end says its mass in the tube's panel, under
+  Fittings (`FittingChoice.mass`: the adapter, B-nut, and sleeve there together), a joint its
+  own (`Joint.mass`), and a tee, cap, or reducer is a part with one. Nothing written is
+  unknown, not zero: every total says how many have none (or have something that isn't a mass),
+  so a total that's short says so. A **selection** of more than one thing shows what it weighs
+  at the top of the inspector, with its parts, tubing, and fittings apart (`weighSelection`; a
+  part left out of the parts list as a copy isn't counted). On the parts page, a line under the filters says what's shown weighs (the kind of
+  part picked, Valves or Instruments, as the other filters narrow it), and what the whole diagram weighs (parts, fittings,
+  and tubing, which aren't counted twice); and Fittings and Tubing have a Mass column, the
+  totals adding it up. Library presets carry no mass of their own (`Preset.props` could: a
+  team's own parts set up there would start with theirs).
 - **Parts** (`PartsPage.tsx`, `/piper/diagrams/{id}/parts`, opened from the toolbar in a tab
   of its own, so the drawing stays open, and yours if you were editing it): the parts list
   (`parts.ts`, every page's) in one table, beside tabs for its **Fittings** and **Tubing**
@@ -564,14 +584,14 @@ mA)", and its title lists every unit. What's always in one unit isn't chosen: a 
 switching converts the inspector, the parts list, the drawing's labels, the PDF and other exports, the page, and
 Simulation mode's settings and plots alike, and switching back loses nothing.
 
-- **Saved with the diagram** (`Document.units`, format 8), the setup everyone starts from (`STANDARD_SETUP`: in,
+- **Saved with the diagram** (`Document.units`, format 9), the setup everyone starts from (`STANDARD_SETUP`: in,
   L, lbm, lbf, psi, K, gpm, kW, V, mA, and Cv, until one's saved); **Make the diagram's** saves yours as it. **Per person**: what someone picks
   is theirs alone (kept by the browser, `unitView.ts`, per diagram, and shared by its tabs and parts page) until
   **Back to the diagram's**.
-- **Written before units** (format 7, text like "500 psi") is read into numbers when a diagram is opened
-  (`upgrade.ts`), and saved as format 8 on the next change; a diagram whose simulation was in SI starts in
+- **Written before units** (format 8 or earlier, text like "500 psi") is read into numbers when a diagram is opened
+  (`upgrade.ts`), and saved as format 9 on the next change; a diagram whose simulation was in SI starts in
   `METRIC_SETUP`. Text that can't be read as a number is left as it was, marked, and listed in a notice. The
-  server's `drawing_newer` guard (`ADDED[8]`) keeps a tab from before units from saving over a format 8 drawing.
+  server's `drawing_newer` guard (`ADDED[9]`) keeps a tab from before units from saving over a format 9 drawing.
 - **A sensor's output** is a signal (`signal`: a voltage, a 4-20 mA current, or a ratiometric mV/V, each kind of
   sensor having its usual one, "" in the drawing) and its range (`outputLow`, `outputHigh`) in that signal's unit.
   Written before ("0.5-4.5 V", "4-20 mA", "2 mV/V"), it's read by its unit. A part changed so a field's unit isn't
@@ -735,8 +755,7 @@ they wait for Edit, as every change does (the box's fields are only read, and Ap
   vessel that blows down, a `gas_junction` with a wall), outlets (the engine and vents, an
   engine one for each of its inlets with flow, as a model carries one liquid in each connected
   set of lines, all at its pressure; each reached at its injector manifold's, `stiffness`, from
-  the engine's Injector stiffness field, `stiffnessOf`: "20 %" or "0.2", a bare number past 1
-  not guessed at, and the field the one place it's kept, so the Simulation box doesn't show it),
+  the engine's Injector stiffness field, `stiffnessOf`: a percentage, 0 to 1000, and the field the one place it's kept, so the Simulation box doesn't show it),
   and the points between parts, where lines, tees, and
   plain connections join ports (a `junction` in liquid lines, a `gas_junction` of tubing in gas
   ones). Its edges carry flow between them, from a part's first port to its second: valves

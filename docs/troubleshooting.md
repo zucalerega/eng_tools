@@ -935,7 +935,7 @@ a number. A few codes come up in more than one place.
 - **... is deleted: restore it first** (`deleted`): restore the diagram from Piper's deleted
   diagrams, then change it.
 - **... has pages** (or **simulation settings**, **links on its parts**, **port types and
-  fittings**, or **values kept in units**)**, which this tab's Piper is too old to keep: reload the page, then make your
+  fittings**, **fittings' masses**, or **values kept in units**)**, which this tab's Piper is too old to keep: reload the page, then make your
   change again** (`drawing_newer`): the tab was opened before Piper had pages (or kept parts'
   settings in a simulation, links on parts, or ports' connections), and saving from it would
   leave them out. Reload it, which gets the new Piper, and make your change again. A drawing's values written

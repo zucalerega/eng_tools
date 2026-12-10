@@ -69,7 +69,7 @@ export const UNITS: Record<Dimension, Unit[]> = {
         linear("ft³", FT ** 3),
         linear("in³", IN ** 3),
     ],
-    mass: [linear("kg", 1), linear("g", 1e-3), linear("t", 1000), linear("lbm", LBM)],
+    mass: [linear("kg", 1), linear("g", 1e-3), linear("t", 1000), linear("lbm", LBM), linear("oz", LBM / 16)],
     force: [linear("N", 1), linear("kN", 1000), linear("lbf", LBF), linear("kip", 1000 * LBF)],
     pressure: [
         linear("Pa", 1),
@@ -312,6 +312,10 @@ const ALIASES: [RegExp, Dimension, string][] = [
     [/^(m³|m3)$/, "volume", "m³"],
     [/^(cm³|cm3|cc)$/, "volume", "cm³"],
     [/^lbf$/, "force", "lbf"],
+    [/^(kg|kgs|kilograms?)$/, "mass", "kg"],
+    [/^(g|grams?)$/, "mass", "g"],
+    [/^(lb|lbs|lbm|pounds?)$/, "mass", "lbm"],
+    [/^(oz|ounces?)$/, "mass", "oz"],
     [/^kn$/, "force", "kN"],
     [/^n$/, "force", "N"],
     [/^gpm$/, "flow", "gpm"],
@@ -360,6 +364,7 @@ const BARE: Partial<Record<Dimension, string>> = {
     current: "mA",
     temperature: "°C",
     flowCoef: "Cv",
+    mass: "lbm", // in US units; a diagram whose simulation was in SI wrote kilograms (upgrade.ts)
     percent: "%",
     micron: "µm",
     ratio: "mV/V",
@@ -370,7 +375,7 @@ const BARE: Partial<Record<Dimension, string>> = {
  * of this dimension; a number alone is in the unit the team's examples used. Null if it can't be read: a unit of
  * another dimension (psi for a length), words, or nothing.
  */
-export function readOldValue(text: string, dimension: Dimension): string | null {
+export function readOldValue(text: string, dimension: Dimension, bareUnit?: string): string | null {
     const found =
         /^\s*(-?(?:\d+\s+\d+\s*\/\s*\d+|\d+\s*\/\s*\d+|\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(.*?)\s*\.?\s*$/i.exec(text);
     if (!found) {
@@ -382,7 +387,7 @@ export function readOldValue(text: string, dimension: Dimension): string | null 
     }
     const word = found[2]!;
     if (word === "") {
-        const bare = UNITS[dimension].find((unit) => unit.label === BARE[dimension]);
+        const bare = UNITS[dimension].find((unit) => unit.label === (bareUnit ?? BARE[dimension]));
         return bare ? keep(bare.toSI(number)) : null;
     }
     const alias = aliasOf(word);

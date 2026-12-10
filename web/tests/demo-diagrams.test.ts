@@ -36,6 +36,6 @@ afterEach(() => {
 
 test.each(DIAGRAMS)("the demo's %s is Piper's example as it's drawn now", async (name, drawing) => {
     // Written with units ("500 psi"), as the examples are, then read into the numbers a diagram keeps them as.
-    const saved = JSON.stringify(upgradeUnits({ ...documentOf(drawing()), format: 7 }), null, 1) + "\n";
+    const saved = JSON.stringify(upgradeUnits({ ...documentOf(drawing()), format: 8 }), null, 1) + "\n";
     await expect(saved).toMatchFileSnapshot(`../../server/src/yjsp_server/demo/diagrams/${name}.json`);
 });

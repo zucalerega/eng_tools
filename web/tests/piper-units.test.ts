@@ -46,7 +46,7 @@ function old(parts: { preset: string; props: Record<string, string>; shown?: str
             ),
         };
     });
-    return upgradeUnits({ ...documentOf(drawing), format: 7 });
+    return upgradeUnits({ ...documentOf(drawing), format: 8 });
 }
 
 test("a number is typed in the unit shown, kept in SI, and read back the same in any setup", () => {
@@ -130,7 +130,7 @@ test("a drawing from before units is read into numbers, its compound values spli
         { preset: "pressure-transducer", props: { type: "force", output: "2 mV/V" } },
         { preset: "pressure-transducer", props: { type: "flow", output: "4-20 mA" } },
     ]);
-    expect(document.format).toBe(8);
+    expect(document.format).toBe(9);
     const [pt, tc, orifice, filter, tank, engine, loop, cell, meter] = document.pages[0]!.parts;
     // The range is its two ends, and so is its output; what's shown of each is both.
     expect(pt!.props.range).toBeUndefined();
@@ -214,7 +214,7 @@ test("tubing's wall and length are in the units too, and its total length is add
             props: { size: "1/4 in", wall: "0.035 in", length: "36 in" },
         })),
     };
-    const document = upgradeUnits({ ...documentOf(drawing), format: 7 });
+    const document = upgradeUnits({ ...documentOf(drawing), format: 8 });
     const rows = tubingOf(withUnits(document, MM));
     expect(rows[0]!.cells).toMatchObject({ size: "1/4 in", wall: "0.889 mm", length: "914.4 mm" });
     expect(totalsOf(rows, "tubing").rows[0]!.cells.total).toBe("914.4 mm");
@@ -226,7 +226,7 @@ test("a unit setup that was saved is read back, a unit that isn't one being the 
     expect(readSetup({ pressure: "cubits", length: "mm" })).toEqual({ ...STANDARD_SETUP, length: "mm" });
     expect(readSetup("metric")).toBeUndefined();
     expect(
-        readDocument({ format: 8, pages: [{ id: "a", parts: [], lines: [] }], units: { pressure: "bar" } }).units
+        readDocument({ format: 9, pages: [{ id: "a", parts: [], lines: [] }], units: { pressure: "bar" } }).units
             ?.pressure,
     ).toBe("bar");
 });
@@ -234,13 +234,13 @@ test("a unit setup that was saved is read back, a unit that isn't one being the 
 test("a diagram whose simulation was in SI before units starts in metric; one in US, in the standard units", () => {
     const si = upgradeUnits({
         ...documentOf(emptyDrawing()),
-        format: 7,
+        format: 8,
         sim: { units: "si", gauge: true, ambient: 101325 },
     });
     expect(si.units).toEqual(METRIC_SETUP);
     const us = upgradeUnits({
         ...documentOf(emptyDrawing()),
-        format: 7,
+        format: 8,
         sim: { units: "us", gauge: true, ambient: 101325 },
     });
     expect(us.units).toBeUndefined();

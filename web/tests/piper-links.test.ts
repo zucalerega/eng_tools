@@ -60,8 +60,8 @@ test("a drawing read back keeps its parts' links, and leaves out any that aren't
         false,
     );
     // Saved as format 4, which a tab from before links can't save over: the server refuses it (drawing_newer).
-    expect(documentOf(read).format).toBe(8);
-    expect(readDocument({ format: 3, pages: [{ id: "a", parts: [part], lines: [] }] }).format).toBe(7);
+    expect(documentOf(read).format).toBe(9);
+    expect(readDocument({ format: 3, pages: [{ id: "a", parts: [part], lines: [] }] }).format).toBe(8);
 });
 
 test("a part pasted from the clipboard brings only its links that are links, as anything can be on a clipboard", () => {

@@ -63,7 +63,8 @@ ADDED = {
     5: "port types and fittings",
     6: "direct connections and fittings' materials",
     7: "parts inside tanks",
-    8: "values kept in units",
+    8: "fittings' masses",
+    9: "values kept in units",
 }
 
 

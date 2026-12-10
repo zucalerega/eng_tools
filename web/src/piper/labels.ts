@@ -1,8 +1,9 @@
 import type { Drawing, Line, Part, Point } from "./drawing";
+import { jointOf, NOT_ON_JOINTS } from "./fittings";
 import { fluidOf } from "./fluids";
 import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
 import { boxOf, fieldsOf, kindOf } from "./library/index";
-import { MAWP, type Field, TUBE_SIZE } from "./library/kinds";
+import { MASS, MAWP, type Field, TUBE_SIZE } from "./library/kinds";
 import { linesOn, portOf, portsOf, runLines } from "./ports";
 import { isKept, quantityText, shownNumber, STANDARD_SETUP, unitOf, type UnitSetup } from "./units";
 
@@ -14,6 +15,7 @@ export const LINE_FIELDS: Field[] = [
     { key: "material", label: "Material", type: "text", placeholder: "316 SS" },
     { key: "length", label: "Length", type: "text", placeholder: "36 in", quantity: "length" },
     MAWP,
+    MASS,
     { key: "notes", label: "Notes", type: "long" },
 ];
 
@@ -345,7 +347,9 @@ export function badgePlacer(
 
 /** What a line's label says: what it shows, of its tag, fluid, and properties. */
 export function lineLabel(drawing: Drawing, line: Line): string {
+    const hidden = jointOf(line) ? NOT_ON_JOINTS : null;
     return line.shown
+        .filter((key) => !hidden?.has(key))
         .map((key) => {
             if (key === "tag") {
                 return line.tag;

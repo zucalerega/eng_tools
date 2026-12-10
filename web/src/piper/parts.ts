@@ -3,6 +3,7 @@ import { fluidOf } from "./fluids";
 import { setupOf } from "./labels";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
 import type { Field } from "./library/kinds";
+import { addMass, noMass, type MassTotal } from "./mass";
 import { linesOn } from "./ports";
 import { quantityText, type UnitSetup } from "./units";
 
@@ -33,7 +34,7 @@ const LISTED_APART = new Set(["cap", "reducer", "hose"]);
 const OWN_COLUMNS = new Set(["fluid", "notes", "figure"]);
 
 /** Columns there are for whatever the parts have, even where nothing's said yet: the specs every part has. */
-const ALWAYS = new Set(["model", "mawp"]);
+const ALWAYS = new Set(["model", "mawp", "mass"]);
 
 /** A part's category in the library (its kind's first preset's): "other" for a kind with none. */
 const CATEGORY = new Map<string, string>();
@@ -49,6 +50,23 @@ export const PART_CATEGORIES: { id: string; name: string }[] = [
     ...CATEGORIES.map((category) => (category.id === "fittings" ? { ...category, name: "Manifolds" } : category)),
     { id: "other", name: "Other" },
 ];
+
+/** What a list's parts weigh together, and how many have none written (mass.ts). */
+export function massOfParts(rows: PartsRow[]): MassTotal {
+    const total = noMass();
+    for (const entry of rows) {
+        addMass(total, entry.cells.mass);
+    }
+    return total;
+}
+
+/** What each kind of part weighs, by category, in the list's order: those with parts in them. */
+export function massByCategory(rows: PartsRow[]): { id: string; name: string; total: MassTotal }[] {
+    return PART_CATEGORIES.map((category) => ({
+        ...category,
+        total: massOfParts(rows.filter((entry) => entry.category === category.id)),
+    })).filter((category) => category.total.counted + category.total.unset + category.total.unreadable > 0);
+}
 
 export interface PartsColumn {
     key: string; // "tag", "what", "page", "fluids", a field's key, or "notes"
@@ -103,6 +121,7 @@ function rowOf(document: Document, drawing: Drawing, part: Part, page: number): 
         page: document.pages[page]?.name ?? "",
         fluids: "",
         notes: part.props.notes ?? "",
+        mass: part.props.mass ?? "", // always there, so what has none is counted as one that hasn't
     };
     for (const [key, value] of Object.entries(part.props)) {
         if (!OWN_COLUMNS.has(key) && value) {

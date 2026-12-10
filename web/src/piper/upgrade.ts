@@ -4,7 +4,7 @@ import type { Field } from "./library/kinds";
 import { LINE_FIELDS } from "./labels";
 import { isKept, keep, METRIC_SETUP, readOldRange, readOldValue, type Dimension } from "./units";
 
-// A drawing from before units (format 7) has every value as text with its unit ("500 psi", "0.062 in", "0-1000 psi",
+// A drawing from before units (format 8 or earlier) has every value as text with its unit ("500 psi", "0.062 in", "0-1000 psi",
 // "24 × 0.040 in"). Opening it reads each into the number it's kept as (units.ts), field by field, and splits the ones
 // that were two values written as one: a range, a probe, a diameter and its holes. What can't be read (a unit of
 // another dimension, words) stays as it was written, marked where it's edited, for someone to fix; and it's said how many.
@@ -19,8 +19,13 @@ function readOldPercent(text: string): string | null {
     return found[2] ? keep(number) : number <= 1 ? keep(number * 100) : null;
 }
 
-const readOld = (text: string, dimension: Dimension): string | null =>
-    dimension === "percent" ? readOldPercent(text) : readOldValue(text, dimension);
+/** A mass written as a number alone was in the diagram's units: pounds, or kilograms if its simulation was in SI. */
+type BareMass = "lbm" | "kg";
+
+const readOld = (text: string, dimension: Dimension, mass: BareMass = "lbm"): string | null =>
+    dimension === "percent"
+        ? readOldPercent(text)
+        : readOldValue(text, dimension, dimension === "mass" ? mass : undefined);
 
 /** The pair a legacy value that was written as one is split into, by its group's id; null if it isn't written as two. */
 function split(group: string, text: string, fields: Field[]): Record<string, string> | null {
@@ -74,6 +79,7 @@ function upgradeProps(
     fields: Field[],
     props: Record<string, string>,
     shown: string[],
+    mass: BareMass,
 ): { props: Record<string, string>; shown: string[] } {
     const next = { ...props };
     let showing = [...shown];
@@ -97,30 +103,51 @@ function upgradeProps(
     for (const field of fields) {
         const value = next[field.key];
         if (field.quantity && value && !filled.has(field.key)) {
-            next[field.key] = readOld(value, field.quantity) ?? value;
+            next[field.key] = readOld(value, field.quantity, mass) ?? value;
         }
     }
     return { props: next, shown: [...new Set(showing)] };
 }
 
-const upgradePart = (part: Part): Part => ({ ...part, ...upgradeProps(fieldsOf(part), part.props, part.shown) });
+const upgradePart = (part: Part, mass: BareMass): Part => ({
+    ...part,
+    ...upgradeProps(fieldsOf(part), part.props, part.shown, mass),
+});
 
-const upgradeLine = (line: Line): Line => ({ ...line, ...upgradeProps(LINE_FIELDS, line.props, line.shown) });
+/** A line, its fittings' and joint's masses read too: they're not among its fields, but are kept in kg as they are. */
+function upgradeLine(line: Line, mass: BareMass): Line {
+    const read = (text: string | undefined) => (text ? (readOld(text, "mass", mass) ?? text) : text);
+    const fittings = line.fittings
+        ? Object.fromEntries(
+              Object.entries(line.fittings).map(([end, choice]) => [
+                  end,
+                  choice?.mass ? { ...choice, mass: read(choice.mass) } : choice,
+              ]),
+          )
+        : undefined;
+    return {
+        ...line,
+        ...upgradeProps(LINE_FIELDS, line.props, line.shown, mass),
+        ...(fittings ? { fittings } : {}),
+        ...(line.joint?.mass ? { joint: { ...line.joint, mass: read(line.joint.mass) } } : {}),
+    };
+}
 
 /** A document with its values' units read, if it's of an earlier format: every number kept in SI. */
 export function upgradeUnits(document: Document): Document {
-    if (document.format === 8) {
+    if (document.format === 9) {
         return document;
     }
+    const mass: BareMass = document.sim?.units === "si" ? "kg" : "lbm";
     return {
         ...document,
-        format: 8,
+        format: 9,
         // A simulation that was shown in SI is a diagram that was: it starts in metric.
         ...(!document.units && document.sim?.units === "si" ? { units: METRIC_SETUP } : {}),
         pages: document.pages.map((page) => ({
             ...page,
-            parts: page.parts.map(upgradePart),
-            lines: page.lines.map(upgradeLine),
+            parts: page.parts.map((part) => upgradePart(part, mass)),
+            lines: page.lines.map((line) => upgradeLine(line, mass)),
         })),
     };
 }
@@ -145,7 +172,20 @@ export function unreadValues(document: Document): Unread[] {
             }
         };
         page.parts.forEach((part) => look(part.tag, fieldsOf(part), part.props));
-        page.lines.forEach((line) => look(line.tag, LINE_FIELDS, line.props));
+        page.lines.forEach((line) => {
+            look(line.tag, LINE_FIELDS, line.props);
+            const masses = {
+                fromMass: line.fittings?.from?.mass,
+                toMass: line.fittings?.to?.mass,
+                jointMass: line.joint?.mass,
+            };
+            const labels = { fromMass: "Fitting's mass", toMass: "Fitting's mass", jointMass: "Joint's mass" };
+            for (const [key, text] of Object.entries(masses)) {
+                if (text && !isKept(text)) {
+                    found.push({ page: index, tag: line.tag, label: labels[key as keyof typeof labels], text });
+                }
+            }
+        });
     });
     return found;
 }

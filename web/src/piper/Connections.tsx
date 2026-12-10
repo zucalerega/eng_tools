@@ -30,6 +30,10 @@ import {
 import { kindOf } from "./library/index";
 import { partsById } from "./ports";
 import type { EditorStore } from "./store";
+import { useId } from "react";
+import { setupOf, UnitInput } from "./fields";
+import { MASS, type Field } from "./library/kinds";
+import type { UnitSetup } from "./units";
 
 // The inspector's connections, folded away until they're wanted: what each of a part's ports is, and the fitting at each
 // of a line's ends, as worked out, with what can be chosen of it instead; or, for a line that's a joint with no tube,
@@ -49,6 +53,7 @@ interface ShownEnd {
     inPort: Connection | null;
     tube: Connection;
     nut: boolean;
+    adapter: boolean; // there's an adapter at it (a mass is said of what's there to weigh)
     reducing: boolean;
 }
 
@@ -113,6 +118,37 @@ function MaterialInput({
                 maxLength={MAX_MATERIAL}
                 placeholder={standard ? `${standard}, the line's` : "316 SS"}
                 onChange={(event) => onChange(event.target.value)}
+            />
+        </label>
+    );
+}
+
+const FITTING_MASS: Field = { ...MASS, placeholder: "45 g" };
+
+/** A fitting's mass, in the diagram's unit of mass: its whole set at one end (adapter, B-nut, and sleeve), or a joint's. */
+function MassInput({
+    name,
+    value,
+    setup,
+    onChange,
+}: {
+    name: string;
+    value: string;
+    setup: UnitSetup;
+    onChange: (value: string) => void;
+}) {
+    const id = useId();
+    return (
+        <label className="piper-fitting-material">
+            Mass
+            <UnitInput
+                id={id}
+                field={FITTING_MASS}
+                dimension="mass"
+                value={value}
+                setup={setup}
+                name={name}
+                onChange={onChange}
             />
         </label>
     );
@@ -243,7 +279,18 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
             return [];
         }
         const summary = `${describe(leg.tube)}${leg.nut ? " + B-nut & sleeve" : ""}`;
-        return [{ end, where: tee.name, summary, inPort: null, tube: leg.tube, nut: leg.nut, reducing: false }];
+        return [
+            {
+                end,
+                where: tee.name,
+                summary,
+                inPort: null,
+                tube: leg.tube,
+                nut: leg.nut,
+                adapter: false,
+                reducing: false,
+            },
+        ];
     });
     const choose = (end: LineEnd, change: (choice: FittingChoice) => FittingChoice | null) =>
         store.commit(
@@ -270,6 +317,14 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
             const next: FittingChoice = { ...now, material: value };
             if (!value) {
                 delete next.material;
+            }
+            return next;
+        });
+    const setEndMass = (end: LineEnd, value: string) =>
+        choose(end, (now) => {
+            const next: FittingChoice = { ...now, mass: value };
+            if (!value) {
+                delete next.mass;
             }
             return next;
         });
@@ -303,17 +358,26 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                 </select>
             </label>
             {joint ? (
-                <JointDetails store={store} line={line} joint={joint} material={material} auto={auto} side={side} />
+                <JointDetails
+                    store={store}
+                    line={line}
+                    joint={joint}
+                    auto={auto}
+                    side={side}
+                    setup={setupOf(drawing)}
+                />
             ) : (
-                ends.map(({ end, where, summary, inPort, tube, nut, reducing }) => {
+                ends.map(({ end, where, summary, inPort, tube, nut, adapter, reducing }) => {
                     const choice = line.fittings?.[end];
+                    // A mass is no choice of fitting: it doesn't make it one set by hand.
+                    const byHand = !!choice && Object.keys(choice).some((key) => key !== "mass");
                     return (
                         <details key={end} className="piper-connections">
                             <summary>
                                 {where}
                                 <span className="muted">
                                     {summary}
-                                    {choice && " (set by hand)"}
+                                    {byHand && " (set by hand)"}
                                 </span>
                             </summary>
                             {reducing && (
@@ -349,8 +413,20 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                                 standard={material}
                                 onChange={(value) => setEndMaterial(end, value)}
                             />
-                            {choice && (
-                                <button type="button" className="button-small" onClick={() => choose(end, () => null)}>
+                            {(adapter || nut) && (
+                                <MassInput
+                                    name={`${where} mass`}
+                                    value={choice?.mass ?? ""}
+                                    setup={setupOf(drawing)}
+                                    onChange={(value) => setEndMass(end, value)}
+                                />
+                            )}
+                            {byHand && (
+                                <button
+                                    type="button"
+                                    className="button-small"
+                                    onClick={() => choose(end, (now) => (now.mass ? { mass: now.mass } : null))}
+                                >
                                     Back to automatic
                                 </button>
                             )}
@@ -367,25 +443,44 @@ function JointDetails({
     store,
     line,
     joint,
-    material,
     auto,
     side,
+    setup,
 }: {
     store: EditorStore;
+    setup: UnitSetup;
     line: Line;
     joint: NonNullable<ReturnType<typeof jointFitting>>;
-    material: string;
     auto: (connection: Connection) => (key: keyof Connection) => string;
     side: (end: LineEnd, which: "port", key: keyof Connection, value: string) => void;
 }) {
     const setMaterial = (value: string) =>
         store.commit(
             setJoint(store.getState().drawing, line.id, (now) => {
-                const kind = now!.kind;
-                return value ? { kind, material: value } : { kind };
+                const next = { ...now! };
+                if (value) {
+                    next.material = value;
+                } else {
+                    delete next.material;
+                }
+                return next;
             }),
             undefined,
             `${line.id}:joint-material`,
+        );
+    const setMass = (value: string) =>
+        store.commit(
+            setJoint(store.getState().drawing, line.id, (now) => {
+                const next = { ...now! };
+                if (value) {
+                    next.mass = value;
+                } else {
+                    delete next.mass;
+                }
+                return next;
+            }),
+            undefined,
+            `${line.id}:joint-mass`,
         );
     const chosen = LINE_ENDS.some((end) => line.fittings?.[end]?.port) || !!line.joint?.material;
     const automatic = () => {
@@ -397,10 +492,31 @@ function JointDetails({
                 return next;
             });
         }
-        drawing = setJoint(drawing, line.id, (now) => ({ kind: now!.kind }));
+        drawing = setJoint(drawing, line.id, (now) => ({ kind: now!.kind, ...(now!.mass ? { mass: now!.mass } : {}) }));
         store.commit(drawing);
     };
     const name = joint.kind === "flange" ? "Flange" : "Fitting";
+    const picked = line.fittings?.from?.port?.size ?? line.fittings?.to?.port?.size;
+    const portSized = joint.sides.some((entry) => entry.part && portConnection(entry.part, entry.port).size);
+    const setSize = (value: string) => {
+        let drawing = store.getState().drawing;
+        for (const end of LINE_ENDS) {
+            drawing = setFitting(drawing, line.id, end, (now) => {
+                const port: Record<string, string> = { ...now.port };
+                if (value) {
+                    port.size = value;
+                } else {
+                    delete port.size;
+                }
+                const next: FittingChoice = { ...now, port: port as Connection };
+                if (Object.keys(port).length === 0) {
+                    delete next.port;
+                }
+                return next;
+            });
+        }
+        store.commit(drawing, undefined, `${line.id}:flange-size`);
+    };
     return (
         <div className="piper-joint-details">
             <p className="muted piper-small">{jointSummary(joint)}</p>
@@ -423,13 +539,35 @@ function JointDetails({
                     })}
                 </>
             )}
+            {joint.kind === "flange" && (picked || !portSized) && (
+                <div>
+                    <label className="piper-fitting-material">
+                        Size
+                        <select
+                            aria-label="Flange size"
+                            value={picked ?? ""}
+                            onChange={(event) => setSize(event.target.value)}
+                        >
+                            <option value="">{portSized ? "From the ports" : "Not set"}</option>
+                            {CONNECTION_SIZES.map((size) => (
+                                <option key={size} value={size}>
+                                    {size}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+            )}
             {joint.kind !== "screw" && (
                 <MaterialInput
                     name={`${name} material`}
                     value={line.joint?.material ?? ""}
-                    standard={material}
+                    standard=""
                     onChange={setMaterial}
                 />
+            )}
+            {joint.kind !== "screw" && (
+                <MassInput name={`${name} mass`} value={line.joint?.mass ?? ""} setup={setup} onChange={setMass} />
             )}
             {chosen && (
                 <button type="button" className="button-small" onClick={automatic}>

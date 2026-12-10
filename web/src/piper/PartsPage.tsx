@@ -10,11 +10,13 @@ import { upgradeUnits } from "./upgrade";
 import { useUnitView, withUnits } from "./unitView";
 import { download, fileName } from "./exports";
 import { fluidOf } from "./fluids";
-import { fittingColumns, fittingsOf, totalsOf, tubingColumns, tubingOf, type ItemRow } from "./lists";
+import { fittingColumns, fittingsOf, massOfRows, totalsOf, tubingColumns, tubingOf, type ItemRow } from "./lists";
+import { massShortOf, showMass, type MassTotal } from "./mass";
 import {
     columnsOf,
     csvOf,
     leftOutOf,
+    massOfParts,
     PART_CATEGORIES,
     partsOf,
     sortRows,
@@ -97,6 +99,18 @@ export function PartsPage({ id }: { id: number }) {
         return { parts: partsOf, fittings: fittingsOf, tubing: tubingOf }[list](drawn);
     }, [drawn, list]);
     const leftOut = useMemo(() => (drawn ? leftOutOf(drawn) : 0), [drawn]);
+    const system = drawn?.units ?? STANDARD_SETUP; // the mass totals' unit
+    // What the whole diagram weighs, whatever's narrowed: its parts, its fittings, and its tubing.
+    const whole = useMemo(() => {
+        if (!drawn) {
+            return null;
+        }
+        return {
+            parts: massOfParts(partsOf(drawn)),
+            fittings: massOfRows(fittingsOf(drawn)),
+            tubing: massOfRows(tubingOf(drawn)),
+        };
+    }, [drawn]);
     const words = find.toLowerCase().split(/\s+/).filter(Boolean);
     // Each narrowing but the kind of part's: how many of each kind there are, as the others narrow them.
     const others = all.filter(
@@ -115,7 +129,7 @@ export function PartsPage({ id }: { id: number }) {
     if (list === "parts") {
         columns = columnsOf(drawn, all, narrowed);
     } else if (totals) {
-        const counted = totalsOf(narrowed as ItemRow[], list);
+        const counted = totalsOf(narrowed as ItemRow[], list, system);
         columns = counted.columns;
         listed = counted.rows;
     } else {
@@ -132,6 +146,21 @@ export function PartsPage({ id }: { id: number }) {
         ...each,
         count: others.filter((row) => row.category === each.id).length,
     })).filter((each) => all.some((row) => row.category === each.id));
+    // What's shown weighs: the kind of part, if one's picked, and everything else that narrows it.
+    const shownMass = list === "parts" ? massOfParts(narrowed) : massOfRows(narrowed);
+    const massOf = (total: MassTotal) => (total.counted > 0 ? showMass(total.kg, system) : "none set");
+    const wholeMass: MassTotal | null = whole && {
+        kg: whole.parts.kg + whole.fittings.kg + whole.tubing.kg,
+        counted: whole.parts.counted + whole.fittings.counted + whole.tubing.counted,
+        unset: whole.parts.unset + whole.fittings.unset + whole.tubing.unset,
+        unreadable: whole.parts.unreadable + whole.fittings.unreadable + whole.tubing.unreadable,
+    };
+    const shownName =
+        list === "parts"
+            ? category === "all"
+                ? "all parts"
+                : (PART_CATEGORIES.find((each) => each.id === category)?.name.toLowerCase() ?? "parts")
+            : list;
     const fluids = [...new Set(all.flatMap((row) => row.fluids))].map((each) => ({
         id: each,
         label: fluidOf(pageOf(drawn, 0), each)?.label ?? each,
@@ -307,6 +336,31 @@ export function PartsPage({ id }: { id: number }) {
                     onChange={(event) => setFind(event.target.value)}
                 />
             </div>
+            {all.length > 0 && wholeMass && (
+                <div className="piper-parts-mass" aria-label="Mass">
+                    <p>
+                        <strong>Mass of {shownName}</strong>: {massOf(shownMass)}
+                        {shownMass.counted > 0 && massShortOf(shownMass) && (
+                            <span className="muted"> {massShortOf(shownMass)}</span>
+                        )}
+                    </p>
+                    <p>
+                        <strong>Whole diagram</strong>: {massOf(wholeMass)}
+                        <span className="muted">
+                            {" "}
+                            (parts {massOf(whole!.parts)}, fittings {massOf(whole!.fittings)}, tubing{" "}
+                            {massOf(whole!.tubing)})
+                        </span>
+                        {wholeMass.unset + wholeMass.unreadable > 0 && (
+                            <span className="muted">
+                                {" "}
+                                · {wholeMass.unset + wholeMass.unreadable} of{" "}
+                                {wholeMass.counted + wholeMass.unset + wholeMass.unreadable} have no mass set
+                            </span>
+                        )}
+                    </p>
+                </div>
+            )}
             {all.length === 0 && list !== "parts" ? (
                 <p className="muted">
                     No {noun}s on the drawing yet: {EMPTY[list]}

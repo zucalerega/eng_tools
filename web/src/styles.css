@@ -3191,3 +3191,16 @@ input[type="checkbox"] {
     font-size: 0.8rem;
     color: var(--warning);
 }
+
+/* One file's new version in a check-in of several (checkin.tsx). */
+.new-version + .new-version {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+}
+
+/* Why something ticked can't be done here (Locks.tsx). */
+.selection-note {
+    color: var(--muted);
+    font-weight: 400;
+}

@@ -210,6 +210,12 @@ replaces Kenesto.
   Vault tab offers to move it to that computer when you start changing the file. An
   assembly checked in on the web doesn't list its parts until it's next checked in from
   SolidWorks; a drawing stays linked to what it shows.
+- **Everything you have checked out, in one place:** the Checked out page (in Vault's top
+  bar) lists every check-out: whose, on which computer, and since when. Tick your own (or
+  tick the box at the top for all of them) to undo the check-outs together, or to check in
+  the ones checked out in the web app together, each with its new version and one comment
+  for them all; either they're all checked in, or none is. What's checked out on a
+  computer is checked in from SolidWorks on that computer, where the changes are.
 - **SolidWorks in one download:** the web app's SolidWorks page offers `Vault-Setup.exe`,
   which installs the add-in, and a button that connects it to the vault. When there's a
   newer add-in, **Update** appears at the top of the Vault tab: take it soon, since admins
@@ -329,6 +335,10 @@ the keys.
   video (MP4) of the time in view played at 0.1× to 2×, with the time from T0 in the corner and
   each channel's reading in the legend: the channels draw in as time passes, or a cursor sweeps
   across them whole. It's made in the browser (up to 1080p, 30 fps), with a bar and Cancel.
+- **Averages, lows, and highs:** Options > Show average values, Show min values, and Show max
+  values put each channel's under it in the legend, over the time in view (without what masks
+  hide; valve states have none). Views and links keep the choice, and exported images and
+  videos show them.
 - **Views' folders:** the Views tab keeps views in folders of their own (not the datasets'),
   and works as the datasets' list does. New folder makes one where you are; open one to see
   what's in it, with the way back up above its name, and rename it, or delete it once it's
@@ -409,6 +419,11 @@ the keys.
   tab): click a column to sort by it, show only valves, instruments, tanks, one fluid, or one
   page, find a tag or a model, and save what's shown as a CSV. A tag opens the drawing at its
   part.
+- **Mass**: every part, tube, and fitting has a **Mass**, a number in the diagram's unit of mass (see
+  **Units**). A fitting's is said in its line's panel, under **Fittings**.
+  Select several things and the panel says what they weigh together. **Parts** says what's shown
+  weighs (open Instruments to see the instruments'), and the whole diagram, and counts what has no mass set rather than counting it as nothing. A drawing with
+  fittings' masses is in a newer format, so a tab opened before this is told to reload.
 - **Editing**: a diagram opens to be looked at. **Edit**, at the top, makes it yours to change:
   one person edits a diagram at a time, so no one's changes go over anyone else's, and the
   diagrams list and everyone with it open see who's editing it. **Done editing** saves what's

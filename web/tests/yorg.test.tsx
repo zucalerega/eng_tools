@@ -748,3 +748,31 @@ test("a mask holds where a valve's open, and splits a file of two tests into two
     expect(screen.getByRole("link", { name: data.name })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /^Download/ })).toBeNull();
 });
+
+test("Options puts each channel's average, lowest, and highest under it in the legend, over the time in view", async () => {
+    const team = await Team.create();
+    const data = await team.data(team.chief, "Statistics", HOTFIRE);
+    const user = userEvent.setup();
+    renderApp(team.chief, `/yorg/datasets/${data.id}`);
+    const channels = within(await screen.findByRole("complementary", { name: "Channels" }));
+    await user.click(await channels.findByRole("button", { name: /PT-OX-01/ }));
+    await user.click(channels.getByRole("button", { name: /Valve/ }));
+    const legend = within(await screen.findByRole("group", { name: "Plot 1: channels" }));
+    expect(legend.queryByText(/^avg /)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Options" }));
+    await user.click(screen.getByLabelText("Show average values"));
+    // 300 to 349 psi, with no cursor on the plot; the valve's states have none.
+    expect(await legend.findByText("avg 325 psi")).toBeTruthy();
+    expect(legend.getAllByText(/^avg /)).toHaveLength(1);
+    expect(legend.queryByText(/^min /)).toBeNull();
+
+    await user.click(screen.getByLabelText("Show min values"));
+    await user.click(screen.getByLabelText("Show max values"));
+    expect(legend.getByText("min 300 psi")).toBeTruthy();
+    expect(legend.getByText("max 349 psi")).toBeTruthy();
+
+    await user.click(screen.getByLabelText("Show average values"));
+    expect(legend.queryByText(/^avg /)).toBeNull();
+    expect(legend.getByText("max 349 psi")).toBeTruthy();
+});

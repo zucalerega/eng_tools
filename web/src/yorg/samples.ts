@@ -257,6 +257,37 @@ export function visibleRange(
     return [Math.min(ends[0]!, ends[1]!), Math.max(ends[0]!, ends[1]!)];
 }
 
+/**
+ * The average, lowest, and highest of a series' samples between two times, placed; null if there are none. Missing
+ * samples (and those masks hide) are left out.
+ */
+export function visibleStats(
+    samples: Samples,
+    from: number,
+    to: number,
+    placement: Placement,
+): { average: number; minimum: number; maximum: number } | null {
+    const { times, values, index } = samples;
+    const a = lowerBound(times, from - placement.shift);
+    const b = upperBound(times, to - placement.shift);
+    let sum = 0;
+    let count = 0;
+    for (let i = a; i < b; i++) {
+        const value = values[i]!;
+        if (!Number.isNaN(value)) {
+            sum += value;
+            count += 1;
+        }
+    }
+    if (count === 0) {
+        return null;
+    }
+    const place = (value: number) => value * placement.scale + placement.offset;
+    const [low, high] = index.range(a, b).map(place) as [number, number];
+    // A negative scale turns the lowest into the highest.
+    return { average: place(sum / count), minimum: Math.min(low, high), maximum: Math.max(low, high) };
+}
+
 /** The sample nearest a time on the time axis, if one is near enough to it to be what's there. */
 export function sampleAt(samples: Samples, x: number, placement: Placement): { x: number; y: number } | null {
     const { times, values, gap } = samples;

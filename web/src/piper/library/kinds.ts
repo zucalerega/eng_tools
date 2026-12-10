@@ -181,6 +181,9 @@ export const CV: Field = {
     quantity: "flowCoef",
 };
 /** The most pressure it's rated to hold, as each component (and line) on a P&ID lists it: a tank's MEOP is beside. */
+/** What a part, a line, or a fitting weighs (mass.ts adds them up), in kilograms. */
+export const MASS: Field = { key: "mass", label: "Mass", type: "text", placeholder: "2.5 lbm", quantity: "mass" };
+
 export const MAWP: Field = {
     key: "mawp",
     label: "MAWP",

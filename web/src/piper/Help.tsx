@@ -324,17 +324,27 @@ const TOPICS: Topic[] = [
                     are listed with the fittings, and flex hose parts with the tubing.
                 </li>
                 <li>
+                    Every part, tube, and fitting has a <em>Mass</em>, in the diagram&apos;s unit of mass (see{" "}
+                    <em>Units</em>). A fitting&apos;s is set under <em>Fittings</em>, for the adapter, B-nut, and sleeve
+                    at that end together. Select several things and the inspector adds up what they weigh;{" "}
+                    <em>Parts</em> adds up what&apos;s shown (pick Valves or Instruments for theirs) and the whole
+                    diagram. What has no mass set is counted as unset, not as zero.
+                </li>
+                <li>
                     When two parts are joined with no tube between them, select the line and set its <em>Connection</em>{" "}
                     (under <em>Fittings</em>): <em>Fitting</em>, one fitting with a side in each part&apos;s port,
                     marked by a block at the line&apos;s middle; <em>Screw-in</em>, one part threaded straight into the
                     other (a PT into a manifold), with no fitting and no mark; or <em>Flange</em>, two bars at the
                     middle, listed as two flanges, a gasket, and a bolt set. The line is still drawn, but it isn&apos;t
-                    listed as tubing. <em>Tube</em> puts it back.
+                    listed as tubing. Its panel and label leave out the line&apos;s type, size, wall, material, and
+                    length, and the joint takes none of them: a flange&apos;s size is its ports&apos;, or the one you
+                    pick under <em>Fittings</em> when they have none. <em>Tube</em> puts it all back.
                 </li>
                 <li>
                     Each fitting has a <em>Material</em>: the line&apos;s, until you set it at the fitting (a tee&apos;s
-                    in its own panel). B-nuts and sleeves are their fitting&apos;s, and flanges the joint&apos;s;
-                    gaskets and bolt sets have none. <em>Totals</em> counts different materials apart.
+                    in its own panel); a joint&apos;s is only what you set at it. B-nuts and sleeves are their
+                    fitting&apos;s, and flanges the joint&apos;s; gaskets and bolt sets have none. <em>Totals</em>{" "}
+                    counts different materials apart.
                 </li>
             </ul>
         ),

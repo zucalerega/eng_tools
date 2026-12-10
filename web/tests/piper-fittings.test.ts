@@ -20,6 +20,7 @@ import {
     tubeSizeOf,
 } from "../src/piper/fittings";
 import { presetOf } from "../src/piper/library/index";
+import { lineLabel } from "../src/piper/labels";
 import { fittingsOf, totalsOf, tubingOf } from "../src/piper/lists";
 import { partsOf } from "../src/piper/parts";
 import { partsById } from "../src/piper/ports";
@@ -187,10 +188,11 @@ test("a line made a fitting has one, its sides in the ports at its ends, and no 
     drawing = port(drawing, second, "a", { type: "AN", sex: "female" });
     drawing = setJoint(drawing, line, () => ({ kind: "fitting" }));
     const joint = joined(drawing, line);
-    expect(jointSummary(joint)).toBe("1/4 NPT female × 1/2 AN male");
-    expect(joint.reducing).toBe(true);
+    // The side whose port has no size isn't given the line's, which is its tube's.
+    expect(jointSummary(joint)).toBe("1/4 NPT female × ? AN male");
+    expect(joint.reducing).toBe(false);
     expect(at(drawing, line, "from")).toBeNull();
-    expect(listed(drawing)).toEqual([["Adapter", "1/4 NPT female × 1/2 AN male", ""]]);
+    expect(listed(drawing)).toEqual([["Adapter", "1/4 NPT female × ? AN male", ""]]);
     expect(tubingOf(documentOf(drawing))).toEqual([]);
     // A side chosen by hand stays as its port changes.
     drawing = setFitting(drawing, line, "to", () => ({ port: { type: "ORFS" } }));
@@ -209,6 +211,10 @@ test("a part screwed straight in lists nothing, and a flange its two flanges, a 
     expect(listed(drawing)).toEqual([]);
     expect(tubingOf(documentOf(drawing))).toEqual([]);
     drawing = setJoint(drawing, line, (now) => ({ ...now!, kind: "flange", material: "304 SS" }));
+    expect(jointSummary(joined(drawing, line))).toBe("Unsized flanges, gasket & bolt set");
+    for (const end of ["from", "to"] as const) {
+        drawing = setFitting(drawing, line, end, () => ({ port: { size: "1" } }));
+    }
     expect(listed(drawing)).toEqual([
         ["Bolt set", "1 in", ""],
         ["Flange", "1 in", "304 SS"],
@@ -237,9 +243,9 @@ test("a fitting's material is its line's until it's said, and fittings of differ
         ["1", "Sleeve", "316 SS"],
         ["1", "Sleeve", "Brass"],
     ]);
-    // A joint's fitting is the line's material too, until it's said.
+    // A joint's fitting isn't the line's material: only what's said at it.
     drawing = setJoint(drawing, line, () => ({ kind: "fitting" }));
-    expect(joined(drawing, line).material).toBe("316 SS");
+    expect(joined(drawing, line).material).toBe("");
 });
 
 test("a tee's material is said on it, else its first leg's line's", () => {
@@ -276,4 +282,19 @@ test("joints and materials are read back as saved, and what isn't one of the cho
     ]);
     saved.pages[0].lines[0].joint = { kind: "weld" };
     expect(readDocument(saved).pages[0]!.lines[0]!.joint).toBeUndefined();
+});
+
+test("a joint's label leaves out the line's size, wall, material, and length, and a tube's has them again", () => {
+    let { drawing, line } = two();
+    drawing = updateLine(drawing, line, (now) => ({
+        ...now,
+        tag: "L-1",
+        props: { size: "1/4 in", wall: "0.035 in", material: "316 SS", length: "3 in", notes: "torqued" },
+        shown: ["tag", "size", "wall", "material", "length", "notes"],
+    }));
+    const tube = lineLabel(drawing, lineOf(drawing, line));
+    drawing = setJoint(drawing, line, () => ({ kind: "screw" }));
+    expect(lineLabel(drawing, lineOf(drawing, line))).toBe("L-1 · torqued");
+    drawing = setJoint(drawing, line, () => null);
+    expect(lineLabel(drawing, lineOf(drawing, line))).toBe(tube);
 });

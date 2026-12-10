@@ -28,7 +28,7 @@ import {
 } from "./edit";
 import { fitSheet, PAPERS } from "./pdf";
 import { FittingsSection, JunctionSection, PortsSection } from "./Connections";
-import { jointOf, portName } from "./fittings";
+import { jointOf, NOT_ON_JOINTS, portName } from "./fittings";
 import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker } from "./fields";
 import {
     applyScheme,
@@ -757,23 +757,25 @@ function LinePanel({
             >
                 Carry {fluid ? fluid.label || fluid.name : "no fluid"} along its run
             </button>
-            <Row label="Type">
-                {(id) => (
-                    <select
-                        id={id}
-                        value={line.kind}
-                        onChange={(event) =>
-                            change("kind", (now) => ({ ...now, kind: event.target.value as Line["kind"] }))
-                        }
-                    >
-                        {LINE_KINDS.map((entry) => (
-                            <option key={entry.value} value={entry.value}>
-                                {entry.label}
-                            </option>
-                        ))}
-                    </select>
-                )}
-            </Row>
+            {!jointOf(line) && (
+                <Row label="Type">
+                    {(id) => (
+                        <select
+                            id={id}
+                            value={line.kind}
+                            onChange={(event) =>
+                                change("kind", (now) => ({ ...now, kind: event.target.value as Line["kind"] }))
+                            }
+                        >
+                            {LINE_KINDS.map((entry) => (
+                                <option key={entry.value} value={entry.value}>
+                                    {entry.label}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                </Row>
+            )}
             <Row label="Flow arrows">
                 {(id) => (
                     <select
@@ -889,9 +891,6 @@ function InsidePicker({ store, drawing, part }: { store: EditorStore; drawing: D
         </Row>
     );
 }
-
-/** What a line that's a joint, with no tube, has no use for. */
-const NOT_ON_JOINTS = new Set(["wall", "length"]);
 
 const ALIGNMENTS: [Alignment, string][] = [
     ["left", "Left"],

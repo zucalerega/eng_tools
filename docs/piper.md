@@ -386,12 +386,14 @@ what it is, `data-hit`).
   tube: one **fitting** (each side worked out as an end's port side is, in the port at that
   end, chosen at that end's `fittings[end].port`), a **screw-in** (one part's thread straight
   in the other's port: nothing listed), or a **flange** (two flanges, a gasket, and a bolt set,
-  in its sides' size, else the line's). It's still drawn as a line, marked at its middle (a
-  block, two bars, or nothing), has no fittings at its ends, and isn't tubing; its panel hides
-  the wall and length. Split, its first part keeps the joint. Every fitting has a material
+  in its sides' size, picked in its panel when its ports have none, kept as each end's
+  `fittings[end].port.size`). It's still drawn as a line, marked at its middle (a
+  block, two bars, or nothing), has no fittings at its ends, and isn't tubing; its panel and
+  label hide the line's type, size, wall, material, and length, and the joint takes none of
+  them. Split, its first part keeps the joint. Every fitting has a material
   (`FittingChoice.material`, `Joint.material`, a tee's `props.material`), its line's until
-  said; B-nuts and sleeves are their fitting's, gaskets and bolt sets have none, and the
-  totals count materials apart.
+  said (a joint's own is never the line's); B-nuts and sleeves are their fitting's, gaskets and
+  bolt sets have none, and the totals count materials apart.
 - **Links**: a part can link to pages about it (`links`: each a name and an address), as the
   Elytra P&ID's FMV to its Notion page, or a COTS valve to its spec sheet. The inspector lists
   them under the tag, each opening in a tab of its own (`rel="noopener noreferrer"`) for anyone

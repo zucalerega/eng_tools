@@ -1,4 +1,5 @@
 import type { Drawing, Line, Part, Point } from "./drawing";
+import { jointOf, NOT_ON_JOINTS } from "./fittings";
 import { fluidOf } from "./fluids";
 import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
 import { boxOf, kindOf } from "./library/index";
@@ -257,7 +258,9 @@ export function badgePlacer(
 
 /** What a line's label says: what it shows, of its tag, fluid, and properties. */
 export function lineLabel(drawing: Drawing, line: Line): string {
+    const hidden = jointOf(line) ? NOT_ON_JOINTS : null;
     return line.shown
+        .filter((key) => !hidden?.has(key))
         .map((key) => {
             if (key === "tag") {
                 return line.tag;

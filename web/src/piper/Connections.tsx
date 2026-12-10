@@ -303,7 +303,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                 </select>
             </label>
             {joint ? (
-                <JointDetails store={store} line={line} joint={joint} material={material} auto={auto} side={side} />
+                <JointDetails store={store} line={line} joint={joint} auto={auto} side={side} />
             ) : (
                 ends.map(({ end, where, summary, inPort, tube, nut, reducing }) => {
                     const choice = line.fittings?.[end];
@@ -367,14 +367,12 @@ function JointDetails({
     store,
     line,
     joint,
-    material,
     auto,
     side,
 }: {
     store: EditorStore;
     line: Line;
     joint: NonNullable<ReturnType<typeof jointFitting>>;
-    material: string;
     auto: (connection: Connection) => (key: keyof Connection) => string;
     side: (end: LineEnd, which: "port", key: keyof Connection, value: string) => void;
 }) {
@@ -401,6 +399,27 @@ function JointDetails({
         store.commit(drawing);
     };
     const name = joint.kind === "flange" ? "Flange" : "Fitting";
+    const picked = line.fittings?.from?.port?.size ?? line.fittings?.to?.port?.size;
+    const portSized = joint.sides.some((entry) => entry.part && portConnection(entry.part, entry.port).size);
+    const setSize = (value: string) => {
+        let drawing = store.getState().drawing;
+        for (const end of LINE_ENDS) {
+            drawing = setFitting(drawing, line.id, end, (now) => {
+                const port: Record<string, string> = { ...now.port };
+                if (value) {
+                    port.size = value;
+                } else {
+                    delete port.size;
+                }
+                const next: FittingChoice = { ...now, port: port as Connection };
+                if (Object.keys(port).length === 0) {
+                    delete next.port;
+                }
+                return next;
+            });
+        }
+        store.commit(drawing, undefined, `${line.id}:flange-size`);
+    };
     return (
         <div className="piper-joint-details">
             <p className="muted piper-small">{jointSummary(joint)}</p>
@@ -423,11 +442,30 @@ function JointDetails({
                     })}
                 </>
             )}
+            {joint.kind === "flange" && (picked || !portSized) && (
+                <div>
+                    <label className="piper-fitting-material">
+                        Size
+                        <select
+                            aria-label="Flange size"
+                            value={picked ?? ""}
+                            onChange={(event) => setSize(event.target.value)}
+                        >
+                            <option value="">{portSized ? "From the ports" : "Not set"}</option>
+                            {CONNECTION_SIZES.map((size) => (
+                                <option key={size} value={size}>
+                                    {size}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+            )}
             {joint.kind !== "screw" && (
                 <MaterialInput
                     name={`${name} material`}
                     value={line.joint?.material ?? ""}
-                    standard={material}
+                    standard=""
                     onChange={setMaterial}
                 />
             )}

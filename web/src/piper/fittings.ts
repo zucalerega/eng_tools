@@ -34,6 +34,9 @@ export const jointOf = (line: Line): Joint | null => (isTube(line) && line.joint
 /** Whether a line is a length of tube, for the tubing list: a tube's line that isn't a joint. */
 export const isTubing = (line: Line): boolean => isTube(line) && !jointOf(line);
 
+/** What a line that's a joint, with no tube, has no use for: its panel and its label leave them out. */
+export const NOT_ON_JOINTS: ReadonlySet<string> = new Set(["size", "wall", "material", "length"]);
+
 /** A line's material as it's said, which its fittings are unless said otherwise. */
 const lineMaterial = (line: Line): string => (line.props.material ?? "").trim();
 
@@ -157,21 +160,21 @@ export interface JointSide {
 export interface JointFitting {
     kind: Joint["kind"];
     sides: JointSide[]; // one for each end, from then to
-    size: ConnectionSize | undefined; // a flange's: its sides', else the line's
+    size: ConnectionSize | undefined; // a flange's: its sides'
     material: string; // the fitting's, or the flanges': "" if not said
     reducing: boolean;
 }
 
 /**
  * The joint a line is, if it is one. A fitting's side in a port is the port's type, of the other sex, in its size (as
- * a tube's end's fitting is), unless chosen at that end; a side on a tee, or on nothing, is only the line's size.
+ * a tube's end's fitting is), unless chosen at that end; a side on a tee, or on nothing, is only what's chosen. The
+ * line's own size and material are its tube's, and its panel hides them, so a joint takes neither.
  */
 export function jointFitting(parts: Map<string, Part>, line: Line): JointFitting | null {
     const joint = jointOf(line);
     if (!joint) {
         return null;
     }
-    const size = tubeSizeOf(line.props.size);
     const sides = LINE_ENDS.map((end): JointSide => {
         const at = line[end];
         const found = isPortEnd(at) ? parts.get(at.part) : undefined;
@@ -185,7 +188,7 @@ export function jointFitting(parts: Map<string, Part>, line: Line): JointFitting
             side: compact({
                 type: choice.type ?? port.type,
                 sex: choice.sex ?? opposite(port.sex),
-                size: choice.size ?? port.size ?? size,
+                size: choice.size ?? port.size,
             }),
         };
     });
@@ -193,8 +196,8 @@ export function jointFitting(parts: Map<string, Part>, line: Line): JointFitting
     return {
         kind: joint.kind,
         sides,
-        size: a ?? b ?? size,
-        material: joint.material ?? lineMaterial(line),
+        size: a ?? b,
+        material: joint.material ?? "",
         reducing: joint.kind === "fitting" && differ(a, b),
     };
 }

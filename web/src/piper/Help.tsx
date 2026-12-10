@@ -329,12 +329,15 @@ const TOPICS: Topic[] = [
                     marked by a block at the line&apos;s middle; <em>Screw-in</em>, one part threaded straight into the
                     other (a PT into a manifold), with no fitting and no mark; or <em>Flange</em>, two bars at the
                     middle, listed as two flanges, a gasket, and a bolt set. The line is still drawn, but it isn&apos;t
-                    listed as tubing. <em>Tube</em> puts it back.
+                    listed as tubing. Its panel and label leave out the line&apos;s type, size, wall, material, and
+                    length, and the joint takes none of them: a flange&apos;s size is its ports&apos;, or the one you
+                    pick under <em>Fittings</em> when they have none. <em>Tube</em> puts it all back.
                 </li>
                 <li>
                     Each fitting has a <em>Material</em>: the line&apos;s, until you set it at the fitting (a tee&apos;s
-                    in its own panel). B-nuts and sleeves are their fitting&apos;s, and flanges the joint&apos;s;
-                    gaskets and bolt sets have none. <em>Totals</em> counts different materials apart.
+                    in its own panel); a joint&apos;s is only what you set at it. B-nuts and sleeves are their
+                    fitting&apos;s, and flanges the joint&apos;s; gaskets and bolt sets have none. <em>Totals</em>{" "}
+                    counts different materials apart.
                 </li>
             </ul>
         ),

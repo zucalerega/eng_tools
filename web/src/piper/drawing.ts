@@ -4,7 +4,7 @@
 // drawing didn't have (one from before pages is a page of its own), so a drawing never has to be upgraded on the
 // server. Its format says what a Piper must know to keep all of it: 2 pages, 3 parts' and lines' simulation settings,
 // 4 parts' links, 5 ports' connections and lines' fittings, 6 lines' joints and fittings'
-// materials, 7 parts inside others (a diffuser in a tank).
+// materials, 7 parts inside others (a diffuser in a tank), 8 fittings' and joints' masses.
 //
 // The editor works on a page at a time: a Drawing, its parts and lines with the fluids and style (pageOf), which is
 // what every change (edit.ts) and what's drawn (DiagramView) takes; withPage puts it back in its document.
@@ -73,6 +73,7 @@ export interface FittingChoice {
     tube?: Connection;
     nut?: boolean;
     material?: string; // left out: the line's
+    mass?: string; // all of the fitting at this end together (its adapter, B-nut, and sleeve), with its unit: left out, not said
 }
 
 /**
@@ -89,10 +90,14 @@ export type JointKind = (typeof JOINT_KINDS)[number]["value"];
 export interface Joint {
     kind: JointKind;
     material?: string; // its fitting's or flanges': left out, the line's
+    mass?: string; // its fitting's, or its flanges', gasket's, and bolts' together, with its unit: left out, not said
 }
 
 /** The longest a fitting's material is read as. */
 export const MAX_MATERIAL = 200;
+
+/** The longest a written mass is read as ("2.5 lb"). */
+export const MAX_MASS = 40;
 
 /** A link on a part, to a page about it: its Notion page, its spec sheet, someone to ask. */
 export interface PartLink {
@@ -279,7 +284,7 @@ export interface Page {
 
 /** A diagram's drawing as it's saved: its pages, and the fluids, style, and simulation's units all of them share. */
 export interface Document {
-    format: 7;
+    format: 8;
     pages: Page[];
     fluids: Fluid[]; // the diagram's own fluids, and its changes to the standard ones (by id)
     style: Style;
@@ -317,7 +322,7 @@ export const isPortEnd = (end: End): end is { part: string; port: string } => "p
 /** A document of one page, from a page's drawing: a new diagram's, or one from before pages. */
 export function documentOf(drawing: Drawing, name = "Page 1"): Document {
     return {
-        format: 7,
+        format: 8,
         pages: [{ id: newId("g"), name, parts: drawing.parts, lines: drawing.lines, sheet: drawing.sheet ?? null }],
         fluids: drawing.fluids,
         style: drawing.style,
@@ -501,6 +506,7 @@ function fittingChoice(value: unknown): FittingChoice | null {
         ...(said(tube) ? { tube } : {}),
         ...(typeof value.nut === "boolean" ? { nut: value.nut } : {}),
         ...material(value.material),
+        ...mass(value.mass),
     };
     return said(choice) ? choice : null;
 }
@@ -510,9 +516,14 @@ const material = (value: unknown): { material?: string } => {
     return text ? { material: text } : {};
 };
 
+const mass = (value: unknown): { mass?: string } => {
+    const text = str(value).trim().slice(0, MAX_MASS);
+    return text ? { mass: text } : {};
+};
+
 function lineJoint(value: unknown): Pick<Line, "joint"> {
     const kind = isObject(value) ? JOINT_KINDS.find((entry) => entry.value === value.kind)?.value : undefined;
-    return kind && isObject(value) ? { joint: { kind, ...material(value.material) } } : {};
+    return kind && isObject(value) ? { joint: { kind, ...material(value.material), ...mass(value.mass) } } : {};
 }
 
 function lineFittings(value: unknown): Pick<Line, "fittings"> {
@@ -697,7 +708,7 @@ export function readDocument(value: unknown): Document {
     }
     const shared = readDrawing({ fluids: found.fluids, style: found.style, sim: found.sim });
     return {
-        format: 7,
+        format: 8,
         pages: pages.map((page, index) => ({
             id: str(page.id) || newId("g"),
             name: str(page.name) || `Page ${index + 1}`,

@@ -34,8 +34,11 @@ export const jointOf = (line: Line): Joint | null => (isTube(line) && line.joint
 /** Whether a line is a length of tube, for the tubing list: a tube's line that isn't a joint. */
 export const isTubing = (line: Line): boolean => isTube(line) && !jointOf(line);
 
-/** What a line that's a joint, with no tube, has no use for: its panel and its label leave them out. */
-export const NOT_ON_JOINTS: ReadonlySet<string> = new Set(["size", "wall", "material", "length"]);
+/**
+ * What a line that's a joint, with no tube, has no use for: its panel and its label leave them out. Its mass is its
+ * fitting's, said under Fittings (Connections).
+ */
+export const NOT_ON_JOINTS: ReadonlySet<string> = new Set(["size", "wall", "material", "length", "mass"]);
 
 /** A line's material as it's said, which its fittings are unless said otherwise. */
 const lineMaterial = (line: Line): string => (line.props.material ?? "").trim();

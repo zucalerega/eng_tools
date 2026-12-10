@@ -167,6 +167,9 @@ export const TUBE_SIZE: Field = {
 };
 export const CV: Field = { key: "cv", label: "Cv", type: "text", placeholder: "1.2", prefix: "Cv " };
 /** The most pressure it's rated to hold, as each component (and line) on a P&ID lists it: a tank's MEOP is beside. */
+/** What a part, a line, or a fitting weighs, with its unit (mass.ts adds them up); a number alone is in the diagram's own. */
+export const MASS: Field = { key: "mass", label: "Mass", type: "text", placeholder: "2.5 lb" };
+
 export const MAWP: Field = { key: "mawp", label: "MAWP", type: "text", placeholder: "3000 psi", prefix: "MAWP " };
 export const MODEL: Field = { key: "model", label: "Model", type: "text", placeholder: "Swagelok SS-45S8" };
 export const MATERIAL: Field = { key: "material", label: "Material", type: "text", placeholder: "316 SS" };

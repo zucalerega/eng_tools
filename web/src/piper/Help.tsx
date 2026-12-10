@@ -324,6 +324,13 @@ const TOPICS: Topic[] = [
                     are listed with the fittings, and flex hose parts with the tubing.
                 </li>
                 <li>
+                    Every part, tube, and fitting has a <em>Mass</em>, written with its unit (2.5 lb, 300 g; a number
+                    alone is in pounds, or kilograms in SI units). A fitting&apos;s is set under <em>Fittings</em>, for
+                    the adapter, B-nut, and sleeve at that end together. Select several things and the inspector adds up
+                    what they weigh; <em>Parts</em> adds up what&apos;s shown (pick Valves or Instruments for theirs)
+                    and the whole diagram. What has no mass set is counted as unset, not as zero.
+                </li>
+                <li>
                     When two parts are joined with no tube between them, select the line and set its <em>Connection</em>{" "}
                     (under <em>Fittings</em>): <em>Fitting</em>, one fitting with a side in each part&apos;s port,
                     marked by a block at the line&apos;s middle; <em>Screw-in</em>, one part threaded straight into the

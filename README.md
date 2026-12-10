@@ -419,6 +419,11 @@ the keys.
   tab): click a column to sort by it, show only valves, instruments, tanks, one fluid, or one
   page, find a tag or a model, and save what's shown as a CSV. A tag opens the drawing at its
   part.
+- **Mass**: every part, tube, and fitting has a **Mass** (`2.5 lb`, `300 g`; a number alone is in
+  pounds, or kilograms in SI units). A fitting's is said in its line's panel, under **Fittings**.
+  Select several things and the panel says what they weigh together. **Parts** says what's shown
+  weighs (open Instruments to see the instruments'), and the whole diagram, and counts what has no mass set rather than counting it as nothing. A drawing with
+  fittings' masses is in a newer format, so a tab opened before this is told to reload.
 - **Editing**: a diagram opens to be looked at. **Edit**, at the top, makes it yours to change:
   one person edits a diagram at a time, so no one's changes go over anyone else's, and the
   diagrams list and everyone with it open see who's editing it. **Done editing** saves what's

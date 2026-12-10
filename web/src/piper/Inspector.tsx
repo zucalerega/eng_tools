@@ -47,6 +47,8 @@ import { PartIcon } from "./icons";
 import { LINE_FIELDS } from "./labels";
 import { PartLinks } from "./links";
 import { isListable } from "./parts";
+import { massShortOf, massSystemOf, showMass } from "./mass";
+import { lineHasMass, weighSelection } from "./weigh";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
 import { pictureAspect } from "./library/notes";
 import type { Field } from "./library/kinds";
@@ -791,7 +793,10 @@ function LinePanel({
                     </select>
                 )}
             </Row>
-            {LINE_FIELDS.filter((field) => !jointOf(line) || !NOT_ON_JOINTS.has(field.key)).map((field) => (
+            {LINE_FIELDS.filter(
+                (field) =>
+                    (!jointOf(line) || !NOT_ON_JOINTS.has(field.key)) && (field.key !== "mass" || lineHasMass(line)),
+            ).map((field) => (
                 <Row
                     key={field.key}
                     label={field.label}
@@ -927,6 +932,8 @@ function ManyPanel({
     const unlisted = listable.filter((part) => part.unlisted).length;
     const setLines = (update: (line: Line) => Line) =>
         store.commit({ ...drawing, lines: drawing.lines.map((line) => (ids.has(line.id) ? update(line) : line)) });
+    const system = massSystemOf(drawing.sim);
+    const weight = weighSelection(drawing, parts, lines, system);
     const counted = [
         parts.length === 1 ? "1 part" : `${parts.length} parts`,
         lines.length === 1 ? "1 line" : `${lines.length} lines`,
@@ -941,6 +948,24 @@ function ManyPanel({
                     <p className="muted">What's set here is set on all of them.</p>
                 </div>
             </header>
+            <div className="piper-selection-mass" aria-label="Mass of the selection">
+                <h3 className="piper-subhead">Mass</h3>
+                <p className="piper-selection-total">
+                    <strong>{weight.all.counted > 0 ? showMass(weight.all.kg, system) : "None set"}</strong>
+                </p>
+                {weight.all.counted > 0 && (
+                    <p className="muted">
+                        {[
+                            weight.parts.counted > 0 && `parts ${showMass(weight.parts.kg, system)}`,
+                            weight.tubing.counted > 0 && `tubing ${showMass(weight.tubing.kg, system)}`,
+                            weight.fittings.counted > 0 && `fittings ${showMass(weight.fittings.kg, system)}`,
+                        ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                    </p>
+                )}
+                {massShortOf(weight.all) && <p className="muted">{massShortOf(weight.all)}</p>}
+            </div>
             {lines.length > 0 && (
                 <>
                     <Row label="Fluid">

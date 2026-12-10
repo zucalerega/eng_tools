@@ -3,7 +3,7 @@ import { jointOf, NOT_ON_JOINTS } from "./fittings";
 import { fluidOf } from "./fluids";
 import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
 import { boxOf, kindOf } from "./library/index";
-import { MAWP, type Field, TUBE_SIZE } from "./library/kinds";
+import { MASS, MAWP, type Field, TUBE_SIZE } from "./library/kinds";
 import { linesOn, portOf, portsOf, runLines } from "./ports";
 
 // What's written beside parts and on lines: a part's tag and the properties it shows, a line's tag, fluid, and size.
@@ -14,6 +14,7 @@ export const LINE_FIELDS: Field[] = [
     { key: "material", label: "Material", type: "text", placeholder: "316 SS" },
     { key: "length", label: "Length", type: "text", placeholder: "36 in" },
     MAWP,
+    MASS,
     { key: "notes", label: "Notes", type: "long" },
 ];
 

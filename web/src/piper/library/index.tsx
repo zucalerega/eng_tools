@@ -6,7 +6,7 @@ import { figure } from "./figures";
 import { FITTING_KINDS } from "./fittings";
 import { FLOW_KINDS } from "./flow";
 import { INSTRUMENT_KINDS } from "./instruments";
-import { CATEGORIES, NOTES, type Category, type Field, type Kind, type Preset } from "./kinds";
+import { CATEGORIES, MASS, NOTES, type Category, type Field, type Kind, type Preset } from "./kinds";
 import { NOTE_KINDS } from "./notes";
 import { SHAPE_KINDS } from "./shapes";
 import { VALVE_KINDS } from "./valves";
@@ -28,7 +28,26 @@ const ALL: Kind[] = [
     figure,
 ];
 
-const KINDS = new Map(ALL.map((kind) => [kind.id, kind]));
+// Kinds with no mass: what's written or drawn on a drawing, not hardware (a junction is one: a tee has a mass).
+const MASSLESS = new Set(["text", "region", "offpage", "legend", "titleblock", "picture", "shape", "arrow"]);
+
+/** Fields with Mass just before the notes (or last, if there are none). */
+const withMassIn = (fields: Field[]): Field[] => {
+    const at = fields.findIndex((field) => field.key === NOTES.key);
+    return at < 0 ? [...fields, MASS] : [...fields.slice(0, at), MASS, ...fields.slice(at)];
+};
+
+/** A kind with a Mass field among its fields, as every kind of hardware has. */
+const withMass = (kind: Kind): Kind =>
+    MASSLESS.has(kind.id) || kind.fields.some((field) => field.key === MASS.key)
+        ? kind
+        : {
+              ...kind,
+              fields: withMassIn(kind.fields),
+              ...(kind.fieldsOf ? { fieldsOf: (part: Part) => withMassIn(kind.fieldsOf!(part)) } : {}),
+          };
+
+const KINDS = new Map(ALL.map((kind) => [kind.id, withMass(kind)]));
 
 /**
  * A kind this web app doesn't know (a drawing saved by a newer one, say): a dashed box, kept as it is, so nothing in

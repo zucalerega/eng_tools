@@ -48,7 +48,8 @@ frame with them, and nothing else ([design.md](design.md) has those): its own ta
   Duplicate copies one.
 - **The drawing** is plain JSON (`web/src/piper/drawing.ts`): its pages, each with its id,
   name, parts, lines, and printed sheet, and the fluids, style, and simulation's units they
-  share (format 6, whose lines can be joints with no tube, `joint`, and fittings can say their
+  share (format 8, whose fittings and joints can say their mass, `mass`; format 7 had parts
+  inside others, `inside`; format 6 had lines that can be joints with no tube, `joint`, and fittings that can say their
   material; format 5 had parts' ports saying what they are, `ports`, and lines what's been
   chosen of their fittings, `fittings`; format 4 had parts with links to pages about them, `links`; format 3 had parts
   and lines with their settings in a simulation, `sim`; format 2 had pages without them, and a
@@ -492,6 +493,22 @@ what it is, `data-hit`).
   match), then by what it is or holds; a line by its tag or fluid. The tag that's it first,
   then tags that start with it. Picked, the view frames it, with room around it, and it's
   selected (`commands.show`).
+- **Mass** (`mass.ts`, `weigh.ts`): every part of hardware (not what's only written or drawn:
+  notes, regions, connectors, legends, title blocks, pictures, shapes) and every tube has a
+  **Mass** property, written with its unit like the rest (`2.5 lb`, `300 g`; `library/kinds.ts`
+  `MASS`, given to every kind by the library, so it's in every part's panel and in the parts
+  list's CSV). A number alone is in the diagram's own units: pounds, or kilograms where its
+  simulation's units are SI. A fitting at a tube's end says its mass in the tube's panel, under
+  Fittings (`FittingChoice.mass`: the adapter, B-nut, and sleeve there together), a joint its
+  own (`Joint.mass`), and a tee, cap, or reducer is a part with one. Nothing written is
+  unknown, not zero: every total says how many have none (or have something that isn't a mass),
+  so a total that's short says so. A **selection** of more than one thing shows what it weighs
+  at the top of the inspector, with its parts, tubing, and fittings apart (`weighSelection`; a
+  part left out of the parts list as a copy isn't counted). On the parts page, a line under the filters says what's shown weighs (the kind of
+  part picked, Valves or Instruments, as the other filters narrow it), and what the whole diagram weighs (parts, fittings,
+  and tubing, which aren't counted twice); and Fittings and Tubing have a Mass column, the
+  totals adding it up. Library presets carry no mass of their own (`Preset.props` could: a
+  team's own parts set up there would start with theirs).
 - **Parts** (`PartsPage.tsx`, `/piper/diagrams/{id}/parts`, opened from the toolbar in a tab
   of its own, so the drawing stays open, and yours if you were editing it): the parts list
   (`parts.ts`, every page's) in one table, beside tabs for its **Fittings** and **Tubing**

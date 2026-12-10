@@ -213,7 +213,7 @@ export class Team {
     async model(
         who: Member,
         file: VaultFile,
-        model: { mesh?: Mesh; components?: unknown[]; configuration?: string; units?: string },
+        model: { mesh?: Mesh; components?: unknown[]; configuration?: string; units?: string; mass?: object },
     ): Promise<void> {
         await call("PUT", `/api/files/${file.id}/caliper`, who.token, {
             version: file.version,
@@ -221,6 +221,7 @@ export class Team {
             units: model.units ?? "mm",
             mesh: model.mesh ? await this.mesh(who, model.mesh) : undefined,
             components: model.components,
+            mass: model.mass,
         });
     }
 

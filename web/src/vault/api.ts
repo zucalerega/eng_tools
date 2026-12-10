@@ -174,6 +174,26 @@ export interface CaliperModel {
     created_at: string;
     created_by: UserRef; // who made it, in SolidWorks; for one the server read, who first opened it
     source: CaliperSource;
+    // Its mass properties, as SolidWorks worked them out when Vault for SolidWorks made it; null (or missing, from a
+    // server from before it kept them): not known.
+    mass?: CaliperMass | null;
+}
+
+/**
+ * A model's mass properties, as SolidWorks works them out (Evaluate > Mass Properties) in its configuration: in
+ * kilograms and meters, in the model's own coordinates. Matrices are 3 x 3, by rows.
+ */
+export interface CaliperMass {
+    mass: number; // kg
+    volume: number; // m³
+    area: number; // m², its surface's
+    density: number | null; // kg/m³, as SolidWorks has it; null: not given
+    center: number[]; // its center of mass (m)
+    inertia: number[]; // its moments of inertia about its center of mass, along its axes (kg·m²): Lxx, Lxy, ... Lzz
+    inertia_at_origin: number[]; // and about its origin: Ixx, Ixy, ... Izz
+    principal_moments: number[]; // about its center of mass (kg·m²), as SolidWorks orders them
+    principal_axes: number[]; // theirs: Px, Py, Pz, three unit vectors one after the other
+    materials: string[]; // a part's materials, each once; none: SolidWorks was given none (and took water's density)
 }
 
 /** A model, by the file version and configuration it's of. */

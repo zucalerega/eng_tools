@@ -740,6 +740,22 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   keep: a cylinder's area is the cylinder's, not its facets'. Faces and edges no fit
   explains get the closest their vertices come, marked as about. In mm, cm, m, inches, or
   feet; the document's own units first.
+- **Mass properties**, as SolidWorks works them out (Evaluate > Mass Properties): Vault for
+  SolidWorks sends them with each model it makes (`IModelDocExtension.CreateMassProperty`,
+  in the configuration SolidWorks has open, with nothing selected so it weighs all of it),
+  and the server keeps them with the model (`caliper_models.mass`, `mass` in the API: in
+  kilograms and meters, in the model's own coordinates). The strip shows the mass; clicking
+  it shows the rest in a panel where measurements go (`MassPanel.tsx`): material and
+  density, volume, surface area, center of mass, principal moments and axes, and moments of
+  inertia about the center of mass and about the origin, each as SolidWorks gives it, never
+  worked out here, so the numbers match its dialog. Mass in g, kg, lb, or oz, chosen beside
+  the length units (`mass.ts`; to start, as SolidWorks pairs them: g with mm and cm, kg
+  with m, lb with in and ft). An assembly's are SolidWorks' own, of the assembly as it was
+  checked in, which Caliper may show with newer parts. None: a model from before the add-in
+  sent them, one the server read from the file, or a part an assembly uses in another
+  configuration than SolidWorks last had its document in (SolidWorks weighs the one it has
+  open). Estimating them for those, from the solids the server reads, is next (see
+  "Roadmap").
 - **An assembly's components**, as a tree beside the view: show or hide each (hidden as
   SolidWorks had them, to start with), isolate one (show only it), or open one in its own
   Caliper page, at the version and in the configuration the assembly uses. A STEP file's
@@ -1046,7 +1062,7 @@ are in [design.md](design.md#api).
 | `GET /api/activity?before=&file_id=` | activity log, newest first |
 | `GET/PUT /api/grants?path=` | who has access to a folder; change it |
 | `GET /api/files/{id}/caliper` | a file's 3D models, for Caliper: each version's, in each configuration, with where it's from (`source`: `solidworks`, `view`, `solid`, or `file`) |
-| `PUT /api/files/{id}/caliper` | save a version's model `{version, configuration, units, mesh or components}` (upload a mesh first: `PUT /api/blobs`); a component whose file isn't in the vault has `path`, where SolidWorks had it, and may have a `mesh` |
+| `PUT /api/files/{id}/caliper` | save a version's model `{version, configuration, units, mesh or components, mass}` (upload a mesh first: `PUT /api/blobs`); a component whose file isn't in the vault has `path`, where SolidWorks had it, and may have a `mesh`; `mass`, optional, is its mass properties as SolidWorks gives them, in kilograms and meters (`mass`, `volume`, `area`, `density`, `center`, `inertia` and `inertia_at_origin` by rows, `principal_moments`, `principal_axes`, `materials`), which every model the API returns carries (`null` if it has none) |
 | `POST /api/files/{id}/caliper/make` | read a version's model `{version}` from the 3D view SolidWorks saved in the file (or get the one it has); with `configuration`, in that one, which a part's is read from the solid SolidWorks kept of it; `unreadable_file`, `configuration_not_saved`, or `no_configuration` says why not |
 | `GET /api/files/{id}/caliper/configurations?version=` | a version's configurations, as its file lists them: whether SolidWorks had each open when it saved the file (`active`) and kept it up to date then (`saved`: the server can read it), and whether it has a model; then any others with models (`unreadable` says why the file's list couldn't be read) |
 | `POST /api/caliper/missing` | which of these `{models: [{file_id, version, configuration}]}` have no model made in SolidWorks yet (one the server read counts as missing), of files you can see: what the add-in makes |
@@ -1098,7 +1114,10 @@ McMaster-Carr's come last, as their numbers are rarely on eBay.
    C) for flight hardware, and rename/move with reference repair. In Caliper: exploded
    views, and models of the files from Kenesto that the server can't read (saved without
    their 3D views, or used in configurations their files have none of), and PDFs of the
-   drawings from there, made on a computer that only makes them.
+   drawings from there, made on a computer that only makes them. Mass properties estimated
+   by the server for the models SolidWorks gave none with: volume, center of mass, and
+   inertia from the solids it reads, and density from the material the file names, or one
+   picked in Caliper and kept with the version for everyone.
 
 ## Open questions
 

@@ -522,6 +522,28 @@
     font-weight: 700;
 }
 
+/* A model's mass properties, where measurements go: wider, for its matrices of moments of inertia. */
+.caliper-mass {
+    width: 24rem;
+}
+
+.caliper-mass-matrix {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+}
+
+.caliper-mass-matrix td {
+    padding: 0.08rem 0.25rem 0.08rem 0;
+    white-space: nowrap;
+}
+
+.caliper-about-mass {
+    margin-left: 0.15rem;
+    font-weight: 600;
+}
+
 /* --- drawings and DXF files ----------------------------------------------------------------------------------- */
 
 /* A DXF file's drawing, on a sheet of the theme's color, with what's picked and measured on a canvas over it. */

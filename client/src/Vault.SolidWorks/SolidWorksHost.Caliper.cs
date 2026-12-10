@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using Vault.Client;
@@ -10,7 +11,8 @@ namespace Vault.SolidWorks;
 
 /// <summary>
 /// What Caliper's 3D models need from SolidWorks: an open part's or assembly's configuration and units; an assembly's
-/// components, where each is, and which are hidden; and the triangles SolidWorks draws each visible body's faces with.
+/// components, where each is, and which are hidden; the triangles SolidWorks draws each visible body's faces with; and
+/// each one's mass properties, as SolidWorks' Mass Properties gives them.
 /// Which models to make, and saving them, is Vault.Client's (CaliperModels). Call only on SolidWorks' main thread.
 /// </summary>
 internal sealed partial class SolidWorksHost
@@ -48,13 +50,14 @@ internal sealed partial class SolidWorksHost
         }
         if (read.Document is PartDoc part && plan.Needs(read.Path, read.Configuration))
         {
-            made.Parts.Add(new CaliperPart(read.Path, read.Configuration, read.Units, MeshOf(BodiesOf(part), read.Document)));
+            made.Parts.Add(new CaliperPart(read.Path, read.Configuration, read.Units, MeshOf(BodiesOf(part), read.Document), MassOf(read.Document, read.Configuration)));
         }
         foreach (var used in read.Parts.Values)
         {
             if (plan.Needs(used.Path, used.Configuration) && PartMesh(used.Component, made.Problems) is { } mesh)
             {
-                made.Parts.Add(new CaliperPart(used.Path, used.Configuration, UnitsOf(used.Component.GetModelDoc2() as ModelDoc2) ?? read.Units, mesh));
+                var document = used.Component.GetModelDoc2() as ModelDoc2;
+                made.Parts.Add(new CaliperPart(used.Path, used.Configuration, UnitsOf(document) ?? read.Units, mesh, MassOf(document, used.Configuration)));
             }
         }
         var whole = read.Document is AssemblyDoc && plan.Needs(read.Path, read.Configuration);
@@ -78,12 +81,13 @@ internal sealed partial class SolidWorksHost
         }
         if (whole)
         {
-            made.Assemblies.Add(new CaliperAssembly(read.Path, read.Configuration, read.Units, read.Components));
+            made.Assemblies.Add(new CaliperAssembly(read.Path, read.Configuration, read.Units, read.Components, MassOf(read.Document, read.Configuration)));
         }
         foreach (var sub in subs)
         {
-            var units = UnitsOf(sub.Component.GetModelDoc2() as ModelDoc2) ?? read.Units;
-            made.Assemblies.Add(new CaliperAssembly(sub.Path, sub.Configuration, units, InSubAssembly(sub.Placed.Transform, sub.Placed.Children)));
+            var document = sub.Component.GetModelDoc2() as ModelDoc2;
+            var units = UnitsOf(document) ?? read.Units;
+            made.Assemblies.Add(new CaliperAssembly(sub.Path, sub.Configuration, units, InSubAssembly(sub.Placed.Transform, sub.Placed.Children), MassOf(document, sub.Configuration)));
         }
         return made;
     }
@@ -232,6 +236,56 @@ internal sealed partial class SolidWorksHost
         return face.GetFeature() is Feature feature && feature.HasMaterialPropertyValues()
             ? CaliperColor.FromSolidWorks(feature.GetMaterialPropertyValues2((int)swInConfigurationOpts_e.swThisConfiguration, null) as double[])
             : null;
+    }
+
+    /// <summary>
+    /// A part's or an assembly's mass properties in a configuration, as SolidWorks' Mass Properties gives them: in SI
+    /// units, in its own coordinates. Null where SolidWorks has it open in another configuration (a part an assembly
+    /// uses in one, whose document SolidWorks last had in another), or gives none: then Caliper shows none, and the
+    /// model is made all the same.
+    /// </summary>
+    private static CaliperMass? MassOf(ModelDoc2? document, string configuration)
+    {
+        if (document?.GetActiveConfiguration() is not Configuration active || active.Name != configuration)
+        {
+            return null;
+        }
+        try
+        {
+            // SolidWorks weighs only what's selected, if anything is: here, it's the whole part or assembly.
+            document.ClearSelection2(true);
+            if (document.Extension.CreateMassProperty() is not MassProperty mass)
+            {
+                return null;
+            }
+            mass.UseSystemUnits = true; // kilograms and meters, whatever the document's units
+            return CaliperMass.FromSolidWorks(
+                mass.Mass,
+                mass.Volume,
+                mass.SurfaceArea,
+                mass.Density,
+                mass.CenterOfMass as double[],
+                mass.GetMomentOfInertia((int)swMassPropertyMoment_e.swMassPropertyMomentAboutCenterOfMass) as double[],
+                mass.GetMomentOfInertia((int)swMassPropertyMoment_e.swMassPropertyMomentAboutCoordSys) as double[],
+                mass.PrincipleMomentsOfInertia as double[],
+                Enumerable.Range(0, 3).Select(axis => mass.get_PrincipleAxesOfInertia(axis) as double[]).ToList(),
+                document is PartDoc part ? MaterialsOf(part, configuration) : Enumerable.Empty<string?>());
+        }
+        catch (COMException e)
+        {
+            Log.Error($"Couldn't work out the mass properties of {Path.GetFileName(document.GetPathName())}", e);
+            return null;
+        }
+    }
+
+    // A part's materials in a configuration: each solid body's own, else the part's; or the part's, with no solid.
+    private static IEnumerable<string?> MaterialsOf(PartDoc part, string configuration)
+    {
+        var own = part.GetMaterialPropertyName2(configuration, out _);
+        var bodies = part.GetBodies2((int)swBodyType_e.swSolidBody, false) is object[] all ? all.OfType<Body2>().ToList() : new List<Body2>();
+        return bodies.Count == 0
+            ? new[] { own }
+            : bodies.Select(body => body.GetMaterialPropertyName(configuration, out _) is { Length: > 0 } name ? name : own);
     }
 
     private static string? UnitsOf(ModelDoc2? document) =>

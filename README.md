@@ -166,7 +166,15 @@ replaces Kenesto.
   corners. In an assembly, show, hide, or isolate its parts, and open a sub-assembly or a
   part on its own. Nothing in it changes a file. STEP, IGES, and STL files open as they are.
   A strip under the header says what you're looking at: the version and whether it's the
-  latest, where the view is from, and how much of an assembly is shown. An assembly shows
+  latest, where the view is from, and how much of an assembly is shown. A part or assembly
+  checked in from SolidWorks shows its **mass** there too, as SolidWorks' Mass Properties
+  works it out in that configuration; click it for the rest of its mass properties, as
+  SolidWorks lists them: material, density, volume, surface area, center of mass, and
+  moments of inertia (principal, about the center of mass, and about the origin). Pick the
+  mass units beside the length units (grams with mm or cm, kg with m, and pounds with
+  inches or feet, to start). An assembly's are of it as it was checked in, all of it,
+  whatever's hidden in Caliper. Versions checked in before Vault for SolidWorks 0.7.1, and
+  views the server read from the file, have none. An assembly shows
   the latest version of every part in it, as SolidWorks opens it, each where the assembly
   last had it; pick an older version of the assembly to see it as it was checked in.
   SolidWorks parts and assemblies show the 3D model Vault for SolidWorks makes of each

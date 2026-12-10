@@ -1,11 +1,14 @@
 namespace Vault.Client;
 
-/// <summary>A part's 3D model for Caliper: its file here, the configuration it's of, its document's units, its mesh.</summary>
+/// <summary>
+/// A part's 3D model for Caliper: its file here, the configuration it's of, its document's units, its mesh, and its
+/// mass properties, where SolidWorks gave them.
+/// </summary>
 public sealed class CaliperPart
 {
-    public CaliperPart(string localPath, string configuration, string units, CaliperMesh mesh)
+    public CaliperPart(string localPath, string configuration, string units, CaliperMesh mesh, CaliperMass? mass = null)
     {
-        (LocalPath, Configuration, Units, Mesh) = (localPath, configuration, units, mesh);
+        (LocalPath, Configuration, Units, Mesh, Mass) = (localPath, configuration, units, mesh, mass);
     }
 
     public string LocalPath { get; }
@@ -15,14 +18,19 @@ public sealed class CaliperPart
     public string Units { get; }
 
     public CaliperMesh Mesh { get; }
+
+    public CaliperMass? Mass { get; }
 }
 
-/// <summary>An assembly's 3D model for Caliper: its file here, the configuration it's of, its units, its components.</summary>
+/// <summary>
+/// An assembly's 3D model for Caliper: its file here, the configuration it's of, its units, its components, and its mass
+/// properties, where SolidWorks gave them.
+/// </summary>
 public sealed class CaliperAssembly
 {
-    public CaliperAssembly(string localPath, string configuration, string units, IReadOnlyList<CaliperComponent> components)
+    public CaliperAssembly(string localPath, string configuration, string units, IReadOnlyList<CaliperComponent> components, CaliperMass? mass = null)
     {
-        (LocalPath, Configuration, Units, Components) = (localPath, configuration, units, components);
+        (LocalPath, Configuration, Units, Components, Mass) = (localPath, configuration, units, components, mass);
     }
 
     public string LocalPath { get; }
@@ -32,6 +40,127 @@ public sealed class CaliperAssembly
     public string Units { get; }
 
     public IReadOnlyList<CaliperComponent> Components { get; }
+
+    public CaliperMass? Mass { get; }
+}
+
+/// <summary>
+/// A part's or an assembly's mass properties, as SolidWorks works them out in a configuration (Evaluate > Mass
+/// Properties), which Caliper shows: in SI units (kilograms and meters), in the model's own coordinates.
+/// </summary>
+public sealed class CaliperMass
+{
+    private const int MaxMaterials = 100; // as the server keeps them
+    private const int MaxName = 255;
+
+    private CaliperMass(
+        double mass,
+        double volume,
+        double area,
+        double? density,
+        double[] center,
+        double[] inertia,
+        double[] inertiaAtOrigin,
+        double[] principalMoments,
+        double[] principalAxes,
+        IReadOnlyList<string> materials)
+    {
+        (Mass, Volume, Area, Density, Center, Materials) = (mass, volume, area, density, center, materials);
+        (Inertia, InertiaAtOrigin, PrincipalMoments, PrincipalAxes) = (inertia, inertiaAtOrigin, principalMoments, principalAxes);
+    }
+
+    /// <summary>In kilograms.</summary>
+    public double Mass { get; }
+
+    /// <summary>In cubic meters.</summary>
+    public double Volume { get; }
+
+    /// <summary>Its surface's, in square meters.</summary>
+    public double Area { get; }
+
+    /// <summary>In kilograms per cubic meter, as SolidWorks has it; null if it gave none.</summary>
+    public double? Density { get; }
+
+    /// <summary>Its center of mass, in meters.</summary>
+    public double[] Center { get; }
+
+    /// <summary>Its moments of inertia about its center of mass, along the axes (kg·m²): Lxx, Lxy, Lxz, Lyx, ... Lzz.</summary>
+    public double[] Inertia { get; }
+
+    /// <summary>Its moments of inertia about its coordinates' origin (kg·m²): Ixx, Ixy, Ixz, Iyx, ... Izz.</summary>
+    public double[] InertiaAtOrigin { get; }
+
+    /// <summary>Its principal moments of inertia about its center of mass (kg·m²), as SolidWorks orders them.</summary>
+    public double[] PrincipalMoments { get; }
+
+    /// <summary>Their axes: three unit vectors (Px, Py, Pz), one after the other.</summary>
+    public double[] PrincipalAxes { get; }
+
+    /// <summary>The materials it's of, each once; none if SolidWorks was given none (it then takes water's density).</summary>
+    public IReadOnlyList<string> Materials { get; }
+
+    /// <summary>
+    /// Mass properties from what SolidWorks gives (IMassProperty: its center of mass; its moments of inertia as nine
+    /// numbers each, about that and about the origin; its principal moments, and each of their axes as three numbers),
+    /// and the names of its materials. Null if they aren't mass properties: none given, numbers that aren't, or nothing
+    /// to weigh (a part that's only surfaces has no volume).
+    /// </summary>
+    public static CaliperMass? FromSolidWorks(
+        double mass,
+        double volume,
+        double area,
+        double density,
+        double[]? center,
+        double[]? inertia,
+        double[]? inertiaAtOrigin,
+        double[]? principalMoments,
+        IReadOnlyList<double[]?> principalAxes,
+        IEnumerable<string?> materials)
+    {
+        if (center == null || center.Length < 3 || principalMoments == null || principalMoments.Length < 3)
+        {
+            return null;
+        }
+        if (inertia == null || inertia.Length < 9 || inertiaAtOrigin == null || inertiaAtOrigin.Length < 9)
+        {
+            return null;
+        }
+        if (principalAxes.Count < 3 || principalAxes.Take(3).Any(axis => axis == null || axis.Length < 3))
+        {
+            return null;
+        }
+        var axes = principalAxes.Take(3).SelectMany(axis => axis!.Take(3)).ToArray();
+        var numbers = new[] { mass, volume, area }
+            .Concat(center.Take(3))
+            .Concat(inertia.Take(9))
+            .Concat(inertiaAtOrigin.Take(9))
+            .Concat(principalMoments.Take(3))
+            .Concat(axes);
+        if (numbers.Any(n => double.IsNaN(n) || double.IsInfinity(n)) || mass < 0 || volume <= 0 || area < 0)
+        {
+            return null;
+        }
+        var names = materials
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!.Trim())
+            .Select(name => name.Length > MaxName ? name.Substring(0, MaxName) : name)
+            .Distinct(StringComparer.Ordinal)
+            .Take(MaxMaterials)
+            .ToList();
+        // Of more than one material, SolidWorks lists it as varying ("Density varies"): it has no one density.
+        var known = density > 0 && !double.IsInfinity(density) && names.Count <= 1 ? density : (double?)null;
+        return new CaliperMass(
+            mass,
+            volume,
+            area,
+            known,
+            center.Take(3).ToArray(),
+            inertia.Take(9).ToArray(),
+            inertiaAtOrigin.Take(9).ToArray(),
+            principalMoments.Take(3).ToArray(),
+            axes,
+            names);
+    }
 }
 
 /// <summary>
@@ -291,6 +420,7 @@ public sealed class CaliperModels
                 Configuration = part.Configuration,
                 Units = part.Units,
                 Mesh = await UploadAsync(part.Mesh, uploaded, ct).ConfigureAwait(false),
+                Mass = MassRequest(part.Mass),
             }, ct).ConfigureAwait(false);
         }
         foreach (var assembly in assemblies)
@@ -301,6 +431,7 @@ public sealed class CaliperModels
                 Configuration = assembly.Configuration,
                 Units = assembly.Units,
                 Components = await ComponentsAsync(plan, assembly.Components, listed, uploaded, ct).ConfigureAwait(false),
+                Mass = MassRequest(assembly.Mass),
             };
             // A server from before it listed components without a file or a shape refuses a model that has one
             // (bad_model): for that server, the model goes without them, as it used to.
@@ -384,6 +515,21 @@ public sealed class CaliperModels
         }
         return requests;
     }
+
+    // A server from before it kept mass properties ignores them, and keeps the model all the same.
+    private static CaliperMassRequest? MassRequest(CaliperMass? mass) => mass == null ? null : new CaliperMassRequest
+    {
+        Mass = mass.Mass,
+        Volume = mass.Volume,
+        Area = mass.Area,
+        Density = mass.Density,
+        Center = mass.Center,
+        Inertia = mass.Inertia,
+        InertiaAtOrigin = mass.InertiaAtOrigin,
+        PrincipalMoments = mass.PrincipalMoments,
+        PrincipalAxes = mass.PrincipalAxes,
+        Materials = mass.Materials.ToList(),
+    };
 
     /// <summary>Upload a mesh (if the server doesn't have it already), and give its SHA-256.</summary>
     private async Task<string> UploadAsync(CaliperMesh mesh, Dictionary<CaliperMesh, string> uploaded, CancellationToken ct)

@@ -117,7 +117,7 @@ def get_caliper(file_id: int, user: ActiveUser, db: DB, store: Store) -> Caliper
 @router.put("/files/{file_id}/caliper")
 def put_caliper(file_id: int, body: CaliperModelIn, user: ChangingUser, db: DB, store: Store) -> CaliperModelOut:
     """Save a version's 3D model in one configuration: a part's mesh (upload it first, PUT /api/blobs/{sha256}), or an
-    assembly's components. Adding one that's missing takes editor access somewhere; replacing one, to its folder."""
+    assembly's components, with its mass properties if they're known. Adding one that's missing takes editor access somewhere; replacing one, to its folder."""
     components = None if body.components is None else [c.model_dump() for c in body.components]
     view = vault.put_caliper_model(
         db,
@@ -129,6 +129,7 @@ def put_caliper(file_id: int, body: CaliperModelIn, user: ChangingUser, db: DB, 
         units=body.units,
         mesh=body.mesh,
         components=components,
+        mass=None if body.mass is None else body.mass.model_dump(),
     )
     return CaliperModelOut.of(view)
 

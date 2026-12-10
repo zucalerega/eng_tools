@@ -110,7 +110,9 @@ sync
 systemctl start yjsp.service
 if healthy; then
     echo "Deployed: YJSP answers."
-    if ! curl -fs http://127.0.0.1:8100/help | grep -q 'id="guide"'; then
+    # grep reads the whole page: grep -q would stop at the first match, curl would fail writing the rest, and
+    # pipefail would call the help empty.
+    if ! curl -fs http://127.0.0.1:8100/help | grep -c 'id="guide"' >/dev/null; then
         echo "The help page is empty: set YJSP_HELP_DIR=/opt/yjsp/app/help in /srv/yjsp/.env and restart (docs/deploying.md)." >&2
     fi
     # The demo, once it's set up (docs/deploying.md, "The demo"): made again from nothing by the new version. It's

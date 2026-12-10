@@ -11,6 +11,7 @@ import { useBelowTopBar } from "./layout";
 import { assemblyModel, cadModel, partModel } from "./load";
 import { formatMass, MASS_UNITS, massUnitsFor, type MassUnits } from "./mass";
 import { MassPanel } from "./MassPanel";
+import { weigh, type Weighing } from "./weigh";
 import { formatLength, measureOne, measureTwo, UNITS } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
 import { initiallyHidden, shownNodes, tally, walk, type Model, type Units } from "./model";
@@ -405,7 +406,9 @@ function CaliperView({
     const [hovering, setHovering] = useState<Pick["entity"] | null>(null);
     const [units, setUnits] = useState<Units>("mm");
     const [massUnits, setMassUnits] = useState<MassUnits>("g");
-    const [weighing, setWeighing] = useState(false); // the mass properties shown
+    const [weighingOpen, setWeighingOpen] = useState(false); // the mass properties shown
+    const [weighing, setWeighing] = useState<Weighing | null>(null);
+    const [reweigh, setReweigh] = useState(0); // a material was picked: weigh again
     const [edges, setEdges] = useState(true);
     const [perspective, setPerspective] = useState(false);
     const [origin, setOrigin] = useState(false);
@@ -533,8 +536,8 @@ function CaliperView({
                     setPicks([]);
                 } else if (measuring) {
                     setMeasuring(false);
-                } else if (weighing) {
-                    setWeighing(false);
+                } else if (weighingOpen) {
+                    setWeighingOpen(false);
                 } else {
                     setSelected(null);
                 }
@@ -542,7 +545,7 @@ function CaliperView({
         };
         window.addEventListener("keydown", key);
         return () => window.removeEventListener("keydown", key);
-    }, [picks, measuring, weighing]);
+    }, [picks, measuring, weighingOpen]);
 
     const toggle = (set: ReadonlySet<string>, id: string): Set<string> => {
         const changed = new Set(set);
@@ -561,7 +564,27 @@ function CaliperView({
         setSelected(id);
         viewer.current?.fit(new Set([id]));
     };
-    const mass = info?.mass ?? null; // its mass properties, from SolidWorks, if they're known
+    // What it weighs: SolidWorks' mass properties, else an estimate, once the model's loaded.
+    useEffect(() => {
+        let current = true;
+        if (!loaded) {
+            setWeighing(null); // a new model: what the last one weighed doesn't stand; a material picked, it does till then
+        } else {
+            weigh(fileId, version, info, loaded.model).then(
+                (found) => current && setWeighing(found),
+                () => current && setWeighing(null), // no estimate, and nothing on the strip: the view still stands
+            );
+        }
+        return () => {
+            current = false;
+        };
+    }, [fileId, version, info, loaded, reweigh]);
+    const mass = weighing?.mass ?? null;
+    const pick = async (material: { name: string; density: number } | null) => {
+        const configuration = info?.configuration ?? "";
+        await vaultApi.pickMaterial(fileId, { file_id: fileId, version, configuration }, material);
+        setReweigh((n) => n + 1);
+    };
     const counted = useMemo(() => (loaded && info?.kind === "assembly" ? tally(loaded.model) : null), [loaded, info]);
     const isolatedName = isolated && loaded ? nameOf(loaded.model, [...isolated][0]!) : null;
     // Components checked in since the assembly was loaded, as the vault's index has them now: it's shown as it was a
@@ -584,21 +607,23 @@ function CaliperView({
     return (
         <>
             <About fileId={fileId} version={version} latest={latest} model={info} tally={counted}>
-                {mass && (
+                {weighing && (mass || weighing.material) && (
                     <>
                         {" "}
                         <button
                             type="button"
                             className="button-small caliper-about-mass"
-                            aria-expanded={weighing}
-                            title="Mass properties, from SolidWorks"
+                            aria-expanded={weighingOpen}
+                            title={
+                                weighing.estimated ? "Mass properties, estimated" : "Mass properties, from SolidWorks"
+                            }
                             onClick={() => {
-                                setWeighing(!weighing);
+                                setWeighingOpen(!weighingOpen);
                                 setMeasuring(false);
                                 setPicks([]);
                             }}
                         >
-                            Mass: {formatMass(mass.mass, massUnits)}
+                            {massLabel(weighing, massUnits)}
                         </button>
                     </>
                 )}
@@ -675,7 +700,7 @@ function CaliperView({
                                 title="Measure faces, edges, and corners (Esc to stop)"
                                 onClick={() => {
                                     setMeasuring(!measuring);
-                                    setWeighing(false);
+                                    setWeighingOpen(false);
                                     setPicks([]);
                                 }}
                             >
@@ -744,19 +769,30 @@ function CaliperView({
                             hint="Click a face, an edge, or a corner. Click a second to measure between them; a third starts over."
                         />
                     )}
-                    {weighing && mass && info && (
+                    {weighingOpen && weighing && (
                         <MassPanel
                             model={info}
-                            mass={mass}
+                            weighing={weighing}
                             units={units}
                             massUnits={massUnits}
-                            close={() => setWeighing(false)}
+                            close={() => setWeighingOpen(false)}
+                            pick={pick}
                         />
                     )}
                 </section>
             </div>
         </>
     );
+}
+
+/** What the strip says it weighs: SolidWorks' mass, or about so much, or that its material isn't known. */
+function massLabel(weighing: Weighing, units: MassUnits): string {
+    const { mass, estimated, left } = weighing;
+    if (!mass) {
+        return "Mass: material not known";
+    }
+    const counted = left === 0 ? "" : `, ${left === 1 ? "1 part" : `${left} parts`} not counted`;
+    return `Mass: ${estimated ? "≈ " : ""}${formatMass(mass.mass, units)}${counted}`;
 }
 
 function nameOf(model: Model, id: string): string {

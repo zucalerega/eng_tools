@@ -709,6 +709,69 @@ class CaliperMissingOut(BaseModel):
     missing: list[CaliperWantIn]  # those that have no model yet, of files you can see
 
 
+class CaliperMaterialsIn(BaseModel):
+    models: list[CaliperWantIn] = Field(max_length=2000)  # an assembly's parts, each in a configuration, once
+
+
+class CaliperBodyMaterialOut(BaseModel):
+    material: str
+    density: float  # kg/m³
+
+
+class CaliperPickOut(BaseModel):
+    material: str
+    density: float  # kg/m³
+    created_at: datetime
+    created_by: UserRef
+
+
+class CaliperMaterialOut(BaseModel):
+    file_id: int
+    version: int
+    configuration: str
+    bodies: dict[str, CaliperBodyMaterialOut]  # by body name: those with a material of their own
+    # The rest's: its material (null: none named, or not known), density (kg/m³; null: not known), and where it's from:
+    # "file", "none" (the file names no material, so SolidWorks takes water's), "picked", or null (not known).
+    material: str | None
+    density: float | None
+    source: Literal["file", "none", "picked"] | None
+    picked: CaliperPickOut | None  # what someone picked, which stands where the file names none the server can tell
+    can_pick: bool  # whether you may pick one: editor rights to the folder
+
+    @classmethod
+    def of(cls, view: vault.MaterialsView) -> "CaliperMaterialOut":
+        picked = None
+        if view.picked is not None and view.picked_by is not None:
+            picked = CaliperPickOut(
+                material=view.picked.material,
+                density=view.picked.density,
+                created_at=view.picked.created_at,
+                created_by=UserRef.of(view.picked_by),
+            )
+        return cls(
+            file_id=view.file_id,
+            version=view.version,
+            configuration=view.configuration,
+            bodies={name: CaliperBodyMaterialOut(material=m, density=d) for name, (m, d) in view.bodies.items()},
+            material=view.material,
+            density=view.density,
+            source=view.source,
+            picked=picked,
+            can_pick=view.can_pick,
+        )
+
+
+class CaliperMaterialsOut(BaseModel):
+    materials: list[CaliperMaterialOut]
+
+
+class CaliperPickIn(BaseModel):
+    version: int = Field(ge=1)
+    configuration: str = Field(default="", max_length=255)  # "" for a STEP, IGES, or STL file
+    material: str | None = Field(min_length=1, max_length=255)  # null: take the one picked away
+    density: Annotated[FiniteFloat, Field(gt=0, lt=1e8)] = 1000.0  # kg/m³
+
+
 class DrawingPdfOut(BaseModel):
     size: int
     created_at: datetime

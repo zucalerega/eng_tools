@@ -22,11 +22,15 @@ from .schemas import (
     CaliperBestOut,
     CaliperConfigurationsOut,
     CaliperMakeIn,
+    CaliperMaterialOut,
+    CaliperMaterialsIn,
+    CaliperMaterialsOut,
     CaliperMissingIn,
     CaliperMissingOut,
     CaliperModelIn,
     CaliperModelOut,
     CaliperModelsOut,
+    CaliperPickIn,
     CaliperWantIn,
     CheckinIn,
     CheckinOut,
@@ -160,6 +164,26 @@ def post_caliper_missing(body: CaliperMissingIn, user: ActiveUser, db: DB, store
     wanted = [(m.file_id, m.version, m.configuration) for m in body.models]
     missing = vault.caliper_missing(db, store, user, wanted)
     return CaliperMissingOut(missing=[CaliperWantIn(file_id=f, version=v, configuration=c) for f, v, c in missing])
+
+
+@router.post("/caliper/materials")
+def post_caliper_materials(body: CaliperMaterialsIn, user: ActiveUser, db: DB, store: Store) -> CaliperMaterialsOut:
+    """What Caliper estimates these parts', and STEP, IGES, and STL files', mass properties with, where SolidWorks gave
+    none: their bodies' materials and densities, as their files keep them, or as someone picked. Only reads."""
+    wanted = [(m.file_id, m.version, m.configuration) for m in body.models]
+    views = vault.caliper_materials(db, store, user, wanted)
+    return CaliperMaterialsOut(materials=[CaliperMaterialOut.of(view) for view in views])
+
+
+@router.put("/files/{file_id}/caliper/material")
+def put_caliper_material(
+    file_id: int, body: CaliperPickIn, user: ChangingUser, db: DB, store: Store
+) -> CaliperMaterialOut:
+    """Pick the material Caliper estimates a version's mass properties with, in a configuration, for everyone; or, with
+    material null, take it away. Takes editor rights to the folder."""
+    vault.pick_material(db, user, file_id, body.version, body.configuration, body.material, body.density)
+    [view] = vault.caliper_materials(db, store, user, [(file_id, body.version, body.configuration)])
+    return CaliperMaterialOut.of(view)
 
 
 @router.get("/files/{file_id}/caliper/assembly")

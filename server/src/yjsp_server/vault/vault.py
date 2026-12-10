@@ -36,6 +36,7 @@ from .models import (
     Folder,
     FormerName,
     Grant,
+    MaterialPick,
     Numbering,
     PartKind,
     PartNumber,
@@ -3160,6 +3161,152 @@ def caliper_mesh(
     if model.mesh_sha256 is None:
         raise ApiError(f"{tree.file_path(file)} is an assembly: its parts have the meshes", code="bad_model")
     return model.mesh_sha256
+
+
+# --- Caliper: materials, for mass estimates (docs/vault.md, "Mass properties") ----------------------------
+
+WATER = 1000.0  # kg/m³: the density SolidWorks takes for a part with no material
+# What the server read of SolidWorks parts' materials, by blob and configuration: versions never change.
+_MATERIALS_READ: OrderedDict[str, solidworks.Materials] = OrderedDict()
+_MATERIALS_KEPT = 4096
+
+
+@dataclass
+class MaterialsView:
+    """What Caliper estimates a version's mass properties with, in one configuration, where SolidWorks gave none:
+    each body's density, by its name in the 3D view, where it has a material of its own; and the density of the rest
+    (density), with the material it's of and where that's from: the file; none (no material, so SolidWorks takes
+    water's); or picked, by someone, where the file names none the server can tell (a STEP file's, or a part's with
+    several materials and bodies it can't match). None where it's not known yet: someone who edits the folder may pick
+    one (can_pick)."""
+
+    file_id: int
+    version: int
+    configuration: str
+    bodies: dict[str, tuple[str, float]]  # a body's own material and density
+    material: str | None
+    density: float | None
+    source: Literal["file", "none", "picked"] | None
+    can_pick: bool
+    picked: MaterialPick | None = None
+    picked_by: User | None = None
+
+
+def _cad(name: str) -> bool:
+    """Whether Caliper reads a file in the browser, and names no material: a STEP, IGES, or STL file."""
+    return _cad_format(name) is not None or paths.extension(name) == ".stl"
+
+
+def _file_materials(store: BlobStore, version: Version, configuration: str) -> solidworks.Materials:
+    """A part version's materials, as its file keeps them (solidworks.read_materials), read a couple at a time."""
+    key = f"{version.blob_sha256}/{configuration}"
+    if key in _MATERIALS_READ:
+        _MATERIALS_READ.move_to_end(key)
+        return _MATERIALS_READ[key]
+    if version.size > _MAX_READ:
+        return solidworks.Materials()
+    if not _READING.acquire(timeout=_READING_WAIT):
+        raise Conflict("The server is reading other SolidWorks files: try again in a minute", code="busy")
+    try:
+        read = solidworks.read_materials(store.path(version.blob_sha256).read_bytes(), configuration or None)
+    finally:
+        _READING.release()
+    _MATERIALS_READ[key] = read
+    while len(_MATERIALS_READ) > _MATERIALS_KEPT:
+        _MATERIALS_READ.popitem(last=False)
+    return read
+
+
+def _densities(read: solidworks.Materials) -> tuple[str | None, float | None, Literal["file", "none"] | None]:
+    """The material, and its density, of a part's bodies that have none of their own: the part's, or the only one
+    it names; water's where it names none, as SolidWorks takes then; or not known, where it names several and none is
+    the part's."""
+    if not read.densities:
+        return None, WATER, "none"
+    if read.part is not None and read.densities.get(read.part) is not None:
+        return read.part, read.densities[read.part], "file"
+    known = [(name, density) for name, density in read.densities.items() if density is not None]
+    if len(known) == 1:
+        return known[0][0], known[0][1], "file"
+    return None, None, None
+
+
+def caliper_materials(
+    db: Session, store: BlobStore, user: User, wanted: list[tuple[int, int, str]]
+) -> list[MaterialsView]:
+    """What Caliper estimates mass properties with (MaterialsView), for each of these (file id, version,
+    configuration) of a SolidWorks part, or a STEP, IGES, or STL file ("" its configuration), in files the user can
+    see. Others are left out. A part's file is read for its materials; a STEP file has none but what's picked."""
+    _, access = _context(db, user)
+    files = _files_by_id(db, {file_id for file_id, _, _ in wanted})
+    views: list[MaterialsView] = []
+    for file_id, number, configuration in dict.fromkeys(wanted):
+        file = files.get(file_id)
+        if file is None or not access.can(file.folder_id, Role.VIEWER):
+            continue
+        part = _caliper_kind(file.name) == "part"
+        if not (part or _cad(file.name)) or not 1 <= number <= file.latest_version:
+            continue
+        version = _version(db, file.id, number)
+        material, density, source = None, None, None
+        bodies: dict[str, tuple[str, float]] = {}
+        if part:
+            read = _file_materials(store, version, configuration)
+            material, density, source = _densities(read)
+            bodies = {body: (name, d) for body, name in read.bodies.items() if (d := read.densities.get(name))}
+        pick = db.scalar(
+            select(MaterialPick).where(
+                MaterialPick.version_id == version.id, MaterialPick.configuration == configuration
+            )
+        )
+        view = MaterialsView(
+            file.id, number, configuration, bodies, material, density, source, access.can(file.folder_id, Role.EDITOR)
+        )
+        if pick is not None:
+            view.picked, view.picked_by = pick, _users(db, {pick.created_by})[pick.created_by]
+            if density is None:  # what's picked stands only where the file names none the server can tell
+                view.material, view.density, view.source = pick.material, pick.density, "picked"
+        views.append(view)
+    return views
+
+
+def pick_material(
+    db: Session, user: User, file_id: int, version: int, configuration: str, material: str | None, density: float
+) -> None:
+    """Pick the material Caliper estimates a version's mass properties with, in one configuration, for everyone (or,
+    material None, take the one picked away): a STEP, IGES, or STL file's, or a SolidWorks part's. It stands only
+    where the file names none the server can tell (caliper_materials). Takes editor rights to the file's folder."""
+    begin_write(db)
+    tree, access = _context(db, user)
+    file = _resolve(db, tree, access, file_id, deleted_ok=True)
+    path = tree.file_path(file)
+    if _caliper_kind(file.name) != "part" and not _cad(file.name):
+        raise ApiError(
+            f"Materials are picked for parts, and STEP, IGES, and STL files: {path} isn't one", code="bad_model"
+        )
+    access.require(file.folder_id, Role.EDITOR, f"pick the material of {path}")
+    target = db.scalar(select(Version).where(Version.file_id == file.id, Version.number == version))
+    if target is None:
+        raise NotFound(f"{path} has no version {version}")
+    pick = db.scalar(
+        select(MaterialPick).where(MaterialPick.version_id == target.id, MaterialPick.configuration == configuration)
+    )
+    if material is None:
+        if pick is not None:
+            db.delete(pick)
+    elif pick is None:
+        db.add(
+            MaterialPick(
+                version_id=target.id,
+                configuration=configuration,
+                material=material,
+                density=density,
+                created_by=user.id,
+            )
+        )
+    else:
+        pick.material, pick.density, pick.created_at, pick.created_by = material, density, utcnow(), user.id
+    db.commit()
 
 
 # --- Caliper: drawings' sheets ------------------------------------------------------------

@@ -92,6 +92,16 @@ sheet, for Windows' Explorer and SolidWorks' Open dialog, which Caliper shows wh
   bytes, as drawings of one sheet have it.
 - Images/Sheet_N: sheet N's picture (from 0), a PNG of 640 x 480: the whole sheet, too small to read its dimensions.
 - PreviewPNG: the file's own preview, of the sheet SolidWorks had open, for a drawing that keeps no pictures of sheets.
+
+Materials, for the mass properties the server estimates where SolidWorks gave none (read_materials). A part keeps every
+material it uses in swXmlContents/MATERIALTREE, XML in UTF-16 as SolidWorks' own material libraries (.sldmat) are: each
+<material> named by its library and itself ("SOLIDWORKS Materials|6061-T6 (SS)", "Custom Materials|Custom Material 1"),
+with its density (kg/m³) in physicalproperties/DENS, which a library's placeholder ("Custom Materials|Default") has none
+of. Which material is whose is in the display list: a body with a material of its own has an appearance in its faces'
+records naming it ("SOLIDWORKS Materials|PTFE (general)|48", the library, the material, and its id), and the part's
+own appearance, after the bodies, names the part's. They were worked out from the team's blocks of known materials
+(tests/fixtures/solidworks/README.md), checked against SolidWorks' Mass Properties. A part with no material has none
+in its tree, and SolidWorks takes water's density for it.
 """
 
 import re
@@ -135,6 +145,7 @@ _BODY = b"uoTempBodyTessData_c"
 _FACE = b"uoTempFaceTessData_c"
 _PROPERTIES = b"uoBodyPropInfo_c"
 _APPEARANCE = b"moVisualProperties_c"
+_MATERIALS = "swXmlContents/MATERIALTREE"
 _STRIPS = struct.pack("<3I", 4, 8, 2)  # how a face's array of strip lengths starts
 _OWN_APPEARANCE = struct.pack("<Ii", 1, -1)  # what comes before a face's own appearance
 _STRING = b"\xff\xfe\xff"
@@ -1027,6 +1038,89 @@ def _viewed(found: dict[str, bytes], display: bytes) -> Part:
     tail = [text for _, text in _strings(display, faces[-1].end, len(display))]
     configuration = _part_configuration(_xml(found.get(_FEATURES)), tail)
     return Part(configuration=configuration, units=_units(found.get(_INFO)), bodies=bodies, source="view")
+
+
+# --- materials -------------------------------------------------------------------------------------
+
+
+@dataclass
+class Materials:
+    """A part's materials, as its file keeps them (read_materials): every one it uses, by name, with its density in
+    kg/m³ (None for one with none: a library's placeholder); the part's own; and the bodies' that have their own,
+    by the bodies' names in its 3D view. Names are as SolidWorks shows them: "6061-T6 (SS)"."""
+
+    densities: dict[str, float | None] = field(default_factory=dict)
+    part: str | None = None
+    bodies: dict[str, str] = field(default_factory=dict)
+
+
+def _library(xml: bytes | None) -> dict[str, tuple[str, float | None]]:
+    """The materials a part's tree keeps, by their full names ("SOLIDWORKS Materials|6061-T6 (SS)"): each one's own
+    name and its density, if it has one that's a density."""
+    if not xml:
+        return {}
+    try:
+        root = ElementTree.fromstring(xml)
+    except ElementTree.ParseError:
+        return {}
+    found: dict[str, tuple[str, float | None]] = {}
+    for material in root.iter("material"):
+        full = material.get("name") or ""
+        if "|" not in full:
+            continue
+        dens = material.find("physicalproperties/DENS")
+        try:
+            density = float(dens.get("value", "")) if dens is not None else None
+        except ValueError:
+            density = None
+        if density is not None and not (0 < density < 1e8):
+            density = None
+        found[full] = (full.split("|", 1)[1][:255], density)
+    return found
+
+
+def _material_named(data: bytes, start: int, end: int, library: dict[str, tuple[str, float | None]]) -> str | None:
+    """The first material of the library that an appearance between start and end names ("library|name|id")."""
+    for _, text in _strings(data, start, end):
+        full = "|".join(text.split("|")[:2])
+        if full in library:
+            return full
+    return None
+
+
+def read_materials(data: bytes, configuration: str | None = None) -> Materials:
+    """A part's materials (see "Materials", above): read on a best effort, never refused. Bodies' own are read from
+    the 3D view, which is of the configuration SolidWorks had open; of another configuration, only the part's tree is.
+    """
+    try:
+        found = _found(data, {_DISPLAY, _FEATURES, _MATERIALS})
+        library = _library(found.get(_MATERIALS))
+    except (Unreadable, struct.error, IndexError, ValueError, OverflowError, zlib.error):
+        return Materials()
+    materials = Materials(densities=dict(library.values()))
+    display = found.get(_DISPLAY)
+    if not library or display is None:
+        return materials
+    try:
+        part = _viewed(found, display)
+        if configuration is not None and part.configuration != configuration:
+            return materials
+        shape = _shapes(display, _faces(display))[0]
+    except (Unreadable, struct.error, IndexError, ValueError, OverflowError, zlib.error):
+        return materials
+    stops = [body.start for body in shape.bodies[1:]] + [len(display)]
+    after = len(display)
+    for body, mesh, stop in zip(shape.bodies, part.bodies, stops, strict=True):
+        # A body's own appearance is in its faces' records, which end where its properties start.
+        properties = _properties(display, body.faces[-1].end, stop)
+        own = _material_named(display, body.faces[0].start, properties or stop, library)
+        if own is not None and library[own][1] is not None:
+            materials.bodies[mesh.name] = library[own][0]
+        after = properties if properties is not None else stop
+    # The part's own appearance comes after its last body's properties.
+    own = _material_named(display, after, len(display), library)
+    materials.part = library[own][0] if own is not None else None
+    return materials
 
 
 # --- parts' solids --------------------------------------------------------------------------------

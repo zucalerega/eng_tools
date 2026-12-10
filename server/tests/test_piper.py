@@ -896,6 +896,32 @@ def test_a_save_from_before_links_is_refused_over_a_drawing_saved_since(team):
     assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(linked)
 
 
+def test_a_save_from_before_units_is_refused_over_a_drawing_saved_since(team):
+    """A tab opened before Piper kept values as numbers in SI would save its own text over them ("500 psi" over
+    3447378.6): it's told to reload, and nothing changes."""
+    alice = team.member("alice@x.test")
+    made = make(team, alice, drawing=drawing(part("v1")))
+    in_units = {
+        **pages(("a", drawing(part("v1", props={"mawp": "3447378.6"})))),
+        "format": 9,
+        "units": {"length": "mm", "pressure": "bar", "temperature": "K"},
+    }
+    after = saved(team, alice, made, in_units, 1)
+    old = save(
+        team,
+        alice,
+        made,
+        {**pages(("a", drawing(part("v1", props={"mawp": "500 psi"})))), "format": 8},
+        after["version"],
+    )
+    assert (old.status_code, old.json()["error"]) == (409, "drawing_newer"), old.text
+    assert old.json()["message"] == (
+        "Feed system has values kept in units, which this tab's Piper is too old to keep: reload the page, then make "
+        "your change again"
+    )  # only what the tab's format didn't have: it had fittings' masses
+    assert json.dumps(opened(team, alice, made)["drawing"]) == json.dumps(in_units)
+
+
 def test_a_save_from_before_fittings_is_refused_over_a_drawing_saved_since(team):
     """A tab opened before Piper kept ports' connections would save them away: it's told to reload."""
     alice = team.member("alice@x.test")

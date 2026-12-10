@@ -1,3 +1,4 @@
+import { upgradeUnits } from "./upgrade";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
 import { piper, type ChangedDetails, type Diagram, type DiagramDetail, type Editing, type LockedDetails } from "./api";
@@ -176,7 +177,7 @@ export function useSaving(store: EditorStore, diagram: Diagram | null, onSaved: 
                 return;
             }
             const latest = await piper.diagram(id);
-            store.load(readDocument(latest.drawing));
+            store.load(upgradeUnits(readDocument(latest.drawing)));
             version.current = latest.version;
             saved.current = store.getState().changes;
             halted.current = false;
@@ -187,7 +188,7 @@ export function useSaving(store: EditorStore, diagram: Diagram | null, onSaved: 
         },
         adopt: (detail: DiagramDetail) => {
             clearTimeout(timer.current);
-            store.load(readDocument(detail.drawing));
+            store.load(upgradeUnits(readDocument(detail.drawing)));
             version.current = detail.version;
             saved.current = store.getState().changes;
             halted.current = false;

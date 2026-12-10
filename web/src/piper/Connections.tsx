@@ -3,7 +3,6 @@ import {
     CONNECTION_TYPES,
     isPortEnd,
     JOINT_KINDS,
-    MAX_MASS,
     MAX_MATERIAL,
     SEXES,
     type Connection,
@@ -31,6 +30,10 @@ import {
 import { kindOf } from "./library/index";
 import { partsById } from "./ports";
 import type { EditorStore } from "./store";
+import { useId } from "react";
+import { setupOf, UnitInput } from "./fields";
+import { MASS, type Field } from "./library/kinds";
+import type { UnitSetup } from "./units";
 
 // The inspector's connections, folded away until they're wanted: what each of a part's ports is, and the fitting at each
 // of a line's ends, as worked out, with what can be chosen of it instead; or, for a line that's a joint with no tube,
@@ -120,17 +123,32 @@ function MaterialInput({
     );
 }
 
-/** A fitting's mass, with its unit ("45 g"): its whole set at one end (adapter, B-nut, and sleeve), or a joint's. */
-function MassInput({ name, value, onChange }: { name: string; value: string; onChange: (value: string) => void }) {
+const FITTING_MASS: Field = { ...MASS, placeholder: "45 g" };
+
+/** A fitting's mass, in the diagram's unit of mass: its whole set at one end (adapter, B-nut, and sleeve), or a joint's. */
+function MassInput({
+    name,
+    value,
+    setup,
+    onChange,
+}: {
+    name: string;
+    value: string;
+    setup: UnitSetup;
+    onChange: (value: string) => void;
+}) {
+    const id = useId();
     return (
         <label className="piper-fitting-material">
             Mass
-            <input
-                aria-label={name}
+            <UnitInput
+                id={id}
+                field={FITTING_MASS}
+                dimension="mass"
                 value={value}
-                maxLength={MAX_MASS}
-                placeholder="45 g"
-                onChange={(event) => onChange(event.target.value)}
+                setup={setup}
+                name={name}
+                onChange={onChange}
             />
         </label>
     );
@@ -340,7 +358,14 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                 </select>
             </label>
             {joint ? (
-                <JointDetails store={store} line={line} joint={joint} auto={auto} side={side} />
+                <JointDetails
+                    store={store}
+                    line={line}
+                    joint={joint}
+                    auto={auto}
+                    side={side}
+                    setup={setupOf(drawing)}
+                />
             ) : (
                 ends.map(({ end, where, summary, inPort, tube, nut, adapter, reducing }) => {
                     const choice = line.fittings?.[end];
@@ -392,6 +417,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                                 <MassInput
                                     name={`${where} mass`}
                                     value={choice?.mass ?? ""}
+                                    setup={setupOf(drawing)}
                                     onChange={(value) => setEndMass(end, value)}
                                 />
                             )}
@@ -419,8 +445,10 @@ function JointDetails({
     joint,
     auto,
     side,
+    setup,
 }: {
     store: EditorStore;
+    setup: UnitSetup;
     line: Line;
     joint: NonNullable<ReturnType<typeof jointFitting>>;
     auto: (connection: Connection) => (key: keyof Connection) => string;
@@ -539,7 +567,7 @@ function JointDetails({
                 />
             )}
             {joint.kind !== "screw" && (
-                <MassInput name={`${name} mass`} value={line.joint?.mass ?? ""} onChange={setMass} />
+                <MassInput name={`${name} mass`} value={line.joint?.mass ?? ""} setup={setup} onChange={setMass} />
             )}
             {chosen && (
                 <button type="button" className="button-small" onClick={automatic}>

@@ -3,6 +3,7 @@ import { emptyDocument, pageOf, withPage, type Document, type Drawing, type Poin
 import { settleInside } from "./edit";
 import type { Box } from "./geometry";
 import type { Guide } from "./snap";
+import type { UnitSetup } from "./units";
 
 // The editor's state: the diagram's drawing (its document, all its pages), the page being worked on (as a drawing),
 // what's selected, the view, and, while something's dragged, what the page would be if it were dropped now (shown),
@@ -51,13 +52,14 @@ export interface EditorState {
 
 export class EditorStore {
     private state: EditorState;
+    private viewUnits: UnitSetup | undefined; // the units someone looking set for themselves: shown, never saved
     private readonly listeners = new Set<() => void>();
     private readonly undos: Step[] = [];
     private readonly redos: Step[] = [];
     private merging: { key: string; at: number } | null = null;
 
     constructor(document: Document = emptyDocument()) {
-        const drawing = pageOf(document, 0);
+        const drawing = this.pageAt(document, 0);
         this.state = {
             document,
             page: 0,
@@ -79,6 +81,18 @@ export class EditorStore {
         };
     }
 
+    /** A page of a document as it's shown: in the units set for the viewer, else the document's. */
+    private pageAt(document: Document, index: number): Drawing {
+        return pageOf(document, index, this.viewUnits ?? document.units);
+    }
+
+    /** The units to show the drawing in (null: the diagram's own), which change what's drawn, not the diagram. */
+    setViewUnits(units: UnitSetup | null): void {
+        this.viewUnits = units ?? undefined;
+        const drawing = this.pageAt(this.state.document, this.state.page);
+        this.set({ drawing, shown: drawing });
+    }
+
     subscribe = (listener: () => void): (() => void) => {
         this.listeners.add(listener);
         return () => this.listeners.delete(listener);
@@ -92,7 +106,7 @@ export class EditorStore {
         this.undos.length = 0;
         this.redos.length = 0;
         const page = Math.min(this.state.page, document.pages.length - 1);
-        const drawing = pageOf(document, page);
+        const drawing = this.pageAt(document, page);
         const ids = new Set([...drawing.parts.map((part) => part.id), ...drawing.lines.map((line) => line.id)]);
         this.set({
             document,
@@ -112,7 +126,7 @@ export class EditorStore {
         if (index === this.state.page) {
             return;
         }
-        const drawing = pageOf(this.state.document, index);
+        const drawing = this.pageAt(this.state.document, index);
         this.set({ page: index, drawing, shown: drawing, selection: [], ...CLEAR });
     }
 
@@ -130,7 +144,7 @@ export class EditorStore {
         }
         this.remember();
         const index = Math.min(Math.max(0, page), document.pages.length - 1);
-        const drawing = pageOf(document, index);
+        const drawing = this.pageAt(document, index);
         this.set({
             document,
             page: index,
@@ -226,7 +240,7 @@ export class EditorStore {
     }
 
     private travel({ document, page }: Step) {
-        const drawing = pageOf(document, page);
+        const drawing = this.pageAt(document, page);
         const ids = new Set([...drawing.parts.map((part) => part.id), ...drawing.lines.map((line) => line.id)]);
         this.set({
             document,

@@ -1,9 +1,11 @@
 import { pageOf, type Document, type Drawing, type Part } from "./drawing";
 import { fluidOf } from "./fluids";
+import { setupOf } from "./labels";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
 import type { Field } from "./library/kinds";
-import { addMass, noMass, type MassSystem, type MassTotal } from "./mass";
+import { addMass, noMass, type MassTotal } from "./mass";
 import { linesOn } from "./ports";
+import { quantityText, type UnitSetup } from "./units";
 
 // A diagram's parts list: every valve, instrument, tank, and the rest on its pages, each with what it is, the page it's
 // on, the fluids on it, and its specs. Not its lines, nor what's only written or drawn on it (notes, regions,
@@ -50,22 +52,19 @@ export const PART_CATEGORIES: { id: string; name: string }[] = [
 ];
 
 /** What a list's parts weigh together, and how many have none written (mass.ts). */
-export function massOfParts(rows: PartsRow[], system: MassSystem): MassTotal {
+export function massOfParts(rows: PartsRow[]): MassTotal {
     const total = noMass();
     for (const entry of rows) {
-        addMass(total, entry.cells.mass, system);
+        addMass(total, entry.cells.mass);
     }
     return total;
 }
 
 /** What each kind of part weighs, by category, in the list's order: those with parts in them. */
-export function massByCategory(rows: PartsRow[], system: MassSystem): { id: string; name: string; total: MassTotal }[] {
+export function massByCategory(rows: PartsRow[]): { id: string; name: string; total: MassTotal }[] {
     return PART_CATEGORIES.map((category) => ({
         ...category,
-        total: massOfParts(
-            rows.filter((entry) => entry.category === category.id),
-            system,
-        ),
+        total: massOfParts(rows.filter((entry) => entry.category === category.id)),
     })).filter((category) => category.total.counted + category.total.unset + category.total.unreadable > 0);
 }
 
@@ -126,7 +125,7 @@ function rowOf(document: Document, drawing: Drawing, part: Part, page: number): 
     };
     for (const [key, value] of Object.entries(part.props)) {
         if (!OWN_COLUMNS.has(key) && value) {
-            cells[key] = said(kind.fields, key, value);
+            cells[key] = said(fieldsOf(part), key, value, setupOf(drawing));
         }
     }
     // What a test reads it by: its tag, unless it's given a channel of its own.
@@ -148,10 +147,15 @@ function rowOf(document: Document, drawing: Drawing, part: Part, page: number): 
     return row;
 }
 
-/** A property as the list says it: a choice by its short name (NC) or its name, as it's written otherwise. */
-function said(fields: Field[], key: string, value: string): string {
-    const option = fields.find((field) => field.key === key)?.options?.find((entry) => entry.value === value);
-    return option ? (option.short ?? option.label) : value;
+/** A property as the list says it: a choice by its short name (NC) or its name, a quantity in the diagram's units
+ * ("207 bar"), as it's written otherwise. */
+function said(fields: Field[], key: string, value: string, setup: UnitSetup): string {
+    const field = fields.find((entry) => entry.key === key);
+    const option = field?.options?.find((entry) => entry.value === value);
+    if (option) {
+        return option.short ?? option.label;
+    }
+    return field?.quantity ? quantityText(value, field.quantity, setup) : value;
 }
 
 /**

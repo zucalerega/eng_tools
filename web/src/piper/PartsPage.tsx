@@ -4,10 +4,14 @@ import { Notice } from "../components";
 import { Link } from "../router";
 import { piper, type DiagramDetail } from "./api";
 import { pageOf, readDocument } from "./drawing";
+import { STANDARD_SETUP } from "./units";
+import { UnitMenu } from "./UnitMenu";
+import { upgradeUnits } from "./upgrade";
+import { useUnitView, withUnits } from "./unitView";
 import { download, fileName } from "./exports";
 import { fluidOf } from "./fluids";
 import { fittingColumns, fittingsOf, massOfRows, totalsOf, tubingColumns, tubingOf, type ItemRow } from "./lists";
-import { massShortOf, massSystemOf, showMass, type MassTotal } from "./mass";
+import { massShortOf, showMass, type MassTotal } from "./mass";
 import {
     columnsOf,
     csvOf,
@@ -84,7 +88,10 @@ export function PartsPage({ id }: { id: number }) {
         };
     }, [id]);
 
-    const drawn = useMemo(() => (diagram ? readDocument(diagram.drawing) : null), [diagram]);
+    const saved = useMemo(() => (diagram ? upgradeUnits(readDocument(diagram.drawing)) : null), [diagram]);
+    // In the units this viewer set for the diagram (the same ones its drawing's tab shows), else the diagram's own.
+    const unitView = useUnitView(id, saved?.units);
+    const drawn = useMemo(() => (saved ? withUnits(saved, unitView.setup) : null), [saved, unitView.setup]);
     const all = useMemo(() => {
         if (!drawn) {
             return [];
@@ -92,18 +99,18 @@ export function PartsPage({ id }: { id: number }) {
         return { parts: partsOf, fittings: fittingsOf, tubing: tubingOf }[list](drawn);
     }, [drawn, list]);
     const leftOut = useMemo(() => (drawn ? leftOutOf(drawn) : 0), [drawn]);
-    const system = massSystemOf(drawn?.sim);
+    const system = drawn?.units ?? STANDARD_SETUP; // the mass totals' unit
     // What the whole diagram weighs, whatever's narrowed: its parts, its fittings, and its tubing.
     const whole = useMemo(() => {
         if (!drawn) {
             return null;
         }
         return {
-            parts: massOfParts(partsOf(drawn), system),
-            fittings: massOfRows(fittingsOf(drawn), system),
-            tubing: massOfRows(tubingOf(drawn), system),
+            parts: massOfParts(partsOf(drawn)),
+            fittings: massOfRows(fittingsOf(drawn)),
+            tubing: massOfRows(tubingOf(drawn)),
         };
-    }, [drawn, system]);
+    }, [drawn]);
     const words = find.toLowerCase().split(/\s+/).filter(Boolean);
     // Each narrowing but the kind of part's: how many of each kind there are, as the others narrow them.
     const others = all.filter(
@@ -122,7 +129,7 @@ export function PartsPage({ id }: { id: number }) {
     if (list === "parts") {
         columns = columnsOf(drawn, all, narrowed);
     } else if (totals) {
-        const counted = totalsOf(narrowed as ItemRow[], list);
+        const counted = totalsOf(narrowed as ItemRow[], list, system);
         columns = counted.columns;
         listed = counted.rows;
     } else {
@@ -140,7 +147,7 @@ export function PartsPage({ id }: { id: number }) {
         count: others.filter((row) => row.category === each.id).length,
     })).filter((each) => all.some((row) => row.category === each.id));
     // What's shown weighs: the kind of part, if one's picked, and everything else that narrows it.
-    const shownMass = list === "parts" ? massOfParts(narrowed, system) : massOfRows(narrowed, system);
+    const shownMass = list === "parts" ? massOfParts(narrowed) : massOfRows(narrowed);
     const massOf = (total: MassTotal) => (total.counted > 0 ? showMass(total.kg, system) : "none set");
     const wholeMass: MassTotal | null = whole && {
         kg: whole.parts.kg + whole.fittings.kg + whole.tubing.kg,
@@ -205,6 +212,14 @@ export function PartsPage({ id }: { id: number }) {
                     <h1>{LISTS.find((each) => each.value === list)!.label}</h1>
                 </div>
                 <div className="page-actions">
+                    <UnitMenu
+                        setup={unitView.setup}
+                        saved={saved?.units ?? STANDARD_SETUP}
+                        canSave={false}
+                        onChoose={unitView.choose}
+                        onSave={() => undefined}
+                        onReset={unitView.reset}
+                    />
                     <Link to={`/piper/diagrams/${id}`} className="button">
                         Open the drawing
                     </Link>

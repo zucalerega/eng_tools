@@ -78,18 +78,18 @@ Cmd+Ctrl+Shift+4 on a Mac), or pick a file with the paperclip; × takes one off 
 conversation holds 6 in all. What you ask goes to Anthropic, screenshots and all, so never paste
 a password or a key, or a screenshot of one. The tab keeps the conversation until you start a new one. Each
 person can ask so much a day, and the server sets what Claude may spend each month, or in all;
-admins see what it has spent, and on whose questions, on Admin > People. There, *Keep the help
-loaded* says whether the server keeps the help loaded for Claude around the clock, so every
+admins see what it has spent, and on whose questions, on Admin > People. There, _Keep the help
+loaded_ says whether the server keeps the help loaded for Claude around the clock, so every
 question costs a fraction of one that has to read all of it, or only for some hours after each
 question, for a team that asks rarely.
 
 **Report a bug or idea**, Help's other tab, sends the site's owner a bug report or a feature
 request, with the page you're on. Say what you did, what happened (an error's exact words, if
 there was one), and what you expected; or what you'd like, and what it's for. Add up to 3
-screenshots of what you saw, as for Claude: paste them into the description, or *Add a
-screenshot*. Only you and the site's admins see them. Claude looks at it first, from the help
+screenshots of what you saw, as for Claude: paste them into the description, or _Add a
+screenshot_. Only you and the site's admins see them. Claude looks at it first, from the help
 and the screenshots, and the owner decides whether Claude Code builds it: approved, it
-becomes a change the owner reviews like any other. *Your requests*, under the form, says what's
+becomes a change the owner reviews like any other. _Your requests_, under the form, says what's
 become of each, with any reply. You can send 10 a day. Admins see every request on
 Admin > Requests, with Claude's look at it, and can decline one, saying why, or mark one done;
 only the owner can approve one, as Claude Code builds it on their Claude account.
@@ -244,7 +244,7 @@ replaces Kenesto.
 - **Bringing files over from Kenesto:** upload the project folders as they are (the web
   app takes whole folders), so `09_Hopper` stays `09_Hopper`. Assemblies from there still
   name their parts where Kenesto had them (`K:\Team\Project
-  CAD\09_Hopper\Stringer.SLDPRT`), and the web app can't read that. So open them from
+CAD\09_Hopper\Stringer.SLDPRT`), and the web app can't read that. So open them from
   the Vault pane in SolidWorks, or with Open in SolidWorks on the web: the add-in reads the
   paths from the files, gets the vault's files whose paths end the same way, and shows
   SolidWorks where they are. A STEP file placed in one with 3D Interconnect comes along
@@ -433,8 +433,8 @@ the keys.
   tab): click a column to sort by it, show only valves, instruments, tanks, one fluid, or one
   page, find a tag or a model, and save what's shown as a CSV. A tag opens the drawing at its
   part.
-- **Mass**: every part, tube, and fitting has a **Mass** (`2.5 lb`, `300 g`; a number alone is in
-  pounds, or kilograms in SI units). A fitting's is said in its line's panel, under **Fittings**.
+- **Mass**: every part, tube, and fitting has a **Mass**, a number in the diagram's unit of mass (see
+  **Units**). A fitting's is said in its line's panel, under **Fittings**.
   Select several things and the panel says what they weigh together. **Parts** says what's shown
   weighs (open Instruments to see the instruments'), and the whole diagram, and counts what has no mass set rather than counting it as nothing. A drawing with
   fittings' masses is in a newer format, so a tab opened before this is told to reload.
@@ -458,6 +458,12 @@ the keys.
   and are taken out of the parts list, so it has each part once; **In the parts list**, in a
   part's panel, takes one out or puts it back. Once a diagram has
   pages, a tab opened before Piper had them is told to reload rather than save one page of it.
+- **Units**: **Units**, in the toolbar, says the diagram's units, "(in, lbm, lbf, psi, K, V, mA)", and picks
+  each one on its own: length, area, volume, mass, force, pressure, temperature, flow, mass flow, power, voltage,
+  current, flow coefficient, density, specific heat, and thermal conductance. A field takes just the number, with
+  its unit beside it, and everything (the panel, the parts list, the drawing, the exports, Simulation mode)
+  converts at once. A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
+  **Make the diagram's** saves it with the diagram.
 - **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
   Swage, ORB, or ORFS; 1/16 to 1 1/2; male or female). Every pipe, tube, flex hose, and
   pneumatic line gets a fitting where it meets a part: male AN on the tube's side, the other
@@ -503,7 +509,7 @@ the keys.
   manifold's ports spread out along it); **Size** still sizes them as a whole. A **Text** note dragged
   by its square handle becomes a block of that size, its words wrapped, in bold, italic, a serif
   or monospace font, aligned, and boxed as you choose.
-- **Shapes**: the library's **Shapes** (search *cosmetic*) are rectangles, rounded rectangles,
+- **Shapes**: the library's **Shapes** (search _cosmetic_) are rectangles, rounded rectangles,
   ellipses, triangles, diamonds, lines, arrows, and double arrows, drawn for how the drawing looks.
   Drag a selected one's square handle to size it. On the right, a shape has a **Fill** (none until
   you pick one), an **Outline** color, an **Outline style** (solid, dashed, dotted, or none), a
@@ -646,9 +652,9 @@ Buildflow's top bar, has all of this on one page.
   through QRR, and flown. Click a dot to open its component. The phase and the component picked
   are in the page's address, to share.
 - **The bill**: every component by subsystem, with its lead, a chip for each milestone, and
-  what's due next. Click a chip to set the component's status there: *Not started*, *In
-  progress*, *Done* (*Passed*, for a review), *Blocked*, or *Not needed*; a chip with a red edge
-  is late. *Coming up* lists what's due and not done, the late first, and *Recent activity* what
+  what's due next. Click a chip to set the component's status there: _Not started_, _In
+  progress_, _Done_ (_Passed_, for a review), _Blocked_, or _Not needed_; a chip with a red edge
+  is late. _Coming up_ lists what's due and not done, the late first, and _Recent activity_ what
   everyone's changed, and who.
 - **A component** opens beside the page: what it is, its lead, and for each phase its milestones
   (status, due date or a review's day, the day it was done, and a note: a review's actions, or
@@ -667,12 +673,12 @@ Buildflow's top bar, has all of this on one page.
   day), what's late, what's at risk (it won't be ready in time as things stand, waiting on what it
   needs), and what isn't planned yet. Set a component's lead time (in weeks) and ready-by day in the
   plan's table or on its panel, in the build phase, and what it needs first with **What ... needs
-  first** (not one that needs it). The bill marks a long lead not in hand yet with *Long lead*.
+  first** (not one that needs it). The bill marks a long lead not in hand yet with _Long lead_.
 - **The BOM** (**BOM**, on a program's page) is its bill of materials, read in from the team's own
   spreadsheet: **Read in a spreadsheet…** takes an Excel workbook (.xlsx) or a CSV file, guesses
   which column says what from its headers (part number, description, the component it's for,
   quantity, vendor, cost each, lead time, link, status), and shows the lines as they'll come in.
-  Each line goes to the component its *Component* column names, or all to one component (that
+  Each line goes to the component its _Component_ column names, or all to one component (that
   component's BOM alone). Reading it in again as the spreadsheet changes keeps what the site says
   of a part already on it (where it is, and its note). The page lists each part with the day to
   order it by (to have it when its component's build has to start, by the build plan), the long
@@ -684,10 +690,10 @@ Buildflow's top bar, has all of this on one page.
   TRR, QRR, FRR), a name, its day, and the components it covers (**All of** a subsystem picks
   them all). Its day is each component's date at that milestone, and **Pass…** on its page passes
   each of them there (those through it already stay as they are). Its page lists each component's
-  status at the milestone and its actions, to set one apart (back *In progress* with its actions
+  status at the milestone and its actions, to set one apart (back _In progress_ with its actions
   to close, say); its files (its slides, its package, its minutes: SharePoint links, say); and the
   notes taken in it (**Edit notes**, in Markdown). The bill's chips and a component's panel name the
-  review it's in. **Remove…** keeps a review, to bring back from *Removed reviews*. Anyone signed in
+  review it's in. **Remove…** keeps a review, to bring back from _Removed reviews_. Anyone signed in
   keeps reviews.
 - **Laying out a program** is the admins': **New program** starts one from a rocket's, a
   hopper's, or a test stand's layout (its drawing, subsystems, and components), or with nothing but
@@ -708,7 +714,7 @@ Buildflow's top bar, has all of this on one page.
   when it's needed. Anyone can change a part, or move it along: queued, in progress, blocked (say
   why in its note), done. **Remove** takes a part off the queue and keeps it: **Show parts taken
   off the queue** puts it back. A part for a component shows on the component's panel, in its build
-  phase (*In the shop*), and **Queue a part for it**, there, starts one for it. **Who's trained**
+  phase (_In the shop_), and **Queue a part for it**, there, starts one for it. **Who's trained**
   is each person's level on each machine (0 not trained, 1 supervised only, 2 runs it on their
   own, 3 trains others): set your own there, and admins can set anyone's. Those at 2 or 3 are who
   can make a machine's parts, and the queue names them. It's also where each person is trained:
@@ -748,15 +754,15 @@ isn't shown. Admins see each search and check, and search at once, on Admin > De
 
 ## Layout
 
-| Path | What | Status |
-|---|---|---|
-| `server/` | The server: Python, FastAPI, SQLAlchemy; Docker image. The site (sign-in, accounts, deals in `deals/`) at the top of `src/yjsp_server`, Vault in `vault/`, Yorg in `yorg/`, Piper in `piper/`, Buildflow in `buildflow/` | working |
-| `web/` | The web app: TypeScript, React, Vite; served by the server. The frame (and the deals, `deals.tsx`) at the top of `src`, Vault's pages in `src/vault`, Yorg's in `src/yorg`, Piper's in `src/piper`, Buildflow's in `src/buildflow` | working |
-| `client/` | Vault's clients, in C#: the workspace library and the `vault` CLI | working |
-| `client/src/Vault.SolidWorks` | Vault's SolidWorks 2026 add-in ([install](client/src/Vault.SolidWorks/README.md)) | working |
-| `client/src/Vault.Setup` | `Vault-Setup.exe`, the add-in's installer | working |
-| `deploy/` | The deploy script, the one-time move to YJSP, and the live server's service files; in `compose/`, a team's own site with Docker ([running it for your team](docs/self-hosting.md)) | working |
-| `docs/` | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) | |
+| Path                          | What                                                                                                                                                                                                                                                                       | Status  |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `server/`                     | The server: Python, FastAPI, SQLAlchemy; Docker image. The site (sign-in, accounts, deals in `deals/`) at the top of `src/yjsp_server`, Vault in `vault/`, Yorg in `yorg/`, Piper in `piper/`, Buildflow in `buildflow/`                                                   | working |
+| `web/`                        | The web app: TypeScript, React, Vite; served by the server. The frame (and the deals, `deals.tsx`) at the top of `src`, Vault's pages in `src/vault`, Yorg's in `src/yorg`, Piper's in `src/piper`, Buildflow's in `src/buildflow`                                         | working |
+| `client/`                     | Vault's clients, in C#: the workspace library and the `vault` CLI                                                                                                                                                                                                          | working |
+| `client/src/Vault.SolidWorks` | Vault's SolidWorks 2026 add-in ([install](client/src/Vault.SolidWorks/README.md))                                                                                                                                                                                          | working |
+| `client/src/Vault.Setup`      | `Vault-Setup.exe`, the add-in's installer                                                                                                                                                                                                                                  | working |
+| `deploy/`                     | The deploy script, the one-time move to YJSP, and the live server's service files; in `compose/`, a team's own site with Docker ([running it for your team](docs/self-hosting.md))                                                                                         | working |
+| `docs/`                       | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) |         |
 
 ## Run the server locally
 
@@ -803,18 +809,18 @@ cd client && dotnet run --project src/Vault.Cli -- init ~/VLT --server http://lo
 
 In the workspace (`C:\VLT` on Windows):
 
-| Command | What it does |
-|---|---|
-| `vault status` | What's new, changed, out of date, or checked out |
-| `vault get` | Update the files you have here to their latest versions. `vault get <folder or file>` downloads those too, and `vault get .` everything in the current folder. Your local changes are never overwritten unless you add `--force`, and even then they're backed up. |
-| `vault checkout <files>` | Check files out to edit them. Everyone else sees who has them. `--force` takes over a check-out on another computer: yours, or anyone's if you're a lead there. |
-| `vault checkin <files> -m "what changed"` | Check in changed and new files as one version |
-| `vault undo <files>` | Give up a check-out. Local changes are backed up in `.vault/backup`. |
-| `vault free` | Free up space: remove the copies here of files you haven't changed and don't have checked out. They stay in the vault, and `vault get` brings them back. |
-| `vault resolve <files> --mine` | Settle a conflict (you changed a file here, and someone checked in a newer version since) by keeping yours: it's checked out to you as it is, to check in on top. `--vault` takes the vault's version instead, with yours backed up. |
-| `vault history <file>` | Every version, with who changed it and why |
-| `vault locks` | Who has what checked out |
-| `vault title <file> "what it's called"` | Give a file a title, shown with its name: no new version, and no check-out. `vault status` and `vault history` show titles where they say more than the names do (a part number's), and `history` the names a file had. |
+| Command                                   | What it does                                                                                                                                                                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `vault status`                            | What's new, changed, out of date, or checked out                                                                                                                                                                                                                   |
+| `vault get`                               | Update the files you have here to their latest versions. `vault get <folder or file>` downloads those too, and `vault get .` everything in the current folder. Your local changes are never overwritten unless you add `--force`, and even then they're backed up. |
+| `vault checkout <files>`                  | Check files out to edit them. Everyone else sees who has them. `--force` takes over a check-out on another computer: yours, or anyone's if you're a lead there.                                                                                                    |
+| `vault checkin <files> -m "what changed"` | Check in changed and new files as one version                                                                                                                                                                                                                      |
+| `vault undo <files>`                      | Give up a check-out. Local changes are backed up in `.vault/backup`.                                                                                                                                                                                               |
+| `vault free`                              | Free up space: remove the copies here of files you haven't changed and don't have checked out. They stay in the vault, and `vault get` brings them back.                                                                                                           |
+| `vault resolve <files> --mine`            | Settle a conflict (you changed a file here, and someone checked in a newer version since) by keeping yours: it's checked out to you as it is, to check in on top. `--vault` takes the vault's version instead, with yours backed up.                               |
+| `vault history <file>`                    | Every version, with who changed it and why                                                                                                                                                                                                                         |
+| `vault locks`                             | Who has what checked out                                                                                                                                                                                                                                           |
+| `vault title <file> "what it's called"`   | Give a file a title, shown with its name: no new version, and no check-out. `vault status` and `vault history` show titles where they say more than the names do (a part number's), and `history` the names a file had.                                            |
 
 ## Tests
 

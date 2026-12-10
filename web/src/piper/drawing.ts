@@ -4,10 +4,14 @@
 // drawing didn't have (one from before pages is a page of its own), so a drawing never has to be upgraded on the
 // server. Its format says what a Piper must know to keep all of it: 2 pages, 3 parts' and lines' simulation settings,
 // 4 parts' links, 5 ports' connections and lines' fittings, 6 lines' joints and fittings'
-// materials, 7 parts inside others (a diffuser in a tank), 8 fittings' and joints' masses.
+// materials, 7 parts inside others (a diffuser in a tank), 8 fittings' and joints' masses, 9 values with units kept as
+// numbers in SI, with the diagram's unit setup (units.ts). A drawing of an earlier format has them as text with their
+// units ("500 psi"), which upgrade.ts reads into numbers as it's opened.
 //
 // The editor works on a page at a time: a Drawing, its parts and lines with the fluids and style (pageOf), which is
 // what every change (edit.ts) and what's drawn (DiagramView) takes; withPage puts it back in its document.
+
+import { readSetup, type UnitSetup } from "./units";
 
 export interface Point {
     x: number;
@@ -73,7 +77,7 @@ export interface FittingChoice {
     tube?: Connection;
     nut?: boolean;
     material?: string; // left out: the line's
-    mass?: string; // all of the fitting at this end together (its adapter, B-nut, and sleeve), with its unit: left out, not said
+    mass?: string; // all of the fitting at this end together (its adapter, B-nut, and sleeve), in kg: left out, not said
 }
 
 /**
@@ -90,7 +94,7 @@ export type JointKind = (typeof JOINT_KINDS)[number]["value"];
 export interface Joint {
     kind: JointKind;
     material?: string; // its fitting's or flanges': left out, the line's
-    mass?: string; // its fitting's, or its flanges', gasket's, and bolts' together, with its unit: left out, not said
+    mass?: string; // its fitting's, or its flanges', gasket's, and bolts' together, in kg: left out, not said
 }
 
 /** The longest a fitting's material is read as. */
@@ -284,7 +288,8 @@ export interface Page {
 
 /** A diagram's drawing as it's saved: its pages, and the fluids, style, and simulation's units all of them share. */
 export interface Document {
-    format: 8;
+    format: 8 | 9; // 8 until upgrade.ts has read its values' units
+    units?: UnitSetup; // the unit setup it's shown in unless someone looking has set their own: left out, STANDARD_SETUP
     pages: Page[];
     fluids: Fluid[]; // the diagram's own fluids, and its changes to the standard ones (by id)
     style: Style;
@@ -300,6 +305,7 @@ export interface Drawing {
     style: Style;
     sheet?: PageSheet | null; // its page's printed sheet, if it's in a document
     sim?: SimUnits; // its document's simulation's units, if they've been set
+    units?: UnitSetup; // the unit setup it's shown in now: the document's, or one set by whoever's looking
     // The tags on the diagram's other pages, not saved with it: a part placed here is numbered after them, and a tag
     // taken there is said to be (pageOf fills it in).
     elsewhere?: string[];
@@ -322,7 +328,7 @@ export const isPortEnd = (end: End): end is { part: string; port: string } => "p
 /** A document of one page, from a page's drawing: a new diagram's, or one from before pages. */
 export function documentOf(drawing: Drawing, name = "Page 1"): Document {
     return {
-        format: 8,
+        format: 9,
         pages: [{ id: newId("g"), name, parts: drawing.parts, lines: drawing.lines, sheet: drawing.sheet ?? null }],
         fluids: drawing.fluids,
         style: drawing.style,
@@ -332,8 +338,9 @@ export function documentOf(drawing: Drawing, name = "Page 1"): Document {
 
 export const emptyDocument = (): Document => documentOf(emptyDrawing());
 
-/** A page of a document, as a drawing to work on (the last, if there's no such page). */
-export function pageOf(document: Document, index: number): Drawing {
+/** A page of a document, as a drawing to work on (the last, if there's no such page), in the units it's saved in or the
+ * ones asked for. */
+export function pageOf(document: Document, index: number, units: UnitSetup | undefined = document.units): Drawing {
     const page = document.pages[Math.min(Math.max(0, index), document.pages.length - 1)]!;
     return {
         format: 1,
@@ -343,6 +350,7 @@ export function pageOf(document: Document, index: number): Drawing {
         style: document.style,
         sheet: page.sheet,
         ...(document.sim ? { sim: document.sim } : {}),
+        ...(units ? { units } : {}),
         elsewhere: document.pages
             .filter((other) => other !== page)
             .flatMap((other) => other.parts.map((part) => part.tag).filter(Boolean)),
@@ -363,6 +371,8 @@ export function withPage(document: Document, index: number, drawing: Drawing): D
         fluids: drawing.fluids,
         style: drawing.style,
         ...(drawing.sim ? { sim: drawing.sim } : {}),
+        // The document's own units stay as they're saved: a drawing's are what's shown, which someone looking may have set.
+        ...(document.units ? { units: document.units } : {}),
     };
 }
 
@@ -704,11 +714,13 @@ export function readDocument(value: unknown): Document {
     const found = isObject(value) ? value : {};
     const pages = list(found.pages).filter(isObject);
     if (pages.length === 0) {
-        return documentOf(readDrawing(found));
+        return { ...documentOf(readDrawing(found)), format: 8 }; // from before pages: its values are text, with units
     }
     const shared = readDrawing({ fluids: found.fluids, style: found.style, sim: found.sim });
+    const units = readSetup(found.units);
     return {
-        format: 8,
+        format: found.format === 9 ? 9 : 8,
+        ...(units ? { units } : {}),
         pages: pages.map((page, index) => ({
             id: str(page.id) || newId("g"),
             name: str(page.name) || `Page ${index + 1}`,

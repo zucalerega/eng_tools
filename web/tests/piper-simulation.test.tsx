@@ -70,9 +70,10 @@ test("Simulation mode is admins', and what it adds shows only while it's on", as
     const panel = within(await screen.findByRole("region", { name: "Simulation" }));
     expect(panel.getByRole("button", { name: /^Test: / })).toBeTruthy();
     expect(bar.queryByRole("button", { name: "Test data" })).toBeNull(); // its panel has the test
-    // Nothing selected: the diagram's units, for the whole model.
+    // Nothing selected: how the whole model's pressures are shown, in the diagram's units (the toolbar's).
     const box = within(await inspector().findByRole("region", { name: "Simulation settings" }));
-    expect((box.getByLabelText("Units") as HTMLSelectElement).value).toBe("us");
+    expect((box.getByLabelText("Pressures") as HTMLSelectElement).value).toBe("gauge");
+    expect(box.getByText(/in the diagram's units/)).toBeTruthy();
     expect(await panel.findByText(/^Draw the system first/)).toBeTruthy();
 
     await userEvent.click(panel.getByRole("button", { name: "Leave Simulation mode" }));

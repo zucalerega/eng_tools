@@ -115,7 +115,7 @@ test("fittings and tubing are listed each, and totalled with what's the same tog
     let { drawing, first, second, line } = two();
     drawing = port(drawing, first, "b", { type: "NPT", sex: "female" });
     drawing = port(drawing, second, "a", { type: "NPT", sex: "female" });
-    drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/4 in", length: "2 ft" } }));
+    drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/4 in", length: "0.6096" } }));
     const another = connect(drawing, { part: first, port: "a" }, { x: -200, y: 0 })!;
     drawing = sized(another.drawing, another.id, '1/4" OD');
     const document = documentOf(drawing);

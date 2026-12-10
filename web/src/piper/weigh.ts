@@ -2,7 +2,7 @@ import type { Drawing, Line, Part } from "./drawing";
 import { isPortEnd } from "./drawing";
 import { endFitting, jointFitting, isTubing, junctionFitting, LINE_ENDS } from "./fittings";
 import { kindOf } from "./library/index";
-import { addMass, noMass, type MassSystem, type MassTotal } from "./mass";
+import { addMass, noMass, type MassTotal } from "./mass";
 import { partsById } from "./ports";
 
 // What a selection weighs: its parts, its tubes, and the fittings at the tubes' ends (the adapter, B-nut, and sleeve
@@ -26,21 +26,21 @@ export const lineHasMass = (line: Line): boolean => isTubing(line);
  * What some parts and lines weigh, each counted once. A copy of a part drawn on another page too (left out of the parts
  * list) isn't counted, as the list doesn't count it.
  */
-export function weighSelection(drawing: Drawing, parts: Part[], lines: Line[], system: MassSystem): SelectionMass {
+export function weighSelection(drawing: Drawing, parts: Part[], lines: Line[]): SelectionMass {
     const found = partsById(drawing);
     const result: SelectionMass = { parts: noMass(), tubing: noMass(), fittings: noMass(), all: noMass() };
     for (const part of parts) {
         if (hasMass(part) && !part.unlisted) {
-            addMass(result.parts, part.props.mass, system);
+            addMass(result.parts, part.props.mass);
         }
     }
     for (const line of lines) {
         if (lineHasMass(line)) {
-            addMass(result.tubing, line.props.mass, system);
+            addMass(result.tubing, line.props.mass);
         }
         const joint = jointFitting(found, line);
         if (joint && joint.kind !== "screw") {
-            addMass(result.fittings, line.joint?.mass, system);
+            addMass(result.fittings, line.joint?.mass);
         }
         for (const end of LINE_ENDS) {
             const at = line[end];
@@ -49,7 +49,7 @@ export function weighSelection(drawing: Drawing, parts: Part[], lines: Line[], s
             const leg =
                 there && junctionFitting(drawing, there)?.legs.find((e) => e.line.id === line.id && e.end === end);
             if ((fitting && !fitting.part.unlisted && (fitting.adapter || fitting.nut)) || (leg && leg.nut)) {
-                addMass(result.fittings, line.fittings?.[end]?.mass, system);
+                addMass(result.fittings, line.fittings?.[end]?.mass);
             }
         }
     }

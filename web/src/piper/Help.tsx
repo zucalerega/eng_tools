@@ -324,11 +324,11 @@ const TOPICS: Topic[] = [
                     are listed with the fittings, and flex hose parts with the tubing.
                 </li>
                 <li>
-                    Every part, tube, and fitting has a <em>Mass</em>, written with its unit (2.5 lb, 300 g; a number
-                    alone is in pounds, or kilograms in SI units). A fitting&apos;s is set under <em>Fittings</em>, for
-                    the adapter, B-nut, and sleeve at that end together. Select several things and the inspector adds up
-                    what they weigh; <em>Parts</em> adds up what&apos;s shown (pick Valves or Instruments for theirs)
-                    and the whole diagram. What has no mass set is counted as unset, not as zero.
+                    Every part, tube, and fitting has a <em>Mass</em>, in the diagram&apos;s unit of mass (see{" "}
+                    <em>Units</em>). A fitting&apos;s is set under <em>Fittings</em>, for the adapter, B-nut, and sleeve
+                    at that end together. Select several things and the inspector adds up what they weigh;{" "}
+                    <em>Parts</em> adds up what&apos;s shown (pick Valves or Instruments for theirs) and the whole
+                    diagram. What has no mass set is counted as unset, not as zero.
                 </li>
                 <li>
                     When two parts are joined with no tube between them, select the line and set its <em>Connection</em>{" "}
@@ -390,17 +390,45 @@ const TOPICS: Topic[] = [
                 <li>
                     Select a part to say what it is: a valve's body, actuation, normal state, size, Cv, and MAWP; a
                     tank's fluid, volume, MEOP, and MAWP; an orifice's diameter and discharge coefficient. A sensor has
-                    what fits what it measures, with its model and DAQ channel: a pressure transducer its range, output,
-                    and MAWP; a thermocouple its type (K, T...), junction, probe, sheath, range, and MAWP; an RTD its
-                    element and wires; a load cell its range and output (mV/V). Change what it measures, and what it
-                    said before stays, as a field of its own, to keep or remove. Every part that holds pressure, and
-                    every line, has its MAWP. Write values with their units (<code>0.062 in</code>).
+                    what fits what it measures, with its model and DAQ channel: a pressure transducer its range, output
+                    signal (a voltage, a 4-20 mA current, or mV/V) and output range, and MAWP; a thermocouple its type
+                    (K, T...), junction, probe, sheath, range, and MAWP; an RTD its element and wires; a load cell its
+                    range and output (mV/V). Change what it measures, and what it said before stays, as a field of its
+                    own, to keep or remove. Every part that holds pressure, and every line, has its MAWP. Type just the
+                    number: its unit is beside the box, in the diagram's units (see <em>Units</em>, below).
                 </li>
                 <li>
                     The eye beside a property shows it under the part's tag on the drawing. <em>Add a field</em> gives a
                     part (or a line) anything else the team wants to keep: a part number, a torque.
                 </li>
                 <li>A tag two parts share is marked, in the drawing and on the right.</li>
+            </ul>
+        ),
+    },
+    {
+        title: "Units",
+        body: (
+            <ul>
+                <li>
+                    <strong>Units</strong>, in the toolbar (it says the setup: <em>(in, lbm, lbf, psi, K, V, mA)</em>),
+                    picks the unit of each thing Piper measures, each on its own: length, area, volume, mass, force,
+                    pressure, temperature, flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv),
+                    density, specific heat, and thermal conductance. Every value, in the panel, the parts list, the
+                    drawing, the exports, and Simulation mode, changes to it at once, and nothing is lost by changing
+                    back. A filter&apos;s microns, a percentage, and a load cell&apos;s mV/V are always in those.
+                </li>
+                <li>
+                    A field takes just the number: its unit is beside it. A number typed with a unit (
+                    <code>500 psi</code>) is converted. A range, a probe, or a hole pattern is a few boxes on one line.
+                    So is a sensor&apos;s output, in its signal&apos;s unit: change the signal (or what it measures),
+                    and what it said is kept as text, as it read, never read as something else.
+                </li>
+                <li>
+                    What you pick is yours, and kept in this browser. <em>Make the diagram&apos;s</em> saves it with the
+                    diagram, for everyone who opens it; <em>Back to the diagram&apos;s</em> drops yours. Values written
+                    before units are read as numbers when the diagram opens; any that can&apos;t be are marked, to type
+                    again. Tube, fitting, and valve sizes stay as nominal fractions (1/4 in) whatever the units.
+                </li>
             </ul>
         ),
     },

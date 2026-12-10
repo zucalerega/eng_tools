@@ -1,5 +1,6 @@
 import { request } from "../../api";
 import type { SimUnits } from "../drawing";
+import type { UnitSetup } from "../units";
 
 // Yorg's system models (/api/yorg/models, for admins while simulations are tried out), as Piper's Simulation mode uses
 // them: as any client of Yorg's API does (docs/piper.md). A model is the P&ID's (sim/model.ts builds it); Yorg runs it
@@ -101,7 +102,7 @@ export interface SystemModel {
     version: 1;
     nodes: ModelPart[];
     edges: ModelEdge[];
-    display: SimUnits;
+    display: SimUnits & { setup?: UnitSetup }; // the setup it's shown in: Piper's own, the server reads none of it
 }
 
 /** A tank's liquid in a run: at its temperature, or following a channel's (then over the range it went through). */

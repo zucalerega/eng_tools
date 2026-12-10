@@ -80,6 +80,7 @@ export function Toolbar({
     onExport,
     simulating,
     onSimulate,
+    units,
 }: {
     diagram: Diagram;
     store: EditorStore;
@@ -95,6 +96,7 @@ export function Toolbar({
     onExport: (as: ExportKind) => void;
     simulating: boolean;
     onSimulate: ((on: boolean) => void) | null; // null: not yours to turn on
+    units: ReactNode; // the unit menu
 }) {
     const { canUndo, canRedo, tool, view } = useEditor(store, (state) => state);
     const folders = diagram.folder ? diagram.folder.split("/") : [];
@@ -248,6 +250,7 @@ export function Toolbar({
                     <Icon name="plus" />
                 </button>
                 <span className="piper-separator" />
+                {units}
                 <FindBox store={store} commands={commands} />
                 {/* A page of its own, in a tab of its own: the drawing stays open here, as it was (and yours, if it was). */}
                 <a

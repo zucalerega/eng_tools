@@ -254,7 +254,7 @@ export const hose: Kind = {
     ports: () => inlinePorts(0),
     fields: [
         TUBE_SIZE,
-        { key: "length", label: "Length", type: "text", placeholder: "24 in" },
+        { key: "length", label: "Length", type: "text", placeholder: "24 in", quantity: "length" },
         MATERIAL,
         MAWP,
         MODEL,

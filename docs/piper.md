@@ -48,7 +48,8 @@ frame with them, and nothing else ([design.md](design.md) has those): its own ta
   Duplicate copies one.
 - **The drawing** is plain JSON (`web/src/piper/drawing.ts`): its pages, each with its id,
   name, parts, lines, and printed sheet, and the fluids, style, and simulation's units they
-  share (format 8, whose fittings and joints can say their mass, `mass`; format 7 had parts
+  share (format 9, whose values with units are numbers in SI and which has a unit setup, `units`; format 8 had
+  fittings and joints that can say their mass, `mass`; format 7 had parts
   inside others, `inside`; format 6 had lines that can be joints with no tube, `joint`, and fittings that can say their
   material; format 5 had parts' ports saying what they are, `ports`, and lines what's been
   chosen of their fittings, `fittings`; format 4 had parts with links to pages about them, `links`; format 3 had parts
@@ -366,8 +367,11 @@ what it is, `data-hit`).
   has a MAWP (`mawp`); drawings from before it called a valve's or line's "Pressure rating"
   `rating`, which `readDrawing` reads as its MAWP (a filter's `rating` is its microns, and
   stays). Any part or line can have
-  more, named as the team likes. Values are text, with their units ("0.062 in"), as people
-  write them. Any of them can show under the part's tag (the eye beside it).
+  more, named as the team likes. Anything that is a value with a unit (a pressure, a size, a flow...) is a
+  **quantity** (`quantity` on its `Field`, `units.ts`): it's kept as an SI number in `props` ("1378951"), and
+  shown and typed in the diagram's unit setup (see Units), the unit beside the box. Ranges, probes, and
+  hole counts are separate fields (`group`) shown on one line. Other values are text. Any of them can show under the
+  part's tag (the eye beside it).
 - **Fittings** (`fittings.ts`): none is placed or kept as a thing of its own. Each part's
   ports can say their type (NPT, AN, Swage, ORB, ORFS), size (1/16 to 1 1/2 in), and sex
   (`Part.ports`, by port id; the inspector's **Ports**, folded away, `Connections.tsx`). A
@@ -495,10 +499,10 @@ what it is, `data-hit`).
   selected (`commands.show`).
 - **Mass** (`mass.ts`, `weigh.ts`): every part of hardware (not what's only written or drawn:
   notes, regions, connectors, legends, title blocks, pictures, shapes) and every tube has a
-  **Mass** property, written with its unit like the rest (`2.5 lb`, `300 g`; `library/kinds.ts`
-  `MASS`, given to every kind by the library, so it's in every part's panel and in the parts
-  list's CSV). A number alone is in the diagram's own units: pounds, or kilograms where its
-  simulation's units are SI. A fitting at a tube's end says its mass in the tube's panel, under
+  **Mass** property, kept in kilograms and shown in the diagram's unit of mass like every value with a unit
+  (see Units; `library/kinds.ts` `MASS`, given to every kind by the library, so it's in every part's panel and
+  in the parts list's CSV). A mass written before units with no unit was in the diagram's own: pounds, or
+  kilograms where its simulation's units were SI, and `upgrade.ts` reads it so. A fitting at a tube's end says its mass in the tube's panel, under
   Fittings (`FittingChoice.mass`: the adapter, B-nut, and sleeve there together), a joint its
   own (`Joint.mass`), and a tee, cap, or reducer is a part with one. Nothing written is
   unknown, not zero: every total says how many have none (or have something that isn't a mass),
@@ -568,6 +572,38 @@ what it is, `data-hit`).
     it is, its page (with more than one), fluids, every property any part has, and notes, on
     every page: a valve list or an instrument list, filtered in a spreadsheet. Lines aren't in it:
     **Fittings list** and **Tubing list** (`fittingsList`, `tubingList`) save theirs.
+
+## Units
+
+A diagram is looked at in a **unit setup** (`UnitSetup` in `units.ts`; the toolbar's **Units** menu): a unit for each
+thing Piper measures, each chosen on its own (`CHOSEN`): length, area, volume, mass, force, pressure, temperature,
+flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv, Kv = Cv × 0.865), density, specific heat, and
+thermal conductance. The menu's button says the setup the way engineering software does, "(in, lbm, lbf, psi, K, V,
+mA)", and its title lists every unit. What's always in one unit isn't chosen: a filter's microns, a percentage
+(injector stiffness), and a load cell's mV/V. What a quantity is kept as never changes (SI, 12 significant digits), so
+switching converts the inspector, the parts list, the drawing's labels, the PDF and other exports, the page, and
+Simulation mode's settings and plots alike, and switching back loses nothing.
+
+- **Saved with the diagram** (`Document.units`, format 9), the setup everyone starts from (`STANDARD_SETUP`: in,
+  L, lbm, lbf, psi, K, gpm, kW, V, mA, and Cv, until one's saved); **Make the diagram's** saves yours as it. **Per person**: what someone picks
+  is theirs alone (kept by the browser, `unitView.ts`, per diagram, and shared by its tabs and parts page) until
+  **Back to the diagram's**.
+- **Written before units** (format 8 or earlier, text like "500 psi") is read into numbers when a diagram is opened
+  (`upgrade.ts`), and saved as format 9 on the next change; a diagram whose simulation was in SI starts in
+  `METRIC_SETUP`. Text that can't be read as a number is left as it was, marked, and listed in a notice. The
+  server's `drawing_newer` guard (`ADDED[9]`) keeps a tab from before units from saving over a format 9 drawing.
+- **A sensor's output** is a signal (`signal`: a voltage, a 4-20 mA current, or a ratiometric mV/V, each kind of
+  sensor having its usual one, "" in the drawing) and its range (`outputLow`, `outputHigh`) in that signal's unit.
+  Written before ("0.5-4.5 V", "4-20 mA", "2 mV/V"), it's read by its unit. A part changed so a field's unit isn't
+  its own any more (a pressure transducer that's a thermocouple now, an output that's a current now) keeps what it
+  said as text, as it read (`keptAcross` in `labels.ts`): in a text field of the same name, or as a property of its
+  own. A number is never read as another kind of thing.
+- **Not converted**: tube, fitting, and valve sizes stay nominal fractions (1/4 in) in every setup; an instrument of
+  no known kind has its range as text, with its unit, since it isn't known what it measures. Values typed with a
+  unit ("500 psi") are converted.
+- **Simulation**: the server is still told US or SI (`sim.units`, from the setup's pressure: psi is US) and reads
+  channels without units in the setup's pressure, temperature, and mass flow; what's shown is in the setup
+  (`sim/units.ts`), with pressures gauge or absolute as the diagram's simulation says.
 
 ## Importing from Visio
 
@@ -719,8 +755,7 @@ they wait for Edit, as every change does (the box's fields are only read, and Ap
   vessel that blows down, a `gas_junction` with a wall), outlets (the engine and vents, an
   engine one for each of its inlets with flow, as a model carries one liquid in each connected
   set of lines, all at its pressure; each reached at its injector manifold's, `stiffness`, from
-  the engine's Injector stiffness field, `stiffnessOf`: "20 %" or "0.2", a bare number past 1
-  not guessed at, and the field the one place it's kept, so the Simulation box doesn't show it),
+  the engine's Injector stiffness field, `stiffnessOf`: a percentage, 0 to 1000, and the field the one place it's kept, so the Simulation box doesn't show it),
   and the points between parts, where lines, tees, and
   plain connections join ports (a `junction` in liquid lines, a `gas_junction` of tubing in gas
   ones). Its edges carry flow between them, from a part's first port to its second: valves
@@ -745,9 +780,9 @@ they wait for Edit, as every change does (the box's fields are only read, and Ap
   isn't set is the catalog's default, or what the P&ID says: a valve's position without a
   command, from its normal state (a relief valve's and a burst disc's, shut); a command's shut
   and open values, from its channel (a state's 0 and 1, a number's least and most). The
-  model's ids are the P&ID's, so what's picked to tune survives other changes. The diagram's
-  units (US or SI, gauge or absolute, and the atmosphere) are its document's `sim`, and say how
-  a channel without units is read.
+  model's ids are the P&ID's, so what's picked to tune survives other changes. Its values
+  are shown in the diagram's unit setup (see Units), with pressures gauge or absolute and the
+  atmosphere as its document's `sim` says; together they say how a channel without units is read.
 - **Channels** come from the P&ID, as Test data reads them (`channelNames`): a valve's command
   is its own; an instrument's pressure or temperature, that of the node it taps (a thermocouple
   tapping a tank above its liquid, its ullage's, unless it's set to read the liquid's or the

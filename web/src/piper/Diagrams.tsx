@@ -11,6 +11,7 @@ import { example } from "./example";
 import { applyScheme, fluidOf } from "./fluids";
 import { coldFlow, pressurizedFlow, vespula, VESPULA_RUN } from "./sim/examples";
 import { addTest, tests } from "./testdata";
+import { upgradeUnits } from "./upgrade";
 import { readVisio, visioDocument, visioName, type ImportReport } from "./visio";
 
 // The diagrams, in folders, as Yorg's datasets are: a folder's own folders and diagrams, and every diagram when
@@ -834,7 +835,10 @@ function NewDialog({
             const made = await piper.create({
                 name: name.trim(),
                 folder_id: folder?.id ?? null,
-                drawing: await inTeamColors(documentOf(chosen ? chosen.drawing() : emptyDrawing())),
+                // The examples are written with units ("500 psi"): read into numbers as any older drawing is.
+                drawing: await inTeamColors(
+                    upgradeUnits({ ...documentOf(chosen ? chosen.drawing() : emptyDrawing()), format: 8 }),
+                ),
             });
             // A P&ID to simulate opens in Simulation mode, with its test if it has one.
             onDone(made, chosen?.simulated ? `sim=1${test === null ? "" : `&test=${test}`}` : "");
@@ -912,7 +916,7 @@ function ImportDialog({
                 name: visioName(file.name),
                 folder_id: folder?.id ?? null,
                 description: `Imported from ${file.name}`,
-                drawing: await inTeamColors(visioDocument(pages)),
+                drawing: await inTeamColors(upgradeUnits(visioDocument(pages))),
             });
             setMade({ diagram, pages: pages.map(({ page, report }) => ({ page, report })) });
         } catch (error) {

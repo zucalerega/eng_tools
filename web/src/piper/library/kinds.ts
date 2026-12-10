@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { CONNECTION_SIZES, type Drawing, type Part } from "../drawing";
 import type { Dir } from "../geometry";
 import type { ValveState } from "../testdata";
+import type { Dimension } from "../units";
 
 // What a kind of part is: how it's drawn (in its own frame, centered, unturned), where lines connect to it, what's
 // known about it, and how it behaves on a line. Kinds are drawn as the ISA (5.1) and ISO (10628, 1219) standards draw
@@ -48,6 +49,12 @@ export interface Field {
     placeholder?: string; // an example, with its unit
     prefix?: string; // how it reads under the tag: "Cv " for "Cv 1.2"
     swatch?: string; // a color's: what its picker starts at while it's not set (its placeholder says what that means)
+    // A value with a unit: kept as one number in SI, typed in the diagram's unit for its dimension and shown with that
+    // unit beside it (units.ts). Its placeholder is an example with a unit ("3000 psi"), shown in the diagram's.
+    quantity?: Dimension;
+    // Fields that are one value on the drawing and one row in the inspector: a range's two ends, a probe's diameter and
+    // length. Neighbors with the same id are the group; join is what stands between its values on the drawing.
+    group?: { id: string; label: string; join: string };
 }
 
 /** What a part needs to know to draw itself, besides itself. */
@@ -165,23 +172,60 @@ export const TUBE_SIZE: Field = {
         ...CONNECTION_SIZES.map((size) => ({ value: `${size} in`, label: `${size} in` })),
     ],
 };
-export const CV: Field = { key: "cv", label: "Cv", type: "text", placeholder: "1.2", prefix: "Cv " };
+export const CV: Field = {
+    key: "cv",
+    label: "Flow coefficient",
+    type: "text",
+    placeholder: "1.2 Cv",
+    prefix: "",
+    quantity: "flowCoef",
+};
 /** The most pressure it's rated to hold, as each component (and line) on a P&ID lists it: a tank's MEOP is beside. */
-/** What a part, a line, or a fitting weighs, with its unit (mass.ts adds them up); a number alone is in the diagram's own. */
-export const MASS: Field = { key: "mass", label: "Mass", type: "text", placeholder: "2.5 lb" };
+/** What a part, a line, or a fitting weighs (mass.ts adds them up), in kilograms. */
+export const MASS: Field = { key: "mass", label: "Mass", type: "text", placeholder: "2.5 lbm", quantity: "mass" };
 
-export const MAWP: Field = { key: "mawp", label: "MAWP", type: "text", placeholder: "3000 psi", prefix: "MAWP " };
+export const MAWP: Field = {
+    key: "mawp",
+    label: "MAWP",
+    type: "text",
+    placeholder: "3000 psi",
+    prefix: "MAWP ",
+    quantity: "pressure",
+};
 export const MODEL: Field = { key: "model", label: "Model", type: "text", placeholder: "Swagelok SS-45S8" };
 export const MATERIAL: Field = { key: "material", label: "Material", type: "text", placeholder: "316 SS" };
 export const NOTES: Field = { key: "notes", label: "Notes", type: "long" };
 export const CHANNEL: Field = { key: "channel", label: "Test channel", type: "channel" };
 export const DAQ: Field = { key: "daq", label: "DAQ channel", type: "text", placeholder: "AI3" };
+/** A range written as text with its units, for what isn't known to measure one thing (an instrument of no type). */
 export const RANGE: Field = { key: "range", label: "Range", type: "text", placeholder: "0-1000 psi" };
+const RANGE_GROUP = { id: "range", label: "Range", join: "–" };
+/** A range of a dimension (a gauge's pressures, a flow meter's flows): its two ends, with examples like "0 psi". */
+export const rangeOf = (quantity: Dimension, low: string, high: string): Field[] => [
+    { key: "rangeLow", label: "Range min", type: "text", placeholder: low, quantity, group: RANGE_GROUP },
+    { key: "rangeHigh", label: "Range max", type: "text", placeholder: high, quantity, group: RANGE_GROUP },
+];
+/** A sensor's output as it was written before outputs were a signal and its range ("0.5-4.5 V"): kept while it can't
+ * be read as them. */
 export const OUTPUT: Field = { key: "output", label: "Output", type: "text", placeholder: "0.5-4.5 V" };
 export const HOLDS: Field = { key: "fluid", label: "Holds", type: "fluid" };
-export const VOLUME: Field = { key: "volume", label: "Volume", type: "text", placeholder: "10 L" };
-export const MEOP: Field = { key: "meop", label: "MEOP", type: "text", placeholder: "750 psi", prefix: "MEOP " };
-export const SET: Field = { key: "set", label: "Set pressure", type: "text", placeholder: "500 psi", prefix: "Set " };
+export const VOLUME: Field = { key: "volume", label: "Volume", type: "text", placeholder: "10 L", quantity: "volume" };
+export const MEOP: Field = {
+    key: "meop",
+    label: "MEOP",
+    type: "text",
+    placeholder: "750 psi",
+    prefix: "MEOP ",
+    quantity: "pressure",
+};
+export const SET: Field = {
+    key: "set",
+    label: "Set pressure",
+    type: "text",
+    placeholder: "500 psi",
+    prefix: "Set ",
+    quantity: "pressure",
+};
 
 export const ACTUATION: Field = {
     key: "actuation",

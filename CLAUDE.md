@@ -36,6 +36,7 @@ API, as a client would (docs/piper.md).
 | `docs/self-hosting.md` | Running the site for another team, with Docker: the compose setup, sign-in, the team's name and logo, backups, upgrades. |
 | `docs/renumbering.md` | Numbering the vault's files all at once: what has to be checked in SolidWorks 2026 first, the plan, and the run. |
 | `deploy/` | `deploy.sh`, which deploys the live site (and remakes its demo); `migrate-to-yjsp.sh`, which moves the live server to the YJSP layout once; and copies of the server's service files, the demo's (`yjsp-demo*`) among them. `compose/`: a team's own site with Docker (`compose.yaml`, Caddy's `Caddyfile`, the settings' examples, and `backup.sh`), which `.github/compose-test.sh` tests in CI. |
+| `scripts/` | Running the site on a laptop: `dev.sh` to work on it, `demo.sh` to show a branch to others as the demo, and `lib.sh`, what they share. |
 | `.github/workflows/ci.yml` | The checks every change must pass, and a release's downloads (`.github/sign-installer.sh` signs the installer). |
 
 ## Commands
@@ -52,6 +53,10 @@ cd web && npm ci && npm run check && npm test && npm run build
 - `cd server && uv run alembic revision --autogenerate -m "..."`: after changing any `models.py`.
 - `cd server && YJSP_DEV_AUTH=1 YJSP_BOOTSTRAP_ADMINS=you@example.com uv run yjsp-server`: local
   server at http://localhost:8000 (API docs at `/docs`).
+- `bash scripts/dev.sh`: the local server and `npm run dev` together, Ctrl+C stopping both (`--seed`: on the demo's
+  made-up data, in `server/data/seeded`). `bash scripts/demo.sh`: your branch as the demo (no sign-in, read-only) at
+  http://localhost:8200, and on the tailnet with `tailscale serve` while it runs (`--local`: not). Both are bash, for
+  Git Bash on Windows too; `scripts/lib.sh` is what they share.
 - `cd client && dotnet run --project src/Vault.Cli -- <command>`: the `vault` CLI.
 - `cd web && npm run build`: build the web app; the local server then serves it at
   http://localhost:8000. `npm run dev` serves it at http://localhost:5173 and reloads as you

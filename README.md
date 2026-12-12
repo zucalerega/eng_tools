@@ -793,6 +793,35 @@ To work on the web app, `cd web && npm run dev` serves it at http://localhost:51
 updates it as you edit. Sign in at http://localhost:8000 first; the dev server passes
 API requests to it.
 
+### Or with one command
+
+Two scripts do all of the above. They need bash: on Windows, run them in Git Bash.
+
+```bash
+bash scripts/dev.sh
+```
+
+starts the server and the web app together in one terminal (installing what they need
+first), with your own data in `server/data`. Sign in at http://localhost:8000, then work
+at http://localhost:5173. Ctrl+C stops both. `bash scripts/dev.sh --seed` uses a made-up
+team's data instead (the demo's: files in Vault, tests in Yorg, P&IDs, and programs in
+Buildflow), kept apart in `server/data/seeded`; `--reseed` makes it again from nothing.
+
+Never put a development server where anyone else can reach it, on Tailscale or any other
+way: its sign-in lets anyone sign in as anyone, an admin included. To show your work to
+others, run
+
+```bash
+bash scripts/demo.sh
+```
+
+It builds the web app from your copy, makes the made-up team's data fresh, and runs it as
+the demo, where there is no sign-in and no one can change anything, at
+http://localhost:8200. With [Tailscale](https://tailscale.com/) on your computer, it also
+puts it on your tailnet with `tailscale serve`, only for as long as it runs: the address
+it prints reaches people on your tailnet, never the internet. Ctrl+C stops it.
+`bash scripts/demo.sh --local` keeps it on your computer.
+
 ## Use the `vault` command
 
 Vault's command line. On Windows, download `vault.exe` from the web app's SolidWorks page

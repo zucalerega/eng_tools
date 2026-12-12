@@ -465,15 +465,16 @@ the keys.
   converts at once. A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
   **Make the diagram's** saves it with the diagram.
 - **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
-  Swage, ORB, or ORFS; 1/16 to 1 1/2; male or female). Every pipe, tube, flex hose, and
+  Swage, ORB, ORFS, or Weld; 1/16 to 1 1/2; male or female, which a weld isn't). Every pipe, tube, flex hose, and
   pneumatic line gets a fitting where it meets a part: male AN on the tube's side, the other
   side to suit the port, in the sizes the port and line say, with a B-nut and sleeve (not on
   flex hose). A port that's already male AN needs only the B-nut and sleeve. A small mark on
   the drawing shows each; a line's panel changes it under **Fittings**. Tees are fittings too.
   **Parts** has **Fittings** and **Tubing** tabs, listing each or their **Totals**, saved as
   CSV there or from **Export**. Parts joined with no tube: a line's **Connection** makes it one
-  **Fitting** (a block at its middle), a **Screw-in** (no fitting), or a **Flange** (two flanges,
-  a gasket, and a bolt set), and it's left off the tubing. Each fitting has a **Material**, the
+  **Fitting** (a block at its middle), a **Screw-in** (no fitting), a **Flange** (two flanges,
+  a gasket, and a bolt set), or a **Weld** (a wavy line, nothing listed), and it's left off the tubing. A tube on a
+  **Weld** port is welded straight in, with no fitting; any weld has a **Filler** to set. Each fitting has a **Material**, the
   line's until it's set, and **Totals** counts materials apart.
 - **Parts**: drag one from the library on the left (search it: valve, PT, COPV, cav, 3x2...), or
   click it and click where it goes. Valves (ball, solenoid, pneumatic, motorized, needle,

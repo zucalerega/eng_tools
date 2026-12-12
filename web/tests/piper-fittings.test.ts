@@ -229,6 +229,47 @@ test("a part screwed straight in lists nothing, and a flange its two flanges, a 
     ]);
 });
 
+test("a weld joins its parts with nothing to list or weigh, only its filler, which is read back as saved", () => {
+    let { drawing, line } = two();
+    drawing = sized(drawing, line, "1/2 in");
+    drawing = setJoint(drawing, line, () => ({ kind: "weld", filler: "ER316L" }));
+    expect(jointSummary(joined(drawing, line))).toBe("Welded together: no fitting");
+    expect(at(drawing, line, "from")).toBeNull();
+    expect(listed(drawing)).toEqual([]);
+    expect(tubingOf(documentOf(drawing))).toEqual([]);
+    const saved = JSON.parse(JSON.stringify(documentOf(drawing)));
+    expect(readDocument(saved).pages[0]!.lines[0]!.joint).toEqual({ kind: "weld", filler: "ER316L" });
+});
+
+test("a tube on a welded port is welded straight in, with no fitting, and a weld has no sex", () => {
+    let { drawing, first, line } = two();
+    drawing = port(sized(drawing, line, "1/2 in"), first, "b", { type: "Weld", size: "1/2", sex: "female" });
+    expect(partsById(drawing).get(first)!.ports!.b).toEqual({ type: "Weld", size: "1/2" });
+    const welded = at(drawing, line, "from");
+    expect(welded.tube).toEqual({ type: "Weld", size: "1/2" });
+    expect([welded.adapter, welded.nut, welded.welded]).toEqual([false, false, true]);
+    expect(fittingSummary(welded)).toBe("None: welded straight in");
+    // The other end, on a port not said, keeps its AN fitting; the welded end lists nothing.
+    expect(at(drawing, line, "to").welded).toBe(false);
+    expect(listed(drawing).map(([what]) => what)).toEqual(["Adapter", "B-nut", "Sleeve"]);
+    // A weld's filler at an end is read back as saved; a weld's sex, which it hasn't, isn't.
+    drawing = setFitting(drawing, line, "from", () => ({ filler: "ER70S-6" }));
+    const saved = JSON.parse(JSON.stringify(documentOf(drawing)));
+    saved.pages[0].parts.find((part: Part) => part.id === first).ports.b.sex = "male";
+    const read = readDocument(saved).pages[0]!;
+    expect(read.lines[0]!.fittings).toEqual({ from: { filler: "ER70S-6" } });
+    expect(read.parts.find((part) => part.id === first)!.ports!.b).toEqual({ type: "Weld", size: "1/2" });
+});
+
+test("a tube chosen to be welded on a threaded port has an adapter, welded on its tube's side", () => {
+    let { drawing, first, line } = two();
+    drawing = port(sized(drawing, line, "1/4 in"), first, "b", { type: "NPT", sex: "female" });
+    drawing = setFitting(drawing, line, "from", () => ({ tube: { type: "Weld" } }));
+    const fitting = at(drawing, line, "from");
+    expect(fittingSummary(fitting)).toBe("1/4 NPT male × 1/4 Weld");
+    expect([fitting.adapter, fitting.nut, fitting.welded]).toEqual([true, false, true]);
+});
+
 test("a fitting's material is its line's until it's said, and fittings of different materials are counted apart", () => {
     let { drawing, line } = two();
     drawing = updateLine(drawing, line, (now) => ({ ...now, props: { size: "1/4 in", material: "316 SS" } }));
@@ -280,7 +321,7 @@ test("joints and materials are read back as saved, and what isn't one of the cho
         { kind: "fitting", material: "Monel" },
         { from: { material: "Brass" } },
     ]);
-    saved.pages[0].lines[0].joint = { kind: "weld" };
+    saved.pages[0].lines[0].joint = { kind: "rivet" };
     expect(readDocument(saved).pages[0]!.lines[0]!.joint).toBeUndefined();
 });
 

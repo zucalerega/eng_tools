@@ -373,7 +373,8 @@ what it is, `data-hit`).
   hole counts are separate fields (`group`) shown on one line. Other values are text. Any of them can show under the
   part's tag (the eye beside it).
 - **Fittings** (`fittings.ts`): none is placed or kept as a thing of its own. Each part's
-  ports can say their type (NPT, AN, Swage, ORB, ORFS), size (1/16 to 1 1/2 in), and sex
+  ports can say their type (NPT, AN, Swage, ORB, ORFS, Weld), size (1/16 to 1 1/2 in), and sex
+  (none for a weld, which `readConnection` drops)
   (`Part.ports`, by port id; the inspector's **Ports**, folded away, `Connections.tsx`). A
   tube (a pipe, tubing, flex hose, or pneumatic line) ending on a component's port has the
   fitting `endFitting` works out: its tube side male AN, in the line's size (`props.size`,
@@ -381,7 +382,9 @@ what it is, `data-hit`).
   else the port's; its port side the port's type and size (else the tube's) and the opposite
   sex. A port that presents just what the tube side does (male AN, in its size) has no
   adapter. A male AN tube side has a B-nut and sleeve, but for flex hose, whose ends are made
-  on it. What's chosen by hand is kept at the line's end (`Line.fittings`), field by field, and
+  on it. A tube on a Weld port has a Weld tube side, until chosen otherwise, so it's welded straight in with no
+  adapter (marked with a wave); a Weld side anywhere makes the end `welded`, and its filler metal is kept at the end
+  (`FittingChoice.filler`), not as a choice of fitting (Back to automatic keeps it, as it does the mass). What's chosen by hand is kept at the line's end (`Line.fittings`), field by field, and
   the rest still follows; it's dropped when that end is moved. Where tubes meet at a junction
   they make a union, tee, or cross, a leg for each (`junctionFitting`). The drawing and its
   exports mark each component end (a block for an adapter, a bar for a B-nut and sleeve
@@ -390,10 +393,11 @@ what it is, `data-hit`).
 - **Joints** (`Line.joint`, `jointFitting`): a tube's line can instead join its ends with no
   tube: one **fitting** (each side worked out as an end's port side is, in the port at that
   end, chosen at that end's `fittings[end].port`), a **screw-in** (one part's thread straight
-  in the other's port: nothing listed), or a **flange** (two flanges, a gasket, and a bolt set,
+  in the other's port: nothing listed), a **weld** (nothing listed or weighed, only its filler,
+  `Joint.filler`, a wave at its middle), or a **flange** (two flanges, a gasket, and a bolt set,
   in its sides' size, picked in its panel when its ports have none, kept as each end's
   `fittings[end].port.size`). It's still drawn as a line, marked at its middle (a
-  block, two bars, or nothing), has no fittings at its ends, and isn't tubing; its panel and
+  block, two bars, a wave, or nothing), has no fittings at its ends, and isn't tubing; its panel and
   label hide the line's type, size, wall, material, and length, and the joint takes none of
   them. Split, its first part keeps the joint. Every fitting has a material
   (`FittingChoice.material`, `Joint.material`, a tee's `props.material`), its line's until

@@ -39,7 +39,7 @@ export function weighSelection(drawing: Drawing, parts: Part[], lines: Line[]): 
             addMass(result.tubing, line.props.mass);
         }
         const joint = jointFitting(found, line);
-        if (joint && joint.kind !== "screw") {
+        if (joint && joint.kind !== "screw" && joint.kind !== "weld") {
             addMass(result.fittings, line.joint?.mass);
         }
         for (const end of LINE_ENDS) {

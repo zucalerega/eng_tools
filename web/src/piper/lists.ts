@@ -185,7 +185,8 @@ export function fittingsOf(document: Document): ItemRow[] {
                 weight = undefined;
             }
             const joint = jointFitting(parts, line);
-            if (!joint || joint.kind === "screw" || copied.has(line.id)) {
+            // Nothing's bought for a part screwed straight in, or for a weld (its filler is the shop's).
+            if (!joint || joint.kind === "screw" || joint.kind === "weld" || copied.has(line.id)) {
                 continue;
             }
             const at = joint.sides.find((entry) => entry.part)?.part?.id ?? "";

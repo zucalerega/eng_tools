@@ -20,7 +20,8 @@ import { linesOn } from "./ports";
 // and the tube on it, so it follows them as they're said, but for what's been chosen of it at the line's end
 // (Line.fittings). A tube is a line that's physically one: pipe, tubing, flex hose, or a pneumatic line. A tube's line
 // said to be a joint (Line.joint) has no tube at all: its ends are joined by one fitting, a thread straight in a port,
-// or a flange.
+// a flange, or a weld. A side said to be Weld is welded on, not threaded: it has no sex, and a tube's end welded
+// straight into a port needs no fitting, only the weld's filler.
 
 export type LineEnd = "from" | "to";
 export const LINE_ENDS: LineEnd[] = ["from", "to"];
@@ -92,24 +93,39 @@ const compact = (connection: { [K in keyof Connection]: Connection[K] | undefine
 /** A connection in words: "1/4 NPT male", with a "?" for what isn't said, and "unspecified" for a port not said. */
 export function describe(connection: Connection): string {
     const { size, type, sex } = connection;
+    if (type === "Weld") {
+        return `${size ?? "?"} Weld`;
+    }
     if (!type && !sex) {
         return size ? `${size} unspecified` : "unspecified";
     }
     return `${size ?? "?"} ${type ?? "type ?"} ${sex ?? "(M/F ?)"}`;
 }
 
-/** The tube's side of a fitting: male AN, until chosen otherwise, in the tube's size (else the port's). */
+/**
+ * The tube's side of a fitting: male AN, until chosen otherwise, in the tube's size (else the port's). A tube on a port
+ * that's welded on is welded straight to it, until chosen otherwise.
+ */
 function tubeSide(line: Line, choice: FittingChoice, port: Connection): Connection {
+    const welded = port.type === "Weld" && !choice.tube?.type;
     return compact({
-        type: choice.tube?.type ?? "AN",
+        type: choice.tube?.type ?? (welded ? "Weld" : "AN"),
         sex: choice.tube?.sex ?? "male",
         size: choice.tube?.size ?? tubeSizeOf(line.props.size) ?? port.size,
     });
 }
 
-/** Whether a tube's end has a B-nut and sleeve: on male AN, unless it's a hose, whose ends are made on it. */
+/** Whether a side is welded on. */
+export const isWeld = (connection: Connection): boolean => connection.type === "Weld";
+
+/**
+ * Whether a tube's end has a B-nut and sleeve: on male AN, unless it's a hose, whose ends are made on it. A tube welded
+ * on never has one.
+ */
 const nutOn = (line: Line, choice: FittingChoice, tube: Connection): boolean =>
-    !jointOf(line) && (choice.nut ?? (line.kind !== "hose" && tube.type === "AN" && tube.sex === "male"));
+    !jointOf(line) &&
+    !isWeld(tube) &&
+    (choice.nut ?? (line.kind !== "hose" && tube.type === "AN" && tube.sex === "male"));
 
 /** The fitting where a tube meets a component's port. */
 export interface EndFitting {
@@ -121,6 +137,7 @@ export interface EndFitting {
     nut: boolean; // a B-nut and sleeve on the tube
     reducing: boolean; // its two sides are different sizes
     material: string; // its, and its B-nut and sleeve's: "" if not said
+    welded: boolean; // a side of it is welded on (to the tube, or into the port), so a filler can be said
 }
 
 /** The fitting at a line's end, if it's a tube's end on a component's port. */
@@ -148,6 +165,7 @@ export function endFitting(parts: Map<string, Part>, line: Line, end: LineEnd): 
         nut: nutOn(line, choice, tube),
         reducing: !direct && differ(inPort.size, tube.size),
         material: choice.material ?? lineMaterial(line),
+        welded: isWeld(tube) || (!direct && isWeld(inPort)),
     };
 }
 
@@ -213,6 +231,9 @@ export function jointSummary(joint: JointFitting): string {
     if (joint.kind === "flange") {
         return `${joint.size ? `${joint.size} in` : "Unsized"} flanges, gasket & bolt set`;
     }
+    if (joint.kind === "weld") {
+        return "Welded together: no fitting";
+    }
     return joint.sides.map((entry) => describe(entry.side)).join(" × ");
 }
 
@@ -261,5 +282,6 @@ export const nutParts = (tube: Connection): { what: string; spec: string }[] =>
 export function fittingSummary(fitting: EndFitting): string {
     const between = fitting.adapter ? `${describe(fitting.inPort)} × ${describe(fitting.tube)}` : "";
     const nut = fitting.nut ? "B-nut & sleeve" : "";
-    return [between, nut].filter(Boolean).join(" + ") || "None: connects directly";
+    const none = fitting.welded ? "None: welded straight in" : "None: connects directly";
+    return [between, nut].filter(Boolean).join(" + ") || none;
 }

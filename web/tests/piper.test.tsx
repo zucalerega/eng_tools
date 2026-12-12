@@ -1755,3 +1755,57 @@ test("a line made a flange hides what's only its tube's, and takes a flange size
     await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Connection" }), "");
     expect(shown()).toEqual(["Type", "Size", "Wall", "Material", "Length"]);
 });
+
+test("a line made a weld is drawn with a wave across it, and says only its filler", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    const first = place(drawing, "ball-valve", 0, 0);
+    const second = place(drawing, "ball-valve", 200, 0);
+    const drawn = connect(drawing.value, { part: first, port: "b" }, { part: second, port: "a" })!;
+    const made = await team.diagram(team.chief, "Welded", drawn.drawing);
+
+    renderApp(team.chief, `/piper/diagrams/${made.id}?part=${first}`);
+    await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    const hit = drawingArea().querySelector(`[data-hit^="segment:${drawn.id}:"]`)!;
+    fireEvent.pointerDown(hit, at(100, 0));
+    fireEvent.pointerUp(hit, at(100, 0));
+    const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
+    await userEvent.selectOptions(await inspector.findByRole("combobox", { name: "Connection" }), "weld");
+    expect(inspector.getByText("Welded together: no fitting")).toBeTruthy();
+    expect(drawingArea().querySelectorAll('[data-fitting="weld"] path')).toHaveLength(1);
+    expect(drawingArea().querySelector('[data-fitting="adapter"]')).toBeNull();
+    // No fitting to say the material or mass of: only the weld's filler.
+    expect(inspector.queryByRole("textbox", { name: "Fitting material" })).toBeNull();
+    expect(inspector.queryByLabelText("Fitting mass")).toBeNull();
+    await userEvent.type(inspector.getByRole("textbox", { name: "Weld filler" }), "ER316L");
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.lines[0]!;
+        expect(saved.joint).toEqual({ kind: "weld", filler: "ER316L" });
+    });
+});
+
+test("a tube on a port said to be welded is welded straight in: no sex to choose, a wave, and its filler", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    const first = place(drawing, "ball-valve", 0, 0);
+    const second = place(drawing, "ball-valve", 200, 0);
+    drawing.value = connect(drawing.value, { part: first, port: "b" }, { part: second, port: "a" })!.drawing;
+    const made = await team.diagram(team.chief, "Welded in", drawing.value);
+
+    renderApp(team.chief, `/piper/diagrams/${made.id}?part=${first}`);
+    await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
+    await userEvent.click(inspector.getByText("Ports"));
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Port B (right) type" }), "Weld");
+    expect(inspector.queryByRole("combobox", { name: "Port B (right) sex" })).toBeNull();
+    // That end's welded straight in; the other end still has its adapter.
+    expect(drawingArea().querySelectorAll('[data-fitting="weld"]')).toHaveLength(1);
+    expect(drawingArea().querySelectorAll('[data-fitting="adapter"]')).toHaveLength(1);
+    expect(drawingArea().textContent).toContain("None: welded straight in");
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.parts.find((part) => part.id === first)!;
+        expect(saved.ports).toEqual({ b: { type: "Weld" } });
+    });
+});

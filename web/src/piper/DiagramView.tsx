@@ -343,10 +343,29 @@ function middleOf(path: Point[]): { at: Point; segment: number; level: boolean }
 /** A flange's bars, either side of its middle, across the line. */
 const FLANGE = { apart: 1.6, wide: 1.2, half: 5 };
 
+/** A weld's wave: half its length across the line, how far it swings along it, and how many times. */
+const WELD = { half: 6, swing: 2, waves: 2 };
+
+/** A weld's mark: a short wavy line across the line at `at`, as a path. */
+function weldWave(at: Point, level: boolean): string {
+    const step = WELD.half / WELD.waves / 2; // a half wave's length, across the line
+    // Across the line is up and down on a level line, and left and right on an upright one; the swing is along it.
+    const point = (across: number, along: number) =>
+        level ? `${at.x + along} ${at.y + across}` : `${at.x + across} ${at.y + along}`;
+    let path = `M${point(-WELD.half, 0)}`;
+    for (let half = 0; half < WELD.waves * 4; half++) {
+        const from = -WELD.half + half * step;
+        const swing = half % 2 === 0 ? WELD.swing : -WELD.swing;
+        path += ` Q${point(from + step / 2, swing * 2)} ${point(from + step, 0)}`;
+    }
+    return path;
+}
+
 /**
  * The fittings at tubes' ends, each a small mark across the tube beside the component: a block where there's an adapter,
- * a bar where it's only a B-nut and sleeve. What it is shows on pointing at it; a tee's is its dot. A line that's a joint
- * has one mark, at its middle: a fitting's block, or a flange's two bars (a part screwed straight in has none).
+ * a bar where it's only a B-nut and sleeve, a wave where the tube's welded straight in. What it is shows on pointing at
+ * it; a tee's is its dot. A line that's a joint has one mark, at its middle: a fitting's block, a flange's two bars, or
+ * a weld's wave (a part screwed straight in has none).
  */
 function FittingMarks({
     drawing,
@@ -384,15 +403,19 @@ function FittingMarks({
         return (
             <g
                 key={`joint-${line.id}`}
-                data-fitting={joint.kind === "flange" ? "flange" : "joint"}
+                data-fitting={joint.kind === "flange" || joint.kind === "weld" ? joint.kind : "joint"}
                 data-hit={interactive ? `segment:${line.id}:${middle.segment}` : undefined}
             >
                 {interactive && <title>{jointSummary(joint)}</title>}
-                {joint.kind === "flange"
-                    ? [-FLANGE.apart, FLANGE.apart].map((offset) =>
-                          box(offset, FLANGE.wide, FLANGE.half, color, 0, String(offset)),
-                      )
-                    : box(0, 3, MARK.half, palette.paper, 1, "block")}
+                {joint.kind === "flange" ? (
+                    [-FLANGE.apart, FLANGE.apart].map((offset) =>
+                        box(offset, FLANGE.wide, FLANGE.half, color, 0, String(offset)),
+                    )
+                ) : joint.kind === "weld" ? (
+                    <path d={weldWave(at, level)} fill="none" stroke={color} strokeWidth={1} />
+                ) : (
+                    box(0, 3, MARK.half, palette.paper, 1, "block")
+                )}
             </g>
         );
     });
@@ -400,7 +423,8 @@ function FittingMarks({
         LINE_ENDS.map((end) => {
             const fitting = endFitting(parts, line, end);
             const path = paths.get(line.id) ?? [];
-            if (!fitting || (!fitting.adapter && !fitting.nut) || path.length < 2) {
+            const welded = !!fitting && !fitting.adapter && !fitting.nut && fitting.welded;
+            if (!fitting || (!fitting.adapter && !fitting.nut && !welded) || path.length < 2) {
                 return null;
             }
             const [a, b] = end === "from" ? [path[0]!, path[1]!] : [path[path.length - 1]!, path[path.length - 2]!];
@@ -418,19 +442,23 @@ function FittingMarks({
             return (
                 <g
                     key={`fitting-${line.id}-${end}`}
-                    data-fitting={fitting.adapter ? "adapter" : "nut"}
+                    data-fitting={fitting.adapter ? "adapter" : welded ? "weld" : "nut"}
                     data-hit={interactive ? `segment:${line.id}:${segment}` : undefined}
                 >
                     {interactive && <title>{fittingSummary(fitting)}</title>}
-                    <rect
-                        x={x - (level ? wide / 2 : MARK.half)}
-                        y={y - (level ? MARK.half : wide / 2)}
-                        width={level ? wide : 2 * MARK.half}
-                        height={level ? 2 * MARK.half : wide}
-                        fill={fitting.adapter ? palette.paper : color}
-                        stroke={color}
-                        strokeWidth={fitting.adapter ? 1 : 0}
-                    />
+                    {welded ? (
+                        <path d={weldWave({ x, y }, level)} fill="none" stroke={color} strokeWidth={1} />
+                    ) : (
+                        <rect
+                            x={x - (level ? wide / 2 : MARK.half)}
+                            y={y - (level ? MARK.half : wide / 2)}
+                            width={level ? wide : 2 * MARK.half}
+                            height={level ? 2 * MARK.half : wide}
+                            fill={fitting.adapter ? palette.paper : color}
+                            stroke={color}
+                            strokeWidth={fitting.adapter ? 1 : 0}
+                        />
+                    )}
                 </g>
             );
         }),

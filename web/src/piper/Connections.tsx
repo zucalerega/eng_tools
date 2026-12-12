@@ -19,6 +19,7 @@ import {
     fittingSummary,
     hasConnections,
     isTube,
+    isWeld,
     jointFitting,
     jointSummary,
     junctionFitting,
@@ -55,11 +56,15 @@ interface ShownEnd {
     nut: boolean;
     adapter: boolean; // there's an adapter at it (a mass is said of what's there to weigh)
     reducing: boolean;
+    welded: boolean; // a side of it is welded on, so its weld's filler can be said
 }
 
 const SHORT: Record<string, string> = { male: "M", female: "F" };
 
-/** A connection's type, size, and sex, side by side: each blank for `blank`, which says what that means. */
+/**
+ * A connection's type, size, and sex, side by side: each blank for `blank`, which says what that means. A weld has no
+ * sex, so it has no choice of one.
+ */
 function ConnectionRow({
     name,
     label,
@@ -73,10 +78,11 @@ function ConnectionRow({
     blank: (key: keyof Connection) => string;
     onChange: (key: keyof Connection, value: string) => void;
 }) {
+    const welded = (value.type ?? blank("type")) === "Weld";
     return (
         <div className="piper-connection">
             <span className="piper-connection-name">{label}</span>
-            {KEYS.map(({ key, label: what, options }) => (
+            {KEYS.filter(({ key }) => !(welded && key === "sex")).map(({ key, label: what, options }) => (
                 <select
                     key={key}
                     aria-label={`${name} ${what}`}
@@ -96,6 +102,22 @@ function ConnectionRow({
 }
 
 const BLANK: Record<keyof Connection, string> = { type: "Type", size: "Size", sex: "M/F" };
+
+/** A weld's filler metal: left blank, not said. */
+function FillerInput({ name, value, onChange }: { name: string; value: string; onChange: (value: string) => void }) {
+    return (
+        <label className="piper-fitting-material">
+            Filler
+            <input
+                aria-label={name}
+                value={value}
+                maxLength={MAX_MATERIAL}
+                placeholder="ER316L"
+                onChange={(event) => onChange(event.target.value)}
+            />
+        </label>
+    );
+}
 
 /** A fitting's material: left blank, it's what `standard` says (its line's), else nothing. */
 function MaterialInput({
@@ -173,7 +195,7 @@ export function PortsSection({ store, part }: { store: EditorStore; part: Part }
             Object.assign(all, { [key]: found[0]![key] });
         }
     }
-    const unsaid = found.filter((entry) => !entry.type || !entry.size || !entry.sex).length;
+    const unsaid = found.filter((entry) => !entry.type || !entry.size || (!entry.sex && !isWeld(entry))).length;
     return (
         <details className="piper-connections">
             <summary>
@@ -289,6 +311,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                 nut: leg.nut,
                 adapter: false,
                 reducing: false,
+                welded: isWeld(leg.tube),
             },
         ];
     });
@@ -325,6 +348,14 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
             const next: FittingChoice = { ...now, mass: value };
             if (!value) {
                 delete next.mass;
+            }
+            return next;
+        });
+    const setEndFiller = (end: LineEnd, value: string) =>
+        choose(end, (now) => {
+            const next: FittingChoice = { ...now, filler: value };
+            if (!value) {
+                delete next.filler;
             }
             return next;
         });
@@ -367,10 +398,10 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                     setup={setupOf(drawing)}
                 />
             ) : (
-                ends.map(({ end, where, summary, inPort, tube, nut, adapter, reducing }) => {
+                ends.map(({ end, where, summary, inPort, tube, nut, adapter, reducing, welded }) => {
                     const choice = line.fittings?.[end];
-                    // A mass is no choice of fitting: it doesn't make it one set by hand.
-                    const byHand = !!choice && Object.keys(choice).some((key) => key !== "mass");
+                    // A mass or a weld's filler is no choice of fitting: neither makes it one set by hand.
+                    const byHand = !!choice && Object.keys(choice).some((key) => key !== "mass" && key !== "filler");
                     return (
                         <details key={end} className="piper-connections">
                             <summary>
@@ -399,20 +430,34 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                                 blank={auto(tube)}
                                 onChange={(key, value) => side(end, "tube", key, value)}
                             />
-                            <label className="check">
-                                <input
-                                    type="checkbox"
-                                    checked={nut}
-                                    onChange={(event) => choose(end, (now) => ({ ...now, nut: event.target.checked }))}
+                            {/* A tube welded on has no B-nut; welded straight in, nothing there has a material. */}
+                            {!isWeld(tube) && (
+                                <label className="check">
+                                    <input
+                                        type="checkbox"
+                                        checked={nut}
+                                        onChange={(event) =>
+                                            choose(end, (now) => ({ ...now, nut: event.target.checked }))
+                                        }
+                                    />
+                                    B-nut &amp; sleeve
+                                </label>
+                            )}
+                            {(adapter || !isWeld(tube)) && (
+                                <MaterialInput
+                                    name={`${where} material`}
+                                    value={choice?.material ?? ""}
+                                    standard={material}
+                                    onChange={(value) => setEndMaterial(end, value)}
                                 />
-                                B-nut &amp; sleeve
-                            </label>
-                            <MaterialInput
-                                name={`${where} material`}
-                                value={choice?.material ?? ""}
-                                standard={material}
-                                onChange={(value) => setEndMaterial(end, value)}
-                            />
+                            )}
+                            {welded && (
+                                <FillerInput
+                                    name={`${where} filler`}
+                                    value={choice?.filler ?? ""}
+                                    onChange={(value) => setEndFiller(end, value)}
+                                />
+                            )}
                             {(adapter || nut) && (
                                 <MassInput
                                     name={`${where} mass`}
@@ -425,7 +470,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                                 <button
                                     type="button"
                                     className="button-small"
-                                    onClick={() => choose(end, (now) => (now.mass ? { mass: now.mass } : null))}
+                                    onClick={() => choose(end, (now) => keptOf(now))}
                                 >
                                     Back to automatic
                                 </button>
@@ -438,7 +483,19 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
     );
 }
 
-/** A joint's fitting: each side, in the port at its end, and its material; or a flange's material. */
+/** What going back to automatic keeps of a fitting's choices: its mass and its weld's filler, which aren't choices. */
+function keptOf(choice: FittingChoice): FittingChoice | null {
+    const kept: FittingChoice = {
+        ...(choice.mass ? { mass: choice.mass } : {}),
+        ...(choice.filler ? { filler: choice.filler } : {}),
+    };
+    return Object.keys(kept).length > 0 ? kept : null;
+}
+
+/**
+ * A joint's fitting: each side, in the port at its end, and its material; or a flange's material; or a weld's filler,
+ * which has no fitting to weigh or say the material of.
+ */
 function JointDetails({
     store,
     line,
@@ -468,6 +525,20 @@ function JointDetails({
             undefined,
             `${line.id}:joint-material`,
         );
+    const setFiller = (value: string) =>
+        store.commit(
+            setJoint(store.getState().drawing, line.id, (now) => {
+                const next = { ...now! };
+                if (value) {
+                    next.filler = value;
+                } else {
+                    delete next.filler;
+                }
+                return next;
+            }),
+            undefined,
+            `${line.id}:joint-filler`,
+        );
     const setMass = (value: string) =>
         store.commit(
             setJoint(store.getState().drawing, line.id, (now) => {
@@ -482,7 +553,9 @@ function JointDetails({
             undefined,
             `${line.id}:joint-mass`,
         );
-    const chosen = LINE_ENDS.some((end) => line.fittings?.[end]?.port) || !!line.joint?.material;
+    // A weld shows no choice of fitting to go back from.
+    const chosen =
+        joint.kind !== "weld" && (LINE_ENDS.some((end) => line.fittings?.[end]?.port) || !!line.joint?.material);
     const automatic = () => {
         let drawing = store.getState().drawing;
         for (const end of LINE_ENDS) {
@@ -492,7 +565,11 @@ function JointDetails({
                 return next;
             });
         }
-        drawing = setJoint(drawing, line.id, (now) => ({ kind: now!.kind, ...(now!.mass ? { mass: now!.mass } : {}) }));
+        drawing = setJoint(drawing, line.id, (now) => ({
+            kind: now!.kind,
+            ...(now!.mass ? { mass: now!.mass } : {}),
+            ...(now!.filler ? { filler: now!.filler } : {}),
+        }));
         store.commit(drawing);
     };
     const name = joint.kind === "flange" ? "Flange" : "Fitting";
@@ -558,7 +635,10 @@ function JointDetails({
                     </label>
                 </div>
             )}
-            {joint.kind !== "screw" && (
+            {joint.kind === "weld" && (
+                <FillerInput name="Weld filler" value={line.joint?.filler ?? ""} onChange={setFiller} />
+            )}
+            {joint.kind !== "screw" && joint.kind !== "weld" && (
                 <MaterialInput
                     name={`${name} material`}
                     value={line.joint?.material ?? ""}
@@ -566,7 +646,7 @@ function JointDetails({
                     onChange={setMaterial}
                 />
             )}
-            {joint.kind !== "screw" && (
+            {joint.kind !== "screw" && joint.kind !== "weld" && (
                 <MassInput name={`${name} mass`} value={line.joint?.mass ?? ""} setup={setup} onChange={setMass} />
             )}
             {chosen && (

@@ -296,8 +296,8 @@ const TOPICS: Topic[] = [
             <ul>
                 <li>
                     <em>Ports</em>, folded away in a part&apos;s panel, says what each of its ports is: its type (NPT,
-                    AN, Swage, ORB, ORFS), its size (1/16 to 1 1/2), and whether it&apos;s male or female. With more
-                    than one port, the <em>All</em> row sets them together.
+                    AN, Swage, ORB, ORFS, or Weld), its size (1/16 to 1 1/2), and whether it&apos;s male or female (a
+                    weld is neither). With more than one port, the <em>All</em> row sets them together.
                 </li>
                 <li>
                     Every pipe, tube, flex hose, and pneumatic line gets a fitting by itself where it meets a part: a
@@ -306,6 +306,12 @@ const TOPICS: Topic[] = [
                     set. Male AN tube sides have a B-nut and sleeve, except on flex hose. A port that&apos;s already
                     male AN in the tube&apos;s size needs only the B-nut and sleeve. Different sizes make a reducing
                     fitting, and the line&apos;s panel says so.
+                </li>
+                <li>
+                    A tube on a <em>Weld</em> port is welded straight in, with no fitting, and marked by a short wavy
+                    line across it. A tube side set to <em>Weld</em> on any other port makes an adapter that&apos;s
+                    welded to the tube. Wherever there&apos;s a weld, the fitting has a <em>Filler</em> for its filler
+                    metal (ER316L, say).
                 </li>
                 <li>
                     On the drawing, a small block across the line beside a part is an adapter, and a thin bar only a
@@ -335,10 +341,12 @@ const TOPICS: Topic[] = [
                     (under <em>Fittings</em>): <em>Fitting</em>, one fitting with a side in each part&apos;s port,
                     marked by a block at the line&apos;s middle; <em>Screw-in</em>, one part threaded straight into the
                     other (a PT into a manifold), with no fitting and no mark; or <em>Flange</em>, two bars at the
-                    middle, listed as two flanges, a gasket, and a bolt set. The line is still drawn, but it isn&apos;t
-                    listed as tubing. Its panel and label leave out the line&apos;s type, size, wall, material, and
-                    length, and the joint takes none of them: a flange&apos;s size is its ports&apos;, or the one you
-                    pick under <em>Fittings</em> when they have none. <em>Tube</em> puts it all back.
+                    middle, listed as two flanges, a gasket, and a bolt set; or <em>Weld</em>, the parts welded
+                    together, marked by a short wavy line across the middle, with nothing listed and only a{" "}
+                    <em>Filler</em> to set. The line is still drawn, but it isn&apos;t listed as tubing. Its panel and
+                    label leave out the line&apos;s type, size, wall, material, and length, and the joint takes none of
+                    them: a flange&apos;s size is its ports&apos;, or the one you pick under <em>Fittings</em> when they
+                    have none. <em>Tube</em> puts it all back.
                 </li>
                 <li>
                     Each fitting has a <em>Material</em>: the line&apos;s, until you set it at the fitting (a tee&apos;s

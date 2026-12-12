@@ -51,7 +51,8 @@ export interface Part {
     ports?: Record<string, Connection>; // what each of its ports is, by the port's id: left out, nothing said
 }
 
-export const CONNECTION_TYPES = ["NPT", "AN", "Swage", "ORB", "ORFS"] as const;
+// A weld isn't a thread: a welded end has no sex (fittings.ts), and what's welded is joined by its filler, not a fitting.
+export const CONNECTION_TYPES = ["NPT", "AN", "Swage", "ORB", "ORFS", "Weld"] as const;
 export type ConnectionType = (typeof CONNECTION_TYPES)[number];
 
 /** The sizes of ports, fittings, and tubes, in inches. */
@@ -78,16 +79,19 @@ export interface FittingChoice {
     nut?: boolean;
     material?: string; // left out: the line's
     mass?: string; // all of the fitting at this end together (its adapter, B-nut, and sleeve), in kg: left out, not said
+    filler?: string; // the filler metal of a weld at this end (a side said to be Weld): left out, not said
 }
 
 /**
  * How a line's ends are joined when there's no tube between them: one fitting (its two sides in their ports), a
- * part's thread screwed straight into the other's port, or a flange. A line said to be one is still drawn as a line.
+ * part's thread screwed straight into the other's port, a flange, or a weld. A line said to be one is still drawn as a
+ * line.
  */
 export const JOINT_KINDS = [
     { value: "fitting", label: "Fitting" },
     { value: "screw", label: "Screw-in" },
     { value: "flange", label: "Flange" },
+    { value: "weld", label: "Weld" },
 ] as const;
 export type JointKind = (typeof JOINT_KINDS)[number]["value"];
 
@@ -95,6 +99,7 @@ export interface Joint {
     kind: JointKind;
     material?: string; // its fitting's or flanges': left out, the line's
     mass?: string; // its fitting's, or its flanges', gasket's, and bolts' together, in kg: left out, not said
+    filler?: string; // a weld's filler metal ("ER316L"): left out, not said
 }
 
 /** The longest a fitting's material is read as. */
@@ -484,12 +489,12 @@ export function readLinks(value: unknown): PartLink[] {
         .slice(0, MAX_LINKS);
 }
 
-/** A connection as it was sent or pasted: what isn't one of the choices left out. */
+/** A connection as it was sent or pasted: what isn't one of the choices left out, and a weld's sex, which it hasn't. */
 export function readConnection(value: unknown): Connection {
     const found = isObject(value) ? value : {};
     const type = CONNECTION_TYPES.find((entry) => entry === found.type);
     const size = CONNECTION_SIZES.find((entry) => entry === found.size);
-    const sex = SEXES.find((entry) => entry === found.sex);
+    const sex = type === "Weld" ? undefined : SEXES.find((entry) => entry === found.sex);
     return { ...(type ? { type } : {}), ...(size ? { size } : {}), ...(sex ? { sex } : {}) };
 }
 
@@ -517,6 +522,7 @@ function fittingChoice(value: unknown): FittingChoice | null {
         ...(typeof value.nut === "boolean" ? { nut: value.nut } : {}),
         ...material(value.material),
         ...mass(value.mass),
+        ...filler(value.filler),
     };
     return said(choice) ? choice : null;
 }
@@ -526,6 +532,11 @@ const material = (value: unknown): { material?: string } => {
     return text ? { material: text } : {};
 };
 
+const filler = (value: unknown): { filler?: string } => {
+    const text = str(value).trim().slice(0, MAX_MATERIAL);
+    return text ? { filler: text } : {};
+};
+
 const mass = (value: unknown): { mass?: string } => {
     const text = str(value).trim().slice(0, MAX_MASS);
     return text ? { mass: text } : {};
@@ -533,7 +544,9 @@ const mass = (value: unknown): { mass?: string } => {
 
 function lineJoint(value: unknown): Pick<Line, "joint"> {
     const kind = isObject(value) ? JOINT_KINDS.find((entry) => entry.value === value.kind)?.value : undefined;
-    return kind && isObject(value) ? { joint: { kind, ...material(value.material), ...mass(value.mass) } } : {};
+    return kind && isObject(value)
+        ? { joint: { kind, ...material(value.material), ...mass(value.mass), ...filler(value.filler) } }
+        : {};
 }
 
 function lineFittings(value: unknown): Pick<Line, "fittings"> {

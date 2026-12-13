@@ -41,7 +41,23 @@ export async function weigh(
     }
     const own: CaliperModelKey | null =
         info?.kind === "assembly" ? null : { file_id: fileId, version, configuration: info?.configuration ?? "" };
-    const shaped = [...walk(model.nodes)].filter((node) => node.shape);
+    const { bodies, left, found } = await materialsOf(own, [...walk(model.nodes)]);
+    const material = own ? (found.get(keyOf(own)) ?? null) : null;
+    // A part or a STEP file is weighed whole, or not at all: an estimate of some of its bodies would mislead.
+    const mass = own && left > 0 ? null : estimateMass(bodies);
+    return { mass, estimated: true, left: own ? 0 : left, material };
+}
+
+/**
+ * The bodies of the nodes given that have shapes, each with the density its material has, and how many of those nodes
+ * have a solid body whose material isn't known. own: the file every node's shape is of (a part's, a STEP file's); null,
+ * each node's own file (an assembly's components).
+ */
+async function materialsOf(
+    own: CaliperModelKey | null,
+    nodes: Node[],
+): Promise<{ bodies: Weighed[]; left: number; found: Map<string, CaliperMaterial> }> {
+    const shaped = nodes.filter((node) => node.shape);
     const keys = new Map<string, CaliperModelKey>();
     for (const node of shaped) {
         const key = own ?? shapeOf(node);
@@ -84,8 +100,62 @@ export async function weigh(
             left++;
         }
     }
-    const material = own ? (found.get(keyOf(own)) ?? null) : null;
-    // A part or a STEP file is weighed whole, or not at all: an estimate of some of its bodies would mislead.
-    const mass = own && left > 0 ? null : estimateMass(bodies);
-    return { mass, estimated: true, left: own ? 0 : left, material };
+    return { bodies, left, found };
+}
+
+/** What one component, or one body, of a model weighs: for the menu a right-click opens. */
+export interface PartWeight {
+    kg: number | null; // null: not known (no material for any of it)
+    estimated: boolean;
+    left: number; // its parts (or, of a part's, its bodies) whose material isn't known, left out of kg
+}
+
+/**
+ * What a node weighs. In an assembly, each part in it weighs what SolidWorks said its file did, where Vault for
+ * SolidWorks gave mass properties for the version and configuration shown; else an estimate, from its triangles and its
+ * file's materials. A part's body, or a STEP file's, is always an estimate. models: a file's models, asked for once.
+ */
+export async function weighNode(
+    node: Node,
+    fileId: number,
+    version: number,
+    info: CaliperModel | null,
+    models: (fileId: number) => Promise<CaliperModel[]>,
+): Promise<PartWeight> {
+    const inside = [...walk([node])].filter((n) => n.shape);
+    if (info?.kind !== "assembly") {
+        const own = { file_id: fileId, version, configuration: info?.configuration ?? "" };
+        const { bodies, left } = await materialsOf(own, inside);
+        return { kg: bodies.length > 0 ? (estimateMass(bodies)?.mass ?? null) : null, estimated: true, left };
+    }
+    let kg = 0;
+    let estimated = false;
+    let counted = 0;
+    const guessed: Node[] = [];
+    for (const part of inside) {
+        const key = shapeOf(part);
+        const exact = key
+            ? (await models(key.file_id)).find(
+                  (m) => m.version === key.version && m.configuration === key.configuration && m.mass,
+              )
+            : undefined;
+        if (exact?.mass) {
+            kg += exact.mass.mass;
+            counted++;
+        } else {
+            guessed.push(part);
+        }
+    }
+    let left = 0;
+    if (guessed.length > 0) {
+        const found = await materialsOf(null, guessed);
+        left = found.left;
+        const estimate = found.bodies.length > 0 ? estimateMass(found.bodies) : null;
+        if (estimate) {
+            kg += estimate.mass;
+            estimated = true;
+            counted++;
+        }
+    }
+    return { kg: counted > 0 ? kg : null, estimated, left };
 }

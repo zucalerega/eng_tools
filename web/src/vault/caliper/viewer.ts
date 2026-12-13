@@ -82,6 +82,7 @@ export interface ViewerEvents {
     select(node: string | null): void; // a click on a part, when not measuring
     hover(entity: Entity | null): void; // what's under the mouse, when measuring
     pick(pick: Pick): void; // a click, when measuring
+    menu(node: string, x: number, y: number): void; // a right-click on a part, without dragging: where, on the page
 }
 
 // SolidWorks' standard views: where the camera is (toward the model's origin), and which way is up.
@@ -1127,6 +1128,15 @@ export class Viewer {
         const up = (event: PointerEvent) => {
             const wasDown = down.delete(event.pointerId);
             pinch = 0;
+            // A right-click that didn't move opens the part's menu (here rather than on contextmenu, which some
+            // browsers send when the button goes down, before anyone can tell a click from a pan).
+            if (wasDown && !dragging && event.button === 2 && down.size === 0) {
+                const hit = this.hit(event);
+                if (hit) {
+                    this.events.menu(hit.instance.node.id, event.clientX, event.clientY);
+                }
+                return;
+            }
             if (!wasDown || dragging || event.button !== 0) {
                 return;
             }

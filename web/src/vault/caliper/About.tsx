@@ -3,7 +3,7 @@ import { formatDate } from "../../format";
 import { Link } from "../../router";
 import type { CaliperModel } from "../api";
 import { caliperUrl } from "../paths";
-import type { Source, Tally } from "./model";
+import type { Tally } from "./model";
 
 // What Caliper is showing, said plainly where nobody can miss it: which version (and whether that's the latest), where
 // the view is from, and, for an assembly, how much of it is there. A view is only useful if you can trust it, so this
@@ -35,46 +35,39 @@ function sourceOf(model: CaliperModel): string {
     }
 }
 
-/** How many parts are from where: "380 from SolidWorks, 30 read from their files". */
-export function sourcesOf(sources: Record<Source, number>): string {
-    const read = sources.view + sources.file;
-    return [
-        sources.solidworks > 0 && `${sources.solidworks} from SolidWorks`,
-        read > 0 && `${read} read from ${read === 1 ? "its file" : "their files"}`,
-        sources.cad > 0 &&
-            `${count(sources.cad, "STEP or IGES file", "STEP or IGES files")} read as ${sources.cad === 1 ? "it is" : "they are"}`,
-        sources.solid > 0 && `${sources.solid} rebuilt from ${sources.solid === 1 ? "its solid" : "their solids"}`,
-    ]
-        .filter((part): part is string => Boolean(part))
-        .join(", ");
+/** "12/12", or "12/12/25" from another year: when something was last saved. */
+function shortDate(iso: string, now: number = Date.now()): string {
+    const date = new Date(iso);
+    const day = `${date.getMonth() + 1}/${date.getDate()}`;
+    return date.getFullYear() === new Date(now).getFullYear() ? day : `${day}/${String(date.getFullYear()).slice(2)}`;
 }
 
-/** How much of an assembly is shown, and from where. */
-function partsOf(tally: Tally, latest: boolean): string {
-    const each = latest ? "each as it is now" : "each as it was then";
-    const all = tally.shown === tally.parts;
-    const shown = all
-        ? `${tally.parts === 1 ? "Its part is" : `All ${tally.parts} parts are`} shown, ${each}`
-        : `${tally.shown} of ${count(tally.parts, "part is", "parts are")} shown, ${each}`;
+/** What an assembly shows that isn't quite what it has: parts standing in for others, and older layouts. */
+function caveatsOf(tally: Tally): string | null {
     const standIns = tally.older + tally.reconfigured;
     const caveats = [
         standIns > 0 && `${count(standIns, "shows", "show")} something else in place of what's wanted`,
         tally.layouts > 0 && `${count(tally.layouts, "sub-assembly shows", "sub-assemblies show")} an older layout`,
     ].filter((part): part is string => Boolean(part));
-    const from =
-        tally.shown > 0 && tally.sources.solidworks === tally.shown
-            ? `${tally.shown === 1 ? "It's" : "All are"} from SolidWorks.`
-            : tally.shown > 0
-              ? `${sourcesOf(tally.sources)}.`
-              : "";
-    return `${shown}${caveats.length > 0 ? `; ${caveats.join(", and ")}` : ""}. ${from}`.trim();
+    return caveats.length > 0 ? caveats.join(", and ") : null;
+}
+
+/** Where a part's (or a STEP file's) view is from, in a word or two. */
+function shortSource(model: CaliperModel | null): string {
+    return model?.source === "solidworks"
+        ? "From SW"
+        : model?.source === "solid"
+          ? "Rebuilt from its solid: close, not exact"
+          : "From 3D file";
 }
 
 type Tone = "ok" | "note" | "warning" | "loading";
 
 /**
- * The strip under Caliper's header: the version shown and whether it's the latest; where its view is from; and, of an
- * assembly once it's loaded, how much of it is shown. model is null for a STEP, IGES, or STL file, read as it is.
+ * The strip under Caliper's header, on one line: whether the version shown is the latest; of an assembly once it's
+ * loaded, how much of it is shown (and what stands in for what's wanted); of a part, where its view is from; and when
+ * it was last saved, and by whom. Where the view is from, in full, is its title. model is null for a STEP, IGES, or
+ * STL file, read as it is.
  */
 export function About({
     fileId,
@@ -82,20 +75,17 @@ export function About({
     latest,
     model,
     tally,
-    children,
+    saved,
 }: {
     fileId: number;
     version: number;
     latest: number; // the file's latest version
     model: CaliperModel | null;
     tally: Tally | null; // an assembly's, once it's loaded
-    children?: ReactNode;
+    saved: { at: string; by: string } | null; // when this version was checked in, and by whom
 }) {
     const current = version === latest;
     const assembly = model?.kind === "assembly";
-    const versionText = current
-        ? `Version ${version}, the latest.`
-        : `Version ${version} of ${latest}: not the latest.`;
     const incomplete =
         tally !== null &&
         (tally.shown < tally.parts ||
@@ -105,21 +95,38 @@ export function About({
     const tone: Tone =
         !current || incomplete ? "warning" : assembly && tally === null ? "loading" : rebuilt ? "note" : "ok";
     const mark = { ok: "✓", note: "≈", warning: "!", loading: "…" }[tone];
+    const caveats = tally && caveatsOf(tally);
+    const items: ReactNode[] = [
+        current ? (
+            <strong>Latest version</strong>
+        ) : (
+            <>
+                <strong>Old version.</strong> <Link to={caliperUrl(fileId)}>Show new</Link>
+            </>
+        ),
+        assembly
+            ? tally !== null &&
+              `${tally.shown} / ${tally.parts} parts shown (${current ? "latest versions" : "last saved assembly version"})`
+            : shortSource(model),
+        caveats,
+        saved && `Last saved: ${shortDate(saved.at)} by ${saved.by}`,
+    ].filter(Boolean);
     return (
-        <div className={`caliper-about caliper-about-${tone}`} role="status" aria-label="What this view shows">
+        <div
+            className={`caliper-about caliper-about-${tone}`}
+            role="status"
+            aria-label="What this view shows"
+            title={model === null ? "Read from the file as it is, in your browser." : sourceOf(model)}
+        >
             <span className="caliper-about-mark" aria-hidden="true">
                 {mark}
             </span>
             <p>
-                <strong>{versionText}</strong>{" "}
-                {!current && (
-                    <>
-                        <Link to={caliperUrl(fileId)}>Show version {latest}</Link>.{" "}
-                    </>
-                )}
-                {model === null ? "Read from the file as it is, in your browser." : sourceOf(model)}
-                {assembly && tally !== null && <> {partsOf(tally, current)}</>}
-                {children}
+                {items.map((item, i) => (
+                    <span key={i} className="caliper-about-item">
+                        {item}
+                    </span>
+                ))}
             </p>
         </div>
     );

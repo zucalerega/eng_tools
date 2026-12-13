@@ -52,6 +52,7 @@ import { lineHasMass, weighSelection } from "./weigh";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
 import { pictureAspect } from "./library/notes";
 import type { Field } from "./library/kinds";
+import { labelIn } from "./units";
 import { channelName, findChannel, formatValue, outline, valueAt, type Samples } from "./testdata";
 import { useEditor, type EditorStore } from "./store";
 import type { TestReading } from "./useTest";
@@ -324,7 +325,11 @@ function PartPanel({
     // Its fields (an instrument's, for what it measures), and its own properties beside them: not those its kind shows
     // its own way (where a connector goes). What's said of a field it no longer has (a pressure transducer's output, of
     // one that's a thermocouple now) is its own property, by that field's name, to keep or remove.
-    const fields = fieldsOf(part);
+    // Each named as the diagram's units have it: "Flow coefficient (Cv)".
+    const fields = fieldsOf(part).map((field) => ({
+        ...field,
+        label: labelIn(field.label, field.quantity, setupOf(drawing)),
+    }));
     const custom = Object.keys(part.props).filter(
         (key) => !fields.some((field) => field.key === key) && !OWN_PROPS[part.kind]?.has(key),
     );

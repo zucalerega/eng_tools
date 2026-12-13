@@ -682,3 +682,33 @@
         width: min(22rem, calc(100vw - 2rem));
     }
 }
+
+/* A part's menu, from a right-click on it: at the pointer. */
+.caliper-part-menu {
+    position: fixed;
+    z-index: 30;
+    min-width: 14rem;
+    max-width: 22rem;
+}
+
+.caliper-part-menu-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+}
+
+.caliper-part-menu .menu-item {
+    font-size: 0.88rem; /* the link to open it, as the buttons beside it */
+}
+
+.caliper-part-menu .menu-item:disabled {
+    color: var(--muted);
+}
+
+.caliper-part-menu-mass {
+    margin: 0;
+    padding: 0.35rem 0.65rem 0.45rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}

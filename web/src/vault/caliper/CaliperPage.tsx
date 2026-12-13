@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Notice, usePopover } from "../../components";
 import { Link, navigate, useSearch } from "../../router";
 import { vaultApi, type CaliperConfigurations, type CaliperModel, type FileDetail } from "../api";
@@ -11,10 +11,11 @@ import { useBelowTopBar } from "./layout";
 import { assemblyModel, cadModel, partModel } from "./load";
 import { formatMass, MASS_UNITS, massUnitsFor, type MassUnits } from "./mass";
 import { MassPanel } from "./MassPanel";
-import { weigh, type Weighing } from "./weigh";
+import { PartMenu } from "./PartMenu";
+import { weigh, weighNode, type PartWeight, type Weighing } from "./weigh";
 import { formatLength, measureOne, measureTwo, UNITS } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
-import { initiallyHidden, shownNodes, tally, walk, type Model, type Units } from "./model";
+import { initiallyHidden, shownNodes, tally, walk, type Model, type Node, type Units } from "./model";
 import { Viewer, type Pick, type Section, type View } from "./viewer";
 import "./caliper.css";
 
@@ -416,6 +417,13 @@ function CaliperView({
         ([0, 1, 2] as const).map((axis) => ({ axis, on: false, offset: 0, flipped: false })),
     );
     const [bounds, setBounds] = useState<{ min: number[]; max: number[] } | null>(null);
+    // A part's menu, from a right-click on it in the view or in the tree, and what it weighs.
+    const [menu, setMenu] = useState<{ id: string; left: number; top: number; inTree: boolean } | null>(null);
+    const [menuWeight, setMenuWeight] = useState<PartWeight | "weighing" | "failed">("weighing");
+    const [found, setFound] = useState<{ id: string } | null>(null); // a part to find in the tree: scrolled to
+    const tree = useRef<HTMLElement>(null);
+    // Each file's models, asked for once a page: what SolidWorks said its parts weigh.
+    const models = useRef(new Map<number, Promise<CaliperModel[]>>());
     // An assembly's parts are loaded again when asked, once any is checked in while the page is open.
     const [again, setAgain] = useState(0);
     const asItIsNow = version === latest;
@@ -468,6 +476,10 @@ function CaliperView({
                 },
                 hover: setHovering,
                 pick: (pick) => setPicks((previous) => (previous.length >= 2 ? [pick] : [...previous, pick])),
+                menu: (node, left, top) => {
+                    setSelected(node); // so it's plain which part the menu is for
+                    setMenu({ id: node, left, top, inTree: false });
+                },
             });
         } catch {
             setNoWebgl(true);
@@ -564,6 +576,46 @@ function CaliperView({
         setSelected(id);
         viewer.current?.fit(new Set([id]));
     };
+    const hide = (id: string) => setHidden((previous) => new Set([...previous, id]));
+    const find = (id: string) => {
+        setSelected(id);
+        setOpen((previous) => new Set([...previous, ...ancestors(id)]));
+        setFound({ id });
+    };
+    // A part found: its row, once the tree's opened to it, scrolled to.
+    useEffect(() => {
+        if (found) {
+            const row = tree.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(found.id)}"]`);
+            row?.scrollIntoView({ block: "center" });
+            row?.querySelector<HTMLElement>(".caliper-name")?.focus({ preventScroll: true });
+        }
+    }, [found]);
+    const menuNode = useMemo(() => (menu && loaded ? findNode(loaded.model, menu.id) : null), [menu, loaded]);
+    // What the part a menu's open for weighs.
+    useEffect(() => {
+        if (!menuNode) {
+            return;
+        }
+        let current = true;
+        setMenuWeight("weighing");
+        const modelsOf = (id: number) => {
+            let known = models.current.get(id);
+            if (!known) {
+                known = vaultApi.caliperModels(id).then((answer) => answer.models);
+                known.catch(() => models.current.delete(id)); // asked again next time
+                models.current.set(id, known);
+            }
+            return known;
+        };
+        weighNode(menuNode, fileId, version, info, modelsOf).then(
+            (weight) => current && setMenuWeight(weight),
+            () => current && setMenuWeight("failed"),
+        );
+        return () => {
+            current = false;
+        };
+    }, [menuNode, fileId, version, info, reweigh]);
+    const closeMenu = useCallback(() => setMenu(null), []);
     // What it weighs: SolidWorks' mass properties, else an estimate, once the model's loaded.
     useEffect(() => {
         let current = true;
@@ -638,7 +690,7 @@ function CaliperView({
                 </Notice>
             )}
             <div className="caliper-body">
-                <aside className="caliper-side" aria-label="Components">
+                <aside className="caliper-side" aria-label="Components" ref={tree}>
                     <div className="caliper-side-head">
                         <h2>{info?.kind === "part" ? "Bodies" : "Components"}</h2>
                         <button
@@ -681,6 +733,7 @@ function CaliperView({
                             select={setSelected}
                             zoomTo={(id) => viewer.current?.fit(new Set([id]))}
                             openHere={info === null ? isolate : undefined}
+                            menu={(id, left, top) => setMenu({ id, left, top, inTree: true })}
                         />
                     )}
                 </aside>
@@ -769,6 +822,19 @@ function CaliperView({
                             hint="Click a face, an edge, or a corner. Click a second to measure between them; a third starts over."
                         />
                     )}
+                    {menu && menuNode && (
+                        <PartMenu
+                            node={menuNode}
+                            at={{ left: menu.left, top: menu.top }}
+                            weight={menuWeight}
+                            massUnits={massUnits}
+                            inTree={menu.inTree}
+                            close={closeMenu}
+                            isolate={() => isolate(menuNode.id)}
+                            hide={() => hide(menuNode.id)}
+                            find={() => find(menuNode.id)}
+                        />
+                    )}
                     {weighingOpen && weighing && (
                         <MassPanel
                             model={info}
@@ -793,6 +859,15 @@ function massLabel(weighing: Weighing, units: MassUnits): string {
     }
     const counted = left === 0 ? "" : `, ${left === 1 ? "1 part" : `${left} parts`} not counted`;
     return `Mass: ${estimated ? "≈ " : ""}${formatMass(mass.mass, units)}${counted}`;
+}
+
+function findNode(model: Model, id: string): Node | null {
+    for (const node of walk(model.nodes)) {
+        if (node.id === id) {
+            return node;
+        }
+    }
+    return null;
 }
 
 function nameOf(model: Model, id: string): string {

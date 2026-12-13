@@ -775,8 +775,16 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   and counts those it can't weigh.
 - **An assembly's components**, as a tree beside the view: show or hide each (hidden as
   SolidWorks had them, to start with), isolate one (show only it), or open one in its own
-  Caliper page, at the version and in the configuration the assembly uses. A STEP file's
-  products are its tree, and open where they are.
+  Caliper page, in a new tab (reloading a big assembly to come back costs minutes), at the
+  version and in the configuration the assembly uses. A STEP file's products are its tree,
+  and open where they are.
+- **A part's menu** (`PartMenu.tsx`), from a right-click on a part in the view (one that
+  doesn't drag, which pans) or on a row of the tree: its name, open it (a new tab), isolate
+  it, hide it, find it in the tree (opened to it and scrolled there), and its mass. In an
+  assembly that's the part under the mouse, not its sub-assembly. Its mass (`weighNode`) is
+  SolidWorks' where its file's model has mass properties for the version and configuration
+  shown, else an estimate from its triangles and its file's materials, marked `≈`; a
+  sub-assembly's adds up its parts. A part's body, or a STEP file's, is always estimated.
 - **What it's showing**, in a strip under the header (`About.tsx`), since a view is only
   worth what it can be trusted for: the version, and whether it's the latest; where the
   view is from (below); and, of an assembly, how many of its parts are shown and from

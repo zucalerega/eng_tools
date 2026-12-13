@@ -283,7 +283,10 @@ test("an assembly's components: hidden as SolidWorks had them, isolated, and ope
     expect(tree().getByRole("link", { name: "Open Fin-1 in Caliper" }).getAttribute("href")).toBe(
         caliperUrl(fin.id, 2, "Default"),
     );
-    await userEvent.click(tree().getByRole("link", { name: "Open Motor-1 in Caliper" }));
+    // Opened in a new tab, so the assembly stays loaded here.
+    const motor = tree().getByRole("link", { name: "Open Motor-1 in Caliper" });
+    expect(motor.getAttribute("target")).toBe("_blank");
+    renderApp(team.chief, motor.getAttribute("href")!);
     expect(await screen.findByRole("heading", { name: "Motor.SLDASM" })).toBeTruthy();
     // Its model, in the configuration the rocket uses, would be read from the file, which isn't a real SolidWorks
     // assembly.
@@ -928,4 +931,47 @@ test("a part of two materials is estimated from each body's, as its file keeps t
     expect(panel.getByText(/with each body's material in the file/)).toBeTruthy();
     expect(panel.getByText("PTFE (general), 6061-T6 (SS)")).toBeTruthy();
     expect(panel.queryByRole("combobox")).toBeNull(); // every body's known: nothing to pick
+});
+
+test("a right-click on a part opens its menu: open, isolate, hide, and what it weighs", async () => {
+    const team = await Team.create();
+    const [fin, tab] = await team.checkin(team.chief, { "Fin.SLDPRT": "fin", "Tab.SLDPRT": "tab" });
+    const [assembly] = await team.checkin(
+        team.chief,
+        { "Rocket.SLDASM": "rocket" },
+        { refs: { "Rocket.SLDASM": ["Fin.SLDPRT", "Tab.SLDPRT"] } },
+    );
+    await team.model(team.chief, fin!, { mesh: tetrahedra("Fin"), mass: FIN_MASS });
+    await team.model(team.chief, tab!, { mesh: tetrahedra("Tab") });
+    await team.model(team.chief, assembly!, { components: [component("Fin-1", fin!), component("Tab-1", tab!)] });
+
+    renderApp(team.chief, caliperUrl(assembly!.id));
+    const finRow = (await screen.findByRole("checkbox", { name: "Show Fin-1" })).closest("li")!;
+    await userEvent.pointer({ keys: "[MouseRight]", target: within(finRow).getByText("Fin-1") });
+    let menu = within(screen.getByRole("menu", { name: "Fin-1: what to do" }));
+    expect(menu.getByText("Fin-1")).toBeTruthy();
+    // What SolidWorks said the fin's file weighs, in the mass units chosen.
+    expect(await menu.findByText("mass = 12.346 g")).toBeTruthy();
+    const open = menu.getByRole("menuitem", { name: "Open part" });
+    expect(open.getAttribute("href")).toBe(caliperUrl(fin!.id, 1, "Default"));
+    expect(open.getAttribute("target")).toBe("_blank");
+    // The tree is where it is already: nothing to find.
+    expect(menu.queryByRole("menuitem", { name: "Find part in components tree" })).toBeNull();
+    await userEvent.click(menu.getByRole("menuitem", { name: "Hide part" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect((tree().getByRole("checkbox", { name: "Show Fin-1" }) as HTMLInputElement).checked).toBe(false);
+
+    // A part SolidWorks gave no mass is estimated: a tetrahedron of no material, so water's density.
+    const tabRow = tree().getByRole("checkbox", { name: "Show Tab-1" }).closest("li")!;
+    await userEvent.pointer({ keys: "[MouseRight]", target: within(tabRow).getByText("Tab-1") });
+    menu = within(screen.getByRole("menu", { name: "Tab-1: what to do" }));
+    expect(await menu.findByText("mass = ≈ 0.16667 g")).toBeTruthy();
+    await userEvent.click(menu.getByRole("menuitem", { name: "Isolate part" }));
+    expect(screen.getByText(/Showing only Tab-1/)).toBeTruthy();
+
+    // Esc puts it away.
+    await userEvent.pointer({ keys: "[MouseRight]", target: within(tabRow).getByText("Tab-1") });
+    expect(screen.getByRole("menu", { name: "Tab-1: what to do" })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
 });

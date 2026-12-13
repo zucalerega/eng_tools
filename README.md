@@ -164,7 +164,10 @@ replaces Kenesto.
   cut it with section planes across X, Y, and Z, and measure: a face's area, a hole's
   diameter, an edge's length, and the distance or angle between two faces, edges, or
   corners. In an assembly, show, hide, or isolate its parts, and open a sub-assembly or a
-  part on its own. Nothing in it changes a file. STEP, IGES, and STL files open as they are.
+  part on its own, in a new tab, so the assembly stays loaded. **Right-click a part**, in the
+  view or in the components tree, for its menu: its name, Open part, Isolate part, Hide part,
+  Find part in components tree, and what it weighs (`mass = 1.2345 lb`, in the mass units
+  chosen; `≈` where it's estimated). A right-drag still pans. Nothing in it changes a file. STEP, IGES, and STL files open as they are.
   A strip under the header says what you're looking at: the version and whether it's the
   latest, where the view is from, and how much of an assembly is shown. A part or assembly
   checked in from SolidWorks shows its **mass** there too, as SolidWorks' Mass Properties

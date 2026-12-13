@@ -55,7 +55,9 @@ export function CaliperPage({ id }: { id: number }) {
     // past the one this page loaded, the page says so, and loads again when asked (fresh).
     const newest = useVault().files.get(id)?.version;
     const [fresh, setFresh] = useState(0);
-    const [massSlot, setMassSlot] = useState<HTMLElement | null>(null); // the header's place for the mass button
+    // The header's places for what the view shows (the version, how much of it), and for its mass.
+    const [aboutSlot, setAboutSlot] = useState<HTMLElement | null>(null);
+    const [massSlot, setMassSlot] = useState<HTMLElement | null>(null);
 
     useEffect(() => {
         let current = true;
@@ -236,6 +238,7 @@ export function CaliperPage({ id }: { id: number }) {
                     </label>
                 )}
                 {!cad && configurations.length === 1 && <span className="muted">{configurations[0]}</span>}
+                <span className="caliper-head-about" ref={setAboutSlot} />
                 <span className="caliper-head-actions">
                     <span className="caliper-head-mass" ref={setMassSlot} />
                     <OpenInSolidWorks path={file.path} />
@@ -283,6 +286,7 @@ export function CaliperPage({ id }: { id: number }) {
                     latest={file.version}
                     model={chosen}
                     saved={saved ? { at: saved.created_at, by: saved.author.name } : null}
+                    aboutSlot={aboutSlot}
                     massSlot={massSlot}
                 />
             )}
@@ -392,6 +396,7 @@ function CaliperView({
     latest,
     model: info,
     saved,
+    aboutSlot,
     massSlot,
 }: {
     fileId: number;
@@ -400,6 +405,7 @@ function CaliperView({
     latest: number; // the file's latest version: an assembly's shows each part as it is now
     model: CaliperModel | null; // null: a STEP or IGES file, read as it is
     saved: { at: string; by: string } | null; // when this version was checked in, and by whom
+    aboutSlot: HTMLElement | null; // where in the header what it shows goes, after the version
     massSlot: HTMLElement | null; // where in the header its mass goes, beside Open in SolidWorks
 }) {
     const container = useRef<HTMLDivElement>(null);
@@ -668,7 +674,18 @@ function CaliperView({
 
     return (
         <>
-            <About fileId={fileId} version={version} latest={latest} model={info} tally={counted} saved={saved} />
+            {aboutSlot &&
+                createPortal(
+                    <About
+                        fileId={fileId}
+                        version={version}
+                        latest={latest}
+                        model={info}
+                        tally={counted}
+                        saved={saved}
+                    />,
+                    aboutSlot,
+                )}
             {massSlot &&
                 weighing &&
                 (mass || weighing.material) &&

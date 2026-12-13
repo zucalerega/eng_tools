@@ -719,6 +719,35 @@
     color: var(--muted);
 }
 
+/* In the header, after the version: the strip, on the header's line, the header yellow where it warns. */
+.caliper-head-about {
+    display: flex;
+    flex: 1 1 18rem; /* shares the line with the buttons, wrapping its own text before pushing them down */
+    min-width: 0;
+}
+
+.caliper-head .caliper-about-item {
+    white-space: nowrap;
+}
+
+.caliper-head .caliper-about p {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 0.1rem;
+}
+
+.caliper-head .caliper-about {
+    padding: 0;
+    border: none;
+    background: none;
+    align-items: center;
+}
+
+.caliper-head:has(.caliper-about-warning) {
+    background: var(--warning-soft);
+}
+
+.caliper-head-about:empty,
 .caliper-head-mass:empty {
     display: none;
 }

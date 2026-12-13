@@ -786,7 +786,7 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   SolidWorks' where its file's model has mass properties for the version and configuration
   shown, else an estimate from its triangles and its file's materials, marked `≈`; a
   sub-assembly's adds up its parts. A part's body, or a STEP file's, is always estimated.
-- **What it's showing**, in a one-line strip under the header (`About.tsx`), since a view is
+- **What it's showing**, on the header's line after the version (`About.tsx`), since a view is
   only worth what it can be trusted for, kept short so it reads at a glance: "Latest
   version", or "Old version. Show new"; of an assembly, "188 / 188 parts shown (latest
   versions)" (or "(last saved assembly version)"), and what stands in for what's wanted; of

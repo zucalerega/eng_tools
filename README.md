@@ -169,8 +169,8 @@ replaces Kenesto.
   Find part in components tree, and what it weighs (`mass = 1.2345 lb`, in the mass units
   chosen; `≈` where it's estimated). A right-drag still pans. Nothing in it changes a file.
   STEP, IGES, and STL files open as they are.
-  A one-line strip under the header says what you're looking at: **Latest version** (or
-  **Old version**, in yellow, with a link to show the newest), how many of an assembly's parts
+  The header, after the version, says what you're looking at: **Latest version** (or
+  **Old version**, the header in yellow, with a link to show the newest), how many of an assembly's parts
   are shown (at their latest versions, or as the assembly was last saved), and when it was
   last saved and by whom; hover over it for where the view is from. A part or assembly
   checked in from SolidWorks shows its **mass** in a button beside Open in SolidWorks, as SolidWorks' Mass Properties

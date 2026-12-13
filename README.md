@@ -167,10 +167,13 @@ replaces Kenesto.
   part on its own, in a new tab, so the assembly stays loaded. **Right-click a part**, in the
   view or in the components tree, for its menu: its name, Open part, Isolate part, Hide part,
   Find part in components tree, and what it weighs (`mass = 1.2345 lb`, in the mass units
-  chosen; `≈` where it's estimated). A right-drag still pans. Nothing in it changes a file. STEP, IGES, and STL files open as they are.
-  A strip under the header says what you're looking at: the version and whether it's the
-  latest, where the view is from, and how much of an assembly is shown. A part or assembly
-  checked in from SolidWorks shows its **mass** there too, as SolidWorks' Mass Properties
+  chosen; `≈` where it's estimated). A right-drag still pans. Nothing in it changes a file.
+  STEP, IGES, and STL files open as they are.
+  A one-line strip under the header says what you're looking at: **Latest version** (or
+  **Old version**, in yellow, with a link to show the newest), how many of an assembly's parts
+  are shown (at their latest versions, or as the assembly was last saved), and when it was
+  last saved and by whom; hover over it for where the view is from. A part or assembly
+  checked in from SolidWorks shows its **mass** in a button beside Open in SolidWorks, as SolidWorks' Mass Properties
   works it out in that configuration; click it for the rest of its mass properties, as
   SolidWorks lists them: material, density, volume, surface area, center of mass, and
   moments of inertia (principal, about the center of mass, and about the origin). Pick the

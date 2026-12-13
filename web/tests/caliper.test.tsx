@@ -268,10 +268,10 @@ test("an assembly's components: hidden as SolidWorks had them, isolated, and ope
         screen.getByText(/2 components were checked in after this assembly was: they show as they are now/),
     ).toBeTruthy();
     const about = within(screen.getByRole("status", { name: "What this view shows" }));
-    expect(about.getByText("Version 1, the latest.")).toBeTruthy();
-    expect(
-        about.getByText(/2 of 3 parts are shown, each as it is now; 2 show something else in place of/),
-    ).toBeTruthy();
+    expect(about.getByText("Latest version")).toBeTruthy();
+    expect(about.getByText("Last saved:", { exact: false }).textContent).toMatch(/^Last saved: \d+\/\d+ by chief$/);
+    expect(about.getByText("2 / 3 parts shown (latest versions)")).toBeTruthy();
+    expect(about.getByText(/2 show something else in place of/)).toBeTruthy();
     await userEvent.click(tree().getByRole("button", { name: "Show what's in Motor-1" }));
     const grainRow = tree().getByRole("checkbox", { name: "Show Grain-1" }).closest("li")!;
     expect(within(grainRow).getByText("No 3D view")).toBeTruthy();
@@ -362,10 +362,9 @@ test("what an assembly doesn't show is summed up by why, with what to do about i
     expect(within(row("Bolt-1")).getByText("No 3D view")).toBeTruthy();
     expect(within(row("Fin-1")).queryByText(/No 3D view|Shows|Not in the vault/)).toBeNull();
     const about = within(screen.getByRole("status", { name: "What this view shows" }));
-    expect(
-        about.getByText(/3 of 5 parts are shown, each as it is now; 1 shows something else in place of/),
-    ).toBeTruthy();
-    expect(about.getByText(/2 from SolidWorks, 1 read from its file\./)).toBeTruthy();
+    expect(about.getByText(/1 shows something else in place of/)).toBeTruthy();
+    expect(about.getByText("3 / 5 parts shown (latest versions)")).toBeTruthy();
+    expect(about.queryByText(/from SolidWorks/)).toBeNull(); // where each is from is in the tree
 });
 
 test("components in folders you can't see are left out, with what's in them", async () => {
@@ -406,8 +405,8 @@ test("a version with no model says why, and the latest is never swapped for an o
     await userEvent.click(screen.getByRole("link", { name: "v1" }));
     expect(await screen.findByRole("checkbox", { name: "Show Fin" })).toBeTruthy();
     const about = within(screen.getByRole("status", { name: "What this view shows" }));
-    expect(about.getByText("Version 1 of 2: not the latest.")).toBeTruthy();
-    expect(about.getByRole("link", { name: "Show version 2" }).getAttribute("href")).toBe(caliperUrl(fin!.id));
+    expect(about.getByText("Old version.")).toBeTruthy();
+    expect(about.getByRole("link", { name: "Show new" }).getAttribute("href")).toBe(caliperUrl(fin!.id));
 
     finPage.unmount(); // or it follows the next page too, and shows it twice
 
@@ -520,10 +519,8 @@ test("an assembly's part shows in the configuration it's used in, where its file
         /^This is its Default configuration: its file has no 3D view of Old, the one the assembly uses\. .*marked its Old configuration as needing a rebuild/,
     );
     const about = within(screen.getByRole("status", { name: "What this view shows" }));
-    expect(
-        about.getByText(/All 3 parts are shown, each as it is now; 1 shows something else in place of/),
-    ).toBeTruthy();
-    expect(about.getByText(/1 from SolidWorks, 1 read from its file, 1 rebuilt from its solid\./)).toBeTruthy();
+    expect(about.getByText(/1 shows something else in place of/)).toBeTruthy();
+    expect(about.getByText("3 / 3 parts shown (latest versions)")).toBeTruthy();
     // The part's models were made on the way: first the one it was saved in, which shows when none is asked for.
     expect((await team.caliperModels(caseFile!.id)).map((model) => model.configuration)).toEqual(["Default", "Spline"]);
 });
@@ -572,12 +569,11 @@ test("an assembly shows each part as it is now, and as it was checked in when an
         caliperUrl(fin.id, 2, "Default"),
     );
     const about = within(screen.getByRole("status", { name: "What this view shows" }));
-    expect(about.getByText("Version 2, the latest.")).toBeTruthy();
-    expect(
-        about.getByText(
-            /Its layout is from SolidWorks: chief made it there on .* Its part is shown, each as it is now\. It's from SolidWorks\./,
-        ),
-    ).toBeTruthy();
+    expect(about.getByText("Latest version")).toBeTruthy();
+    expect(about.getByText("1 / 1 parts shown (latest versions)")).toBeTruthy();
+    expect(screen.getByRole("status", { name: "What this view shows" }).title).toMatch(
+        /^Its layout is from SolidWorks: chief made it there on /,
+    );
     expect(screen.getByText(/1 component was checked in after this assembly was: it shows as it is now/)).toBeTruthy();
     page.unmount();
 
@@ -585,8 +581,8 @@ test("an assembly shows each part as it is now, and as it was checked in when an
     renderApp(team.chief, caliperUrl(assembly.id, 1));
     expect((await row()).getByText("SW").parentElement!.textContent).toBe("v1 (now v2) · SW");
     const then = within(screen.getByRole("status", { name: "What this view shows" }));
-    expect(then.getByText("Version 1 of 2: not the latest.")).toBeTruthy();
-    expect(then.getByText(/each as it was then/)).toBeTruthy();
+    expect(then.getByText("Old version.")).toBeTruthy();
+    expect(await then.findByText("2 / 3 parts shown (last saved assembly version)")).toBeTruthy();
 });
 
 test("a sub-assembly checked in since its assembly shows its own components", async () => {
@@ -621,7 +617,7 @@ test("a sub-assembly checked in since its assembly shows its own components", as
     expect(servoRow.getByText("v2")).toBeTruthy();
     expect(servoRow.queryByText(/layout/)).toBeNull();
     const about = within(screen.getByRole("status", { name: "What this view shows" }));
-    expect(about.getByText(/All 2 parts are shown, each as it is now\. 2 read from their files\./)).toBeTruthy();
+    expect(about.getByText("2 / 2 parts shown (latest versions)")).toBeTruthy();
     expect((await team.caliperModels(sub!.id)).map((model) => model.version)).toEqual([2, 1]);
 });
 
@@ -655,24 +651,30 @@ test("a view says which version it is and where it's from", async () => {
 
     // One Vault for SolidWorks made: from SolidWorks, by whom and when.
     let page = renderApp(team.chief, caliperUrl(fin!.id));
-    expect((await about()).getByText("Version 1, the latest.")).toBeTruthy();
-    expect((await about()).getByText(/From SolidWorks: chief made this view there on /)).toBeTruthy();
+    expect((await about()).getByText("Latest version")).toBeTruthy();
+    expect((await about()).getByText("From SW")).toBeTruthy();
+    // Where it's from, in full, is the strip's title.
+    expect(screen.getByRole("status", { name: "What this view shows" }).title).toMatch(
+        /^From SolidWorks: chief made this view there on /,
+    );
     expect(screen.getByRole("status", { name: "What this view shows" }).className).toContain("caliper-about-ok");
     page.unmount();
 
     // One the server read from the 3D view SolidWorks saved in the file.
     page = renderApp(team.chief, caliperUrl(caseFile!.id));
-    expect((await about()).getByText(/Read from the file: the 3D view SolidWorks saved in it\./)).toBeTruthy();
+    expect((await about()).getByText("From 3D file")).toBeTruthy();
+    expect(screen.getByRole("status", { name: "What this view shows" }).title).toBe(
+        "Read from the file: the 3D view SolidWorks saved in it.",
+    );
     expect(screen.getByRole("status", { name: "What this view shows" }).className).toContain("caliper-about-ok");
     page.unmount();
 
     // One whose file has no 3D view: rebuilt from its solid, which is close, and says it isn't exact.
     renderApp(team.chief, caliperUrl(bare!.id));
-    expect(
-        (await about()).getByText(
-            /Rebuilt from the solid in the file.*Checking it in from SolidWorks gives its exact view\./,
-        ),
-    ).toBeTruthy();
+    expect((await about()).getByText("Rebuilt from its solid: close, not exact")).toBeTruthy();
+    expect(screen.getByRole("status", { name: "What this view shows" }).title).toMatch(
+        /^Rebuilt from the solid in the file.*Checking it in from SolidWorks gives its exact view\./,
+    );
     expect(screen.getByRole("status", { name: "What this view shows" }).className).toContain("caliper-about-note");
 });
 
@@ -832,9 +834,9 @@ test("a model's mass from SolidWorks is on the strip, and the rest of its mass p
     await team.model(team.chief, tab!, { mesh: tetrahedra("Tab") });
 
     const page = renderApp(team.chief, caliperUrl(fin!.id));
-    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
+    await screen.findByRole("status", { name: "What this view shows" });
     // In grams, as SolidWorks pairs them with millimeters, the part's units.
-    const weigh = await about.findByRole("button", { name: "Mass: 12.346 g" });
+    const weigh = await screen.findByRole("button", { name: "Mass: 12.346 g" });
     expect(screen.queryByRole("complementary", { name: "Mass properties" })).toBeNull();
 
     await userEvent.click(weigh);
@@ -862,8 +864,8 @@ test("a model's mass from SolidWorks is on the strip, and the rest of its mass p
 
     // A model SolidWorks gave none with has an estimate, from its 3D view: here, of no material, so water's density.
     renderApp(team.chief, caliperUrl(tab!.id));
-    const tabAbout = within(await screen.findByRole("status", { name: "What this view shows" }));
-    await userEvent.click(await tabAbout.findByRole("button", { name: "Mass: ≈ 0.16667 g" }));
+    await screen.findByRole("status", { name: "What this view shows" });
+    await userEvent.click(await screen.findByRole("button", { name: "Mass: ≈ 0.16667 g" }));
     const estimate = within(screen.getByRole("complementary", { name: "Mass properties" }));
     expect(estimate.getByText("Mass properties, estimated")).toBeTruthy();
     expect(estimate.getByText(/no material set, so the density of water, as SolidWorks takes/)).toBeTruthy();
@@ -876,10 +878,10 @@ test("an assembly SolidWorks gave no mass is estimated from its parts, hidden on
     const { rocket: assembly } = await rocket(team);
 
     renderApp(team.chief, caliperUrl(assembly.id));
-    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
+    await screen.findByRole("status", { name: "What this view shows" });
     // Two fins, one hidden, each a tetrahedron of no material (water's density); the motor's grain has no model, so
     // nothing to weigh.
-    await userEvent.click(await about.findByRole("button", { name: "Mass: ≈ 0.33333 g" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Mass: ≈ 0.33333 g" }));
     const panel = within(screen.getByRole("complementary", { name: "Mass properties" }));
     expect(panel.getByText(/Estimated from its parts' 3D views and their files' materials/)).toBeTruthy();
 });
@@ -901,19 +903,19 @@ test("a material is picked, for everyone, for a file that names none", async () 
     const [stl] = await team.checkin(team.chief, { "Cube.STL": `solid cube\n${cube}endsolid cube\n` });
 
     renderApp(team.chief, caliperUrl(stl!.id));
-    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
-    await userEvent.click(await about.findByRole("button", { name: "Mass: material not known" }));
+    await screen.findByRole("status", { name: "What this view shows" });
+    await userEvent.click(await screen.findByRole("button", { name: "Mass: material not known" }));
     const panel = within(screen.getByRole("complementary", { name: "Mass properties" }));
     expect(panel.getByText(/a STEP, IGES, or STL file names none/)).toBeTruthy();
 
     // A 10 mm cube of 6061: 2.7 g.
     await userEvent.selectOptions(panel.getByRole("combobox", { name: /Material, for everyone/ }), "6061-T6 (SS)");
-    expect(await about.findByRole("button", { name: "Mass: ≈ 2.7000 g" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Mass: ≈ 2.7000 g" })).toBeTruthy();
     expect(panel.getByText(/6061-T6 \(SS\), which chief picked/)).toBeTruthy();
 
     // Taken away again.
     await userEvent.click(panel.getByRole("button", { name: "Clear" }));
-    expect(await about.findByRole("button", { name: "Mass: material not known" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Mass: material not known" })).toBeTruthy();
 });
 
 test("a part of two materials is estimated from each body's, as its file keeps them", async () => {
@@ -923,10 +925,10 @@ test("a part of two materials is estimated from each body's, as its file keeps t
     });
 
     renderApp(team.chief, caliperUrl(block!.id));
-    const about = within(await screen.findByRole("status", { name: "What this view shows" }));
+    await screen.findByRole("status", { name: "What this view shows" });
     // In pounds, as the block is in inches: 0.54 lb, as SolidWorks' Mass Properties gives it
     // (server/tests/fixtures/solidworks/README.md).
-    await userEvent.click(await about.findByRole("button", { name: "Mass: ≈ 0.54408 lb" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Mass: ≈ 0.54408 lb" }));
     const panel = within(screen.getByRole("complementary", { name: "Mass properties" }));
     expect(panel.getByText(/with each body's material in the file/)).toBeTruthy();
     expect(panel.getByText("PTFE (general), 6061-T6 (SS)")).toBeTruthy();

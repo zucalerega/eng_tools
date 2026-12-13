@@ -546,7 +546,6 @@
 }
 
 .caliper-about-mass {
-    margin-left: 0.15rem;
     font-weight: 600;
 }
 
@@ -711,4 +710,15 @@
     padding: 0.35rem 0.65rem 0.45rem;
     font-variant-numeric: tabular-nums;
     color: var(--muted);
+}
+
+/* The strip's parts, on one line, a dot between each. */
+.caliper-about-item + .caliper-about-item::before {
+    content: "·";
+    margin: 0 0.5rem;
+    color: var(--muted);
+}
+
+.caliper-head-mass:empty {
+    display: none;
 }

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Notice, usePopover } from "../../components";
 import { Link, navigate, useSearch } from "../../router";
@@ -54,6 +55,7 @@ export function CaliperPage({ id }: { id: number }) {
     // past the one this page loaded, the page says so, and loads again when asked (fresh).
     const newest = useVault().files.get(id)?.version;
     const [fresh, setFresh] = useState(0);
+    const [massSlot, setMassSlot] = useState<HTMLElement | null>(null); // the header's place for the mass button
 
     useEffect(() => {
         let current = true;
@@ -190,6 +192,7 @@ export function CaliperPage({ id }: { id: number }) {
         (why(version, name) !== undefined ||
             fromFile?.configurations.some((c) => c.name === name && !c.saved && !c.model) === true);
     const showing = chosen?.configuration ?? askedConfiguration ?? savedIn ?? "";
+    const saved = detail.versions.find((v) => v.number === version);
 
     return (
         <div className="caliper" ref={page}>
@@ -234,6 +237,7 @@ export function CaliperPage({ id }: { id: number }) {
                 )}
                 {!cad && configurations.length === 1 && <span className="muted">{configurations[0]}</span>}
                 <span className="caliper-head-actions">
+                    <span className="caliper-head-mass" ref={setMassSlot} />
                     <OpenInSolidWorks path={file.path} />
                     <a className="button" href={vaultApi.downloadUrl(file.id, version)} download>
                         Download
@@ -278,6 +282,8 @@ export function CaliperPage({ id }: { id: number }) {
                     version={version}
                     latest={file.version}
                     model={chosen}
+                    saved={saved ? { at: saved.created_at, by: saved.author.name } : null}
+                    massSlot={massSlot}
                 />
             )}
         </div>
@@ -385,12 +391,16 @@ function CaliperView({
     version,
     latest,
     model: info,
+    saved,
+    massSlot,
 }: {
     fileId: number;
     name: string;
     version: number;
     latest: number; // the file's latest version: an assembly's shows each part as it is now
     model: CaliperModel | null; // null: a STEP or IGES file, read as it is
+    saved: { at: string; by: string } | null; // when this version was checked in, and by whom
+    massSlot: HTMLElement | null; // where in the header its mass goes, beside Open in SolidWorks
 }) {
     const container = useRef<HTMLDivElement>(null);
     const viewer = useRef<Viewer | null>(null);
@@ -658,28 +668,26 @@ function CaliperView({
 
     return (
         <>
-            <About fileId={fileId} version={version} latest={latest} model={info} tally={counted}>
-                {weighing && (mass || weighing.material) && (
-                    <>
-                        {" "}
-                        <button
-                            type="button"
-                            className="button-small caliper-about-mass"
-                            aria-expanded={weighingOpen}
-                            title={
-                                weighing.estimated ? "Mass properties, estimated" : "Mass properties, from SolidWorks"
-                            }
-                            onClick={() => {
-                                setWeighingOpen(!weighingOpen);
-                                setMeasuring(false);
-                                setPicks([]);
-                            }}
-                        >
-                            {massLabel(weighing, massUnits)}
-                        </button>
-                    </>
+            <About fileId={fileId} version={version} latest={latest} model={info} tally={counted} saved={saved} />
+            {massSlot &&
+                weighing &&
+                (mass || weighing.material) &&
+                createPortal(
+                    <button
+                        type="button"
+                        className="caliper-about-mass"
+                        aria-expanded={weighingOpen}
+                        title={weighing.estimated ? "Mass properties, estimated" : "Mass properties, from SolidWorks"}
+                        onClick={() => {
+                            setWeighingOpen(!weighingOpen);
+                            setMeasuring(false);
+                            setPicks([]);
+                        }}
+                    >
+                        {massLabel(weighing, massUnits)}
+                    </button>,
+                    massSlot,
                 )}
-            </About>
             {since > 0 && (
                 <Notice tone="warning">
                     {since === 1 ? "A part of this assembly was" : `${since} parts of this assembly were`} checked in
@@ -857,7 +865,7 @@ function massLabel(weighing: Weighing, units: MassUnits): string {
     if (!mass) {
         return "Mass: material not known";
     }
-    const counted = left === 0 ? "" : `, ${left === 1 ? "1 part" : `${left} parts`} not counted`;
+    const counted = left === 0 ? "" : `, ${left} not counted`;
     return `Mass: ${estimated ? "≈ " : ""}${formatMass(mass.mass, units)}${counted}`;
 }
 

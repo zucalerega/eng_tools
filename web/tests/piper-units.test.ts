@@ -8,6 +8,7 @@ import { partsList, partsOf } from "../src/piper/parts";
 import {
     formatNumber,
     keepTyped,
+    labelIn,
     parseNumber,
     quantityText,
     readOldRange,
@@ -288,4 +289,13 @@ test("a simulation's values are shown in the diagram's units, pressures gauge or
     expect(readingFor(display(MM))).toEqual({ pressure: "MPa", temperature: "C", mass_flow: "kg/s" });
     // A simulation from before unit setups is in what its US or SI said.
     expect(simUnitOf("pressure", { units: "si", gauge: true, ambient: 101325 })).toBe("barg");
+});
+
+test("a flow coefficient is written in gpm (Cv) or m³/h (Kv), and its field says which", () => {
+    const kv = { ...STANDARD_SETUP, flowCoef: "Kv" };
+    expect(quantityText("1.2", "flowCoef", STANDARD_SETUP)).toBe("1.2 gpm");
+    expect(quantityText("1", "flowCoef", kv)).toMatch(/^0\.86\d* m³\/h$/);
+    expect(labelIn("Flow coefficient", "flowCoef", STANDARD_SETUP)).toBe("Flow coefficient (Cv)");
+    expect(labelIn("Flow coefficient", "flowCoef", kv)).toBe("Flow coefficient (Kv)");
+    expect(labelIn("MAWP", "pressure", STANDARD_SETUP)).toBe("MAWP");
 });

@@ -2085,6 +2085,21 @@
     font-size: 0.8rem;
 }
 
+/* A line's end, where a choice can say what's worked out ("Flange (auto)"): its name on a row of its own, so the
+   choices have room to say it. */
+.piper-connection-auto {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.95fr) minmax(0, 1fr);
+}
+
+.piper-connection-auto .piper-connection-name {
+    grid-column: 1 / -1;
+}
+
+/* The B-nut's checkbox on a line of its own, not beside the material under it. */
+.piper-connections .check {
+    display: flex;
+}
+
 .piper-connection select {
     min-width: 0;
     height: 1.7rem;

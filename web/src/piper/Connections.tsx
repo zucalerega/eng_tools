@@ -1,14 +1,13 @@
 import {
     CONNECTION_SIZES,
     CONNECTION_TYPES,
+    hasSex,
     isPortEnd,
-    JOINT_KINDS,
     MAX_MATERIAL,
     SEXES,
     type Connection,
     type Drawing,
     type FittingChoice,
-    type JointKind,
     type Line,
     type Part,
 } from "./drawing";
@@ -62,27 +61,29 @@ interface ShownEnd {
 const SHORT: Record<string, string> = { male: "M", female: "F" };
 
 /**
- * A connection's type, size, and sex, side by side: each blank for `blank`, which says what that means. A weld has no
- * sex, so it has no choice of one.
+ * A connection's type, size, and sex, side by side: each blank for `blank`, which says what that means (what's worked
+ * out, "(auto)"). A weld or a flange has no sex, so it has no choice of one.
  */
 function ConnectionRow({
     name,
     label,
     value,
     blank,
+    worked,
     onChange,
 }: {
     name: string; // what it is, for its choices' names
     label: string;
     value: Connection;
+    worked?: Connection; // what it is where nothing's chosen: a weld or a flange worked out has no sex to choose
     blank: (key: keyof Connection) => string;
     onChange: (key: keyof Connection, value: string) => void;
 }) {
-    const welded = (value.type ?? blank("type")) === "Weld";
+    const type = value.type ?? worked?.type;
     return (
-        <div className="piper-connection">
+        <div className={worked ? "piper-connection piper-connection-auto" : "piper-connection"}>
             <span className="piper-connection-name">{label}</span>
-            {KEYS.filter(({ key }) => !(welded && key === "sex")).map(({ key, label: what, options }) => (
+            {KEYS.filter(({ key }) => hasSex(type) || key !== "sex").map(({ key, label: what, options }) => (
                 <select
                     key={key}
                     aria-label={`${name} ${what}`}
@@ -102,6 +103,9 @@ function ConnectionRow({
 }
 
 const BLANK: Record<keyof Connection, string> = { type: "Type", size: "Size", sex: "M/F" };
+
+/** What marks a choice left blank as the one worked out: "Weld (auto)". */
+const AUTO = " (auto)";
 
 /** A weld's filler metal: left blank, not said. */
 function FillerInput({ name, value, onChange }: { name: string; value: string; onChange: (value: string) => void }) {
@@ -195,7 +199,7 @@ export function PortsSection({ store, part }: { store: EditorStore; part: Part }
             Object.assign(all, { [key]: found[0]![key] });
         }
     }
-    const unsaid = found.filter((entry) => !entry.type || !entry.size || (!entry.sex && !isWeld(entry))).length;
+    const unsaid = found.filter((entry) => !entry.type || !entry.size || (!entry.sex && hasSex(entry.type))).length;
     return (
         <details className="piper-connections">
             <summary>
@@ -360,34 +364,13 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
             return next;
         });
     const joint = jointFitting(parts, line);
-    const setKind = (kind: JointKind | "") =>
-        store.commit(
-            setJoint(store.getState().drawing, line.id, (now) => (kind ? { ...now, kind } : null)),
-            undefined,
-            `${line.id}:joint`,
-        );
     const auto = (connection: Connection) => (key: keyof Connection) => {
         const value = connection[key];
-        return value ? (key === "sex" ? SHORT[value]! : value) : BLANK[key];
+        return value ? `${key === "sex" ? SHORT[value]! : value}${AUTO}` : BLANK[key];
     };
     return (
         <div className="piper-fittings">
             <h3 className="piper-subhead">Fittings</h3>
-            <label className="piper-joint">
-                Connection
-                <select
-                    aria-label="Connection"
-                    value={line.joint?.kind ?? ""}
-                    onChange={(event) => setKind(event.target.value as JointKind | "")}
-                >
-                    <option value="">Tube</option>
-                    {JOINT_KINDS.map((entry) => (
-                        <option key={entry.value} value={entry.value}>
-                            {entry.label}
-                        </option>
-                    ))}
-                </select>
-            </label>
             {joint ? (
                 <JointDetails
                     store={store}
@@ -420,6 +403,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                                     label="Port side"
                                     value={choice?.port ?? {}}
                                     blank={auto(inPort)}
+                                    worked={inPort}
                                     onChange={(key, value) => side(end, "port", key, value)}
                                 />
                             )}
@@ -428,6 +412,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
                                 label="Tube side"
                                 value={choice?.tube ?? {}}
                                 blank={auto(tube)}
+                                worked={tube}
                                 onChange={(key, value) => side(end, "tube", key, value)}
                             />
                             {/* A tube welded on has no B-nut; welded straight in, nothing there has a material. */}
@@ -610,6 +595,7 @@ function JointDetails({
                                 label={`${where} · ${label}`}
                                 value={line.fittings?.[entry.end]?.port ?? {}}
                                 blank={auto(entry.side)}
+                                worked={entry.side}
                                 onChange={(key, value) => side(entry.end, "port", key, value)}
                             />
                         );

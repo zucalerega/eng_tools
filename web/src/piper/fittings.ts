@@ -4,9 +4,12 @@ import {
     readConnection,
     type Connection,
     type ConnectionSize,
+    hasSex,
     type Drawing,
     type FittingChoice,
+    JOINT_KINDS,
     type Joint,
+    type JointKind,
     type Line,
     type LineKind,
     type Part,
@@ -31,6 +34,42 @@ export const isTube = (line: Line): boolean => TUBES.has(line.kind);
 
 /** How a line's ends are joined with no tube, if they are: only a tube's line can be (an electrical one can't). */
 export const jointOf = (line: Line): Joint | null => (isTube(line) && line.joint ? line.joint : null);
+
+/**
+ * What a line is, as its panel's Type picks it: a kind of line, or a joint with no tube (a fitting, a weld, a flange, a
+ * screw-in). A joint is kept as a tube's line with `joint` (Line.joint), so drawings from before read the same.
+ */
+export type LineType = LineKind | JointKind;
+export const LINE_TYPES: { value: LineType; label: string }[] = [
+    { value: "tube", label: "Tubing" },
+    { value: "pipe", label: "Pipe" },
+    { value: "hose", label: "Flex hose" },
+    { value: "pneumatic", label: "Pneumatic signal" },
+    { value: "electric", label: "Electrical signal" },
+    { value: "signal", label: "Data link" },
+    // The joints, in the order the team reaches for them (JOINT_KINDS names them).
+    ...(["fitting", "weld", "flange", "screw"] as const).map((kind) =>
+        JOINT_KINDS.find((entry) => entry.value === kind)!,
+    ),
+];
+const JOINTS = new Set<string>(JOINT_KINDS.map((entry) => entry.value));
+
+export const lineTypeOf = (line: Line): LineType => jointOf(line)?.kind ?? line.kind;
+export const lineTypeLabel = (line: Line): string =>
+    LINE_TYPES.find((entry) => entry.value === lineTypeOf(line))?.label ?? "Line";
+
+/**
+ * A line made the type picked. A joint stays on the tube's line it was (tubing, if it was a signal's), keeping what's
+ * said of the joint (its material, mass, and filler); a kind of line is no joint.
+ */
+export function withType(line: Line, type: LineType): Line {
+    if (JOINTS.has(type)) {
+        return { ...line, kind: isTube(line) ? line.kind : "tube", joint: { ...line.joint, kind: type as JointKind } };
+    }
+    const next: Line = { ...line, kind: type as LineKind };
+    delete next.joint;
+    return next;
+}
 
 /** Whether a line is a length of tube, for the tubing list: a tube's line that isn't a joint. */
 export const isTubing = (line: Line): boolean => isTube(line) && !jointOf(line);
@@ -93,8 +132,8 @@ const compact = (connection: { [K in keyof Connection]: Connection[K] | undefine
 /** A connection in words: "1/4 NPT male", with a "?" for what isn't said, and "unspecified" for a port not said. */
 export function describe(connection: Connection): string {
     const { size, type, sex } = connection;
-    if (type === "Weld") {
-        return `${size ?? "?"} Weld`;
+    if (type && !hasSex(type)) {
+        return `${size ?? "?"} ${type}`;
     }
     if (!type && !sex) {
         return size ? `${size} unspecified` : "unspecified";

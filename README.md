@@ -161,9 +161,9 @@ replaces Kenesto.
   or reverts a file they have checked out.
 - **See any part or assembly in 3D** with **Open in Caliper**, beside Open in SolidWorks:
   in the browser, on any computer, without SolidWorks. Turn it, zoom, pick a standard view,
-  cut it with section planes across X, Y, and Z, and measure: a face's area, a hole's
-  diameter, an edge's length, and the distance or angle between two faces, edges, or
-  corners. In an assembly, show, hide, or isolate its parts, and open a sub-assembly or a
+  cut it with section planes across X, Y, and Z (each part's cut in its own shade, outlined),
+  and measure: a face's area, a hole's diameter, an edge's length, and the distance or angle
+  between two faces, edges, or corners, on a section's cut too (its area, a wall's thickness). In an assembly, show, hide, or isolate its parts, and open a sub-assembly or a
   part on its own, in a new tab, so the assembly stays loaded. **Right-click a part**, in the
   view or in the components tree, for its menu: its name, Open part, Isolate part, Hide part,
   Find part in components tree, and what it weighs (`mass = 1.2345 lb`, in the mass units

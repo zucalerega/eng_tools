@@ -462,7 +462,7 @@ the keys.
   each one on its own: length, area, volume, mass, force, pressure, temperature, flow, mass flow, power, voltage,
   current, flow coefficient, density, specific heat, and thermal conductance. A field takes just the number, with
   its unit beside it, and everything (the panel, the parts list, the drawing, the exports, Simulation mode)
-  converts at once. A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
+  converts at once. A valve's **Flow coefficient (Cv)** reads in gpm (as Kv, in m³/h). A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
   **Make the diagram's** saves it with the diagram.
 - **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
   Swage, ORB, ORFS, or Weld; 1/16 to 1 1/2; male or female, which a weld isn't). Every pipe, tube, flex hose, and

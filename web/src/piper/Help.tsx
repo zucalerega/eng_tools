@@ -423,7 +423,8 @@ const TOPICS: Topic[] = [
                     pressure, temperature, flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv),
                     density, specific heat, and thermal conductance. Every value, in the panel, the parts list, the
                     drawing, the exports, and Simulation mode, changes to it at once, and nothing is lost by changing
-                    back. A filter&apos;s microns, a percentage, and a load cell&apos;s mV/V are always in those.
+                    back. A filter&apos;s microns, a percentage, and a load cell&apos;s mV/V are always in those. A
+                    valve&apos;s <strong>Flow coefficient (Cv)</strong> reads in gpm, and in m³/h as Kv.
                 </li>
                 <li>
                     A field takes just the number: its unit is beside it. A number typed with a unit (

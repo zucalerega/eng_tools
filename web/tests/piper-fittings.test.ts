@@ -17,7 +17,9 @@ import {
     jointFitting,
     jointSummary,
     junctionFitting,
+    lineTypeOf,
     tubeSizeOf,
+    withType,
 } from "../src/piper/fittings";
 import { presetOf } from "../src/piper/library/index";
 import { lineLabel } from "../src/piper/labels";
@@ -268,6 +270,42 @@ test("a tube chosen to be welded on a threaded port has an adapter, welded on it
     const fitting = at(drawing, line, "from");
     expect(fittingSummary(fitting)).toBe("1/4 NPT male × 1/4 Weld");
     expect([fitting.adapter, fitting.nut, fitting.welded]).toEqual([true, false, true]);
+});
+
+test("a flanged port has no sex, and a tube on it has a flange-to-AN adapter; a weld-to-NPT adapter is one too", () => {
+    let { drawing, first, second, line } = two();
+    drawing = port(sized(drawing, line, "1/2 in"), first, "b", { type: "Flange", size: "1/2", sex: "female" });
+    expect(partsById(drawing).get(first)!.ports!.b).toEqual({ type: "Flange", size: "1/2" });
+    const flanged = at(drawing, line, "from");
+    expect(fittingSummary(flanged)).toBe("1/2 Flange × 1/2 AN male + B-nut & sleeve");
+    expect(flanged.adapter).toBe(true);
+    // Welded on one side and threaded on the other: the other end's port is NPT, and its tube's side chosen Weld.
+    drawing = port(drawing, second, "a", { type: "NPT", size: "1/2", sex: "female" });
+    drawing = setFitting(drawing, line, "to", () => ({ tube: { type: "Weld" } }));
+    expect(fittingSummary(at(drawing, line, "to"))).toBe("1/2 NPT male × 1/2 Weld");
+    // A flange's sex, which it hasn't, isn't read back.
+    const saved = JSON.parse(JSON.stringify(documentOf(drawing)));
+    saved.pages[0].parts.find((part: Part) => part.id === first).ports.b.sex = "male";
+    expect(readDocument(saved).pages[0]!.parts.find((part) => part.id === first)!.ports!.b).toEqual({
+        type: "Flange",
+        size: "1/2",
+    });
+});
+
+test("a line's type is its kind, or the joint it is; a joint keeps what's said of it, and a signal made one is tubing", () => {
+    let { drawing, line } = two();
+    drawing = updateLine(drawing, line, (now) => ({ ...now, kind: "pipe" }));
+    drawing = updateLine(drawing, line, (now) => withType(now, "weld"));
+    expect(lineTypeOf(lineOf(drawing, line))).toBe("weld");
+    expect(lineOf(drawing, line).kind).toBe("pipe");
+    drawing = setJoint(drawing, line, (now) => ({ ...now!, filler: "ER316L" }));
+    drawing = updateLine(drawing, line, (now) => withType(now, "flange"));
+    expect(lineOf(drawing, line).joint).toEqual({ kind: "flange", filler: "ER316L" });
+    drawing = updateLine(drawing, line, (now) => withType(now, "tube"));
+    expect(lineOf(drawing, line).joint).toBeUndefined();
+    expect(lineTypeOf(lineOf(drawing, line))).toBe("tube");
+    drawing = updateLine(drawing, line, (now) => withType(withType(now, "electric"), "screw"));
+    expect([lineOf(drawing, line).kind, lineTypeOf(lineOf(drawing, line))]).toEqual(["tube", "screw"]);
 });
 
 test("a fitting's material is its line's until it's said, and fittings of different materials are counted apart", () => {

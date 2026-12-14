@@ -1741,10 +1741,12 @@ test("a line made a flange hides what's only its tube's, and takes a flange size
         ["Type", "Size", "Wall", "Material", "Length"].filter(
             (label) => inspector.queryAllByLabelText(label, { selector: "input, select" }).length > 0,
         );
-    await inspector.findByRole("combobox", { name: "Connection" });
+    await inspector.findByRole("combobox", { name: "Type" });
     expect(shown()).toEqual(["Type", "Size", "Wall", "Material", "Length"]);
-    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Connection" }), "flange");
-    expect(inspector.queryByRole("combobox", { name: "Type" })).toBeNull();
+    // The Type picks a joint: there's no other choice of connection.
+    expect(inspector.queryByRole("combobox", { name: "Connection" })).toBeNull();
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Type" }), "flange");
+    expect(inspector.getByRole("heading", { name: "Flange" })).toBeTruthy();
     expect(inspector.queryByLabelText("Wall", { selector: "input" })).toBeNull();
     expect(inspector.queryByLabelText("Length", { selector: "input" })).toBeNull();
     for (const label of ["Tag", "Fluid", "Flow arrows", "MAWP", "Notes"]) {
@@ -1752,8 +1754,13 @@ test("a line made a flange hides what's only its tube's, and takes a flange size
     }
     await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Flange size" }), "1/2");
     expect(inspector.getByText("1/2 in flanges, gasket & bolt set")).toBeTruthy();
-    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Connection" }), "");
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Type" }), "tube");
     expect(shown()).toEqual(["Type", "Size", "Wall", "Material", "Length"]);
+    await waitFor(async () => {
+        const saved = (await team.piperDiagram(team.chief, made.id)).read.lines[0]!;
+        expect(saved.kind).toBe("tube");
+        expect(saved.joint).toBeUndefined();
+    });
 });
 
 test("a line made a weld is drawn with a wave across it, and says only its filler", async () => {
@@ -1771,7 +1778,7 @@ test("a line made a weld is drawn with a wave across it, and says only its fille
     fireEvent.pointerDown(hit, at(100, 0));
     fireEvent.pointerUp(hit, at(100, 0));
     const inspector = within(await screen.findByRole("complementary", { name: "Inspector" }));
-    await userEvent.selectOptions(await inspector.findByRole("combobox", { name: "Connection" }), "weld");
+    await userEvent.selectOptions(await inspector.findByRole("combobox", { name: "Type" }), "weld");
     expect(inspector.getByText("Welded together: no fitting")).toBeTruthy();
     expect(drawingArea().querySelectorAll('[data-fitting="weld"] path')).toHaveLength(1);
     expect(drawingArea().querySelector('[data-fitting="adapter"]')).toBeNull();
@@ -1808,4 +1815,12 @@ test("a tube on a port said to be welded is welded straight in: no sex to choose
         const saved = (await team.piperDiagram(team.chief, made.id)).read.parts.find((part) => part.id === first)!;
         expect(saved.ports).toEqual({ b: { type: "Weld" } });
     });
+    // The line's tube side, worked out as welded, says so at the top of its choices, and isn't listed twice.
+    const hit = drawingArea().querySelector(`[data-hit^="segment:"]`)!;
+    fireEvent.pointerDown(hit, at(100, 0));
+    fireEvent.pointerUp(hit, at(100, 0));
+    const tubeSide = await inspector.findAllByRole("combobox", { name: /tube side type$/ });
+    const options = [...tubeSide[0]!.querySelectorAll("option")].map((option) => option.textContent);
+    expect(options).toEqual(["Weld", "NPT", "AN", "Swage", "ORB", "ORFS", "Flange"]);
+    expect(inspector.queryAllByRole("combobox", { name: /tube side sex$/ })).toHaveLength(1);
 });

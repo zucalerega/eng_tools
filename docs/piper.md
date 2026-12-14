@@ -373,8 +373,8 @@ what it is, `data-hit`).
   hole counts are separate fields (`group`) shown on one line. Other values are text. Any of them can show under the
   part's tag (the eye beside it).
 - **Fittings** (`fittings.ts`): none is placed or kept as a thing of its own. Each part's
-  ports can say their type (NPT, AN, Swage, ORB, ORFS, Weld), size (1/16 to 1 1/2 in), and sex
-  (none for a weld, which `readConnection` drops)
+  ports can say their type (NPT, AN, Swage, ORB, ORFS, Weld, Flange), size (1/16 to 1 1/2 in), and sex
+  (none for a weld or a flange, `hasSex`, which `readConnection` drops)
   (`Part.ports`, by port id; the inspector's **Ports**, folded away, `Connections.tsx`). A
   tube (a pipe, tubing, flex hose, or pneumatic line) ending on a component's port has the
   fitting `endFitting` works out: its tube side male AN, in the line's size (`props.size`,
@@ -384,14 +384,16 @@ what it is, `data-hit`).
   adapter. A male AN tube side has a B-nut and sleeve, but for flex hose, whose ends are made
   on it. A tube on a Weld port has a Weld tube side, until chosen otherwise, so it's welded straight in with no
   adapter (marked with a wave); a Weld side anywhere makes the end `welded`, and its filler metal is kept at the end
-  (`FittingChoice.filler`), not as a choice of fitting (Back to automatic keeps it, as it does the mass). What's chosen by hand is kept at the line's end (`Line.fittings`), field by field, and
+  (`FittingChoice.filler`), not as a choice of fitting (Back to automatic keeps it, as it does the mass). A tube on a Flange port has a flange-to-AN adapter, and any side can be chosen Flange or Weld, so a weld or flange on one side and a thread on the other is one adapter. In the panel, each choice left to be worked out is shown first as what it is ("Weld"), and isn't listed again under it. What's chosen by hand is kept at the line's end (`Line.fittings`), field by field, and
   the rest still follows; it's dropped when that end is moved. Where tubes meet at a junction
   they make a union, tee, or cross, a leg for each (`junctionFitting`). The drawing and its
   exports mark each component end (a block for an adapter, a bar for a B-nut and sleeve
   alone). Working them out, rather than saving them, means drawings from before have them,
   and a port or size said later changes them with nothing to keep in step.
 - **Joints** (`Line.joint`, `jointFitting`): a tube's line can instead join its ends with no
-  tube: one **fitting** (each side worked out as an end's port side is, in the port at that
+  tube. The line's panel picks it as its **Type** (`LINE_TYPES`, `withType`), beside the kinds of line, though it's
+  kept as before, a tube's line with `joint`, so drawings from before read the same and keep their kind under it
+  (a joint drawn on a pipe is drawn as a pipe); a signal's line made one becomes tubing. A joint is one **fitting** (each side worked out as an end's port side is, in the port at that
   end, chosen at that end's `fittings[end].port`), a **screw-in** (one part's thread straight
   in the other's port: nothing listed), a **weld** (nothing listed or weighed, only its filler,
   `Joint.filler`, a wave at its middle), or a **flange** (two flanges, a gasket, and a bolt set,
@@ -507,8 +509,8 @@ what it is, `data-hit`).
   (see Units; `library/kinds.ts` `MASS`, given to every kind by the library, so it's in every part's panel and
   in the parts list's CSV). A mass written before units with no unit was in the diagram's own: pounds, or
   kilograms where its simulation's units were SI, and `upgrade.ts` reads it so. A fitting at a tube's end says its mass in the tube's panel, under
-  Fittings (`FittingChoice.mass`: the adapter, B-nut, and sleeve there together), a joint its
-  own (`Joint.mass`), and a tee, cap, or reducer is a part with one. Nothing written is
+  Fittings (`FittingChoice.mass`: the adapter, B-nut, and sleeve there together), a fitting joint its
+  own (`Joint.mass`; a weld, flange, or screw-in says none, and one saved before is kept but not counted), and a tee, cap, or reducer is a part with one. Nothing written is
   unknown, not zero: every total says how many have none (or have something that isn't a mass),
   so a total that's short says so. A **selection** of more than one thing shows what it weighs
   at the top of the inspector, with its parts, tubing, and fittings apart (`weighSelection`; a

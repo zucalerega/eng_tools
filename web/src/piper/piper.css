@@ -2085,6 +2085,11 @@
     font-size: 0.8rem;
 }
 
+/* The B-nut's checkbox on a line of its own, not beside the material under it. */
+.piper-connections .check {
+    display: flex;
+}
+
 .piper-connection select {
     min-width: 0;
     height: 1.7rem;

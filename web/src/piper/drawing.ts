@@ -51,9 +51,13 @@ export interface Part {
     ports?: Record<string, Connection>; // what each of its ports is, by the port's id: left out, nothing said
 }
 
-// A weld isn't a thread: a welded end has no sex (fittings.ts), and what's welded is joined by its filler, not a fitting.
-export const CONNECTION_TYPES = ["NPT", "AN", "Swage", "ORB", "ORFS", "Weld"] as const;
+// A weld or a flange isn't a thread: a welded or flanged end has no sex (fittings.ts), and what's welded is joined by its
+// filler, not a fitting.
+export const CONNECTION_TYPES = ["NPT", "AN", "Swage", "ORB", "ORFS", "Weld", "Flange"] as const;
 export type ConnectionType = (typeof CONNECTION_TYPES)[number];
+
+/** Whether a connection of a type has a sex: a thread does, a weld or a flange doesn't. */
+export const hasSex = (type: ConnectionType | undefined): boolean => type !== "Weld" && type !== "Flange";
 
 /** The sizes of ports, fittings, and tubes, in inches. */
 export const CONNECTION_SIZES = ["1/16", "1/8", "1/4", "3/8", "1/2", "3/4", "1", "1 1/4", "1 1/2"] as const;
@@ -98,7 +102,7 @@ export type JointKind = (typeof JOINT_KINDS)[number]["value"];
 export interface Joint {
     kind: JointKind;
     material?: string; // its fitting's or flanges': left out, the line's
-    mass?: string; // its fitting's, or its flanges', gasket's, and bolts' together, in kg: left out, not said
+    mass?: string; // its fitting's, in kg: left out, not said (a flange's, saved before, is kept and not counted)
     filler?: string; // a weld's filler metal ("ER316L"): left out, not said
 }
 
@@ -489,12 +493,13 @@ export function readLinks(value: unknown): PartLink[] {
         .slice(0, MAX_LINKS);
 }
 
-/** A connection as it was sent or pasted: what isn't one of the choices left out, and a weld's sex, which it hasn't. */
+/** A connection as it was sent or pasted: what isn't one of the choices left out, and a weld's or a flange's sex, which
+ * it hasn't. */
 export function readConnection(value: unknown): Connection {
     const found = isObject(value) ? value : {};
     const type = CONNECTION_TYPES.find((entry) => entry === found.type);
     const size = CONNECTION_SIZES.find((entry) => entry === found.size);
-    const sex = type === "Weld" ? undefined : SEXES.find((entry) => entry === found.sex);
+    const sex = !hasSex(type) ? undefined : SEXES.find((entry) => entry === found.sex);
     return { ...(type ? { type } : {}), ...(size ? { size } : {}), ...(sex ? { sex } : {}) };
 }
 

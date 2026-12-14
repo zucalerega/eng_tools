@@ -155,3 +155,13 @@ test("a joint's mass is its fitting's, and a mass in a drawing is read back as i
     expect(found.fittings.kg).toBeCloseTo(0.03); // a joint has no tube, so its ends have no fittings of their own
     expect(found.tubing.counted + found.tubing.unset).toBe(0);
 });
+
+test("a flange says no mass: one saved before is kept, but not weighed or listed", () => {
+    const { drawing, line } = setup();
+    const next = setJoint(drawing, line, () => ({ kind: "flange", mass: g(400) }));
+    const read = readDocument(JSON.parse(JSON.stringify(documentOf(next)))).pages[0]!;
+    expect(read.lines[0]!.joint).toEqual({ kind: "flange", mass: "0.4" });
+    const found = weighSelection(next, [], next.lines);
+    expect(found.fittings.kg).toBe(0);
+    expect(found.fittings.counted).toBe(0);
+});

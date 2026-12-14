@@ -296,8 +296,9 @@ const TOPICS: Topic[] = [
             <ul>
                 <li>
                     <em>Ports</em>, folded away in a part&apos;s panel, says what each of its ports is: its type (NPT,
-                    AN, Swage, ORB, ORFS, or Weld), its size (1/16 to 1 1/2), and whether it&apos;s male or female (a
-                    weld is neither). With more than one port, the <em>All</em> row sets them together.
+                    AN, Swage, ORB, ORFS, Weld, or Flange), its size (1/16 to 1 1/2), and whether it&apos;s male or
+                    female (a weld or a flange is neither). With more than one port, the <em>All</em> row sets them
+                    together.
                 </li>
                 <li>
                     Every pipe, tube, flex hose, and pneumatic line gets a fitting by itself where it meets a part: a
@@ -311,7 +312,9 @@ const TOPICS: Topic[] = [
                     A tube on a <em>Weld</em> port is welded straight in, with no fitting, and marked by a short wavy
                     line across it. A tube side set to <em>Weld</em> on any other port makes an adapter that&apos;s
                     welded to the tube. Wherever there&apos;s a weld, the fitting has a <em>Filler</em> for its filler
-                    metal (ER316L, say).
+                    metal (ER316L, say). A tube on a <em>Flange</em> port gets a flange-to-AN adapter, and a side can be
+                    set to <em>Flange</em> on any fitting, so a weld or flange on one side and threads on the other is
+                    one adapter.
                 </li>
                 <li>
                     On the drawing, a small block across the line beside a part is an adapter, and a thin bar only a
@@ -320,8 +323,8 @@ const TOPICS: Topic[] = [
                 </li>
                 <li>
                     To choose a fitting yourself, select the line and open it under <em>Fittings</em>: its port side,
-                    its tube side, and its <em>B-nut &amp; sleeve</em>. What you set stays; the rest still follows.{" "}
-                    <em>Back to automatic</em> undoes it.
+                    its tube side, and its <em>B-nut &amp; sleeve</em>. The top choice of each is the one worked out.
+                    What you set stays; the rest still follows. <em>Back to automatic</em> undoes it.
                 </li>
                 <li>
                     <em>Parts</em>, in the toolbar, has a <em>Fittings</em> tab and a <em>Tubing</em> tab. <em>Each</em>{" "}
@@ -337,16 +340,17 @@ const TOPICS: Topic[] = [
                     diagram. What has no mass set is counted as unset, not as zero.
                 </li>
                 <li>
-                    When two parts are joined with no tube between them, select the line and set its <em>Connection</em>{" "}
-                    (under <em>Fittings</em>): <em>Fitting</em>, one fitting with a side in each part&apos;s port,
-                    marked by a block at the line&apos;s middle; <em>Screw-in</em>, one part threaded straight into the
-                    other (a PT into a manifold), with no fitting and no mark; or <em>Flange</em>, two bars at the
-                    middle, listed as two flanges, a gasket, and a bolt set; or <em>Weld</em>, the parts welded
-                    together, marked by a short wavy line across the middle, with nothing listed and only a{" "}
+                    A connection is tubing until it&apos;s set otherwise. When two parts are joined with no tube between
+                    them, select the line and set its <em>Type</em>: <em>Fitting</em>, one fitting with a side in each
+                    part&apos;s port, marked by a block at the line&apos;s middle; <em>Screw-in</em>, one part threaded
+                    straight into the other (a PT into a manifold), with no fitting and no mark; or <em>Flange</em>, two
+                    bars at the middle, listed as two flanges, a gasket, and a bolt set; or <em>Weld</em>, the parts
+                    welded together, marked by a short wavy line across the middle, with nothing listed and only a{" "}
                     <em>Filler</em> to set. The line is still drawn, but it isn&apos;t listed as tubing. Its panel and
-                    label leave out the line&apos;s type, size, wall, material, and length, and the joint takes none of
+                    label leave out the line&apos;s size, wall, material, length, and mass, and the joint takes none of
                     them: a flange&apos;s size is its ports&apos;, or the one you pick under <em>Fittings</em> when they
-                    have none. <em>Tube</em> puts it all back.
+                    have none, and a flange&apos;s material, or a fitting&apos;s material and mass, are set there.{" "}
+                    <em>Tubing</em> (or any other line type) puts it all back.
                 </li>
                 <li>
                     Each fitting has a <em>Material</em>: the line&apos;s, until you set it at the fitting (a tee&apos;s

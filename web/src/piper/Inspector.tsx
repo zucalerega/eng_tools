@@ -2,16 +2,7 @@ import { Fragment, useMemo, useRef, useState } from "react";
 import type { Palette } from "./colors";
 import type { Commands } from "./commands";
 import { LINE_STYLES, scalable } from "./DiagramView";
-import {
-    LINE_KINDS,
-    LABEL_SCALE,
-    PART_SCALE,
-    type Drawing,
-    type Fluid,
-    type Line,
-    type Page,
-    type Part,
-} from "./drawing";
+import { LABEL_SCALE, PART_SCALE, type Drawing, type Fluid, type Line, type Page, type Part } from "./drawing";
 import {
     carryFluid,
     drawingBox,
@@ -28,7 +19,16 @@ import {
 } from "./edit";
 import { fitSheet, PAPERS } from "./pdf";
 import { FittingsSection, JunctionSection, PortsSection } from "./Connections";
-import { jointOf, NOT_ON_JOINTS, portName } from "./fittings";
+import {
+    jointOf,
+    LINE_TYPES,
+    lineTypeLabel,
+    lineTypeOf,
+    NOT_ON_JOINTS,
+    portName,
+    withType,
+    type LineType,
+} from "./fittings";
 import { ChannelInput, FluidSelect, PercentInput, Row, ShowToggle, StatePicker, UnitInput } from "./fields";
 import {
     applyScheme,
@@ -797,7 +797,7 @@ function LinePanel({
                     />
                 </svg>
                 <div>
-                    <h2>{LINE_KINDS.find((entry) => entry.value === line.kind)?.label ?? "Line"}</h2>
+                    <h2>{lineTypeLabel(line)}</h2>
                     <p className="muted">{fluid ? fluid.name : "No fluid"}</p>
                 </div>
             </header>
@@ -846,25 +846,22 @@ function LinePanel({
             >
                 Carry {fluid ? fluid.label || fluid.name : "no fluid"} along its run
             </button>
-            {!jointOf(line) && (
-                <Row label="Type">
-                    {(id) => (
-                        <select
-                            id={id}
-                            value={line.kind}
-                            onChange={(event) =>
-                                change("kind", (now) => ({ ...now, kind: event.target.value as Line["kind"] }))
-                            }
-                        >
-                            {LINE_KINDS.map((entry) => (
-                                <option key={entry.value} value={entry.value}>
-                                    {entry.label}
-                                </option>
-                            ))}
-                        </select>
-                    )}
-                </Row>
-            )}
+            {/* A kind of line, or a joint with no tube (a fitting, a weld, a flange, a screw-in). */}
+            <Row label="Type">
+                {(id) => (
+                    <select
+                        id={id}
+                        value={lineTypeOf(line)}
+                        onChange={(event) => change("kind", (now) => withType(now, event.target.value as LineType))}
+                    >
+                        {LINE_TYPES.map((entry) => (
+                            <option key={entry.value} value={entry.value}>
+                                {entry.label}
+                            </option>
+                        ))}
+                    </select>
+                )}
+            </Row>
             <Row label="Flow arrows">
                 {(id) => (
                     <select
@@ -1012,7 +1009,7 @@ function ManyPanel({
 }) {
     const ids = new Set(lines.map((line) => line.id));
     const fluids = new Set(lines.map((line) => line.fluid));
-    const kinds = new Set(lines.map((line) => line.kind));
+    const kinds = new Set(lines.map(lineTypeOf));
     const valves = parts.filter((part) => kindOf(part.kind).state);
     const states = new Set(valves.map((part) => part.props.normal ?? ""));
     const listable = parts.filter(isListable);
@@ -1071,12 +1068,10 @@ function ManyPanel({
                             <select
                                 id={id}
                                 value={kinds.size === 1 ? [...kinds][0] : ""}
-                                onChange={(event) =>
-                                    setLines((line) => ({ ...line, kind: event.target.value as Line["kind"] }))
-                                }
+                                onChange={(event) => setLines((line) => withType(line, event.target.value as LineType))}
                             >
                                 {kinds.size > 1 && <option value="">Several</option>}
-                                {LINE_KINDS.map((entry) => (
+                                {LINE_TYPES.map((entry) => (
                                     <option key={entry.value} value={entry.value}>
                                         {entry.label}
                                     </option>

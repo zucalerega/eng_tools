@@ -190,7 +190,7 @@ export function fittingsOf(document: Document): ItemRow[] {
                 continue;
             }
             const at = joint.sides.find((entry) => entry.part)?.part?.id ?? "";
-            weight = line.joint?.mass ?? "";
+            weight = joint.kind === "fitting" ? (line.joint?.mass ?? "") : undefined; // a flange says none
             const where = `${endName(drawing, parts, line.from)} to ${endName(drawing, parts, line.to)}`;
             if (joint.kind === "fitting") {
                 const sides = joint.sides.map((entry) => describe(entry.side));

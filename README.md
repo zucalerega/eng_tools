@@ -161,13 +161,19 @@ replaces Kenesto.
   or reverts a file they have checked out.
 - **See any part or assembly in 3D** with **Open in Caliper**, beside Open in SolidWorks:
   in the browser, on any computer, without SolidWorks. Turn it, zoom, pick a standard view,
-  cut it with section planes across X, Y, and Z, and measure: a face's area, a hole's
-  diameter, an edge's length, and the distance or angle between two faces, edges, or
-  corners. In an assembly, show, hide, or isolate its parts, and open a sub-assembly or a
-  part on its own. Nothing in it changes a file. STEP, IGES, and STL files open as they are.
-  A strip under the header says what you're looking at: the version and whether it's the
-  latest, where the view is from, and how much of an assembly is shown. A part or assembly
-  checked in from SolidWorks shows its **mass** there too, as SolidWorks' Mass Properties
+  cut it with section planes across X, Y, and Z (each part's cut in its own shade, outlined),
+  and measure: a face's area, a hole's diameter, an edge's length, and the distance or angle
+  between two faces, edges, or corners, on a section's cut too (its area, a wall's thickness). In an assembly, show, hide, or isolate its parts, and open a sub-assembly or a
+  part on its own, in a new tab, so the assembly stays loaded. **Right-click a part**, in the
+  view or in the components tree, for its menu: its name, Open part, Isolate part, Hide part,
+  Find part in components tree, and what it weighs (`mass = 1.2345 lb`, in the mass units
+  chosen; `≈` where it's estimated). A right-drag still pans. Nothing in it changes a file.
+  STEP, IGES, and STL files open as they are.
+  The header, after the version, says what you're looking at: **Latest version** (or
+  **Old version**, the header in yellow, with a link to show the newest), how many of an assembly's parts
+  are shown (at their latest versions, or as the assembly was last saved), and when it was
+  last saved and by whom; hover over it for where the view is from. A part or assembly
+  checked in from SolidWorks shows its **mass** in a button beside Open in SolidWorks, as SolidWorks' Mass Properties
   works it out in that configuration; click it for the rest of its mass properties, as
   SolidWorks lists them: material, density, volume, surface area, center of mass, and
   moments of inertia (principal, about the center of mass, and about the origin). Pick the
@@ -462,7 +468,7 @@ the keys.
   each one on its own: length, area, volume, mass, force, pressure, temperature, flow, mass flow, power, voltage,
   current, flow coefficient, density, specific heat, and thermal conductance. A field takes just the number, with
   its unit beside it, and everything (the panel, the parts list, the drawing, the exports, Simulation mode)
-  converts at once. A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
+  converts at once. A valve's **Flow coefficient (Cv)** reads in gpm (as Kv, in m³/h). A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
   **Make the diagram's** saves it with the diagram.
 - **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
   Swage, ORB, ORFS, Weld, or Flange; 1/16 to 1 1/2; male or female, which a weld or flange isn't). Every pipe, tube, flex hose, and

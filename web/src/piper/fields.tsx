@@ -4,7 +4,16 @@ import type { Drawing } from "./drawing";
 import { setupOf } from "./labels";
 import { fluidOf, fluidsOf } from "./fluids";
 import type { Field, Option } from "./library/kinds";
-import { formatNumber, keepTyped, readOldValue, shownNumber, unitOf, type Dimension, type UnitSetup } from "./units";
+import {
+    formatNumber,
+    keepTyped,
+    readOldValue,
+    shownNumber,
+    symbolOf,
+    unitOf,
+    type Dimension,
+    type UnitSetup,
+} from "./units";
 import type { TestChannel } from "./testdata";
 
 // The inspector's fields: text with its units, choices, a valve's normal state, a fluid, a test's channel, and whether
@@ -343,7 +352,7 @@ export function UnitInput({
     onChange: (value: string) => void;
     name?: string; // what it's called, where its row's label is another's (a range's high end)
 }) {
-    const label = unitOf(dimension, setup).label;
+    const label = symbolOf(unitOf(dimension, setup));
     const shown = value === "" ? "" : shownNumber(value, dimension, setup);
     const unread = value !== "" && shown === null;
     const [typed, setTyped] = useState<string | null>(null); // while it's being typed in; else it shows the value

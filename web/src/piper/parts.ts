@@ -5,7 +5,7 @@ import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index"
 import type { Field } from "./library/kinds";
 import { addMass, noMass, type MassTotal } from "./mass";
 import { linesOn } from "./ports";
-import { quantityText, type UnitSetup } from "./units";
+import { labelIn, quantityText, STANDARD_SETUP, type UnitSetup } from "./units";
 
 // A diagram's parts list: every valve, instrument, tank, and the rest on its pages, each with what it is, the page it's
 // on, the fluids on it, and its specs. Not its lines, nor what's only written or drawn on it (notes, regions,
@@ -168,9 +168,10 @@ function said(fields: Field[], key: string, value: string, setup: UnitSetup): st
 export function columnsOf(document: Document, all: PartsRow[], shown: PartsRow[]): PartsColumn[] {
     // Each column as the parts shown name it (an instrument's type is what it measures), else as any part does.
     const labels = new Map<string, string>();
+    const setup = document.units ?? STANDARD_SETUP;
     for (const row of [...shown, ...all]) {
         for (const field of kindOf(row.kind).fields) {
-            labels.set(field.key, labels.get(field.key) ?? field.label);
+            labels.set(field.key, labels.get(field.key) ?? labelIn(field.label, field.quantity, setup));
         }
     }
     const order: string[] = [];

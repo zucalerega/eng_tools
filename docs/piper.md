@@ -583,7 +583,8 @@ what it is, `data-hit`).
 
 A diagram is looked at in a **unit setup** (`UnitSetup` in `units.ts`; the toolbar's **Units** menu): a unit for each
 thing Piper measures, each chosen on its own (`CHOSEN`): length, area, volume, mass, force, pressure, temperature,
-flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv, Kv = Cv × 0.865), density, specific heat, and
+flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv, Kv = Cv × 0.865: written beside the value as
+gpm or m³/h, `Unit.symbol`, and named in the field, "Flow coefficient (Cv)", `labelIn`), density, specific heat, and
 thermal conductance. The menu's button says the setup the way engineering software does, "(in, lbm, lbf, psi, K, V,
 mA)", and its title lists every unit. What's always in one unit isn't chosen: a filter's microns, a percentage
 (injector stiffness), and a load cell's mV/V. What a quantity is kept as never changes (SI, 12 significant digits), so

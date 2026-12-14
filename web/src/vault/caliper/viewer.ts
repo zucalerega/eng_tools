@@ -44,12 +44,15 @@ import {
     analyzeEdge,
     analyzeFace,
     bodyEdges,
+    cutEdge,
     faceOf,
     faceTriangles,
     pointAt,
+    sectionOf,
     transformDirection,
     transformPoint,
     type BodyEdges,
+    type BodySection,
     type EdgeGeometry,
     type FaceGeometry,
     type Vec3,
@@ -82,6 +85,7 @@ export interface ViewerEvents {
     select(node: string | null): void; // a click on a part, when not measuring
     hover(entity: Entity | null): void; // what's under the mouse, when measuring
     pick(pick: Pick): void; // a click, when measuring
+    menu(node: string, x: number, y: number): void; // a right-click on a part, without dragging: where, on the page
 }
 
 // SolidWorks' standard views: where the camera is (toward the model's origin), and which way is up.
@@ -121,7 +125,8 @@ const EDGE_COLOR = 0x1b222c;
 const HOVER_COLOR = 0x3d8bfd;
 const PICK_COLOR = 0xe0a500;
 const SELECT_EMISSIVE = 0x1d4d94;
-const CAP_COLOR = 0xb0533a; // where a section cuts the solid
+const PLANE_COLOR = 0xb0533a; // a section plane's outline around the model
+const CAP_SHADES = [0, 0.1, -0.08]; // how much lighter one part's cut is than the next's
 const PIXELS_TO_EDGE = 7; // how near the mouse an edge is picked instead of the face
 const PIXELS_TO_POINT = 9;
 
@@ -148,11 +153,29 @@ interface Instance {
     lines: LineSegments[];
 }
 
+/** Where a section plane cuts one body of a part, in the body's coordinates. */
+interface Cut {
+    instance: Instance;
+    prepared: Prepared;
+    plane: number;
+    section: BodySection;
+    local: { normal: Vec3; constant: number }; // the plane, in the body's coordinates
+    curves: Map<number, EdgeGeometry>; // what each of its edges is, once it's been asked
+}
+
 interface Hit {
     instance: Instance;
     prepared: Prepared;
-    face: number;
+    face: number; // -1 on a cut
     point: Vector3;
+    cut?: Cut; // where it's on the cut a section made, not on a face
+}
+
+/** An edge near the mouse: one of a body's, or where a section cuts it. */
+interface Near {
+    points: Float32Array;
+    closed: boolean;
+    geometry: () => EdgeGeometry;
 }
 
 export class Viewer {
@@ -172,6 +195,8 @@ export class Viewer {
     private selected = new Set<string>();
     private planes: Plane[] = [];
     private outlines: LineLoop[] = [];
+    private cuts: Cut[] = [];
+    private sectionDisposables: { dispose(): void }[] = [];
     private hoverMark: Object3D | null = null;
     private picked: Pick[] = [];
     private annotation: { line: LineSegments; label: HTMLDivElement; at: Vector3 } | null = null;
@@ -691,7 +716,7 @@ export class Viewer {
         this.materials.forEach(clip);
         clip(this.edgeMaterial);
         this.marks.traverse((object) => {
-            if (object instanceof Mesh) {
+            if (object instanceof Mesh && !object.parent?.userData.cut) {
                 clip(object.material as Material);
             }
         });
@@ -700,131 +725,172 @@ export class Viewer {
     }
 
     private clearSections(): void {
-        this.sections.traverse((object) => {
-            if (object instanceof Mesh || object instanceof LineLoop) {
-                object.geometry.dispose();
-                (object.material as MeshBasicMaterial).dispose();
-            }
-        });
+        this.sectionDisposables.forEach((owned) => owned.dispose());
+        this.sectionDisposables = [];
         this.sections.clear();
         this.outlines = [];
+        this.cuts = [];
     }
 
-    // Filling a cut: the shown solids drawn into the stencil buffer only, back faces counting up and front faces down,
-    // leave non-zero exactly where the plane is inside a solid; the plane is then drawn there. Once for each plane.
+    // Filling a cut, a part at a time so each is its own color: the part's solid drawn into the stencil buffer only,
+    // back faces counting up and front faces down, leaves non-zero exactly where the plane is inside it; the plane is
+    // then drawn there, in the part's color, darker. Then the outline of each cut, worked out from the part's
+    // triangles (`sectionOf`), so parts that touch don't run together. Only the parts a plane goes through.
     private buildSections(): void {
         this.clearSections();
         if (this.planes.length === 0) {
             return;
         }
-        const solids = this.mergedSolids();
-        this.planes.forEach((plane, i) => {
-            const others = this.planes.filter((other) => other !== plane);
+        const own = <T extends { dispose(): void }>(thing: T): T => (this.sectionDisposables.push(thing), thing);
+        const square = own(new PlaneGeometry(1, 1));
+        const toLocal = new Matrix4();
+        for (const [i, plane] of this.planes.entries()) {
+            for (const instance of this.instances) {
+                if (!this.shown.has(instance.node.id)) {
+                    continue;
+                }
+                toLocal.copy(instance.matrix).invert();
+                for (const prepared of instance.bodies) {
+                    const box = prepared.geometry.boundingBox;
+                    if (!prepared.body.solid || !box) {
+                        continue;
+                    }
+                    const local = plane.clone().applyMatrix4(toLocal);
+                    if (!local.intersectsBox(box)) {
+                        continue;
+                    }
+                    const normal = local.normal.toArray() as Vec3;
+                    const section = sectionOf(prepared.body, normal, local.constant);
+                    if (section) {
+                        this.cuts.push({
+                            instance,
+                            prepared,
+                            plane: i,
+                            section,
+                            local: { normal, constant: local.constant },
+                            curves: new Map(),
+                        });
+                    }
+                }
+            }
+        }
+        // All before the model (10), one part after another.
+        const step = 8 / Math.max(this.cuts.length, 1);
+        const perPlane = this.planes.map((plane) => {
+            const others = this.planes.filter((other) => other !== plane).map((other) => other.clone().negate());
             const pass = (
                 side: typeof FrontSide | typeof BackSide,
                 op: typeof IncrementWrapStencilOp | typeof DecrementWrapStencilOp,
             ) =>
-                new MeshBasicMaterial({
-                    side,
-                    colorWrite: false,
-                    depthWrite: false,
-                    depthTest: false,
-                    stencilWrite: true,
-                    stencilFunc: AlwaysStencilFunc,
-                    stencilFail: op,
-                    stencilZFail: op,
-                    stencilZPass: op,
-                    clippingPlanes: [plane],
-                });
-            if (solids) {
-                for (const [side, op] of [
-                    [BackSide, IncrementWrapStencilOp],
-                    [FrontSide, DecrementWrapStencilOp],
-                ] as const) {
-                    const mesh = new Mesh(solids, pass(side, op));
-                    mesh.renderOrder = i + 1;
-                    mesh.matrixAutoUpdate = false;
-                    this.sections.add(mesh);
-                }
+                own(
+                    new MeshBasicMaterial({
+                        side,
+                        colorWrite: false,
+                        depthWrite: false,
+                        depthTest: false,
+                        stencilWrite: true,
+                        stencilFunc: AlwaysStencilFunc,
+                        stencilFail: op,
+                        stencilZFail: op,
+                        stencilZPass: op,
+                        clippingPlanes: [plane],
+                    }),
+                );
+            return {
+                passes: [pass(BackSide, IncrementWrapStencilOp), pass(FrontSide, DecrementWrapStencilOp)],
+                fills: new Map<number, MeshPhongMaterial>(),
+                // Only where the other planes have cut too (where they're cut away, this plane is the surface).
+                others,
+                line: own(new LineBasicMaterial({ color: EDGE_COLOR, clippingPlanes: others })),
+            };
+        });
+        const box = new Box3();
+        const sphere = new Sphere();
+        this.cuts.forEach((cut, k) => {
+            const { instance, prepared, plane: i, section } = cut;
+            const plane = this.planes[i]!;
+            const { passes, fills, others, line } = perPlane[i]!;
+            for (const material of passes) {
+                const mesh = new Mesh(prepared.geometry, material);
+                mesh.renderOrder = 1 + k * step;
+                mesh.matrixAutoUpdate = false;
+                mesh.matrix.copy(instance.matrix);
+                this.sections.add(mesh);
             }
-            // The fill, only where the other planes have cut too (where they're cut away, this plane is the surface).
-            const fill = new Mesh(
-                new PlaneGeometry(4 * this.radius, 4 * this.radius),
-                new MeshPhongMaterial({
-                    color: CAP_COLOR,
-                    side: DoubleSide,
-                    shininess: 10,
-                    stencilWrite: true,
-                    stencilRef: 0,
-                    stencilFunc: NotEqualStencilFunc,
-                    stencilFail: ReplaceStencilOp,
-                    stencilZFail: ReplaceStencilOp,
-                    stencilZPass: ReplaceStencilOp,
-                    clippingPlanes: others.map((other) => other.clone().negate()),
-                }),
-            );
-            fill.renderOrder = i + 1.1;
-            const at = plane.projectPoint(this.center, new Vector3());
+            const color = this.capColor(instance, prepared.body);
+            let material = fills.get(color.getHex());
+            if (!material) {
+                material = own(
+                    new MeshPhongMaterial({
+                        color,
+                        side: DoubleSide,
+                        shininess: 10,
+                        stencilWrite: true,
+                        stencilRef: 0,
+                        stencilFunc: NotEqualStencilFunc,
+                        stencilFail: ReplaceStencilOp,
+                        stencilZFail: ReplaceStencilOp,
+                        stencilZPass: ReplaceStencilOp,
+                        clippingPlanes: others,
+                        // Behind the cut's outline, so it's drawn on it.
+                        polygonOffset: true,
+                        polygonOffsetFactor: 1,
+                        polygonOffsetUnits: 1,
+                    }),
+                );
+                fills.set(color.getHex(), material);
+            }
+            // As big as the part, where the plane goes through it.
+            box.copy(prepared.geometry.boundingBox!).applyMatrix4(instance.matrix).getBoundingSphere(sphere);
+            const fill = new Mesh(square, material);
+            fill.renderOrder = 1 + (k + 0.5) * step;
+            fill.scale.setScalar(2.2 * Math.max(sphere.radius, 1e-3));
+            const at = plane.projectPoint(sphere.center, new Vector3());
             fill.position.copy(at);
             fill.lookAt(at.clone().add(plane.normal));
             fill.onAfterRender = (renderer) => renderer.clearStencil();
             this.sections.add(fill);
-            // Where the plane is: its outline around the model.
+            const lineGeometry = own(new BufferGeometry());
+            lineGeometry.setAttribute("position", new BufferAttribute(section.segments, 3));
+            lineGeometry.computeBoundingSphere();
+            const lines = new LineSegments(lineGeometry, line);
+            lines.matrixAutoUpdate = false;
+            lines.matrix.copy(instance.matrix);
+            lines.renderOrder = 10;
+            lines.visible = this.edgesOn;
+            this.sections.add(lines);
+        });
+        // Where each plane is: its outline around the model.
+        for (const plane of this.planes) {
+            const at = plane.projectPoint(this.center, new Vector3());
             const outline = new LineLoop(
-                new BufferGeometry().setFromPoints(
-                    [
-                        [-1, -1],
-                        [1, -1],
-                        [1, 1],
-                        [-1, 1],
-                    ].map(([x, y]) => new Vector3(x! * this.radius * 1.2, y! * this.radius * 1.2, 0)),
+                own(
+                    new BufferGeometry().setFromPoints(
+                        [
+                            [-1, -1],
+                            [1, -1],
+                            [1, 1],
+                            [-1, 1],
+                        ].map(([x, y]) => new Vector3(x! * this.radius * 1.2, y! * this.radius * 1.2, 0)),
+                    ),
                 ),
-                new LineBasicMaterial({ color: CAP_COLOR, transparent: true, opacity: 0.6 }),
+                own(new LineBasicMaterial({ color: PLANE_COLOR, transparent: true, opacity: 0.6 })),
             );
             outline.position.copy(at);
             outline.lookAt(at.clone().add(plane.normal));
             this.sections.add(outline);
             this.outlines.push(outline);
-        });
+        }
     }
 
-    // The shown solids as one mesh, in the model's coordinates: the stencil passes draw it in one go.
-    private mergedSolids(): BufferGeometry | null {
-        const parts: { positions: Float32Array; indices: Uint32Array; matrix: Matrix4 }[] = [];
-        for (const instance of this.instances) {
-            if (this.shown.has(instance.node.id)) {
-                for (const prepared of instance.bodies) {
-                    if (prepared.body.solid) {
-                        const { positions, indices } = prepared.body;
-                        parts.push({ positions, indices, matrix: instance.matrix });
-                    }
-                }
-            }
-        }
-        if (parts.length === 0) {
-            return null;
-        }
-        const positions = new Float32Array(parts.reduce((sum, part) => sum + part.positions.length, 0));
-        const indices = new Uint32Array(parts.reduce((sum, part) => sum + part.indices.length, 0));
-        const point = new Vector3();
-        let [vertex, corner] = [0, 0];
-        for (const part of parts) {
-            for (let i = 0; i < part.positions.length; i += 3) {
-                point
-                    .fromArray(part.positions, i)
-                    .applyMatrix4(part.matrix)
-                    .toArray(positions, vertex * 3 + i);
-            }
-            for (let i = 0; i < part.indices.length; i++) {
-                indices[corner + i] = part.indices[i]! + vertex;
-            }
-            vertex += part.positions.length / 3;
-            corner += part.indices.length;
-        }
-        const geometry = new BufferGeometry();
-        geometry.setAttribute("position", new BufferAttribute(positions, 3));
-        geometry.setIndex(new BufferAttribute(indices, 1));
-        return geometry;
+    // What a part's cut is filled with: its own color, darker, and a shade lighter or darker than the parts listed
+    // before and after it (the same for a part every time), so parts of one color that touch can be told apart.
+    private capColor(instance: Instance, body: Body): Color {
+        const color = new Color().setRGB(...(instance.node.color ?? body.color), SRGBColorSpace);
+        const hsl = color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+        const shade = CAP_SHADES[this.instances.indexOf(instance) % CAP_SHADES.length]!;
+        const lightness = Math.min(Math.max(hsl.l * 0.72 + shade, 0.08), 0.85);
+        return color.setHSL(hsl.h, Math.min(hsl.s * 1.1, 1), lightness, SRGBColorSpace);
     }
 
     // --- picking and measuring -------------------------------------------------------------------------------------
@@ -832,17 +898,54 @@ export class Viewer {
     private hit(event: PointerEvent | MouseEvent): Hit | null {
         const raycaster = new Raycaster();
         raycaster.setFromCamera(this.ndc(event), this.camera);
+        const ray = raycaster.ray;
         const meshes = this.instances.filter((i) => this.shown.has(i.node.id)).flatMap((instance) => instance.meshes);
-        for (const found of raycaster.intersectObjects(meshes, false)) {
-            // What a section cut away isn't there to pick.
-            if (this.planes.length > 0 && this.planes.every((plane) => plane.distanceToPoint(found.point) < 0)) {
+        const hits = raycaster.intersectObjects(meshes, false);
+        // What a section cut away isn't there to pick.
+        const found = hits.find(
+            (hit) => this.planes.length === 0 || this.planes.some((plane) => plane.distanceToPoint(hit.point) >= 0),
+        );
+        // A cut, if one's nearer: where the ray goes through a plane, where it shows, inside a part. Inside is where
+        // the ray goes on through the part's surface an odd number of times (as the stencil counts, filling it).
+        const near = 1e-6 * this.radius;
+        let cap: { cut: Cut; along: number } | null = null;
+        for (const [i, plane] of this.planes.entries()) {
+            const along = ray.distanceToPlane(plane);
+            if (along === null || (found && along > found.distance + near) || (cap && along >= cap.along)) {
                 continue;
             }
-            const { instance, body } = found.object.userData as { instance: Instance; body: number };
-            const prepared = instance.bodies[body]!;
-            return { instance, prepared, face: faceOf(prepared.starts, found.faceIndex ?? 0), point: found.point };
+            const point = ray.at(along, new Vector3());
+            if (!this.planes.every((other) => other === plane || other.distanceToPoint(point) <= near)) {
+                continue;
+            }
+            const crossings = new Map<Object3D, number>();
+            for (const beyond of hits) {
+                if (beyond.distance > along) {
+                    crossings.set(beyond.object, (crossings.get(beyond.object) ?? 0) + 1);
+                }
+            }
+            for (const [object, count] of crossings) {
+                const { instance, body } = object.userData as { instance: Instance; body: number };
+                const prepared = instance.bodies[body]!;
+                const cut =
+                    count % 2 === 1 &&
+                    this.cuts.find((c) => c.plane === i && c.prepared === prepared && c.instance === instance);
+                if (cut) {
+                    cap = { cut, along };
+                    break;
+                }
+            }
         }
-        return null;
+        if (cap) {
+            const { instance, prepared } = cap.cut;
+            return { instance, prepared, face: -1, point: ray.at(cap.along, new Vector3()), cut: cap.cut };
+        }
+        if (!found) {
+            return null;
+        }
+        const { instance, body } = found.object.userData as { instance: Instance; body: number };
+        const prepared = instance.bodies[body]!;
+        return { instance, prepared, face: faceOf(prepared.starts, found.faceIndex ?? 0), point: found.point };
     }
 
     private ndc(event: PointerEvent | MouseEvent): Vector2 {
@@ -853,8 +956,8 @@ export class Viewer {
         );
     }
 
-    /** What's under the mouse to measure: a point at a corner, an edge near it, or else the face. */
-    private under(event: PointerEvent | MouseEvent): { hit: Hit; edge: number | null; corner: Vec3 | null } | null {
+    /** What's under the mouse to measure: a point at a corner, an edge near it, or else the face (or the cut). */
+    private under(event: PointerEvent | MouseEvent): { hit: Hit; edge: Near | null; corner: Vec3 | null } | null {
         const hit = this.hit(event);
         if (!hit) {
             return null;
@@ -863,16 +966,61 @@ export class Viewer {
         const mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
         const { instance, prepared } = hit;
         const screen = (p: Vec3) => this.project(transformPoint(instance.node.matrix, p));
-        let best: { edge: number; distance: number } | null = null;
-        for (const e of prepared.edgesOf[hit.face] ?? []) {
-            const points = prepared.edges.edges[e]!.points;
+        // The edges around what's under the mouse: a face's own, and where a section cuts it; or all of a cut's.
+        const candidates: Near[] = [];
+        const ofCut = (cut: Cut, e: number): Near => {
+            const edge = cut.section.edges[e]!;
+            return {
+                points: edge.points,
+                closed: edge.closed,
+                geometry: () => {
+                    let geometry = cut.curves.get(e);
+                    if (!geometry) {
+                        const points = Array.from({ length: edge.points.length / 3 }, (_, i) =>
+                            pointAt(edge.points, i),
+                        );
+                        const { normal, constant } = cut.local;
+                        geometry = cutEdge(
+                            this.faceGeometry(cut.prepared, edge.face),
+                            points,
+                            edge.closed,
+                            normal,
+                            constant,
+                        );
+                        cut.curves.set(e, geometry);
+                    }
+                    return geometry;
+                },
+            };
+        };
+        if (hit.cut) {
+            const cut = hit.cut;
+            cut.section.edges.forEach((_, e) => candidates.push(ofCut(cut, e)));
+        } else {
+            for (const e of prepared.edgesOf[hit.face] ?? []) {
+                const edge = prepared.edges.edges[e]!;
+                candidates.push({
+                    points: edge.points,
+                    closed: edge.closed,
+                    geometry: () => cached(prepared.curves, e, edge.points, edge.closed),
+                });
+            }
+            for (const cut of this.cuts) {
+                if (cut.instance === instance && cut.prepared === prepared) {
+                    cut.section.edges.forEach((edge, e) => edge.face === hit.face && candidates.push(ofCut(cut, e)));
+                }
+            }
+        }
+        let best: { edge: Near; distance: number } | null = null;
+        for (const edge of candidates) {
+            const points = edge.points;
             let previous = screen(pointAt(points, 0));
             for (let i = 1; i < points.length / 3; i++) {
                 const next = screen(pointAt(points, i));
                 if (previous && next) {
                     const distance = toSegment(mouse, previous, next);
                     if (distance < PIXELS_TO_EDGE && (!best || distance < best.distance)) {
-                        best = { edge: e, distance };
+                        best = { edge, distance };
                     }
                 }
                 previous = next;
@@ -881,17 +1029,17 @@ export class Viewer {
         if (!best) {
             return { hit, edge: null, corner: null };
         }
-        const edge = prepared.edges.edges[best.edge]!;
+        const edge = best.edge;
         if (!edge.closed) {
             for (const i of [0, edge.points.length / 3 - 1]) {
                 const corner = transformPoint(instance.node.matrix, pointAt(edge.points, i));
                 const on = this.project(corner);
                 if (on && Math.hypot(on.x - mouse.x, on.y - mouse.y) < PIXELS_TO_POINT) {
-                    return { hit, edge: best.edge, corner };
+                    return { hit, edge, corner };
                 }
             }
         }
-        return { hit, edge: best.edge, corner: null };
+        return { hit, edge, corner: null };
     }
 
     /** What's under the mouse, as something to measure, and a mark for it. */
@@ -910,33 +1058,123 @@ export class Viewer {
                 mark: this.pointMark(corner, color),
             };
         }
-        if (edge !== null) {
-            const local = prepared.edges.edges[edge]!;
-            const ownPoints = Array.from({ length: local.points.length / 3 }, (_, i) => pointAt(local.points, i));
-            let geometry = prepared.curves.get(edge);
-            if (!geometry) {
-                geometry = analyzeEdge(ownPoints, local.closed);
-                prepared.curves.set(edge, geometry);
-            }
+        if (edge) {
+            const ownPoints = Array.from({ length: edge.points.length / 3 }, (_, i) => pointAt(edge.points, i));
             const points = ownPoints.map((p) => transformPoint(m, p));
             return {
                 node: instance.node.id,
-                entity: { kind: "edge", edge: moveEdge(geometry, m), points },
+                entity: { kind: "edge", edge: moveEdge(edge.geometry(), m), points },
                 mark: this.lineMark(points, color),
             };
         }
-        const face = prepared.body.faces[hit.face]!;
-        let geometry = prepared.faces.get(hit.face);
-        if (!geometry) {
-            geometry = analyzeFace(prepared.body.positions, prepared.body.indices, face.first, face.count);
-            prepared.faces.set(hit.face, geometry);
+        if (hit.cut) {
+            // The cut itself: a plane, as big as the material it goes through.
+            const { section, plane } = hit.cut;
+            const normal = this.planes[plane]!.normal.clone().negate(); // out of the material
+            const points: Vec3[] = [];
+            for (let i = 0; i < section.segments.length / 3; i += 2) {
+                points.push(transformPoint(m, pointAt(section.segments, i)));
+            }
+            return {
+                node: instance.node.id,
+                entity: {
+                    kind: "face",
+                    face: {
+                        type: "plane",
+                        normal: normal.toArray() as Vec3,
+                        point: hit.point.toArray() as Vec3,
+                        area: section.area,
+                    },
+                    points,
+                },
+                mark: this.cutMark(hit.cut, color),
+            };
         }
+        const face = prepared.body.faces[hit.face]!;
+        const geometry = this.faceGeometry(prepared, hit.face);
         const points = faceTriangles(prepared.body.positions, prepared.body.indices, face.first, face.count).points;
         return {
             node: instance.node.id,
             entity: { kind: "face", face: moveFace(geometry, m), points: points.map((p) => transformPoint(m, p)) },
             mark: this.faceMark(instance, prepared, hit.face, color),
         };
+    }
+
+    // What surface a face is, worked out once.
+    private faceGeometry(prepared: Prepared, f: number): FaceGeometry {
+        let geometry = prepared.faces.get(f);
+        if (!geometry) {
+            const face = prepared.body.faces[f]!;
+            geometry = analyzeFace(prepared.body.positions, prepared.body.indices, face.first, face.count);
+            prepared.faces.set(f, geometry);
+        }
+        return geometry;
+    }
+
+    // A cut, marked: its outline, over the part's own.
+    private cutMark(cut: Cut, color: number): Object3D {
+        // Filled as the cut is, over it: the part counted into the stencil buffer, then the plane drawn where it's
+        // inside, see-through. The part's triangles are borrowed (userData.borrowed), not the mark's to throw away.
+        const { instance, prepared } = cut;
+        const plane = this.planes[cut.plane]!;
+        const others = this.planes.filter((other) => other !== plane).map((other) => other.clone().negate());
+        const mark = new Group();
+        mark.userData.cut = true; // already clipped as it should be
+        for (const [side, op] of [
+            [BackSide, IncrementWrapStencilOp],
+            [FrontSide, DecrementWrapStencilOp],
+        ] as const) {
+            const pass = new Mesh(
+                prepared.geometry,
+                new MeshBasicMaterial({
+                    side,
+                    colorWrite: false,
+                    depthWrite: false,
+                    depthTest: false,
+                    stencilWrite: true,
+                    stencilFunc: AlwaysStencilFunc,
+                    stencilFail: op,
+                    stencilZFail: op,
+                    stencilZPass: op,
+                    clippingPlanes: [plane],
+                }),
+            );
+            pass.userData.borrowed = true;
+            pass.matrixAutoUpdate = false;
+            pass.matrix.copy(instance.matrix);
+            pass.renderOrder = 20;
+            mark.add(pass);
+        }
+        const box = prepared.geometry.boundingBox!.clone().applyMatrix4(instance.matrix);
+        const sphere = box.getBoundingSphere(new Sphere());
+        const fill = new Mesh(
+            new PlaneGeometry(1, 1),
+            new MeshBasicMaterial({
+                color,
+                transparent: true,
+                opacity: 0.45,
+                side: DoubleSide,
+                depthWrite: false,
+                stencilWrite: true,
+                stencilRef: 0,
+                stencilFunc: NotEqualStencilFunc,
+                stencilFail: ReplaceStencilOp,
+                stencilZFail: ReplaceStencilOp,
+                stencilZPass: ReplaceStencilOp,
+                clippingPlanes: others,
+                polygonOffset: true,
+                polygonOffsetFactor: -1,
+                polygonOffsetUnits: -1,
+            }),
+        );
+        fill.scale.setScalar(2.2 * Math.max(sphere.radius, 1e-3));
+        const at = plane.projectPoint(sphere.center, new Vector3());
+        fill.position.copy(at);
+        fill.lookAt(at.clone().add(plane.normal));
+        fill.renderOrder = 20.5;
+        fill.onAfterRender = (renderer) => renderer.clearStencil();
+        mark.add(fill);
+        return mark;
     }
 
     private faceMark(instance: Instance, prepared: Prepared, face: number, color: number): Object3D {
@@ -1127,6 +1365,15 @@ export class Viewer {
         const up = (event: PointerEvent) => {
             const wasDown = down.delete(event.pointerId);
             pinch = 0;
+            // A right-click that didn't move opens the part's menu (here rather than on contextmenu, which some
+            // browsers send when the button goes down, before anyone can tell a click from a pan).
+            if (wasDown && !dragging && event.button === 2 && down.size === 0) {
+                const hit = this.hit(event);
+                if (hit) {
+                    this.events.menu(hit.instance.node.id, event.clientX, event.clientY);
+                }
+                return;
+            }
             if (!wasDown || dragging || event.button !== 0) {
                 return;
             }
@@ -1202,9 +1449,26 @@ function moveEdge(edge: EdgeGeometry, m: number[]): EdgeGeometry {
     }
 }
 
-function disposeMark(mark: Object3D): void {
-    if (mark instanceof Mesh || mark instanceof LineSegments || mark instanceof Points) {
-        mark.geometry.dispose();
-        (mark.material as MeshBasicMaterial).dispose();
+/** What curve an edge is, worked out once. */
+function cached(curves: Map<number, EdgeGeometry>, e: number, points: Float32Array, closed: boolean): EdgeGeometry {
+    let geometry = curves.get(e);
+    if (!geometry) {
+        geometry = analyzeEdge(
+            Array.from({ length: points.length / 3 }, (_, i) => pointAt(points, i)),
+            closed,
+        );
+        curves.set(e, geometry);
     }
+    return geometry;
+}
+
+function disposeMark(mark: Object3D): void {
+    mark.traverse((object) => {
+        if (object instanceof Mesh || object instanceof LineSegments || object instanceof Points) {
+            if (!object.userData.borrowed) {
+                object.geometry.dispose();
+            }
+            (object.material as MeshBasicMaterial).dispose();
+        }
+    });
 }

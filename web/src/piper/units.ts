@@ -29,7 +29,8 @@ export type Dimension =
     | "ratio"; // a ratiometric output, a load cell's: always in mV/V
 
 export interface Unit {
-    label: string;
+    label: string; // what the unit menu calls it, and what a setup saves
+    symbol?: string; // what's written beside a value, where that isn't its label: a Cv's gpm
     toSI: (value: number) => number;
     fromSI: (value: number) => number;
 }
@@ -105,7 +106,12 @@ export const UNITS: Record<Dimension, Unit[]> = {
     power: [linear("W", 1), linear("kW", 1e3), linear("hp", 745.69987158227), linear("BTU/hr", BTU / 3600)],
     voltage: [linear("V", 1), linear("mV", 1e-3)],
     current: [linear("A", 1), linear("mA", 1e-3)],
-    flowCoef: [linear("Cv", 1), linear("Kv", 1 / KV_PER_CV)],
+    // A Cv is in gpm (of water, at a 1 psi drop) and a Kv in m³/h (at 1 bar): what's beside the value; the field says
+    // which it is, "Flow coefficient (Cv)".
+    flowCoef: [
+        { ...linear("Cv", 1), symbol: "gpm" },
+        { ...linear("Kv", 1 / KV_PER_CV), symbol: "m³/h" },
+    ],
     density: [
         linear("kg/m³", 1),
         linear("g/cm³", 1000),
@@ -192,6 +198,15 @@ export function unitOf(dimension: Dimension, setup: UnitSetup = STANDARD_SETUP):
     const choices = UNITS[dimension];
     const label = (setup as Partial<Record<Dimension, string>>)[dimension] ?? STANDARD_SETUP[dimension as Chosen];
     return choices.find((unit) => unit.label === label) ?? choices[0]!;
+}
+
+/** What's written beside a value in a unit: "psi"; a Cv's "gpm". */
+export const symbolOf = (unit: Unit): string => unit.symbol ?? unit.label;
+
+/** A field's name under a setup: where its unit's written as something else, which it is, "Flow coefficient (Cv)". */
+export function labelIn(label: string, dimension: Dimension | undefined, setup: UnitSetup): string {
+    const unit = dimension ? unitOf(dimension, setup) : undefined;
+    return unit?.symbol ? `${label} (${unit.label})` : label;
 }
 
 /** Reads a setup that was saved (or sent by anyone): a unit that can't be read is the standard one. */
@@ -281,7 +296,7 @@ export function quantityText(value: string, dimension: Dimension, setup: UnitSet
     if (number === null) {
         return value;
     }
-    const label = unitOf(dimension, setup).label;
+    const label = symbolOf(unitOf(dimension, setup));
     return `${number}${label === "%" ? "" : " "}${label}`;
 }
 

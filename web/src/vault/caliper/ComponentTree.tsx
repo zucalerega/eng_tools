@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "../../router";
+import { onSite } from "../../root";
 import { caliperUrl, titleBeside } from "../paths";
 import { useVault } from "../store";
 import type { Node, Source, Why } from "./model";
@@ -72,6 +72,8 @@ export interface TreeProps {
     zoomTo(id: string): void;
     /** Open a node on its own: an assembly's component in its own Caliper page, or a STEP file's product here. */
     openHere?: (id: string) => void;
+    /** A right-click on a row: the part's menu, where the mouse is. */
+    menu?: (id: string, left: number, top: number) => void;
 }
 
 export function ComponentTree(props: TreeProps) {
@@ -104,6 +106,13 @@ function Row({ node, depth, ...props }: TreeProps & { node: Node; depth: number 
             <div
                 className={`caliper-row${props.selected === node.id ? " caliper-row-selected" : ""}`}
                 style={{ paddingLeft: `${0.35 + depth * 1.05}rem` }}
+                data-node={node.id}
+                onContextMenu={(event) => {
+                    if (props.menu) {
+                        event.preventDefault();
+                        props.menu(node.id, event.clientX, event.clientY);
+                    }
+                }}
                 onMouseEnter={() => setHover(true)}
                 onMouseLeave={() => setHover(false)}
             >
@@ -186,14 +195,17 @@ function Row({ node, depth, ...props }: TreeProps & { node: Node; depth: number 
                         Isolate
                     </button>
                     {node.file ? (
-                        <Link
+                        // In a new tab, so the assembly stays loaded here.
+                        <a
                             className="button button-small"
-                            to={caliperUrl(node.file.id, node.file.version, node.file.configuration)}
+                            href={onSite(caliperUrl(node.file.id, node.file.version, node.file.configuration))}
+                            target="_blank"
+                            rel="noopener"
                             aria-label={`Open ${node.name} in Caliper`}
-                            title={`Open ${file ?? node.name} v${node.file.version} on its own`}
+                            title={`Open ${file ?? node.name} v${node.file.version} on its own, in a new tab`}
                         >
                             Open
-                        </Link>
+                        </a>
                     ) : (
                         props.openHere &&
                         node.children.length > 0 && (

@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { readMesh, writeMesh, type Mesh } from "../src/vault/caliper/format";
-import { analyzeEdge, analyzeFace, bodyEdges, eigen, faceOf, type Vec3 } from "../src/vault/caliper/geometry";
+import {
+    analyzeEdge,
+    analyzeFace,
+    bodyEdges,
+    cutEdge,
+    eigen,
+    faceOf,
+    pointAt,
+    sectionOf,
+    type Vec3,
+} from "../src/vault/caliper/geometry";
 import { bodiesOf } from "../src/vault/caliper/load";
 import { formatLength, measureOne, measureTwo, type Entity } from "../src/vault/caliper/measure";
 import { fromRows, shownNodes, type Model, type Node } from "../src/vault/caliper/model";
@@ -288,6 +298,73 @@ describe("edges", () => {
                 false,
             ).type,
         ).toBe("curve");
+    });
+});
+
+describe("sections", () => {
+    const edgeOf = (points: Float32Array, closed: boolean) =>
+        analyzeEdge(
+            Array.from({ length: points.length / 3 }, (_, i) => pointAt(points, i)),
+            closed,
+        );
+
+    test("a box cut across: a rectangle, an edge on each side it goes through, and its area", () => {
+        const section = sectionOf(bodiesOf(box(10, 20, 30))[0]!, [0, 0, 1], -12)!;
+        expect(section.area).toBeCloseTo(200, 6);
+        expect(section.edges).toHaveLength(4);
+        const lengths = section.edges.map((edge) => edgeOf(edge.points, edge.closed));
+        expect(lengths.every((edge) => edge.type === "line")).toBe(true);
+        expect(lengths.map((edge) => edge.length).sort((a, b) => a - b)).toEqual([10, 10, 20, 20]);
+        expect(new Set(section.edges.map((edge) => edge.face)).size).toBe(4);
+        expect(section.segments.every((v, i) => i % 3 !== 2 || v === 12)).toBe(true);
+    });
+
+    test("the same box cut slanted, its area as much bigger as the slant", () => {
+        const s = Math.SQRT1_2;
+        const section = sectionOf(bodiesOf(box(10, 20, 30))[0]!, [0, s, s], -s * 25)!;
+        expect(section.area).toBeCloseTo(10 * 20 * Math.SQRT2, 4);
+    });
+
+    // A tube's walls, cut: from the cylinders they're on, since a cut through a facet's middle is inside the circle.
+    const tube = () => {
+        const mesh = meshOf([cylinder(10, 40, 64), cylinder(8, 40, 64)]);
+        const body = bodiesOf(mesh)[0]!;
+        const faces = body.faces.map((face) => analyzeFace(body.positions, body.indices, face.first, face.count));
+        const cut = (normal: Vec3, constant: number) =>
+            sectionOf(body, normal, constant)!.edges.map((edge) =>
+                cutEdge(
+                    faces[edge.face]!,
+                    Array.from({ length: edge.points.length / 3 }, (_, i) => pointAt(edge.points, i)),
+                    edge.closed,
+                    normal,
+                    constant,
+                ),
+            );
+        return cut;
+    };
+
+    test("a tube cut square across: its walls are circles", () => {
+        const edges = tube()([0, 0, 1], -20);
+        expect(edges.map((edge) => edge.type)).toEqual(["circle", "circle"]);
+        const circles = edges.flatMap((edge) => (edge.type === "circle" ? [edge] : []));
+        expect(circles.every((edge) => edge.closed)).toBe(true);
+        const radii = circles.map((edge) => edge.radius).sort((a, b) => a - b);
+        expect(radii[0]).toBeCloseTo(8, 4);
+        expect(radii[1]).toBeCloseTo(10, 4);
+        expect(circles[0]!.center[2]).toBeCloseTo(20, 4);
+    });
+
+    test("a tube cut along its axis: its walls are lines, 2 mm apart", () => {
+        const edges = tube()([1, 0, 0], -0.3);
+        expect(edges.map((edge) => edge.type)).toEqual(["line", "line", "line", "line"]);
+        const xs = edges.flatMap((edge) => (edge.type === "line" ? [edge.start[1], edge.end[1]] : []));
+        const ys = [...new Set(xs.map((y) => Math.abs(y).toFixed(4)))].sort();
+        expect(ys).toEqual([Math.sqrt(64 - 0.09).toFixed(4), Math.sqrt(100 - 0.09).toFixed(4)]);
+        expect(edges.every((edge) => edge.length === 40 || Math.abs(edge.length - 40) < 1e-4)).toBe(true);
+    });
+
+    test("a plane that misses", () => {
+        expect(sectionOf(bodiesOf(box(10, 20, 30))[0]!, [0, 0, 1], -50)).toBeNull();
     });
 });
 

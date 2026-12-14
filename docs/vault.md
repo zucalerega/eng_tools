@@ -730,7 +730,11 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   perspective or not (not, by default, as in SolidWorks).
 - **Sections** across X, Y, and Z, each where you slide it and either way round. With two
   or three, what's past all of them is cut away, as a SolidWorks section view does, and
-  where a plane cuts a solid it's filled in (stencil-buffer caps, `viewer.ts`).
+  where a plane cuts a solid it's filled in (stencil-buffer caps, `viewer.ts`), a part at a time:
+  each part's cut in its own color, darker, a shade apart from the parts listed beside it, and
+  outlined in the edges' color (where the plane crosses its triangles, `sectionOf` in
+  `geometry.ts`; with the Edges button), so parts that touch don't run together. Only the parts a
+  plane goes through are drawn so.
 - **Measuring** faces, edges, and corners. One shows what it is: a plane's area, a
   cylinder's or sphere's diameter, a cone's angle (a countersink's), an edge's length or a
   circle's diameter, a corner's coordinates. Two show what they are to each other: the
@@ -739,12 +743,16 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   surfaces, so fitting them (`geometry.ts`) gives exact sizes, to the float32 the meshes
   keep: a cylinder's area is the cylinder's, not its facets'. Faces and edges no fit
   explains get the closest their vertices come, marked as about. In mm, cm, m, inches, or
-  feet; the document's own units first.
+  feet; the document's own units first. A section's cut measures too: the cut is a plane, with
+  the area of the material it goes through, and its outline's edges are what the plane makes
+  of the surfaces it cuts (`cutEdge`: a cylinder cut square across is a circle, cut along it a
+  line, so a wall's thickness is the distance between two), with corners where they meet.
 - **Mass properties**, as SolidWorks works them out (Evaluate > Mass Properties): Vault for
   SolidWorks sends them with each model it makes (`IModelDocExtension.CreateMassProperty`,
   in the configuration SolidWorks has open, with nothing selected so it weighs all of it),
   and the server keeps them with the model (`caliper_models.mass`, `mass` in the API: in
-  kilograms and meters, in the model's own coordinates). The strip shows the mass; clicking
+  kilograms and meters, in the model's own coordinates). The header shows the mass, beside
+  Open in SolidWorks; clicking
   it shows the rest in a panel where measurements go (`MassPanel.tsx`): material and
   density, volume, surface area, center of mass, principal moments and axes, and moments of
   inertia about the center of mass and about the origin, each as SolidWorks gives it, never
@@ -775,12 +783,23 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   and counts those it can't weigh.
 - **An assembly's components**, as a tree beside the view: show or hide each (hidden as
   SolidWorks had them, to start with), isolate one (show only it), or open one in its own
-  Caliper page, at the version and in the configuration the assembly uses. A STEP file's
-  products are its tree, and open where they are.
-- **What it's showing**, in a strip under the header (`About.tsx`), since a view is only
-  worth what it can be trusted for: the version, and whether it's the latest; where the
-  view is from (below); and, of an assembly, how many of its parts are shown and from
-  where. A check for the latest version shown whole, a warning for an older one or one
+  Caliper page, in a new tab (reloading a big assembly to come back costs minutes), at the
+  version and in the configuration the assembly uses. A STEP file's products are its tree,
+  and open where they are.
+- **A part's menu** (`PartMenu.tsx`), from a right-click on a part in the view (one that
+  doesn't drag, which pans) or on a row of the tree: its name, open it (a new tab), isolate
+  it, hide it, find it in the tree (opened to it and scrolled there), and its mass. In an
+  assembly that's the part under the mouse, not its sub-assembly. Its mass (`weighNode`) is
+  SolidWorks' where its file's model has mass properties for the version and configuration
+  shown, else an estimate from its triangles and its file's materials, marked `≈`; a
+  sub-assembly's adds up its parts. A part's body, or a STEP file's, is always estimated.
+- **What it's showing**, on the header's line after the version (`About.tsx`), since a view is
+  only worth what it can be trusted for, kept short so it reads at a glance: "Latest
+  version", or "Old version. Show new"; of an assembly, "188 / 188 parts shown (latest
+  versions)" (or "(last saved assembly version)"), and what stands in for what's wanted; of
+  a part, "From SW", "From 3D file", or rebuilt from its solid; and "Last saved: 12/12 by
+  Name", the version's check-in. Where the view is from, in full (below), is its tooltip;
+  where each part is from is in the tree. A check for the latest version shown whole, a warning for an older one or one
   with parts missing or standing in, a note for one rebuilt from a solid. Each component
   in the tree says its own: its version, where its shape is from, and what's shown in its
   place where that isn't what the assembly has.

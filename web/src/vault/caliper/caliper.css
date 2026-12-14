@@ -546,7 +546,6 @@
 }
 
 .caliper-about-mass {
-    margin-left: 0.15rem;
     font-weight: 600;
 }
 
@@ -681,4 +680,74 @@
     .caliper-sections {
         width: min(22rem, calc(100vw - 2rem));
     }
+}
+
+/* A part's menu, from a right-click on it: at the pointer. */
+.caliper-part-menu {
+    position: fixed;
+    z-index: 30;
+    min-width: 14rem;
+    max-width: 22rem;
+}
+
+.caliper-part-menu-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+}
+
+.caliper-part-menu .menu-item {
+    font-size: 0.88rem; /* the link to open it, as the buttons beside it */
+}
+
+.caliper-part-menu .menu-item:disabled {
+    color: var(--muted);
+}
+
+.caliper-part-menu-mass {
+    margin: 0;
+    padding: 0.35rem 0.65rem 0.45rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+/* The strip's parts, on one line, a dot between each. */
+.caliper-about-item + .caliper-about-item::before {
+    content: "·";
+    margin: 0 0.5rem;
+    color: var(--muted);
+}
+
+/* In the header, after the version: the strip, on the header's line, the header yellow where it warns. */
+.caliper-head-about {
+    display: flex;
+    flex: 1 1 18rem; /* shares the line with the buttons, wrapping its own text before pushing them down */
+    min-width: 0;
+}
+
+.caliper-head .caliper-about-item {
+    white-space: nowrap;
+}
+
+.caliper-head .caliper-about p {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 0.1rem;
+}
+
+.caliper-head .caliper-about {
+    padding: 0;
+    border: none;
+    background: none;
+    align-items: center;
+}
+
+.caliper-head:has(.caliper-about-warning) {
+    background: var(--warning-soft);
+}
+
+.caliper-head-about:empty,
+.caliper-head-mass:empty {
+    display: none;
 }

@@ -5,7 +5,7 @@ import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
 import { boxOf, fieldsOf, kindOf } from "./library/index";
 import { MASS, MAWP, type Field, TUBE_SIZE } from "./library/kinds";
 import { linesOn, portOf, portsOf, runLines } from "./ports";
-import { isKept, quantityText, shownNumber, STANDARD_SETUP, unitOf, type UnitSetup } from "./units";
+import { isKept, quantityText, shownNumber, STANDARD_SETUP, symbolOf, unitOf, type UnitSetup } from "./units";
 
 // What's written beside parts and on lines: a part's tag and the properties it shows, a line's tag, fluid, and size.
 
@@ -46,7 +46,7 @@ export function groupText(drawing: Drawing, fields: Field[], id: string, props: 
     const quantity = first.quantity;
     // A range's ends are in one unit: said once.
     if (quantity && first.group.join === "–" && values.every((value) => isKept(value))) {
-        const unit = unitOf(quantity, setup).label;
+        const unit = symbolOf(unitOf(quantity, setup));
         return `${values.map((value) => shownNumber(value, quantity, setup)).join("–")} ${unit}`;
     }
     return values

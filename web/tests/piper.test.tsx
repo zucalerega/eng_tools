@@ -1815,12 +1815,12 @@ test("a tube on a port said to be welded is welded straight in: no sex to choose
         const saved = (await team.piperDiagram(team.chief, made.id)).read.parts.find((part) => part.id === first)!;
         expect(saved.ports).toEqual({ b: { type: "Weld" } });
     });
-    // The line's tube side, worked out as welded, says so at the top of its choices, as each worked-out choice does.
+    // The line's tube side, worked out as welded, says so at the top of its choices, and isn't listed twice.
     const hit = drawingArea().querySelector(`[data-hit^="segment:"]`)!;
     fireEvent.pointerDown(hit, at(100, 0));
     fireEvent.pointerUp(hit, at(100, 0));
     const tubeSide = await inspector.findAllByRole("combobox", { name: /tube side type$/ });
     const options = [...tubeSide[0]!.querySelectorAll("option")].map((option) => option.textContent);
-    expect(options).toEqual(["Weld (auto)", "NPT", "AN", "Swage", "ORB", "ORFS", "Weld", "Flange"]);
+    expect(options).toEqual(["Weld", "NPT", "AN", "Swage", "ORB", "ORFS", "Flange"]);
     expect(inspector.queryAllByRole("combobox", { name: /tube side sex$/ })).toHaveLength(1);
 });

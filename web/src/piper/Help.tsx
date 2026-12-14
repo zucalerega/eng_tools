@@ -323,9 +323,8 @@ const TOPICS: Topic[] = [
                 </li>
                 <li>
                     To choose a fitting yourself, select the line and open it under <em>Fittings</em>: its port side,
-                    its tube side, and its <em>B-nut &amp; sleeve</em>. The top choice of each, marked <em>(auto)</em>,
-                    is the one worked out. What you set stays; the rest still follows. <em>Back to automatic</em> undoes
-                    it.
+                    its tube side, and its <em>B-nut &amp; sleeve</em>. The top choice of each is the one worked out.
+                    What you set stays; the rest still follows. <em>Back to automatic</em> undoes it.
                 </li>
                 <li>
                     <em>Parts</em>, in the toolbar, has a <em>Fittings</em> tab and a <em>Tubing</em> tab. <em>Each</em>{" "}
@@ -350,7 +349,7 @@ const TOPICS: Topic[] = [
                     <em>Filler</em> to set. The line is still drawn, but it isn&apos;t listed as tubing. Its panel and
                     label leave out the line&apos;s size, wall, material, length, and mass, and the joint takes none of
                     them: a flange&apos;s size is its ports&apos;, or the one you pick under <em>Fittings</em> when they
-                    have none, and a fitting&apos;s or flange&apos;s own material and mass are set there.{" "}
+                    have none, and a flange&apos;s material, or a fitting&apos;s material and mass, are set there.{" "}
                     <em>Tubing</em> (or any other line type) puts it all back.
                 </li>
                 <li>

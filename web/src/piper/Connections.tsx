@@ -62,7 +62,7 @@ const SHORT: Record<string, string> = { male: "M", female: "F" };
 
 /**
  * A connection's type, size, and sex, side by side: each blank for `blank`, which says what that means (what's worked
- * out, "(auto)"). A weld or a flange has no sex, so it has no choice of one.
+ * out, which isn't listed again below it). A weld or a flange has no sex, so it has no choice of one.
  */
 function ConnectionRow({
     name,
@@ -81,7 +81,7 @@ function ConnectionRow({
 }) {
     const type = value.type ?? worked?.type;
     return (
-        <div className={worked ? "piper-connection piper-connection-auto" : "piper-connection"}>
+        <div className="piper-connection">
             <span className="piper-connection-name">{label}</span>
             {KEYS.filter(({ key }) => hasSex(type) || key !== "sex").map(({ key, label: what, options }) => (
                 <select
@@ -91,11 +91,14 @@ function ConnectionRow({
                     onChange={(event) => onChange(key, event.target.value)}
                 >
                     <option value="">{blank(key)}</option>
-                    {options.map((option) => (
-                        <option key={option} value={option}>
-                            {key === "sex" ? SHORT[option] : option}
-                        </option>
-                    ))}
+                    {/* What's worked out is the blank one: not listed twice ("Weld", "Weld"). */}
+                    {options
+                        .filter((option) => value[key] || option !== worked?.[key])
+                        .map((option) => (
+                            <option key={option} value={option}>
+                                {key === "sex" ? SHORT[option] : option}
+                            </option>
+                        ))}
                 </select>
             ))}
         </div>
@@ -103,9 +106,6 @@ function ConnectionRow({
 }
 
 const BLANK: Record<keyof Connection, string> = { type: "Type", size: "Size", sex: "M/F" };
-
-/** What marks a choice left blank as the one worked out: "Weld (auto)". */
-const AUTO = " (auto)";
 
 /** A weld's filler metal: left blank, not said. */
 function FillerInput({ name, value, onChange }: { name: string; value: string; onChange: (value: string) => void }) {
@@ -366,7 +366,7 @@ export function FittingsSection({ store, drawing, line }: { store: EditorStore; 
     const joint = jointFitting(parts, line);
     const auto = (connection: Connection) => (key: keyof Connection) => {
         const value = connection[key];
-        return value ? `${key === "sex" ? SHORT[value]! : value}${AUTO}` : BLANK[key];
+        return value ? (key === "sex" ? SHORT[value]! : value) : BLANK[key];
     };
     return (
         <div className="piper-fittings">
@@ -632,7 +632,8 @@ function JointDetails({
                     onChange={setMaterial}
                 />
             )}
-            {joint.kind !== "screw" && joint.kind !== "weld" && (
+            {/* A weld, a flange, or a screw-in says no mass: only a fitting does. */}
+            {joint.kind === "fitting" && (
                 <MassInput name={`${name} mass`} value={line.joint?.mass ?? ""} setup={setup} onChange={setMass} />
             )}
             {chosen && (

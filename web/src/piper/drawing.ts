@@ -102,7 +102,7 @@ export type JointKind = (typeof JOINT_KINDS)[number]["value"];
 export interface Joint {
     kind: JointKind;
     material?: string; // its fitting's or flanges': left out, the line's
-    mass?: string; // its fitting's, or its flanges', gasket's, and bolts' together, in kg: left out, not said
+    mass?: string; // its fitting's, in kg: left out, not said (a flange's, saved before, is kept and not counted)
     filler?: string; // a weld's filler metal ("ER316L"): left out, not said
 }
 

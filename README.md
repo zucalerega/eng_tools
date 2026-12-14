@@ -470,7 +470,7 @@ the keys.
   side to suit the port, in the sizes the port and line say, with a B-nut and sleeve (not on
   flex hose). A port that's already male AN needs only the B-nut and sleeve. A small mark on
   the drawing shows each; a line's panel changes it under **Fittings**, where each side can be a thread, a **Weld**, or
-  a **Flange** (a weld-to-NPT adapter, say), and the worked-out choice is marked **(auto)**. Tees are fittings too.
+  a **Flange** (a weld-to-NPT adapter, say), the worked-out choice at the top of each. Tees are fittings too.
   **Parts** has **Fittings** and **Tubing** tabs, listing each or their **Totals**, saved as
   CSV there or from **Export**. A connection is **Tubing** until it's set otherwise. Parts joined with no tube: a line's **Type** makes it one
   **Fitting** (a block at its middle), a **Screw-in** (no fitting), a **Flange** (two flanges,

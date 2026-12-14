@@ -595,3 +595,221 @@ export function analyzeEdge(points: Vec3[], closed: boolean): EdgeGeometry {
     }
     return { type: "curve", length };
 }
+
+// --- sections ----------------------------------------------------------------------------------------------------
+
+/** Where a section plane cuts one face of a body: a line of points (x, y, z...), as an edge is. */
+export interface SectionEdge {
+    points: Float32Array;
+    face: number;
+    closed: boolean;
+}
+
+/** Where a plane cuts a body: the outline of the cut, as segments to draw and as edges by face, and its area. */
+export interface BodySection {
+    segments: Float32Array; // start and end of each, for drawing
+    edges: SectionEdge[];
+    area: number; // of the cut: the material the plane goes through, holes taken out
+}
+
+/**
+ * Where the plane (normal . p + constant = 0, in the body's coordinates) cuts a body: each triangle that crosses it
+ * gives a segment, and segments of the same face that meet are one edge, as a body's edges are. Null if it misses.
+ * Each segment is turned the same way round the material, so their cross products add up to the cut's area.
+ */
+export function sectionOf(
+    body: { positions: Float32Array; indices: Uint32Array; faces: { first: number; count: number }[] },
+    normal: Vec3,
+    constant: number,
+): BodySection | null {
+    const { positions, indices, faces } = body;
+    const vertices = positions.length / 3;
+    const side = new Float64Array(vertices);
+    for (let v = 0; v < vertices; v++) {
+        side[v] =
+            normal[0] * positions[3 * v]! +
+            normal[1] * positions[3 * v + 1]! +
+            normal[2] * positions[3 * v + 2]! +
+            constant;
+    }
+    // Where the plane crosses from u to v: worked out the same way from whichever triangle has that side, so the
+    // triangles on either side of it (here or on the next face) find the same point, to the bit.
+    const crossing = (u: number, v: number): Vec3 => {
+        const [a, b] = side[u]! > 0 ? [u, v] : [v, u];
+        if (side[b] === 0) {
+            return pointAt(positions, b);
+        }
+        const t = side[a]! / (side[a]! - side[b]!);
+        const [p, q] = [pointAt(positions, a), pointAt(positions, b)];
+        return add(p, scale(sub(q, p), t));
+    };
+    const starts: Vec3[] = [];
+    const ends: Vec3[] = [];
+    const segmentFace: number[] = [];
+    let area: Vec3 = [0, 0, 0];
+    faces.forEach((face, f) => {
+        for (let t = face.first; t < face.first + face.count; t++) {
+            const tri = [indices[3 * t]!, indices[3 * t + 1]!, indices[3 * t + 2]!] as const;
+            const above = tri.map((v) => side[v]! > 0);
+            if (above[0] === above[1] && above[1] === above[2]) {
+                continue;
+            }
+            const found: Vec3[] = [];
+            for (const [i, j] of [
+                [0, 1],
+                [1, 2],
+                [2, 0],
+            ] as const) {
+                if (above[i] !== above[j]) {
+                    found.push(crossing(tri[i], tri[j]));
+                }
+            }
+            let [start, end] = found as [Vec3, Vec3];
+            if (distance(start, end) === 0) {
+                continue;
+            }
+            // Round the material: along the plane's normal crossed with the face's (outward) normal.
+            const [a, b, c] = tri.map((v) => pointAt(positions, v)) as [Vec3, Vec3, Vec3];
+            if (dot(sub(end, start), cross(normal, cross(sub(b, a), sub(c, a)))) < 0) {
+                [start, end] = [end, start];
+            }
+            starts.push(start);
+            ends.push(end);
+            segmentFace.push(f);
+            area = add(area, cross(start, end));
+        }
+    });
+    if (starts.length === 0) {
+        return null;
+    }
+
+    // Chain them into edges, from point to point, while one segment of the same face goes on.
+    const key = (p: Vec3) => `${p[0]},${p[1]},${p[2]}`;
+    const at = new Map<string, number[]>();
+    starts.forEach((start, s) => {
+        for (const p of [start, ends[s]!]) {
+            const k = key(p);
+            const list = at.get(k);
+            if (list) {
+                list.push(s);
+            } else {
+                at.set(k, [s]);
+            }
+        }
+    });
+    const used = new Uint8Array(starts.length);
+    const edges: SectionEdge[] = [];
+    for (let first = 0; first < starts.length; first++) {
+        if (used[first]) {
+            continue;
+        }
+        used[first] = 1;
+        const face = segmentFace[first]!;
+        const chain = [starts[first]!, ends[first]!];
+        const grow = (forward: boolean) => {
+            for (;;) {
+                const end = forward ? chain[chain.length - 1]! : chain[0]!;
+                const next = at.get(key(end)) ?? [];
+                if (next.length !== 2) {
+                    return; // where it meets more than one other, or stops
+                }
+                const s = next.find((n) => !used[n]);
+                if (s === undefined || segmentFace[s] !== face) {
+                    return;
+                }
+                used[s] = 1;
+                const other = key(starts[s]!) === key(end) ? ends[s]! : starts[s]!;
+                if (forward) {
+                    chain.push(other);
+                } else {
+                    chain.unshift(other);
+                }
+            }
+        };
+        grow(true);
+        grow(false);
+        const points = new Float32Array(chain.length * 3);
+        chain.forEach((p, i) => points.set(p, 3 * i));
+        edges.push({ points, face, closed: chain.length > 3 && key(chain[0]!) === key(chain[chain.length - 1]!) });
+    }
+    const segments = new Float32Array(6 * starts.length);
+    starts.forEach((start, s) => {
+        segments.set(start, 6 * s);
+        segments.set(ends[s]!, 6 * s + 3);
+    });
+    return { segments, edges, area: Math.abs(dot(area, unit(normal))) / 2 };
+}
+
+/**
+ * What curve a section's edge is, from the surface of the face it cuts: a mesh's vertices lie on the true surface,
+ * but where the plane crosses a triangle's middle it's inside a curved one, so the points alone can't be fitted. A
+ * plane cuts a cylinder or cone square across, or a sphere, in a circle, and a cylinder along its length in a line;
+ * a flat face's cut is fitted from its points, which are on it. Anything else is a curve as long as its points go.
+ */
+export function cutEdge(
+    face: FaceGeometry,
+    points: Vec3[],
+    closed: boolean,
+    normal: Vec3,
+    constant: number,
+): EdgeGeometry {
+    const n = unit(normal);
+    const height = (p: Vec3) => dot(n, p) + constant / norm(normal);
+    const onPlane = (p: Vec3) => sub(p, scale(n, height(p)));
+    let length = 0;
+    for (let i = 0; i + 1 < points.length; i++) {
+        length += distance(points[i]!, points[i + 1]!);
+    }
+    const circle = (center: Vec3, radius: number): EdgeGeometry => {
+        if (closed) {
+            return { type: "circle", center, axis: n, radius, length: 2 * Math.PI * radius, closed };
+        }
+        let angle = 0;
+        for (let i = 0; i + 1 < points.length; i++) {
+            const [a, b] = [unit(sub(points[i]!, center)), unit(sub(points[i + 1]!, center))];
+            angle += Math.atan2(norm(cross(a, b)), dot(a, b));
+        }
+        return { type: "circle", center, axis: n, radius, length: angle * radius, closed };
+    };
+    const square = (axis: Vec3) => Math.abs(Math.abs(dot(axis, n)) - 1) < 1e-6;
+    // Where the plane meets an axis through point.
+    const meets = (point: Vec3, axis: Vec3) => add(point, scale(axis, -height(point) / dot(axis, n)));
+    switch (face.type) {
+        case "plane":
+            return analyzeEdge(points, closed);
+        case "sphere": {
+            const h = height(face.center);
+            return Math.abs(h) < face.radius
+                ? circle(onPlane(face.center), Math.sqrt(face.radius ** 2 - h ** 2))
+                : { type: "curve", length };
+        }
+        case "cylinder": {
+            if (square(face.axis)) {
+                return circle(meets(face.point, face.axis), face.radius);
+            }
+            if (Math.abs(dot(face.axis, n)) < 1e-6 && !closed && points.length >= 2) {
+                // Along it: the plane meets the cylinder in two lines, either side of the axis; the edge is on one.
+                const h = height(face.point);
+                const across = unit(cross(face.axis, n));
+                const half = Math.sqrt(Math.max(face.radius ** 2 - h ** 2, 0));
+                const middle = onPlane(face.point);
+                const first = points[0]!;
+                const side = dot(sub(first, middle), across) >= 0 ? 1 : -1;
+                const through = add(middle, scale(across, side * half));
+                const along = (p: Vec3) => add(through, scale(face.axis, dot(sub(p, through), face.axis)));
+                const [start, end] = [along(first), along(points[points.length - 1]!)];
+                return { type: "line", start, end, length: distance(start, end) };
+            }
+            return { type: "curve", length };
+        }
+        case "cone": {
+            if (square(face.axis)) {
+                const center = meets(face.apex, face.axis);
+                return circle(center, distance(center, face.apex) * Math.tan(face.halfAngle));
+            }
+            return { type: "curve", length };
+        }
+        default:
+            return analyzeEdge(points, closed);
+    }
+}

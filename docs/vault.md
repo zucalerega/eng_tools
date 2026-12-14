@@ -730,7 +730,11 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   perspective or not (not, by default, as in SolidWorks).
 - **Sections** across X, Y, and Z, each where you slide it and either way round. With two
   or three, what's past all of them is cut away, as a SolidWorks section view does, and
-  where a plane cuts a solid it's filled in (stencil-buffer caps, `viewer.ts`).
+  where a plane cuts a solid it's filled in (stencil-buffer caps, `viewer.ts`), a part at a time:
+  each part's cut in its own color, darker, a shade apart from the parts listed beside it, and
+  outlined in the edges' color (where the plane crosses its triangles, `sectionOf` in
+  `geometry.ts`; with the Edges button), so parts that touch don't run together. Only the parts a
+  plane goes through are drawn so.
 - **Measuring** faces, edges, and corners. One shows what it is: a plane's area, a
   cylinder's or sphere's diameter, a cone's angle (a countersink's), an edge's length or a
   circle's diameter, a corner's coordinates. Two show what they are to each other: the
@@ -739,7 +743,10 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   surfaces, so fitting them (`geometry.ts`) gives exact sizes, to the float32 the meshes
   keep: a cylinder's area is the cylinder's, not its facets'. Faces and edges no fit
   explains get the closest their vertices come, marked as about. In mm, cm, m, inches, or
-  feet; the document's own units first.
+  feet; the document's own units first. A section's cut measures too: the cut is a plane, with
+  the area of the material it goes through, and its outline's edges are what the plane makes
+  of the surfaces it cuts (`cutEdge`: a cylinder cut square across is a circle, cut along it a
+  line, so a wall's thickness is the distance between two), with corners where they meet.
 - **Mass properties**, as SolidWorks works them out (Evaluate > Mass Properties): Vault for
   SolidWorks sends them with each model it makes (`IModelDocExtension.CreateMassProperty`,
   in the configuration SolidWorks has open, with nothing selected so it weighs all of it),

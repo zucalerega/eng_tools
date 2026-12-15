@@ -1,6 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+    useCallback,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    type MouseEvent,
+    type PointerEvent,
+} from "react";
 import type { Palette } from "./colors";
 import type { Commands } from "./commands";
+import { ContextMenu } from "./ContextMenu";
 import { DiagramView, type LiveValue } from "./DiagramView";
 import { partScale, type Drawing, type PageSheet, type Point } from "./drawing";
 import {
@@ -161,6 +171,13 @@ export function Canvas({
     const drag = useRef<Drag | null>(null);
     const [hover, setHover] = useState<string | null>(null);
     const [space, setSpace] = useState(false);
+    const [menu, setMenu] = useState<{
+        at: { left: number; top: number };
+        point: Point;
+        items: number;
+        parts: boolean;
+    } | null>(null);
+    const closeMenu = useCallback(() => setMenu(null), []);
     const { view, size, shown } = state;
 
     // The canvas's size, for the view's box.
@@ -305,6 +322,34 @@ export function Canvas({
             }
         };
     }, []);
+
+    /**
+     * The right-click menu, for what's under the pointer: what's selected, if it's one of them, else it alone, made the
+     * selection; or, on nothing, the drawing, with nothing selected.
+     */
+    function openMenu(event: MouseEvent<SVGSVGElement>) {
+        const now = store.getState();
+        const hit = hitOf(event.target);
+        const id = hit?.[1];
+        let chosen: string[] = [];
+        if (
+            id &&
+            (now.drawing.parts.some((part) => part.id === id) || now.drawing.lines.some((line) => line.id === id))
+        ) {
+            chosen = now.selection.includes(id) ? now.selection : [id];
+        }
+        if (now.tool.mode !== "select") {
+            store.setTool({ mode: "select" });
+        }
+        store.select(chosen);
+        const ids = new Set(chosen);
+        setMenu({
+            at: { left: event.clientX, top: event.clientY },
+            point: snapPoint(pointAt(event)),
+            items: chosen.length,
+            parts: now.drawing.parts.some((part) => ids.has(part.id)),
+        });
+    }
 
     function onPointerDown(event: PointerEvent<SVGSVGElement>) {
         if (event.button === 2) {
@@ -716,119 +761,139 @@ export function Canvas({
               : "";
 
     return (
-        <svg
-            ref={svg}
-            className={`piper-canvas ${cursor}${state.readOnly ? " piper-looked-at" : ""}`}
-            role="application"
-            aria-label="Drawing"
-            viewBox={`${view.x} ${view.y} ${width} ${height}`}
-            preserveAspectRatio="xMinYMin meet"
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={() => {
-                drag.current = null;
-                store.cancel();
-            }}
-            onPointerLeave={() => {
-                if (!drag.current && state.tool.mode === "place") {
+        <>
+            <svg
+                ref={svg}
+                className={`piper-canvas ${cursor}${state.readOnly ? " piper-looked-at" : ""}`}
+                role="application"
+                aria-label="Drawing"
+                viewBox={`${view.x} ${view.y} ${width} ${height}`}
+                preserveAspectRatio="xMinYMin meet"
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={() => {
+                    drag.current = null;
                     store.cancel();
-                }
-            }}
-            onDoubleClick={(event) => {
-                const hit = hitOf(event.target);
-                if (hit && (hit[0] === "part" || hit[0] === "label") && hit[1]) {
-                    onEdit(hit[1]);
-                }
-            }}
-            // A file let go on the drawing is a picture to put there, not a page for the tab to open, leaving the
-            // editor. Nothing else is dropped here with the browser's own drag-and-drop.
-            onDragOver={(event) => {
-                event.preventDefault();
-                event.dataTransfer.dropEffect = event.dataTransfer.types.includes("Files") ? "copy" : "none";
-            }}
-            onDrop={(event) => {
-                event.preventDefault();
-                const file = event.dataTransfer.files[0];
-                if (file && !state.readOnly) {
-                    onPicture(file, pointAt(event));
-                }
-            }}
-        >
-            <Grid view={view} width={width} height={height} palette={palette} />
-            {shown.sheet && <SheetOutline sheet={shown.sheet} zoom={view.zoom} palette={palette} />}
-            <DiagramView
-                drawing={shown}
-                palette={palette}
-                meta={meta}
-                selection={selection}
-                live={live}
-                interactive
-                editable={!state.readOnly}
-                zoom={view.zoom}
-                ports={ports}
-            />
-            {intoPath && (
-                <polyline
-                    points={intoPath.map((point) => `${point.x},${point.y}`).join(" ")}
-                    fill="none"
-                    stroke={palette.guide}
-                    strokeOpacity={0.45}
-                    strokeWidth={10}
-                    strokeLinejoin="round"
-                    pointerEvents="none"
+                }}
+                onPointerLeave={() => {
+                    if (!drag.current && state.tool.mode === "place") {
+                        store.cancel();
+                    }
+                }}
+                onContextMenu={(event) => {
+                    event.preventDefault();
+                    if (drag.current) {
+                        return; // mid-drag: the drag goes on
+                    }
+                    openMenu(event);
+                }}
+                onDoubleClick={(event) => {
+                    const hit = hitOf(event.target);
+                    if (hit && (hit[0] === "part" || hit[0] === "label") && hit[1]) {
+                        onEdit(hit[1]);
+                    }
+                }}
+                // A file let go on the drawing is a picture to put there, not a page for the tab to open, leaving the
+                // editor. Nothing else is dropped here with the browser's own drag-and-drop.
+                onDragOver={(event) => {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = event.dataTransfer.types.includes("Files") ? "copy" : "none";
+                }}
+                onDrop={(event) => {
+                    event.preventDefault();
+                    const file = event.dataTransfer.files[0];
+                    if (file && !state.readOnly) {
+                        onPicture(file, pointAt(event));
+                    }
+                }}
+            >
+                <Grid view={view} width={width} height={height} palette={palette} />
+                {shown.sheet && <SheetOutline sheet={shown.sheet} zoom={view.zoom} palette={palette} />}
+                <DiagramView
+                    drawing={shown}
+                    palette={palette}
+                    meta={meta}
+                    selection={selection}
+                    live={live}
+                    interactive
+                    editable={!state.readOnly}
+                    zoom={view.zoom}
+                    ports={ports}
+                />
+                {intoPath && (
+                    <polyline
+                        points={intoPath.map((point) => `${point.x},${point.y}`).join(" ")}
+                        fill="none"
+                        stroke={palette.guide}
+                        strokeOpacity={0.45}
+                        strokeWidth={10}
+                        strokeLinejoin="round"
+                        pointerEvents="none"
+                    />
+                )}
+                {state.guides.map((guide, index) => (
+                    <line
+                        key={index}
+                        x1={guide.x ?? guide.from}
+                        y1={guide.y ?? guide.from}
+                        x2={guide.x ?? guide.to}
+                        y2={guide.y ?? guide.to}
+                        stroke={palette.guide}
+                        strokeWidth={1.2 / view.zoom}
+                        strokeDasharray={`${5 / view.zoom} ${3 / view.zoom}`}
+                        pointerEvents="none"
+                    />
+                ))}
+                {state.sketch && (
+                    <polyline
+                        points={state.sketch.map((point) => `${point.x},${point.y}`).join(" ")}
+                        fill="none"
+                        stroke={palette.select}
+                        strokeWidth={2.5}
+                        strokeDasharray="6 4"
+                        strokeLinejoin="round"
+                        pointerEvents="none"
+                    />
+                )}
+                {state.aim && (
+                    <circle
+                        cx={state.aim.at.x}
+                        cy={state.aim.at.y}
+                        r={(state.aim.kind === "point" ? 3.5 : 7) / view.zoom}
+                        fill={state.aim.kind === "point" ? palette.select : "none"}
+                        stroke={palette.select}
+                        strokeWidth={2 / view.zoom}
+                        pointerEvents="none"
+                    />
+                )}
+                {state.marquee && (
+                    <rect
+                        x={state.marquee.x0}
+                        y={state.marquee.y0}
+                        width={state.marquee.x1 - state.marquee.x0}
+                        height={state.marquee.y1 - state.marquee.y0}
+                        fill={palette.select}
+                        fillOpacity={0.08}
+                        stroke={palette.select}
+                        strokeWidth={1 / view.zoom}
+                        strokeDasharray={`${4 / view.zoom} ${3 / view.zoom}`}
+                        pointerEvents="none"
+                    />
+                )}
+            </svg>
+            {menu && (
+                <ContextMenu
+                    commands={commands}
+                    at={menu.at}
+                    point={menu.point}
+                    items={menu.items}
+                    parts={menu.parts}
+                    readOnly={state.readOnly}
+                    close={closeMenu}
                 />
             )}
-            {state.guides.map((guide, index) => (
-                <line
-                    key={index}
-                    x1={guide.x ?? guide.from}
-                    y1={guide.y ?? guide.from}
-                    x2={guide.x ?? guide.to}
-                    y2={guide.y ?? guide.to}
-                    stroke={palette.guide}
-                    strokeWidth={1.2 / view.zoom}
-                    strokeDasharray={`${5 / view.zoom} ${3 / view.zoom}`}
-                    pointerEvents="none"
-                />
-            ))}
-            {state.sketch && (
-                <polyline
-                    points={state.sketch.map((point) => `${point.x},${point.y}`).join(" ")}
-                    fill="none"
-                    stroke={palette.select}
-                    strokeWidth={2.5}
-                    strokeDasharray="6 4"
-                    strokeLinejoin="round"
-                    pointerEvents="none"
-                />
-            )}
-            {state.aim && (
-                <circle
-                    cx={state.aim.at.x}
-                    cy={state.aim.at.y}
-                    r={(state.aim.kind === "point" ? 3.5 : 7) / view.zoom}
-                    fill={state.aim.kind === "point" ? palette.select : "none"}
-                    stroke={palette.select}
-                    strokeWidth={2 / view.zoom}
-                    pointerEvents="none"
-                />
-            )}
-            {state.marquee && (
-                <rect
-                    x={state.marquee.x0}
-                    y={state.marquee.y0}
-                    width={state.marquee.x1 - state.marquee.x0}
-                    height={state.marquee.y1 - state.marquee.y0}
-                    fill={palette.select}
-                    fillOpacity={0.08}
-                    stroke={palette.select}
-                    strokeWidth={1 / view.zoom}
-                    strokeDasharray={`${4 / view.zoom} ${3 / view.zoom}`}
-                    pointerEvents="none"
-                />
-            )}
-        </svg>
+        </>
     );
 }
 

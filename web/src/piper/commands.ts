@@ -7,6 +7,7 @@ import {
     deleteItems,
     drawingBox,
     flipParts,
+    itemsBox,
     moveItems,
     pasteClip,
     readClip,
@@ -22,6 +23,58 @@ import { MAX_ZOOM, MIN_ZOOM, type EditorStore } from "./store";
 // What the editor's buttons and keys do to its drawing: each a commit to the store, so it's one step to undo.
 
 export type Commands = ReturnType<typeof commandsOf>;
+
+/**
+ * Where what was last copied from a drawing is kept, for the right-click menu's Paste: the browser won't let a page
+ * see what's on the clipboard without asking, so the menu can't tell from it whether there's anything to paste. Kept in
+ * the browser, so it pastes in another tab or diagram too. Ctrl+V still pastes the clipboard itself.
+ */
+const COPIED = "piper.copied";
+
+function remember(text: string): void {
+    try {
+        window.localStorage.setItem(COPIED, text);
+    } catch {
+        // Too big for the browser's storage, or it's off: the menu's Paste is grayed out, and Ctrl+V still works.
+    }
+}
+
+/** What was last copied from a drawing in this browser, if it can still be pasted. */
+export function copied(): Clip | null {
+    try {
+        return readClip(window.localStorage.getItem(COPIED) ?? "");
+    } catch {
+        return null;
+    }
+}
+
+/** How much of the canvas's height a box zoomed to (Zoom to) takes: a quarter, with what's around it in view. */
+export const ZOOM_TO_SHARE = 1 / 4;
+
+/**
+ * The view that shows a box (in the drawing's units) in the middle of a canvas (in pixels): zoomed until its height is
+ * a quarter of the canvas's, unless that would make it wider than a quarter of the canvas's width (a long, flat run of
+ * line, say), and kept within the zoom's limits, so a box too big to fit at the least zoom is centered at it.
+ */
+export function zoomToBox(box: Box, size: { width: number; height: number }) {
+    const height = box.y1 - box.y0;
+    const width = box.x1 - box.x0;
+    const zoom = Math.min(
+        MAX_ZOOM,
+        Math.max(
+            MIN_ZOOM,
+            Math.min(
+                height > 0 ? (size.height * ZOOM_TO_SHARE) / height : Infinity,
+                width > 0 ? (size.width * ZOOM_TO_SHARE) / width : Infinity,
+            ),
+        ),
+    );
+    return {
+        x: (box.x0 + box.x1) / 2 - size.width / zoom / 2,
+        y: (box.y0 + box.y1) / 2 - size.height / zoom / 2,
+        zoom,
+    };
+}
 
 export function commandsOf(store: EditorStore) {
     const state = () => store.getState();
@@ -61,6 +114,11 @@ export function commandsOf(store: EditorStore) {
             y: (box.y0 + box.y1) / 2 - size.height / zoom / 2,
             zoom,
         });
+    };
+
+    const clipText = (): string | null => {
+        const clip = copyItems(state().drawing, selected());
+        return clip ? JSON.stringify(clip) : null;
     };
 
     const zoomTo = (zoom: number, around?: Point) => {
@@ -103,10 +161,13 @@ export function commandsOf(store: EditorStore) {
             const { drawing } = state();
             store.select([...drawing.parts.map((part) => part.id), ...drawing.lines.map((line) => line.id)]);
         },
-        /** What's selected, as the clipboard's text, or null if nothing is. */
+        /** What's selected, as the clipboard's text, or null if nothing is; kept for the menu's Paste too. */
         copy(): string | null {
-            const clip = copyItems(state().drawing, selected());
-            return clip ? JSON.stringify(clip) : null;
+            const text = clipText();
+            if (text) {
+                remember(text);
+            }
+            return text;
         },
         cut(): string | null {
             const text = this.copy();
@@ -123,8 +184,19 @@ export function commandsOf(store: EditorStore) {
             }
             return clip !== null;
         },
+        /** What was last copied (copied()) pasted with its top left corner at a point of the drawing (on the grid). */
+        pasteAt(point: Point): boolean {
+            const clip = copied();
+            const box = clip ? clipBox(clip, state().drawing) : null;
+            if (!clip || !box) {
+                return false;
+            }
+            const pasted = pasteClip(state().drawing, clip, { x: point.x - box.x0, y: point.y - box.y0 });
+            store.commit(pasted.drawing, pasted.ids);
+            return true;
+        },
         duplicate() {
-            const text = this.copy();
+            const text = clipText();
             if (text) {
                 paste(readClip(text)!, `${text}#${Date.now()}`);
             }
@@ -160,6 +232,13 @@ export function commandsOf(store: EditorStore) {
             if (box) {
                 frame({ x0: box.x0 - 120, y0: box.y0 - 80, x1: box.x1 + 120, y1: box.y1 + 80 }, 2);
                 store.select(ids);
+            }
+        },
+        /** What's selected in the middle of the view, all of it together, zoomed as zoomToBox says. */
+        zoomToSelection() {
+            const box = itemsBox(state().drawing, selected());
+            if (box) {
+                store.setView(zoomToBox(box, state().size));
             }
         },
         /** Another of the diagram's pages: at what's on it that's wanted (as show), or all of it. */

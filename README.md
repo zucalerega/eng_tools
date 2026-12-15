@@ -452,6 +452,16 @@ the keys.
   see a test on it, and export it, and what they save shows within half a minute. An admin can
   **Take over**; whoever had it is told, and a change of theirs after that can be saved as a
   new diagram. A diagram you've just made opens ready to edit.
+- **Right-click menu**: right-click a part or a line for **Cut**, **Copy**, **Paste**,
+  **Duplicate**, **Rotate**, **Flip**, **Bring to front**, **Send to back**, **Zoom to**,
+  **Fit all**, **Select all**, and **Delete**, each with its key beside it. It's for what's
+  selected if you right-click one of those, else just what you clicked, which it selects;
+  right-click an empty spot for the drawing (what needs something to act on is grayed out).
+  **Paste** puts what was last copied from a drawing in this browser (in any tab or diagram)
+  where you right-clicked, and is grayed out until something is; Ctrl+V still pastes the
+  clipboard, a step down from where it was copied. **Zoom to** puts what's selected, all of it
+  together, in the middle of the view, a quarter of its height (or of its width, if that's
+  less). On a diagram you're only looking at, it has Copy, Zoom to, Fit all, and Select all.
 - **Pages**: a diagram can have pages, as a P&ID's sheets are (the vehicle, the GSE): tabs at
   the foot of the drawing, **+** to add one, and each one's **⋯** menu to rename, move, or
   delete it (undo brings it back). **Printed sheet**, with nothing selected, picks a page's

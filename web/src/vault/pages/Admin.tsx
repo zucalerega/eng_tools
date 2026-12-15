@@ -755,14 +755,28 @@ function Access({ vault }: { vault: VaultState }) {
     const reload = useCallback(async () => setGrants(await vaultApi.grants(path)), [path]);
     const { problem, busy, run, setProblem } = useAction(reload);
 
+    // What these load is dropped if the page has gone by the time it answers: a page left (or a test that's ended)
+    // mustn't be updated, and once a test's window is torn down, React can't even try.
     useEffect(() => {
-        reload().catch((error: Error) => setProblem(error.message));
-    }, [reload, setProblem]);
-    useEffect(() => {
-        api.users().then(
-            (all) => setPeople(all.filter((person) => person.status === "active" || person.status === "invited")),
-            () => setPeople([]),
+        let shown = true;
+        vaultApi.grants(path).then(
+            (loaded) => shown && setGrants(loaded),
+            (error: Error) => shown && setProblem(error.message),
         );
+        return () => {
+            shown = false;
+        };
+    }, [path, setProblem]);
+    useEffect(() => {
+        let shown = true;
+        api.users().then(
+            (all) =>
+                shown && setPeople(all.filter((person) => person.status === "active" || person.status === "invited")),
+            () => shown && setPeople([]),
+        );
+        return () => {
+            shown = false;
+        };
     }, []);
 
     if (manageable.length === 0) {

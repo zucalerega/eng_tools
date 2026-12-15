@@ -2203,3 +2203,39 @@
 .piper-selection-mass p {
     margin: 0.15rem 0;
 }
+
+/* The drawing's right-click menu, at the pointer: each item's key on its right, lighter and smaller. */
+.piper-menu {
+    position: fixed;
+    z-index: 30;
+    min-width: 13rem;
+}
+
+.piper-menu .menu-item {
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1.5rem;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.88rem;
+}
+
+.piper-menu .menu-item:disabled {
+    color: var(--muted);
+    opacity: 0.55;
+    cursor: default;
+}
+
+.piper-menu-hint {
+    font: inherit;
+    font-size: 0.75rem;
+    color: var(--muted);
+    opacity: 0.8;
+}
+
+.piper-menu .piper-menu-danger:not(:disabled) {
+    color: var(--danger);
+}
+
+.piper-menu .piper-menu-danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+}

@@ -1265,14 +1265,19 @@ export function alignParts(drawing: Drawing, ids: Set<string>, how: Alignment): 
 
 /** The box around everything drawn (or just these parts and lines), a little room around it. */
 export function drawingBox(drawing: Drawing, only: Set<string> | null = null): Box | null {
+    const box = itemsBox(drawing, only);
+    return box ? grow(box, 40) : null;
+}
+
+/** Where the parts and lines are (those in `only`, if it's given), together, with no margin. */
+export function itemsBox(drawing: Drawing, only: Set<string> | null = null): Box | null {
     const parts = partsById(drawing);
     const lines = only ? drawing.lines.filter((line) => only.has(line.id)) : drawing.lines;
     const points = lines.flatMap((line) => runOf(parts, line) ?? []);
-    const box = union([
+    return union([
         ...drawing.parts.filter((part) => !only || only.has(part.id)).map((part) => boxOf(part, drawing)),
         ...points.map((point) => ({ x0: point.x, y0: point.y, x1: point.x, y1: point.y })),
     ]);
-    return box ? grow(box, 40) : null;
 }
 
 // --- parts inside others ------------------------------------------------------------------------------------------

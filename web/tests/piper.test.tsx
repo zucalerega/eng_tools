@@ -4,9 +4,10 @@ import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import type { Diagram } from "../src/piper/api";
 import { LIGHT } from "../src/piper/colors";
 import { emptyDrawing, type Drawing } from "../src/piper/drawing";
-import { addPart, connect } from "../src/piper/edit";
+import { addPart, connect, readClip } from "../src/piper/edit";
 import { example } from "../src/piper/example";
-import { presetOf } from "../src/piper/library/index";
+import { snapPoint } from "../src/piper/geometry";
+import { boxOf, presetOf } from "../src/piper/library/index";
 import { drag } from "./drag";
 import { renderApp, Team } from "./team";
 import { jpegHeader, rgbaPng } from "./pngs";
@@ -667,6 +668,105 @@ test("a part's sent to the back, under what overlaps it and the lines, or brough
     await waitFor(async () => expect(await order()).toEqual(["picture", "valve"]));
     fireEvent.keyDown(document, { key: "[", code: "BracketLeft" });
     await waitFor(async () => expect(await order()).toEqual(["valve (back)", "picture"]));
+});
+
+/** The drawing's right-click menu, open: its items by name, and whether each can be clicked. */
+function rightClick(target: Element, x: number, y: number) {
+    fireEvent.contextMenu(target, at(x, y));
+    const menu = screen.getByRole("menu", { name: /^Right-click menu/ });
+    const items = within(menu).getAllByRole("menuitem") as HTMLButtonElement[];
+    const names = items.map((item) => item.querySelector("span")!.textContent);
+    return {
+        menu,
+        names,
+        enabled: items.filter((item) => !item.disabled).map((item) => item.querySelector("span")!.textContent),
+        click: (name: string) => fireEvent.click(items[names.indexOf(name)]!),
+    };
+}
+
+test("a right-click opens a menu for what's under it: copy, paste where it was clicked, zoom to, and delete", async () => {
+    window.localStorage.removeItem("piper.copied");
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    place(drawing, "ball-valve", 0, 0);
+    place(drawing, "ball-valve", 300, 0);
+    const made = await team.diagram(team.chief, "Right-clicked", drawing.value);
+    renderApp(team.chief, `/piper/diagrams/${made.id}`);
+    const svg = await screen.findByRole("application", { name: "Drawing" });
+    await startEditing();
+    const saved = async () => (await team.piperDiagram(team.chief, made.id)).read;
+
+    // On nothing, with nothing copied: only what's for the whole drawing.
+    let menu = rightClick(svg, 150, 200);
+    expect(menu.names).toEqual([
+        "Cut",
+        "Copy",
+        "Paste",
+        "Duplicate",
+        "Rotate",
+        "Flip",
+        "Bring to front",
+        "Send to back",
+        "Zoom to",
+        "Fit all",
+        "Select all",
+        "Delete",
+    ]);
+    expect(menu.enabled).toEqual(["Fit all", "Select all"]);
+    expect(within(menu.menu).getByText("Ctrl+C").tagName).toBe("KBD");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // On a valve: it's selected, and copied, and pasted where the next right-click was, on the grid.
+    menu = rightClick(within(svg).getByRole("button", { name: "BV-1" }), 0, 0);
+    expect(menu.menu.getAttribute("aria-label")).toBe("Right-click menu: 1 item");
+    expect(menu.enabled).not.toContain("Paste");
+    expect(menu.enabled).toContain("Copy");
+    menu.click("Copy");
+    expect(screen.queryByRole("menu")).toBeNull();
+    menu = rightClick(svg, 103, 198);
+    expect(menu.enabled).toEqual(["Paste", "Fit all", "Select all"]);
+    menu.click("Paste");
+    await waitFor(async () => expect((await saved()).parts).toHaveLength(3));
+    const [first, , pasted] = (await saved()).parts;
+    const valve = boxOf(first!, drawing.value);
+    expect(pasted).toMatchObject({ tag: "BV-3" });
+    // Its corner where it was clicked (100, 200), moved by what keeps it on the grid.
+    expect({ x: pasted!.x - first!.x, y: pasted!.y - first!.y }).toEqual(
+        snapPoint({ x: 100 - valve.x0, y: 200 - valve.y0 }),
+    );
+
+    // Zoom to puts what's selected in the middle of the view.
+    menu = rightClick(within(svg).getByRole("button", { name: "BV-2" }), 300, 0);
+    menu.click("Zoom to");
+    const [vx, vy, vw, vh] = svg.getAttribute("viewBox")!.split(" ").map(Number) as [number, number, number, number];
+    const second = boxOf((await saved()).parts[1]!, drawing.value);
+    expect(vx + vw / 2).toBeCloseTo((second.x0 + second.x1) / 2);
+    expect(vy + vh / 2).toBeCloseTo((second.y0 + second.y1) / 2);
+
+    // A right-click on one of what's selected keeps them all; Delete, in red, deletes them.
+    await userEvent.keyboard("{Control>}a{/Control}");
+    menu = rightClick(within(svg).getByRole("button", { name: "BV-2" }), 300, 0);
+    expect(menu.menu.getAttribute("aria-label")).toBe("Right-click menu: 3 items");
+    expect(within(menu.menu).getByText("Delete").closest("button")!.className).toContain("piper-menu-danger");
+    menu.click("Delete");
+    await waitFor(async () => expect((await saved()).parts).toHaveLength(0));
+});
+
+test("on a diagram only looked at, the right-click menu only copies and zooms", async () => {
+    const team = await Team.create();
+    const drawing = { value: emptyDrawing() };
+    place(drawing, "ball-valve", 0, 0);
+    const made = await team.diagram(team.chief, "Looked at", drawing.value);
+    renderApp(team.chief, `/piper/diagrams/${made.id}`);
+    const svg = await screen.findByRole("application", { name: "Drawing" });
+    const menu = rightClick(within(svg).getByRole("button", { name: "BV-1" }), 0, 0);
+    expect(menu.names).toEqual(["Copy", "Zoom to", "Fit all", "Select all"]);
+    expect(menu.enabled).toEqual(menu.names);
+    menu.click("Copy");
+    expect(readClip(window.localStorage.getItem("piper.copied") ?? "")?.parts.map((part) => part.tag)).toEqual([
+        "BV-1",
+    ]);
 });
 
 test("a save from another window is caught: Keep mine saves over it, and the other stays in the history", async () => {

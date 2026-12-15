@@ -172,6 +172,17 @@ const TOPICS: Topic[] = [
                     lines too.
                 </li>
                 <li>
+                    Right-click a part or a line for a menu: <em>Cut</em>, <em>Copy</em>, <em>Paste</em>,{" "}
+                    <em>Duplicate</em>, <em>Rotate</em>, <em>Flip</em>, <em>Bring to front</em>, <em>Send to back</em>,{" "}
+                    <em>Zoom to</em>, <em>Fit all</em>, <em>Select all</em>, and <em>Delete</em>, each with its key.
+                    It&apos;s for everything selected if you right-click one of them, else just what you clicked; on an
+                    empty spot, what needs something to act on is grayed out. <em>Paste</em> puts what you last copied
+                    from a drawing in this browser (any tab or diagram) where you right-clicked, and is grayed out until
+                    you&apos;ve copied something; <kbd>Ctrl</kbd>+<kbd>V</kbd> still pastes the clipboard.{" "}
+                    <em>Zoom to</em> puts what&apos;s selected, all of it together, in the middle of the view, a quarter
+                    of its height. On a diagram you&apos;re only looking at, the menu copies and zooms.
+                </li>
+                <li>
                     Drag the round handle at a selected part's corner to make it any size from a quarter of its own to
                     four times, in steps of 5% (hold Alt for 1%), or type its <em>Size</em> on the right, in percent;
                     its ports stay on the grid, so its lines stay straight (drawn very small, ports close together go
@@ -808,6 +819,7 @@ const TOPICS: Topic[] = [
                         "Zoom in, out, to the whole drawing",
                     ],
                     [<kbd key="alt">Alt</kbd>, "While dragging: no snapping"],
+                    ["Right-click", "A menu for what's under the pointer"],
                     [<kbd key="esc">Esc</kbd>, "Stop placing or drawing; select nothing"],
                 ]}
             />

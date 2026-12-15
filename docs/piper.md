@@ -542,6 +542,14 @@ what it is, `data-hit`).
   through the clipboard, as JSON, so parts and the lines between them go from one diagram to
   another (a line to a part left behind ends where it was), and pasted tags taken on the page
   get the next free number (taken only on another page, the part's a copy, above). Several parts line up by their edges or centers, or space evenly.
+- **The right-click menu** (`ContextMenu.tsx`, opened by `Canvas.tsx`) runs the editor's commands on what was
+  right-clicked: the selection if that's in it, else it alone, made the selection; on nothing, the drawing. A page
+  can't read the clipboard without the browser asking, so the menu's Paste (grayed out when there's nothing) pastes
+  what was last copied from a drawing in this browser, kept in `localStorage` (`piper.copied`) by every copy and cut,
+  at the right-click (the clip's top left corner there, on the grid); Ctrl+V still pastes the clipboard. Its Copy
+  writes the clipboard too. **Zoom to** (`zoomToBox`) centers what's chosen, one box around all of it, zoomed until it
+  takes a quarter of the canvas's height, or of its width if that's less (a long run of line), within the zoom's
+  limits. A drawing only looked at gets the items that don't change it.
 - **Exports** are drawn in the light colors, as on paper:
   - **PDF** (`pdf.ts`): the drawing's SVG turned into PDF's own operators, so it's vector: its
     paths (arcs and curves as Béziers), shapes, and text in PDF's standard Helvetica (nothing

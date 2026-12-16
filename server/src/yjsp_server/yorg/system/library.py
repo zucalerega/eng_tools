@@ -51,21 +51,10 @@ KNOB = "knob:"  # what an anchored knob is recorded under, before its part.key
 ON = "on:"  # and whether its anchor held it
 HELD = 0.9  # an anchor that held its knob for less of its span than this says so
 COMMANDED = 1e-6  # s: how long a valve's command takes to change
-# FullFlow's transient solver (and its steady sweep): a 2-point Jacobian (a 3-point one costs half as much again, for
-# nothing a test can see), and each time step solved to within rtol of its implicit equations, with SciPy's gradient
-# test off (Transient's own default; SteadyState's stops a step early, at a junction's flow of 1e-6 kg/s). Each trial
-# of a step evaluates every component; FullFlow repeats that until nothing changes, but a model's script adds
-# components in the order values flow (commands, then valves and flows, then what nodes hold), so one pass settles it:
-# a second only confirmed that, and cost as much again.
-SOLVER = {
-    "jacobian_method": "2-point",
-    "ftol": 1e-8,
-    "xtol": 1e-8,
-    "gtol": None,
-    "rtol": 1e-6,
-    "max_step_retries": 8,
-    "state_max_passes": 1,
-}
+# FullFlow's transient solver (and its steady sweep): each time step solved to within rtol of its implicit equations.
+# FullFlow chooses the rest itself (its Jacobians, its tolerances, how often it retries a step), since 5.0. A model's
+# script still adds components in the order values flow (commands, then valves and flows, then what nodes hold).
+SOLVER = {"rtol": 1e-6}
 
 # Told the run's time as it goes, by whoever runs the script (the server's runner, to say how far a run has got).
 progress: Callable[[float], None] | None = None
@@ -133,6 +122,21 @@ def cavitating(upstream: Any, downstream: Any, vapor: Any, recovery: Any) -> flo
     """1 while a cavitating venturi cavitates, as FullFlow's CavitatingVenturi decides it (and doesn't say), else 0."""
     p1, p2, pv = upstream.value, downstream.value, vapor.value
     return 1.0 if p1 > p2 and p2 <= pv + recovery.value * (p1 - pv) else 0.0
+
+
+def _thinned(times: Any, values: Any, dt: float, duration: float, max_points: int) -> dict[float, float]:
+    """A tracked value at up to max_points of the steps FullFlow took: at the first step on or after each time on a
+    grid of whole time steps (FullFlow also takes shorter steps, landing on a valve's command or retrying a hard one,
+    which a plot doesn't need), and at the end."""
+    times, values = np.asarray(times, dtype=float), np.asarray(values, dtype=float)
+    if times.size == 0:
+        return {}
+    every = dt * max(1, math.ceil(duration / max_points / dt - 1e-9))
+    hair = 1e-6 * dt
+    grid = np.arange(math.floor(float(times[-1]) / every + 1e-6) + 1) * every
+    picked = np.unique(np.append(np.searchsorted(times, grid - hair, side="left"), times.size - 1))
+    picked = picked[picked < times.size]
+    return {float(times[i]): float(values[i]) for i in picked}
 
 
 def _start(state: Any) -> float:
@@ -486,18 +490,20 @@ class Run:
         each output's values at up to max_points times (on the test's clock), the liquids, where the run started
         from, its notes, and, with anchors, each knob's history and what it settled at."""
         solve = SteadyState(self.net).solve if self.steady else Transient(self.net).solve
+        # Only what the recorder reports is kept, at every step FullFlow takes: a run's every component at every step
+        # would take more memory than a run may use.
+        for name, state in self.recorder.readings.items():
+            self.net.track(name, state)
         started = time.monotonic()
         try:
-            # Results every so many steps: FullFlow lands a step on each, so they keep the steps on a grid of dt.
-            save_dt = self.dt * max(1, math.ceil(self.duration / max_points / self.dt - 1e-9))
-            records = solve(dt=self.dt, t_final=self.duration, save_dt=save_dt, **SOLVER)
+            solved = solve(dt=self.dt, t_final=self.duration, history="tracked", **SOLVER)
         except FullFlowError as error:
             raise ModelError(self.explain(error)) from error
         elapsed = time.monotonic() - started
-        recorded: dict[str, dict[float, float]] = {}
-        for record in records:
-            if record["component_name"] == RECORDER:
-                recorded.setdefault(record["attribute"], {})[record["time"]] = float(record["value"])
+        recorded = {
+            name: _thinned(found["time"], found["values"], self.dt, self.duration, max_points)
+            for name, found in solved["tracked"].items()
+        }
         series = {name: recorded.get(name, {}) for name in self.probes}
         knobs = {anchor["knob"]: recorded.get(KNOB + anchor["knob"], {}) for anchor in self.anchors}
         times = sorted({t for values in series.values() for t in values})

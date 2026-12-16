@@ -141,8 +141,8 @@ export const VESPULA_RUN = { test: "Vespula prop system (FullFlow run)", file: "
  * model's run (vespula-run.csv, the run its repository's prop curves came from, made again with FullFlow 2.0.3 to have
  * every channel): the hi-flow switches and relief valves drive their valves, the chamber's pressure is the engine's, and
  * the rest is compared. Built of the same FullFlow components with the same ThermoProp properties (real nitrogen, LOX,
- * and RP-1), a transient run of it at 0.1 s steps is that run again: every pressure, temperature, and flow to a few
- * parts in a million.
+ * and RP-1), a transient run of it at 0.1 s steps is that run again: every pressure, temperature, and flow to within
+ * 1.7% (0.3% after its first second; FullFlow 5.0 steps an ullage's changing volume differently from 2.0.3).
  */
 export function vespula(): Drawing {
     const draw = builder();

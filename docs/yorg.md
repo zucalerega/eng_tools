@@ -302,15 +302,21 @@ in `web/src/yorg/index.tsx`).
   from a channel (an ullage's pressure and temperatures, a gas junction's, a junction's
   pressure transducer) takes its value at the run's start, and the result says what it
   took; a run reads every channel the model is linked to that the test has (a fit and an
-  anchored run need them all). All the outputs go to one `Recorder` component's exports,
-  and components are added in the order values flow, so FullFlow's settling needs one pass
-  per trial. Solved states have no bounds, as in FullFlow's own models: bounded, SciPy's
-  trust region took steps the size of the distance to a bound, a third slower in every
-  step. FullFlow's transient solver runs with two-point Jacobians and 1e-8 tolerances;
-  results come back at up to 2,000 points. Built this way, the Vespula example is its
-  FullFlow run again: every pressure, temperature, and flow to a few parts in a million
-  (checked when it was built; the server's tests don't run simulations, which take minutes
-  each). A **fit** (`fit.py`, the same kind of
+  anchored run need them all). All the outputs are one `Recorder` component's readings,
+  which the run tracks (`history="tracked"`), so FullFlow keeps only them at each step it
+  takes, not every component's; components are added in the order values flow. Solved
+  states have no bounds, as in FullFlow's own models: bounded, SciPy's trust region took
+  steps the size of the distance to a bound, a third slower in every step. FullFlow (5.0 and
+  later) chooses its solver's own settings; a run asks only that each time step's equations
+  be met to 1e-6. Results come back at up to 2,000 points: the first step FullFlow took on
+  or after each point of a grid of whole time steps, since it also takes shorter steps
+  (landing on a valve's command, retrying a hard step in halves). Built this way, the
+  Vespula example is its FullFlow run again, to within 0.3% after its first second and
+  1.7% in its first half second, as its tanks start to press (the run was made with
+  FullFlow 2.0.3, which matched it to a few parts in a million; FullFlow 5.0 changed how a
+  volume that changes size, an ullage, is stepped, and at 0.01 s steps the two FullFlows
+  agree to 0.2%). That was checked when FullFlow 5.0.1 came in; the server's tests don't
+  run simulations, which take seconds to minutes each. A **fit** (`fit.py`, the same kind of
   process, stopped after 30 minutes with the best it found) is SciPy's least squares over
   the knobs picked, each on a 0-to-1 scale (a positive one as its logarithm over 1/30 to 30
   times its start, within its limits), each try a run of the model; each compared channel
@@ -359,7 +365,7 @@ in `web/src/yorg/index.tsx`).
   off), made again with FullFlow 2.0.3 for every channel, its curves matching to 1 part in
   10⁸. Making it adds the file to Yorg as a test, unless one has its name. Built of the same
   FullFlow components and ThermoProp properties (real nitrogen, LOX, RP-1), a transient run
-  of it is that run again, to a few parts in a million; the hi-flow switches and relief
+  of it is that run again, to within 1.7% (System models, above); the hi-flow switches and relief
   valves come from their channels, where Vespula works them out (a relief valve opens for
   single steps). FullFlow, ThermoProp, and
   FullPlot are GPL-3.0: fine for the team's own server, but if the site is ever given to

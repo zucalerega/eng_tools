@@ -444,7 +444,7 @@ class _Writer:
                 f"{base}_liquid",
                 _call(
                     "Lookup",
-                    repr(f"{tank_id}:liquid"),
+                    repr(f"{tank_id}:liquid_properties"),
                     "net",
                     kind,
                     repr(name),
@@ -468,7 +468,7 @@ class _Writer:
             f"{self.base[node_id]}_gas",
             _call(
                 "Lookup",
-                repr(f"{node_id}:gas"),
+                repr(f"{node_id}:gas_properties"),
                 "net",
                 "Fluid" if real else "IdealGas",
                 repr(gas),
@@ -507,7 +507,7 @@ class _Writer:
             f"{self.base[node_id]}_liquid",
             _call(
                 "Lookup",
-                repr(f"{node_id}:liquid"),
+                repr(f"{node_id}:liquid_properties"),
                 "net",
                 kind,
                 repr(name),

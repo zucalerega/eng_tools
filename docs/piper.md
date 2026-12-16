@@ -839,7 +839,7 @@ they wait for Edit, as every change does (the box's fields are only read, and Ap
   and Vespula's prop system with its run's data (`vespula-run.csv`), which New diagram adds to
   Yorg as a test the first time (`POST /api/yorg/datasets`, as Yorg's own upload adds one), and
   opens the diagram in Simulation mode on it, to edit, as any diagram just made opens. A transient run of Vespula's at 0.1 s steps is
-  its FullFlow run again, every channel to a few parts in a million.
+  its FullFlow run again, every channel to within 1.7% ([yorg.md](yorg.md), System models).
 
 ## Deals
 

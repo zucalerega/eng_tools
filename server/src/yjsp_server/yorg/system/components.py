@@ -71,8 +71,8 @@ class Recorder(Component):
         self._progress = progress
 
     @property
-    def export_attributes(self):
-        return self._readings
+    def readings(self):
+        return dict(self._readings)
 
     def evaluate_states(self):
         if self._progress is not None:

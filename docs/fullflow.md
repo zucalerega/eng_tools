@@ -38,12 +38,17 @@ From Luke's drawings (December 2026):
 - **Networks** are kept in folders, a file tree as Piper's diagrams are. **Duplicate** copies one:
   the copy keeps its linked Piper diagrams, and has no Yorg path (its runs go nowhere until one is
   set).
-- **Piper beside it:** Import's Connect Piper opens a linked Piper diagram on the left, split
-  screen, its header and its inspector (on its left) as in Piper, FullFlow's header and inspector
-  as they are. Piper's parts drag into FullFlow, which sees what each is, fills in its states and
-  settings, and keeps it linked to its Piper part. The split is the site's, not either app's: a
-  dragged part goes across as plain data (what it is, its settings, its diagram and part), so
-  neither app imports the other.
+- **Piper beside it:** Import's Connect Piper opens Piper's file tree to pick a diagram; the
+  diagrams connected (any number) are listed under Import. One opens on the left, split screen,
+  to edit as in Piper (taking its editing lock), with its header, and on its left its inspector
+  above its parts library, each with room; a Close button at its top right. FullFlow's header and
+  inspector stay as they are. Piper's parts drag into FullFlow, a selection with the lines between
+  them too, and FullFlow sees what each is, fills in its states and settings, and connects them.
+  Each part dropped stays linked to its Piper part: a subtle blue dot at the top right of its icon.
+  A change to the Piper part marks it to refresh. A change to its settings in FullFlow never
+  changes Piper: its dot turns gray, and its settings offer Revert to link. The split is the
+  site's, not either app's: a dragged part goes across as plain data (what it is, its settings,
+  its diagram and part), so neither app imports the other.
 - **The header:** Import (link a Piper diagram, which is marked when the diagram has changed since,
   to refresh; or upload a FullFlow `.py` file), Properties, Run (locked until every part is set
   up, and while anything conflicts), Display (plots, the FullFlow script), Export, and the zoom

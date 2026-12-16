@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { Document } from "./drawing";
-import { readSetup, sameSetup, STANDARD_SETUP, type UnitSetup } from "./units";
+import { readSetup, sameSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
 
 // A diagram has the unit setup it was saved with, and anyone looking can set another for themselves: kept in their
 // browser, by diagram, and changing nothing in the diagram. What's shown and exported (a PDF, a CSV) is the one they

@@ -1,7 +1,7 @@
-// Piper's units. A value with a unit (a MAWP, a diameter, a thrust) is kept as one number in SI (Pa, m, N...) and
-// shown in the diagram's unit setup, so changing the setup changes what everything reads, the parts list, the
-// simulation, and the exports too, and nothing is lost to rounding on the way back. People type the number; the unit is
-// beside it.
+// A diagram's units: Piper's, and FullFlow's to come. A value with a unit (a MAWP, a diameter, a thrust) is kept as one
+// number in SI (Pa, m, N...) and shown in the diagram's unit setup, so changing the setup changes what everything
+// reads, the parts list, the simulation, and the exports too, and nothing is lost to rounding on the way back. People
+// type the number; the unit is beside it.
 //
 // A setup is a unit for each thing Piper measures (length, mass, force, pressure...), each chosen on its own in the
 // unit menu. What's always in one unit (a filter's microns, a percentage, a load cell's mV/V) isn't chosen.

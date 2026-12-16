@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Part } from "../drawing";
-import { upright } from "../geometry";
+import { upright } from "../../diagram/geometry";
 import type { DrawContext } from "./kinds";
 
 // What every kind draws with: the same stroke, and letters that read upright however the part's turned.

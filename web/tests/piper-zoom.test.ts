@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
-import { zoomToBox } from "../src/piper/commands";
-import { MAX_ZOOM, MIN_ZOOM } from "../src/piper/store";
+import { MAX_ZOOM, MIN_ZOOM, zoomToBox } from "../src/diagram/view";
 
 // Zoom to, from the drawing's right-click menu: what's chosen in the middle of the view, a quarter of its height.
 

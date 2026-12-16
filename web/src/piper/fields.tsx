@@ -13,7 +13,7 @@ import {
     unitOf,
     type Dimension,
     type UnitSetup,
-} from "./units";
+} from "../diagram/units";
 import type { TestChannel } from "./testdata";
 
 // The inspector's fields: text with its units, choices, a valve's normal state, a fluid, a test's channel, and whether

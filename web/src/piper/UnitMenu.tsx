@@ -1,5 +1,5 @@
 import { usePopover } from "../components";
-import { CHOSEN, DIMENSION_NAMES, UNITS, sameSetup, setupText, type UnitSetup } from "./units";
+import { CHOSEN, DIMENSION_NAMES, UNITS, sameSetup, setupText, type UnitSetup } from "../diagram/units";
 
 // The unit menu: a unit for each thing Piper measures, each chosen on its own. Choosing changes what's shown, to the
 // person who chose it; a person editing the diagram can make it the diagram's own, which everyone sees, and exports

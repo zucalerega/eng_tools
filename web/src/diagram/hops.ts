@@ -1,4 +1,4 @@
-import type { Point } from "./drawing";
+import type { Point } from "./geometry";
 
 // Where two lines cross without joining, P&IDs draw the one across hopping over the one down, so a crossing never reads
 // as a tee. These are lines' SVG paths with their hops in.

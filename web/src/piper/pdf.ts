@@ -1,7 +1,7 @@
 import type { Drawing, PageSheet } from "./drawing";
 import { svgOf, type ExportLegend } from "./exports";
 import type { DiagramMeta } from "./library/kinds";
-import type { Box } from "./geometry";
+import type { Box } from "../diagram/geometry";
 import { bytesOf, deflate, pdfPicture, type PdfPicture, type PictureSource } from "./pictures";
 import { teamName } from "../site";
 

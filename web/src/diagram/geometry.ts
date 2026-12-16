@@ -1,4 +1,11 @@
-import type { Part, Point } from "./drawing";
+/** A point of a drawing, in its units. */
+export interface Point {
+    x: number;
+    y: number;
+}
+
+/** A quarter turn at a time, clockwise, as SVG turns. */
+export type Rotation = 0 | 90 | 180 | 270;
 
 // The drawing's geometry: a 10-unit grid that parts' centers, ports, and lines' bends sit on; parts' own frames (each
 // kind is drawn centered, unturned) and the drawing's; boxes; and the orthogonal polylines lines are.
@@ -42,7 +49,14 @@ export function dirOf(a: Point, b: Point): Dir | null {
     return dy > 0 ? "down" : "up";
 }
 
-type Placed = Pick<Part, "x" | "y" | "rotation" | "flip"> & { scale?: number };
+/** Where a part is: its center, its turn, whether it's mirrored left to right (before it's turned), and its size. */
+interface Placed {
+    x: number;
+    y: number;
+    rotation: Rotation;
+    flip: boolean;
+    scale?: number;
+}
 
 /** A point of a part's own frame (centered, unturned) in the drawing: flipped, turned clockwise, then moved there. */
 export function toWorld(part: Placed, local: Point): Point {
@@ -100,7 +114,7 @@ export const partTransform = (part: Placed): string =>
  * The transform for something drawn in a part's frame at (x, y) that should read upright however the part is turned
  * or flipped: its letters, a gauge's numbers. It undoes the part's turn and flip around that point.
  */
-export const upright = (part: Pick<Part, "rotation" | "flip">, x: number, y: number): string =>
+export const upright = (part: Pick<Placed, "rotation" | "flip">, x: number, y: number): string =>
     `translate(${x} ${y})${part.flip ? " scale(-1 1)" : ""} rotate(${-part.rotation}) translate(${-x} ${-y})`;
 
 /** A box: left, top, right, bottom. */

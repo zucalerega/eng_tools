@@ -1,4 +1,3 @@
-import type { Point } from "./drawing";
 import {
     dirOf,
     GRID,
@@ -10,6 +9,7 @@ import {
     VECTORS,
     type Box,
     type Dir,
+    type Point,
 } from "./geometry";
 
 // Routing a line: out of each port the way it faces, then the shortest way with the fewest bends that doesn't cross a

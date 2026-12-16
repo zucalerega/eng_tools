@@ -30,7 +30,7 @@ import { TestPanel } from "./TestPanel";
 import { Toolbar, type ExportKind, type Panel, type PictureKind } from "./Toolbar";
 import { UnitMenu } from "./UnitMenu";
 import { upgradeUnits, unreadValues } from "./upgrade";
-import { isCustomary, STANDARD_SETUP } from "./units";
+import { isCustomary, STANDARD_SETUP } from "../diagram/units";
 import { useUnitView, withUnits } from "./unitView";
 import { findInDocument } from "./find";
 import { PageTabs } from "./PageTabs";

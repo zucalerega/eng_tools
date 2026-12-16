@@ -18,7 +18,7 @@ import { addMass, noMass, showMass, type MassTotal } from "./mass";
 import { kindOf } from "./library/index";
 import { setupOf } from "./labels";
 import { linesOn, partsById } from "./ports";
-import { formatNumber, isKept, quantityText, STANDARD_SETUP, unitOf, UNITS, type UnitSetup } from "./units";
+import { formatNumber, isKept, quantityText, STANDARD_SETUP, unitOf, UNITS, type UnitSetup } from "../diagram/units";
 
 // A diagram's fittings and its tubing, as the parts page lists them beside its parts: each one, and how many there are
 // of each that's the same. A fitting or a tube at copies of parts drawn on another page too (left out of the parts

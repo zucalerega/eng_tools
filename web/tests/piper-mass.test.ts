@@ -5,7 +5,7 @@ import { fieldsOf, presetOf } from "../src/piper/library/index";
 import { fittingsOf, massOfRows, totalsOf, tubingOf } from "../src/piper/lists";
 import { addMass, noMass, parseMass, showMass } from "../src/piper/mass";
 import { upgradeUnits } from "../src/piper/upgrade";
-import { keep, METRIC_SETUP, STANDARD_SETUP } from "../src/piper/units";
+import { keep, METRIC_SETUP, STANDARD_SETUP } from "../src/diagram/units";
 import { massByCategory, massOfParts, partsOf } from "../src/piper/parts";
 import { weighSelection } from "../src/piper/weigh";
 

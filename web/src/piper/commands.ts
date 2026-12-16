@@ -16,9 +16,10 @@ import {
     type Alignment,
     type Clip,
 } from "./edit";
-import { GRID, type Box } from "./geometry";
+import { GRID, type Box } from "../diagram/geometry";
 import { sheetOutline } from "./pdf";
-import { MAX_ZOOM, MIN_ZOOM, type EditorStore } from "./store";
+import type { EditorStore } from "./store";
+import { framing, zoomedAround, zoomToBox } from "../diagram/view";
 
 // What the editor's buttons and keys do to its drawing: each a commit to the store, so it's one step to undo.
 
@@ -48,34 +49,6 @@ export function copied(): Clip | null {
     }
 }
 
-/** How much of the canvas's height a box zoomed to (Zoom to) takes: a quarter, with what's around it in view. */
-export const ZOOM_TO_SHARE = 1 / 4;
-
-/**
- * The view that shows a box (in the drawing's units) in the middle of a canvas (in pixels): zoomed until its height is
- * a quarter of the canvas's, unless that would make it wider than a quarter of the canvas's width (a long, flat run of
- * line, say), and kept within the zoom's limits, so a box too big to fit at the least zoom is centered at it.
- */
-export function zoomToBox(box: Box, size: { width: number; height: number }) {
-    const height = box.y1 - box.y0;
-    const width = box.x1 - box.x0;
-    const zoom = Math.min(
-        MAX_ZOOM,
-        Math.max(
-            MIN_ZOOM,
-            Math.min(
-                height > 0 ? (size.height * ZOOM_TO_SHARE) / height : Infinity,
-                width > 0 ? (size.width * ZOOM_TO_SHARE) / width : Infinity,
-            ),
-        ),
-    );
-    return {
-        x: (box.x0 + box.x1) / 2 - size.width / zoom / 2,
-        y: (box.y0 + box.y1) / 2 - size.height / zoom / 2,
-        zoom,
-    };
-}
-
 export function commandsOf(store: EditorStore) {
     const state = () => store.getState();
     const selected = () => new Set(state().selection);
@@ -103,32 +76,16 @@ export function commandsOf(store: EditorStore) {
     };
 
     /** A box in the middle of the view, at no more than `most` times its size (and no less than the least zoom). */
-    const frame = (box: Box, most: number) => {
-        const { size } = state();
-        const zoom = Math.min(
-            most,
-            Math.max(MIN_ZOOM, Math.min(size.width / (box.x1 - box.x0), size.height / (box.y1 - box.y0))),
-        );
-        store.setView({
-            x: (box.x0 + box.x1) / 2 - size.width / zoom / 2,
-            y: (box.y0 + box.y1) / 2 - size.height / zoom / 2,
-            zoom,
-        });
-    };
+    const frame = (box: Box, most: number) => store.setView(framing(box, state().size, most));
 
     const clipText = (): string | null => {
         const clip = copyItems(state().drawing, selected());
         return clip ? JSON.stringify(clip) : null;
     };
 
-    const zoomTo = (zoom: number, around?: Point) => {
-        const { view, size } = state();
-        const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-        // Around a point on the canvas (in pixels): what's under it stays there.
-        const at = around ?? { x: size.width / 2, y: size.height / 2 };
-        const point = { x: view.x + at.x / view.zoom, y: view.y + at.y / view.zoom };
-        store.setView({ x: point.x - at.x / next, y: point.y - at.y / next, zoom: next });
-    };
+    // Around a point on the canvas (in pixels): what's under it stays there.
+    const zoomTo = (zoom: number, around?: Point) =>
+        store.setView(zoomedAround(state().view, state().size, zoom, around));
 
     return {
         remove() {

@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { emptyDocument, pageOf, withPage, type Document, type Drawing, type Point } from "./drawing";
 import { settleInside } from "./edit";
-import type { Box } from "./geometry";
+import type { Box } from "../diagram/geometry";
+import { clampZoom, type View } from "../diagram/view";
 import type { Guide } from "./snap";
-import type { UnitSetup } from "./units";
+import type { UnitSetup } from "../diagram/units";
 
 // The editor's state: the diagram's drawing (its document, all its pages), the page being worked on (as a drawing),
 // what's selected, the view, and, while something's dragged, what the page would be if it were dropped now (shown),
@@ -13,15 +14,6 @@ import type { UnitSetup } from "./units";
 
 export type Tool = { mode: "select" } | { mode: "place"; preset: string } | { mode: "line" };
 
-/** What the canvas shows: the drawing's point at its top left, and how many pixels a unit is. */
-export interface View {
-    x: number;
-    y: number;
-    zoom: number;
-}
-
-export const MIN_ZOOM = 0.2;
-export const MAX_ZOOM = 4;
 const HISTORY = 200;
 
 /** Where a line being drawn would end, highlighted: a port, a point on a line, or a point of its own. */
@@ -265,8 +257,7 @@ export class EditorStore {
     }
 
     setView(view: View): void {
-        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom));
-        this.set({ view: { ...view, zoom } });
+        this.set({ view: { ...view, zoom: clampZoom(view.zoom) } });
     }
 
     setSize(size: { width: number; height: number }): void {

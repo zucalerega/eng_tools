@@ -1,5 +1,11 @@
 import type { SimUnits } from "../drawing";
-import { METRIC_SETUP, STANDARD_SETUP, unitOf as unitOfDimension, type Dimension, type UnitSetup } from "../units";
+import {
+    METRIC_SETUP,
+    STANDARD_SETUP,
+    unitOf as unitOfDimension,
+    type Dimension,
+    type UnitSetup,
+} from "../../diagram/units";
 import type { Quantity } from "./api";
 
 // A simulation keeps SI units (Pa absolute, K, m, m², m³, kg/s); Piper shows them in the diagram's unit setup

@@ -8,7 +8,7 @@ import { updatePart } from "../src/piper/edit";
 import { example } from "../src/piper/example";
 import { svgOf } from "../src/piper/exports";
 import { fluidsOf, fluidsUsed, STANDARD_FLUIDS, withFluid } from "../src/piper/fluids";
-import { OPPOSITE } from "../src/piper/geometry";
+import { OPPOSITE } from "../src/diagram/geometry";
 import { PartIcon, presetPart } from "../src/piper/icons";
 import { labelPlace, partLabel } from "../src/piper/labels";
 import { ALL_KINDS, boxOf, fieldsOf, kindOf, PRESETS, searchPresets, titleOf } from "../src/piper/library/index";

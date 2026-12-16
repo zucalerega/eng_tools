@@ -11,15 +11,10 @@
 // The editor works on a page at a time: a Drawing, its parts and lines with the fluids and style (pageOf), which is
 // what every change (edit.ts) and what's drawn (DiagramView) takes; withPage puts it back in its document.
 
-import { readSetup, type UnitSetup } from "./units";
+import type { Point, Rotation } from "../diagram/geometry";
+import { readSetup, type UnitSetup } from "../diagram/units";
 
-export interface Point {
-    x: number;
-    y: number;
-}
-
-/** A quarter turn at a time, clockwise, as SVG turns. */
-export type Rotation = 0 | 90 | 180 | 270;
+export type { Point, Rotation } from "../diagram/geometry";
 
 export interface Part {
     id: string;

@@ -33,7 +33,7 @@ import type { EditorStore } from "./store";
 import { useId } from "react";
 import { setupOf, UnitInput } from "./fields";
 import { MASS, type Field } from "./library/kinds";
-import type { UnitSetup } from "./units";
+import type { UnitSetup } from "../diagram/units";
 
 // The inspector's connections, folded away until they're wanted: what each of a part's ports is, and the fitting at each
 // of a line's ends, as worked out, with what can be chosen of it instead; or, for a line that's a joint with no tube,

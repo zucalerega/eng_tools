@@ -3,7 +3,7 @@ import { formatValue } from "../../scale";
 import { STANDARD_SIM_UNITS, type Document, type Line, type Part, type SimUnits } from "../drawing";
 import { Row } from "../fields";
 import { useEditor, type EditorStore } from "../store";
-import { STANDARD_SETUP } from "../units";
+import { STANDARD_SETUP } from "../../diagram/units";
 import type { TestDetail } from "../testdata";
 import type { Catalog, Link, ModelPart, Quantity, Role, Setting } from "./api";
 import {

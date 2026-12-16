@@ -2,7 +2,7 @@ import type { Palette } from "./colors";
 import { LINE_STYLES } from "./DiagramView";
 import { LINE_KINDS, type Drawing, type Fluid, type LineKind, type Part } from "./drawing";
 import { fluidsUsed } from "./fluids";
-import type { Box } from "./geometry";
+import type { Box } from "../diagram/geometry";
 import { FONT } from "./library/draw";
 import { ALL_KINDS, CATEGORIES, kindOf, PRESETS, titleOf } from "./library/index";
 import type { DiagramMeta, DrawContext } from "./library/kinds";

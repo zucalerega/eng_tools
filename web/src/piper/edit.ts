@@ -33,13 +33,13 @@ import {
     VECTORS,
     type Box,
     type Dir,
-} from "./geometry";
+} from "../diagram/geometry";
 import { isGas } from "./fluids";
 import { boxOf, kindOf } from "./library/index";
 import type { Preset } from "./library/kinds";
 import { isTopPort, VESSEL_KINDS } from "./library/vessels";
 import { isSignalEnd, linesOn, partsById, placeEnd, portOf, portsOf, runLines, type PlacedEnd } from "./ports";
-import { crosses, route, STUB } from "./route";
+import { crosses, route, STUB } from "../diagram/route";
 
 // The changes the editor makes to a drawing, each a pure function from one drawing to the next: placing parts,
 // connecting them, putting one into a line, moving, turning, deleting (and joining a line back up where a part in it

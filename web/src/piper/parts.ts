@@ -5,7 +5,7 @@ import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index"
 import type { Field } from "./library/kinds";
 import { addMass, noMass, type MassTotal } from "./mass";
 import { linesOn } from "./ports";
-import { labelIn, quantityText, STANDARD_SETUP, type UnitSetup } from "./units";
+import { labelIn, quantityText, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
 
 // A diagram's parts list: every valve, instrument, tank, and the rest on its pages, each with what it is, the page it's
 // on, the fluids on it, and its specs. Not its lines, nor what's only written or drawn on it (notes, regions,

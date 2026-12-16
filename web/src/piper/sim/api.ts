@@ -1,6 +1,6 @@
 import { request } from "../../api";
 import type { SimUnits } from "../drawing";
-import type { UnitSetup } from "../units";
+import type { UnitSetup } from "../../diagram/units";
 
 // Yorg's system models (/api/yorg/models, for admins while simulations are tried out), as Piper's Simulation mode uses
 // them: as any client of Yorg's API does (docs/piper.md). A model is the P&ID's (sim/model.ts builds it); Yorg runs it

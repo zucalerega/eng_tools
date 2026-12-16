@@ -1,4 +1,4 @@
-import { isKept, quantityText, readOldValue, type UnitSetup } from "./units";
+import { isKept, quantityText, readOldValue, type UnitSetup } from "../diagram/units";
 
 // Mass, on parts, lines, and the fittings at lines' ends: kept in kilograms, as every value with a unit is (units.ts),
 // and added up here for a selection, the parts page's lists, and a diagram, then said in the diagram's unit of mass.

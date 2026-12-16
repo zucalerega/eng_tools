@@ -12,7 +12,7 @@ import {
     type Linear,
     type SimDisplay,
 } from "../src/piper/sim/units";
-import { STANDARD_SETUP } from "../src/piper/units";
+import { STANDARD_SETUP } from "../src/diagram/units";
 
 // A simulation's units: settings in SI shown in the diagram's units, a test's channels read in theirs, and how far a
 // run is from what was measured. No server: these are the web app's.

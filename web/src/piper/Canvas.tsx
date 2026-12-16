@@ -28,13 +28,13 @@ import {
     type StretchSide,
     type Target,
 } from "./edit";
-import { distance, grow, inBox, snapPoint, type Box, type Dir } from "./geometry";
+import { distance, grow, inBox, snapPoint, type Box, type Dir } from "../diagram/geometry";
 import { boxOf, kindOf, presetOf } from "./library/index";
 import type { DiagramMeta } from "./library/kinds";
 import { labelPlace, textSizes } from "./labels";
 import { linesOn, partsById, pathOf, placeEnd, portsOf } from "./ports";
 import { PAPERS, sheetOutline } from "./pdf";
-import { route } from "./route";
+import { route } from "../diagram/route";
 import { snapMove } from "./snap";
 import { useEditor, type Aim, type EditorStore } from "./store";
 

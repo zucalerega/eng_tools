@@ -1,5 +1,5 @@
 import type { Drawing, Part } from "../drawing";
-import { worldBox, type Box } from "../geometry";
+import { worldBox, type Box } from "../../diagram/geometry";
 import { ink } from "./draw";
 import { EQUIPMENT_KINDS } from "./equipment";
 import { figure } from "./figures";

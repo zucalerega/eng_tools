@@ -2,7 +2,7 @@ import type { Document, Line, Part } from "./drawing";
 import { fieldsOf } from "./library/index";
 import type { Field } from "./library/kinds";
 import { LINE_FIELDS } from "./labels";
-import { isKept, keep, METRIC_SETUP, readOldRange, readOldValue, type Dimension } from "./units";
+import { isKept, keep, METRIC_SETUP, readOldRange, readOldValue, type Dimension } from "../diagram/units";
 
 // A drawing from before units (format 8 or earlier) has every value as text with its unit ("500 psi", "0.062 in", "0-1000 psi",
 // "24 × 0.040 in"). Opening it reads each into the number it's kept as (units.ts), field by field, and splits the ones

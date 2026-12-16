@@ -4,7 +4,7 @@ import { Notice } from "../components";
 import { Link } from "../router";
 import { piper, type DiagramDetail } from "./api";
 import { pageOf, readDocument } from "./drawing";
-import { STANDARD_SETUP } from "./units";
+import { STANDARD_SETUP } from "../diagram/units";
 import { UnitMenu } from "./UnitMenu";
 import { upgradeUnits } from "./upgrade";
 import { useUnitView, withUnits } from "./unitView";

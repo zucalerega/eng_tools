@@ -1,4 +1,4 @@
-import { isCustomary, isKept, STANDARD_SETUP } from "../units";
+import { isCustomary, isKept, STANDARD_SETUP } from "../../diagram/units";
 import {
     isPortEnd,
     pageOf,

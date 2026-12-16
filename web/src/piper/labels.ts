@@ -1,11 +1,11 @@
 import type { Drawing, Line, Part, Point } from "./drawing";
 import { jointOf, NOT_ON_JOINTS } from "./fittings";
 import { fluidOf } from "./fluids";
-import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
+import { inBox, segmentsOf, toWorld, type Box } from "../diagram/geometry";
 import { boxOf, fieldsOf, kindOf } from "./library/index";
 import { MASS, MAWP, type Field, TUBE_SIZE } from "./library/kinds";
 import { linesOn, portOf, portsOf, runLines } from "./ports";
-import { isKept, quantityText, shownNumber, STANDARD_SETUP, symbolOf, unitOf, type UnitSetup } from "./units";
+import { isKept, quantityText, shownNumber, STANDARD_SETUP, symbolOf, unitOf, type UnitSetup } from "../diagram/units";
 
 // What's written beside parts and on lines: a part's tag and the properties it shows, a line's tag, fluid, and size.
 

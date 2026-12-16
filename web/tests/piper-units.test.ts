@@ -21,7 +21,7 @@ import {
     unitOf,
     UNITS,
     type UnitSetup,
-} from "../src/piper/units";
+} from "../src/diagram/units";
 import { unreadValues, upgradeUnits } from "../src/piper/upgrade";
 import { fromDisplay, readingFor, siToDisplayLinear, toDisplay, unitOf as simUnitOf } from "../src/piper/sim/units";
 import { withUnits } from "../src/piper/unitView";

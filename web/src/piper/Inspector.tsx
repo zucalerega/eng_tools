@@ -52,7 +52,7 @@ import { lineHasMass, weighSelection } from "./weigh";
 import { CATEGORIES, fieldsOf, kindOf, PRESETS, titleOf } from "./library/index";
 import { pictureAspect } from "./library/notes";
 import type { Field } from "./library/kinds";
-import { labelIn } from "./units";
+import { labelIn } from "../diagram/units";
 import { channelName, findChannel, formatValue, outline, valueAt, type Samples } from "./testdata";
 import { useEditor, type EditorStore } from "./store";
 import type { TestReading } from "./useTest";

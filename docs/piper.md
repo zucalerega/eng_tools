@@ -368,7 +368,7 @@ what it is, `data-hit`).
   `rating`, which `readDrawing` reads as its MAWP (a filter's `rating` is its microns, and
   stays). Any part or line can have
   more, named as the team likes. Anything that is a value with a unit (a pressure, a size, a flow...) is a
-  **quantity** (`quantity` on its `Field`, `units.ts`): it's kept as an SI number in `props` ("1378951"), and
+  **quantity** (`quantity` on its `Field`, `web/src/diagram/units.ts`): it's kept as an SI number in `props` ("1378951"), and
   shown and typed in the diagram's unit setup (see Units), the unit beside the box. Ranges, probes, and
   hole counts are separate fields (`group`) shown on one line. Other values are text. Any of them can show under the
   part's tag (the eye beside it).
@@ -419,7 +419,7 @@ what it is, `data-hit`).
 - **Lines** connect ports. Dragging from a port (the dots on a part under the pointer) draws
   one: to another port, onto a part (its nearest port), onto another line (a tee, joined at a
   junction's dot), or to a point. The line tool draws from anywhere, a line included. A line is
-  routed for itself (`route.ts`): out of each port the way it faces, then the shortest way with
+  routed for itself (`web/src/diagram/route.ts`): out of each port the way it faces, then the shortest way with
   the fewest bends (a bend costs three grid squares of length) that doesn't cross a part, and
   keeps off other lines (running along one costs three times its length), by A* over the lines
   through its ends and just clear of the parts' sides. Its bends are kept in the drawing, so it
@@ -447,7 +447,7 @@ what it is, `data-hit`).
   of an end to turn round by where no part beside it gives any (a figure's drawn behind the
   lines). Route automatically puts a line back, and Route again routes one that routes itself
   afresh. Dragging a selected line's end moves it to another port. Where two lines cross
-  without joining, the one across hops over the one down (`hops.ts`). A line's type (pipe,
+  without joining, the one across hops over the one down (`web/src/diagram/hops.ts`). A line's type (pipe,
   tubing, flex hose, pneumatic, electrical, data) is its weight and dashes; flow arrows say
   which way it flows. A line drawn is tubing, which most of the team's lines are, and a tee
   is the type of the line it tees into; a saved line with no type, and a Visio connector
@@ -547,7 +547,7 @@ what it is, `data-hit`).
   can't read the clipboard without the browser asking, so the menu's Paste (grayed out when there's nothing) pastes
   what was last copied from a drawing in this browser, kept in `localStorage` (`piper.copied`) by every copy and cut,
   at the right-click (the clip's top left corner there, on the grid); Ctrl+V still pastes the clipboard. Its Copy
-  writes the clipboard too. **Zoom to** (`zoomToBox`) centers what's chosen, one box around all of it, zoomed until it
+  writes the clipboard too. **Zoom to** (`zoomToBox`, `web/src/diagram/view.ts`) centers what's chosen, one box around all of it, zoomed until it
   takes a quarter of the canvas's height, or of its width if that's less (a long run of line), within the zoom's
   limits. A drawing only looked at gets the items that don't change it.
 - **Exports** are drawn in the light colors, as on paper:
@@ -589,7 +589,7 @@ what it is, `data-hit`).
 
 ## Units
 
-A diagram is looked at in a **unit setup** (`UnitSetup` in `units.ts`; the toolbar's **Units** menu): a unit for each
+A diagram is looked at in a **unit setup** (`UnitSetup` in `web/src/diagram/units.ts`; the toolbar's **Units** menu): a unit for each
 thing Piper measures, each chosen on its own (`CHOSEN`): length, area, volume, mass, force, pressure, temperature,
 flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv, Kv = Cv × 0.865: written beside the value as
 gpm or m³/h, `Unit.symbol`, and named in the field, "Flow coefficient (Cv)", `labelIn`), density, specific heat, and

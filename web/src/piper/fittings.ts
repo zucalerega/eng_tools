@@ -15,7 +15,7 @@ import {
     type Part,
     type Sex,
 } from "./drawing";
-import { turnDir } from "./geometry";
+import { turnDir } from "../diagram/geometry";
 import { kindOf } from "./library/index";
 import { linesOn } from "./ports";
 

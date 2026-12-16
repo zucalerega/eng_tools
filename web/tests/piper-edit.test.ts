@@ -32,8 +32,8 @@ import {
 import { example } from "../src/piper/example";
 import { presetOf } from "../src/piper/library/index";
 import { runOf } from "../src/piper/edit";
-import { dirOf } from "../src/piper/geometry";
-import { route } from "../src/piper/route";
+import { dirOf } from "../src/diagram/geometry";
+import { route } from "../src/diagram/route";
 import { lineLabelPlaces } from "../src/piper/labels";
 import { partsById, pathOf, placeEnd, portOf, portsOf } from "../src/piper/ports";
 import { boxOf } from "../src/piper/library/index";

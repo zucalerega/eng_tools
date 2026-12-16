@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { CONNECTION_SIZES, type Drawing, type Part } from "../drawing";
-import type { Dir } from "../geometry";
+import type { Dir } from "../../diagram/geometry";
 import type { ValveState } from "../testdata";
-import type { Dimension } from "../units";
+import type { Dimension } from "../../diagram/units";
 
 // What a kind of part is: how it's drawn (in its own frame, centered, unturned), where lines connect to it, what's
 // known about it, and how it behaves on a line. Kinds are drawn as the ISA (5.1) and ISO (10628, 1219) standards draw

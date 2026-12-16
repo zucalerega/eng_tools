@@ -17,7 +17,7 @@ import {
 } from "./drawing";
 import { addPart, splitLine, traced, updatePart } from "./edit";
 import { fluidsOf, isGas, newFluidId } from "./fluids";
-import { dirOf, distance, nearestOnPolyline, simplify, type Box, type Dir } from "./geometry";
+import { dirOf, distance, nearestOnPolyline, simplify, type Box, type Dir } from "../diagram/geometry";
 import { figureOf, type Figure, type FigurePath, type FigureText } from "./library/figures";
 import { kindOf, presetOf } from "./library/index";
 import { isTopPort } from "./library/vessels";

@@ -10,10 +10,57 @@ FullFlow sets it up. It's for admins while it's built (`/api/fullflow` refuses a
 
 ## Now
 
-Only the app's frame: `/fullflow`, its mark (a network of four nodes, one of them gold), a page
-that says what's coming and which FullFlow the server has (`GET /api/fullflow/about`), and its
-Help page. The server reads FullFlow's version without importing it: only a run's own process
-imports FullFlow ([yorg.md](yorg.md), System models).
+The editor's first version (roadmap 2). **Networks** (`/fullflow`) are in folders, as Piper's
+diagrams are: New folder, New network, drag networks and folders onto a folder (or Move to),
+Delete (to Deleted networks, restorable by whoever made it or an admin), and **Duplicate**, a copy
+that keeps its parts' Piper links but not its Yorg folder. A network opens in the **editor**
+(`/fullflow/networks/{id}`): the canvas, with nodes as circles and components (edges) as boxes,
+each with its kind's glyph, colored by what flows (liquid blue, gas teal); the **parts library**
+on the right (Fluid: Yorg's catalog's 12 parts; Thermal and Electrical empty for now), and the
+**inspector** under it (a part's name, an edge's nodes and Reverse the flow, and its settings from
+the catalog in the network's units; with nothing selected, the network's name, description,
+units, and gauge or absolute pressures). Parts are dragged from the library (or clicked into the
+view's middle), moved on the grid, and an edge's inlet (left) and outlet (right) are dragged to
+its nodes. An edge not connected at both ends has a red dot (it's kept, but can't run). Right-click:
+Cut, Copy, Paste, Duplicate, Zoom to, Fit all, Select all, Delete; the same keys as Piper's, with
+undo and redo. The zoom (− 100% +) is in the header. Every change is saved a moment later, as the
+next version; the editor holds the network while it's open (`locked`, as Piper's editing lock).
+
+The server reads FullFlow's version without importing it (`GET /api/fullflow/about`): only a
+run's own process imports FullFlow ([yorg.md](yorg.md), System models).
+
+### A network's JSON
+
+```json
+{"format": 1,
+ "nodes": [{"id": "p1", "type": "tank", "name": "LOX tank", "x": 0, "y": 0, "settings": {"fluid": "Oxygen"}, "links": {}}],
+ "edges": [{"id": "p2", "type": "valve", "name": "LOX MOV", "x": 150, "y": 0, "settings": {}, "links": {},
+            "source": "p1", "target": null}],
+ "units": {"setup": {"pressure": "psi", ...}, "gauge": true, "ambient": 101325}}
+```
+
+The shape of a Yorg system model (nodes, edges with `source` and `target`, settings in SI, links
+to channels), so a network runs as it is. A setting that isn't there is at its default. The server
+checks only that ids are unique, that names are unique (FullFlow refuses a network where two
+components share one), that an edge's ends are nodes of the network (or null: not connected yet),
+and its size (`invalid_network`); the rest is kept as sent (`fullflow/schemas.py`).
+
+### API (`/api/fullflow`, admins)
+
+| Route | What |
+|---|---|
+| `GET /about` | The FullFlow version the server has. |
+| `GET /networks` (`?deleted=true`), `POST /networks` | The networks, without what's drawn; a new one. |
+| `GET`, `PATCH /networks/{id}` | One, as drawn; its name, description, folder, or Yorg folder (`yorg_folder_id`). |
+| `PUT /networks/{id}/network` | Save it, from `version` (409 `changed`, `locked`; `fresh` for a new revision). |
+| `POST /networks/{id}/duplicate` | A copy: Piper links kept, Yorg folder not. |
+| `GET`, `POST`, `DELETE /networks/{id}/lock` | Who's editing it; start or keep editing (`force`, admins); done. |
+| `GET /networks/{id}/revisions`, `/revisions/{n}`; `PATCH`, `POST .../restore` | History, named and restored as Piper's. |
+| `POST /networks/move`, `/delete`, `/restore` | Several at once. |
+| `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
+
+The Yorg folder is kept by its id, which the web app finds through Yorg's API; FullFlow doesn't
+read Yorg's tables.
 
 ## Design
 
@@ -76,8 +123,8 @@ From Luke's drawings (December 2026):
 
 ## Roadmap
 
-1. **Foundations** (now): FullFlow 5 on the server; the app's frame, for admins.
-2. **The editor:** networks in folders (a file tree, Duplicate), nodes and paths on a canvas, the 12 parts Yorg's catalog has, each part's
+1. **Foundations** (done): FullFlow 5 on the server; the app's frame, for admins.
+2. **The editor** (first version done; linked parts' Piper marks come with 6): networks in folders (a file tree, Duplicate), nodes and paths on a canvas, the 12 parts Yorg's catalog has, each part's
    settings from the catalog, units, saving, revisions, and the editing lock.
 3. **Runs on their own:** steady and transient, boundary conditions typed in (constants or
    timed), results plotted, the script to read and download.

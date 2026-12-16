@@ -745,11 +745,28 @@ Buildflow's top bar, has all of this on one page.
 
 ## FullFlow: fluid networks
 
-FullFlow (`/fullflow`) is coming: the team's fluid systems drawn as networks of FullFlow's
-components and simulated, for the systems a P&ID can't say enough about. It's for admins while
-it's built, so only they see it in the switcher and on the site's own page; anyone else is told
-it's for admins. For now it has only its first page, which says which FullFlow the server has, and
-its **Help**. [docs/fullflow.md](docs/fullflow.md) has the plan.
+FullFlow (`/fullflow`) draws the team's fluid systems as networks of FullFlow's components, for
+the systems a P&ID can't say enough about; simulating them comes next. It's for admins while it's
+built, so only they see it in the switcher and on the site's own page; anyone else is told it's for
+admins.
+
+- **Networks** are in folders, as Piper's diagrams are: **New folder**, **New network**, drag
+  networks and folders onto a folder (or choose some and **Move to**), and **Delete** (they go to
+  **Deleted networks**, where whoever made one, or an admin, restores it). **Duplicate** makes a
+  copy that keeps its links to Piper but not the Yorg folder its runs' results go to.
+- **The editor:** nodes (tanks, gas supplies, junctions, outlets) are circles, components (lines,
+  valves, orifices, venturis, regulators) are boxes; blue carries liquid, teal gas. Drag a part from
+  the parts on the right onto the canvas (or click it), then drag each component's inlet (left dot)
+  and outlet (right dot) to the nodes it joins. A red dot marks a component that isn't connected at
+  both ends. Click a part to set its name (no two can share one, as FullFlow needs) and its settings,
+  in the network's units; with nothing selected, set the network's name, description, and units.
+  Drag to select several; Space or the middle button drags the view, the wheel scrolls, and Ctrl
+  or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all).
+  Right-click for Cut, Copy, Paste, Duplicate, Zoom to, Fit all, Select all, and Delete.
+- Every change is saved a moment later, and kept in the network's history. One person edits a
+  network at a time: anyone else sees it, and an admin can take it over.
+
+[docs/fullflow.md](docs/fullflow.md) has the plan.
 
 ## Deals
 

@@ -1,6 +1,7 @@
 import { request } from "../../api";
 import type { SimUnits } from "../drawing";
 import type { UnitSetup } from "../../diagram/units";
+import type { Catalog, Quantity } from "../../systemModels";
 
 // Yorg's system models (/api/yorg/models, for admins while simulations are tried out), as Piper's Simulation mode uses
 // them: as any client of Yorg's API does (docs/piper.md). A model is the P&ID's (sim/model.ts builds it); Yorg runs it
@@ -8,81 +9,7 @@ import type { UnitSetup } from "../../diagram/units";
 // run runs. Every value it sends or takes is in SI units (Pa absolute, K, m, m², m³, kg/s); units.ts shows them in the
 // diagram's units.
 
-export type Quantity =
-    | "pressure" // absolute, shown gauge or absolute
-    | "pressure_abs" // always shown absolute (a vapor pressure)
-    | "pressure_drop" // a difference (a regulator's droop)
-    | "temperature"
-    | "length"
-    | "diameter"
-    | "area"
-    | "volume"
-    | "density"
-    | "mass"
-    | "specific_heat"
-    | "conductance" // hA, W/K
-    | "time"
-    | "ratio"
-    | "number"
-    | "choice"
-    | "mass_flow"
-    | "command";
-
-/** When a setting or link matters: (setting, value) pairs that must all hold (none: always). */
-export type Conditions = [string, string][];
-
-export interface Setting {
-    key: string;
-    label: string;
-    quantity: Quantity;
-    default: number | string;
-    minimum: number | null;
-    maximum: number | null;
-    tunable: boolean;
-    choices: string[];
-    choice_labels: string[]; // how each choice reads, if not as it is
-    only_when: Conditions;
-    help: string;
-}
-
-/**
- * boundary: the model follows the channel; start: its value at the run's start starts the model, which it's then
- * compared with; sensor: compared with the model; command: opens and closes a valve.
- */
-export type Role = "boundary" | "start" | "sensor" | "command";
-
-export interface Link {
-    key: string;
-    label: string;
-    quantity: Quantity;
-    role: Role;
-    help: string;
-    only_when: Conditions;
-    start_when: Conditions | null; // a boundary that's a start instead, then (an ullage tank's pressure)
-}
-
-export interface Output {
-    key: string;
-    label: string;
-    quantity: Quantity;
-}
-
-export interface PartKind {
-    type: string;
-    label: string;
-    kind: "node" | "edge";
-    phase: "liquid" | "gas" | "any";
-    help: string;
-    settings: Setting[];
-    links: Link[];
-    outputs: Output[];
-}
-
-export interface Catalog {
-    parts: PartKind[];
-    liquids: string[];
-    gases: string[];
-}
+export type { Catalog, Conditions, Link, Output, PartKind, Quantity, Role, Setting } from "../../systemModels";
 
 export interface ModelPart {
     id: string;

@@ -24,6 +24,7 @@ import type {
 import type { Diagram, DiagramDetail, DiagramFolder, Revision, Scheme } from "../src/piper/api";
 import { readDocument, readDrawing, type Document, type Drawing } from "../src/piper/drawing";
 import type { Catalog } from "../src/piper/sim/api";
+import type { NetworkDetail, NetworkInfo } from "../src/fullflow/api";
 import type { DataFolder, Dataset, DatasetDetail, Formula, SavedView, ViewFolder } from "../src/yorg/api";
 import { CHIEF } from "./server";
 
@@ -368,6 +369,25 @@ export class Team {
             name: this.named(name),
             parent_id: parent,
         });
+    }
+
+    /** A FullFlow network (named to be unique to this test), as drawn (nothing, if not given). */
+    async network(who: Member, name: string, network?: unknown, folder: number | null = null): Promise<NetworkDetail> {
+        return call<NetworkDetail>("POST", "/api/fullflow/networks", who.token, {
+            name: this.named(name),
+            folder_id: folder,
+            network,
+        });
+    }
+
+    /** A FullFlow network as the server keeps it. */
+    async fullflowNetwork(who: Member, id: number): Promise<NetworkDetail> {
+        return call<NetworkDetail>("GET", `/api/fullflow/networks/${id}`, who.token);
+    }
+
+    /** Start editing a FullFlow network, as another window would. */
+    async editNetwork(who: Member, id: number): Promise<NetworkInfo> {
+        return call<NetworkInfo>("POST", `/api/fullflow/networks/${id}/lock`, who.token, { force: false });
     }
 
     /** A Piper diagram's name, as diagram() made it. */

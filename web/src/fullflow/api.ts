@@ -1,12 +1,89 @@
-import { request } from "../api";
+import { request, requestAsLeaving, type UserRef } from "../api";
+import type { Network } from "./network";
 
-// FullFlow's API (/api/fullflow): admins' while the app is built.
+// FullFlow's API (/api/fullflow, server/src/yjsp_server/fullflow/schemas.py): admins' while the app is built.
 
 /** The FullFlow package the server simulates with. */
 export interface About {
     fullflow: string; // its version
 }
 
+/** Who's editing a network: only they change it until they're done (server: fullflow/networks.py). */
+export interface Editing {
+    by: UserRef;
+    since: string;
+}
+
+export interface NetworkInfo {
+    id: number;
+    name: string;
+    folder: string; // its folder's path, "Vespula/Feed system"; "" at the top
+    folder_id: number | null;
+    description: string;
+    version: number; // each save names the version it changed, and gets the next
+    revision: number; // its latest revision's number
+    nodes: number;
+    edges: number;
+    piper: number; // the Piper diagrams it's connected to
+    yorg_folder_id: number | null; // the Yorg folder its runs' results go to
+    created_at: string;
+    created_by: UserRef | null;
+    updated_at: string;
+    updated_by: UserRef | null;
+    deleted_at: string | null;
+    deleted_by: UserRef | null;
+    can_delete: boolean; // yours, or you're an admin
+    editing: Editing | null;
+}
+
+export interface NetworkDetail extends NetworkInfo {
+    network: unknown; // network.ts reads it
+}
+
+/** A folder of networks, in another folder or at the top (parent_id null). */
+export interface NetworkFolder {
+    id: number;
+    parent_id: number | null;
+    name: string;
+    path: string;
+    created_at: string;
+    created_by: UserRef | null;
+}
+
+const BASE = "/api/fullflow";
+const one = (id: number) => `${BASE}/networks/${id}`;
+
 export const fullflow = {
-    about: () => request<About>("GET", "/api/fullflow/about"),
+    about: () => request<About>("GET", `${BASE}/about`),
+
+    networks: (deleted = false) => request<NetworkInfo[]>("GET", `${BASE}/networks${deleted ? "?deleted=true" : ""}`),
+    network: (id: number) => request<NetworkDetail>("GET", one(id)),
+    create: (body: { name: string; folder_id: number | null; description?: string; network?: Network }) =>
+        request<NetworkDetail>("POST", `${BASE}/networks`, body),
+    change: (
+        id: number,
+        body: { name?: string; description?: string; folder_id?: number | null; yorg_folder_id?: number | null },
+    ) => request<NetworkInfo>("PATCH", one(id), body),
+    duplicate: (id: number, body: { name?: string; folder_id?: number | null } = {}) =>
+        request<NetworkDetail>("POST", `${one(id)}/duplicate`, body),
+    moveAll: (ids: number[], folder: number | null) =>
+        request<NetworkInfo[]>("POST", `${BASE}/networks/move`, { networks: ids, folder_id: folder }),
+    removeAll: (ids: number[]) => request<NetworkInfo[]>("POST", `${BASE}/networks/delete`, { networks: ids }),
+    restoreAll: (ids: number[]) => request<NetworkInfo[]>("POST", `${BASE}/networks/restore`, { networks: ids }),
+
+    /** Saved, if it's still at version; fresh: as a new revision, even if the latest is yours. */
+    save: (id: number, network: Network, version: number, fresh = false) =>
+        request<NetworkInfo>("PUT", `${one(id)}/network`, { network, version, fresh }),
+    /** Start editing it, or say you're still at it (every minute); force: an admin taking it over. */
+    edit: (id: number, force = false) => request<NetworkInfo>("POST", `${one(id)}/lock`, { force }),
+    doneEditing: (id: number) => request<NetworkInfo>("DELETE", `${one(id)}/lock`),
+    /** Done editing, as the page closes: sent even as it goes, and not waited for. */
+    doneEditingAsLeaving: (id: number) => requestAsLeaving("DELETE", `${one(id)}/lock`),
+
+    folders: () => request<NetworkFolder[]>("GET", `${BASE}/folders`),
+    addFolder: (name: string, parent: number | null) =>
+        request<NetworkFolder>("POST", `${BASE}/folders`, { name, parent_id: parent }),
+    changeFolder: (id: number, body: { name?: string; parent_id?: number | null }) =>
+        request<NetworkFolder>("PATCH", `${BASE}/folders/${id}`, body),
+    removeFolder: (id: number) => request<void>("DELETE", `${BASE}/folders/${id}`),
 };

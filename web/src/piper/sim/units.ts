@@ -1,11 +1,6 @@
 import type { SimUnits } from "../drawing";
-import {
-    METRIC_SETUP,
-    STANDARD_SETUP,
-    unitOf as unitOfDimension,
-    type Dimension,
-    type UnitSetup,
-} from "../../diagram/units";
+import { METRIC_SETUP, STANDARD_SETUP, unitOf as unitOfDimension, type UnitSetup } from "../../diagram/units";
+import { QUANTITY_DIMENSIONS } from "../../systemModels";
 import type { Quantity } from "./api";
 
 // A simulation keeps SI units (Pa absolute, K, m, m², m³, kg/s); Piper shows them in the diagram's unit setup
@@ -24,29 +19,12 @@ export type SimDisplay = SimUnits & { setup?: UnitSetup };
 export const setupOfSim = (display: SimDisplay): UnitSetup =>
     display.setup ?? (display.units === "si" ? METRIC_SETUP : STANDARD_SETUP);
 
-/** What each of the model's quantities is, of what the diagram's unit setup has; left out, it's a ratio or a number. */
-const DIMENSIONS: Partial<Record<Quantity, Dimension>> = {
-    pressure: "pressure",
-    pressure_abs: "pressure",
-    pressure_drop: "pressure",
-    temperature: "temperature",
-    length: "length",
-    diameter: "length",
-    area: "area",
-    volume: "volume",
-    density: "density",
-    mass: "mass",
-    specific_heat: "specificHeat",
-    conductance: "conductance",
-    mass_flow: "massFlow",
-};
-
 /** A quantity's unit in a display, as a linear map from SI; null where the model's number is what's shown. */
 function unitIn(quantity: Quantity, display: SimDisplay): { label: string; scale: number; offset: number } | null {
     if (quantity === "time") {
         return { label: "s", scale: 1, offset: 0 };
     }
-    const dimension = DIMENSIONS[quantity];
+    const dimension = QUANTITY_DIMENSIONS[quantity];
     if (!dimension) {
         return null;
     }

@@ -17,7 +17,8 @@ import { kindOf, titleOf } from "../library/index";
 import { isTopPort } from "../library/vessels";
 import { isSignalEnd } from "../ports";
 import { channelNames, findChannel, type TestChannel, type TestDetail } from "../testdata";
-import type { Catalog, Conditions, Link, ModelEdge, ModelPart, PartKind, Role, Setting, SystemModel } from "./api";
+import { applies } from "../../systemModels";
+import type { Catalog, Link, ModelEdge, ModelPart, PartKind, Role, Setting, SystemModel } from "./api";
 
 // The diagram's simulation, built from its P&ID (Simulation mode, docs/piper.md): the model Yorg runs with FullFlow.
 // Its nodes are points with a pressure (tanks, gas supplies and vessels, outlets, and the points between parts, where
@@ -1048,10 +1049,7 @@ function pointName(net: Net, parts: Map<string, Part>, taken: Set<string>): stri
 
 // --- the catalog's rules: which settings and links matter, and what a link's channel does ------------------------
 
-/** Whether every condition holds for a part set up as settings (none: yes; null: never). */
-export function applies(conditions: Conditions | null, settings: SimValues): boolean {
-    return conditions !== null && conditions.every(([key, value]) => settings[key] === value);
-}
+export { applies }; // whether every condition holds for a part set up as settings (none: yes; null: never)
 
 /** A part's settings with each one that isn't set at its default. */
 export function withDefaults(kind: PartKind, settings: SimValues): SimValues {

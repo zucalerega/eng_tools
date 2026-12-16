@@ -1,13 +1,16 @@
 import { lazy, Suspense } from "react";
 import { Notice } from "../components";
 import { Link } from "../router";
+import { useSession } from "../session";
 import "./fullflow.css";
 
 // FullFlow: the team's fluid networks, drawn as networks of FullFlow's components and simulated with FullFlow (the
 // Python package it's named for). For admins while it's built: the top bar and the site's own page show it only to them,
 // and the server refuses anyone else. Its pages live under /fullflow, and load when one's first opened.
 
-const HomePage = lazy(() => import("./Home").then((module) => ({ default: module.HomePage })));
+const NetworksPage = lazy(() => import("./Networks").then((module) => ({ default: module.NetworksPage })));
+const DeletedPage = lazy(() => import("./Networks").then((module) => ({ default: module.DeletedPage })));
+const EditorPage = lazy(() => import("./Editor").then((module) => ({ default: module.EditorPage })));
 const HelpPage = lazy(() => import("./Help").then((module) => ({ default: module.HelpPage })));
 
 export const FULLFLOW = "FullFlow";
@@ -45,6 +48,13 @@ export const fullflowSection = (pathname: string): string =>
     pathname.startsWith("/fullflow/help") ? "help" : "networks";
 
 export function FullflowPage({ pathname }: { pathname: string }) {
+    const { me } = useSession();
+    if (!me) {
+        return <p className="muted">Loading…</p>;
+    }
+    if (!me.is_admin) {
+        return <Notice tone="error">FullFlow is for admins, while it&apos;s being built.</Notice>;
+    }
     const page = fullflowPage(pathname.replace(/\/$/, "") || "/fullflow");
     if (!page) {
         return (
@@ -56,13 +66,26 @@ export function FullflowPage({ pathname }: { pathname: string }) {
     return <Suspense fallback={<p className="muted">Loading…</p>}>{page}</Suspense>;
 }
 
+/** Whether a path is a network's editor, which takes the whole window under the top bar. */
+export const fullflowWholeWindow = (pathname: string): boolean => /^\/fullflow\/networks\/\d+\/?$/.test(pathname);
+
 /** A FullFlow page by its path, or null if there's none. */
 function fullflowPage(path: string) {
     switch (path) {
         case "/fullflow":
-            return <HomePage />;
+            return <NetworksPage folder={null} />;
+        case "/fullflow/deleted":
+            return <DeletedPage />;
         case "/fullflow/help":
             return <HelpPage />;
+    }
+    const folder = /^\/fullflow\/folders\/(\d+)$/.exec(path);
+    if (folder) {
+        return <NetworksPage key={folder[1]} folder={Number(folder[1])} />;
+    }
+    const network = /^\/fullflow\/networks\/(\d+)$/.exec(path);
+    if (network) {
+        return <EditorPage key={network[1]} id={Number(network[1])} />;
     }
     return null;
 }

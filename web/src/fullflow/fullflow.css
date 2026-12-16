@@ -20,3 +20,512 @@
 .ff-help section {
     max-width: 52rem;
 }
+
+/* --- the networks' list ------------------------------------------------------------------------------------------- */
+
+.ff-networks .search {
+    margin-bottom: 1rem;
+}
+
+.ff-networks .folder-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.ff-list tr[draggable="true"] {
+    cursor: grab;
+}
+
+.ff-list tr.ff-drop-folder td {
+    background: var(--accent-soft);
+}
+
+.ff-list tr.ff-drop-folder td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.breadcrumbs a.ff-drop-folder {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius);
+}
+
+.ff-description {
+    display: block;
+    margin: 0;
+    font-size: 0.82rem;
+    max-width: 32rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-badge-editing {
+    margin-left: 0.5rem;
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.ff-foot {
+    margin-top: 1.5rem;
+    font-size: 0.9rem;
+}
+
+/* --- the editor --------------------------------------------------------------------------------------------------- */
+
+/* Liquid's blue, gas's teal, and anything's slate: a part's and its lines' color says what goes through them. */
+.ff-editor {
+    --ff-liquid: #2a5fb0;
+    --ff-gas: #13968a;
+    --ff-any: #5b677a;
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 3.5rem);
+    min-height: 26rem;
+    background: var(--bg);
+}
+
+.ff-loading {
+    padding: 1.5rem;
+}
+
+.ff-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.9rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-where {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    font-size: 0.9rem;
+}
+
+.ff-where .separator {
+    color: var(--muted);
+}
+
+.ff-back {
+    color: var(--muted);
+}
+
+.ff-name {
+    font-weight: 700;
+    max-width: 22rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-status {
+    flex: 1 1 0;
+    contain: inline-size;
+    min-width: 0;
+    margin-left: 0.5rem;
+    overflow: hidden;
+    font-size: 0.8rem;
+    color: var(--muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ff-status-failed,
+.ff-status-stopped {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+.ff-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.ff-tools button {
+    height: 2rem;
+    min-width: 2rem;
+    padding: 0 0.55rem;
+    font-size: 0.9rem;
+}
+
+.ff-divider {
+    width: 1px;
+    height: 1.4rem;
+    margin: 0 0.3rem;
+    background: var(--border);
+}
+
+/* The zoom, in line with the header's other tools: − 100% +, the level fitting all when it's clicked. */
+.ff-zoom {
+    display: inline-flex;
+    align-items: center;
+}
+
+.ff-zoom button {
+    border-radius: 0;
+}
+
+.ff-zoom button:first-child {
+    border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.ff-zoom button:last-child {
+    border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.ff-zoom button + button {
+    margin-left: -1px;
+}
+
+.ff-zoom .ff-zoom-level {
+    min-width: 3.6rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-banner {
+    padding: 0.5rem 0.9rem 0;
+}
+
+.ff-banner .notice {
+    margin: 0;
+}
+
+.ff-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.ff-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ff-empty {
+    position: absolute;
+    top: 45%;
+    left: 0;
+    right: 0;
+    margin: 0;
+    text-align: center;
+    pointer-events: none;
+}
+
+.ff-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    user-select: none;
+}
+
+.ff-canvas.ff-panning {
+    cursor: grab;
+}
+
+.ff-grid-dot {
+    fill: var(--border-strong);
+}
+
+.ff-arrow {
+    fill: context-stroke;
+}
+
+.ff-phase-liquid {
+    --ff-color: var(--ff-liquid);
+}
+
+.ff-phase-gas {
+    --ff-color: var(--ff-gas);
+}
+
+.ff-phase-any {
+    --ff-color: var(--ff-any);
+}
+
+.ff-line {
+    stroke: var(--ff-color);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+}
+
+.ff-line-live {
+    stroke-dasharray: 5 4;
+}
+
+.ff-node,
+.ff-edge {
+    cursor: pointer;
+    color: var(--ff-color);
+}
+
+.ff-shape {
+    fill: var(--surface);
+    stroke: var(--ff-color);
+    stroke-width: 2;
+}
+
+.ff-selected .ff-shape {
+    stroke-width: 3;
+    filter: drop-shadow(0 0 4px rgb(29 77 148 / 45%));
+}
+
+.ff-selected .ff-label {
+    font-weight: 700;
+}
+
+.ff-glyph {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ff-glyph .ff-glyph-fill {
+    fill: currentColor;
+}
+
+/* Names read over the lines they sit on: haloed in the canvas's color. */
+.ff-label {
+    fill: var(--text);
+    paint-order: stroke;
+    stroke: var(--bg);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    font-size: 11px;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+.ff-port {
+    fill: var(--surface);
+    stroke: var(--ff-color);
+    stroke-width: 1.5;
+    cursor: crosshair;
+}
+
+.ff-port-loose {
+    fill: var(--danger-soft);
+    stroke: var(--danger);
+}
+
+/* What keeps a part from running: a red dot at its top right (an edge not connected). */
+.ff-problem {
+    fill: var(--danger);
+    stroke: var(--surface);
+    stroke-width: 1.5;
+}
+
+.ff-marquee {
+    fill: rgb(29 77 148 / 8%);
+    stroke: var(--accent);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+}
+
+.ff-menu-danger {
+    color: var(--danger);
+}
+
+/* Beside the canvas: the parts library above, the inspector below it, each with room of its own. */
+.ff-side {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 21rem;
+    width: 21rem;
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+}
+
+.ff-side h2 {
+    margin: 0 0 0.35rem;
+    font-size: 1rem;
+}
+
+.ff-side h3 {
+    margin: 0.6rem 0 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.ff-small {
+    font-size: 0.82rem;
+}
+
+.ff-library {
+    flex: 0 0 auto;
+    max-height: 52%;
+    overflow-y: auto;
+    padding: 0.6rem 0.8rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-tabs {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-tab {
+    height: 1.9rem;
+    padding: 0 0.6rem;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.ff-tab:hover:not(:disabled) {
+    background: none;
+    color: var(--text);
+}
+
+.ff-tab-on {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+    font-weight: 700;
+}
+
+.ff-library-parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.3rem, 1fr));
+    gap: 0.3rem;
+}
+
+.ff-library-part {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    height: auto;
+    padding: 0.35rem 0.2rem;
+    border: 1px solid transparent;
+    background: none;
+    font-size: 0.72rem;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: grab;
+}
+
+.ff-library-part:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--row-hover);
+}
+
+.ff-part-icon {
+    color: var(--muted);
+}
+
+.ff-icon-frame {
+    fill: var(--surface);
+    stroke: currentColor;
+    stroke-width: 1.5;
+}
+
+.ff-inspector {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.8rem;
+}
+
+.ff-inspector p {
+    margin: 0 0 0.6rem;
+}
+
+.ff-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin: 0 0 0.55rem;
+    font-size: 0.82rem;
+}
+
+.ff-input {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.ff-input input,
+.ff-input textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ff-unit {
+    flex: 0 0 auto;
+    min-width: 3rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.ff-field-problem {
+    color: var(--danger);
+    font-size: 0.78rem;
+}
+
+.ff-ends {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 0.5rem;
+    align-items: end;
+}
+
+.ff-ends button {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-bottom: 0.5rem;
+}
+
+.ff-settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.ff-setting {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.3rem;
+}
+
+.ff-setting .ff-field {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* A setting that's not at its default: a bar at its left, and the button that puts it back. */
+.ff-setting-set .ff-field > span:first-child {
+    font-weight: 700;
+}
+
+.ff-reset {
+    height: 1.9rem;
+    min-width: 1.9rem;
+    margin-bottom: 0.55rem;
+    padding: 0;
+    font-size: 0.95rem;
+}

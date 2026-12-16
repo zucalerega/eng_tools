@@ -12,7 +12,15 @@ import {
 import { ChatStore, forgetChat } from "./chat";
 import { Dialog, Notice, usePopover } from "./components";
 import { HomeDeals } from "./deals";
-import { FULLFLOW, FULLFLOW_ICON, FullflowMark, FullflowPage, fullflowSection, inFullflow } from "./fullflow";
+import {
+    FULLFLOW,
+    FULLFLOW_ICON,
+    FullflowMark,
+    FullflowPage,
+    fullflowSection,
+    fullflowWholeWindow,
+    inFullflow,
+} from "./fullflow";
 import { HelpButton, HelpPanel } from "./help";
 import { inPiper, PIPER, PIPER_ICON, PiperMark, PiperPage, piperSection, piperWholeWindow, piperWide } from "./piper";
 import { onSite } from "./root";
@@ -264,7 +272,7 @@ export function App() {
                     <BuildflowPage pathname={pathname} />
                 </main>
             ) : fullflowApp ? (
-                <main>
+                <main className={fullflowWholeWindow(pathname) ? "main-full" : undefined}>
                     <FullflowPage pathname={pathname} />
                 </main>
             ) : (

@@ -1063,6 +1063,15 @@ a number. A few codes come up in more than one place.
 
 - **FullFlow is for admins, while it's being built** (`fullflow_admins_only`): FullFlow, the fluid
   network app, is only for admins until it's ready for everyone. Ask an admin.
+- **Two parts are called ...: FullFlow needs each part's name to be its own**, **... goes to ..., which isn't
+  one of the network's nodes**, **Node ... has no name**, and the like (`invalid_network`): the network as
+  the web app sent it isn't one the server keeps, so nothing was saved. FullFlow names every part in the
+  script it writes, and refuses a network where two share a name, so rename one. **The network's format is
+  newer than this server knows of**: the page is newer than the server; reload it.
+- **... saved ... after you opened it** (`changed`), **... is editing ...** (`locked`), **... is deleted:
+  restore it first** (`deleted`): as for Piper's diagrams. Someone saved the network after you opened it,
+  is editing it now (it's let go 10 minutes after their editor last said so), or deleted it. Duplicate it
+  to keep your change, or reload theirs.
 
 ### Deals
 

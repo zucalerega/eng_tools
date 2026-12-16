@@ -1,0 +1,320 @@
+"""The shape of a network, as far as the server checks it, and the request and response bodies of FullFlow's API."""
+
+from datetime import datetime
+from typing import Annotated, Any
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic_core import ErrorDetails
+
+from ..api.schemas import UserRef
+from ..errors import ApiError
+from ..models import User
+from .models import Network, NetworkFolder, NetworkRevision
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+# A folder's name: no slashes, as its path is its folders' names with slashes between.
+FolderName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^/\\]+$")
+]
+MAX_CHOSEN = 1000  # networks moved, deleted, or restored together
+MAX_NODES = 2000  # far more than a feed system has: Vespula's is a few dozen
+MAX_EDGES = 5000
+NETWORK_FORMAT = 1
+
+
+class InvalidNetwork(ApiError):
+    status = 422
+    code = "invalid_network"
+
+
+# --- a network ----------------------------------------------------------------------------------------------------
+# What a part is (a tank, its fluid, its volume) is the web app's (web/src/fullflow). The server checks only what makes
+# a network a network: its nodes (tanks, junctions, sources, outlets: where fluid is) and its edges (lines, valves,
+# orifices: what fluid goes through, from one node to another, once it's connected), each with an id, and a name
+# FullFlow knows it by, which no two share, since FullFlow refuses a network where two components do. The rest is kept
+# as it was sent.
+
+Id = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
+Kind = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
+PartName = Annotated[str, Field(strict=True, min_length=1, max_length=100)]
+Coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
+
+
+class _Checked(BaseModel):
+    # Other fields are the web app's, and welcome: the network kept is the one sent, with them in it.
+    model_config = ConfigDict(extra="ignore")
+
+
+class NodeShape(_Checked):
+    id: Id
+    type: Kind
+    name: PartName
+    x: Coordinate
+    y: Coordinate
+
+
+class EdgeShape(_Checked):
+    id: Id
+    type: Kind
+    name: PartName
+    # The node fluid goes from, by its id, and to; None while it isn't connected yet: a network with such an edge is
+    # kept, as it's drawn, but isn't one FullFlow can run until it is.
+    source: Id | None = None
+    target: Id | None = None
+    x: Coordinate  # where its box is drawn, between them
+    y: Coordinate
+
+
+class NetworkShape(_Checked):
+    format: int = Field(strict=True, ge=1, le=NETWORK_FORMAT)
+    nodes: list[NodeShape] = Field(max_length=MAX_NODES)
+    edges: list[EdgeShape] = Field(max_length=MAX_EDGES)
+
+
+def check_network(network: dict[str, Any]) -> None:
+    """A network has the shape the server needs, or InvalidNetwork says what's wrong with it."""
+    try:
+        checked = NetworkShape.model_validate(network)
+    except ValidationError as error:
+        raise InvalidNetwork(_in_words(error.errors()[0])) from None
+    ids: set[str] = set()
+    names: dict[str, str] = {}
+    for item in [*checked.nodes, *checked.edges]:
+        if item.id in ids:
+            raise InvalidNetwork(f"Two parts share the id {item.id}")
+        ids.add(item.id)
+        if item.name in names:
+            raise InvalidNetwork(f"Two parts are called {item.name}: FullFlow needs each part's name to be its own")
+        names[item.name] = item.id
+    nodes = {node.id for node in checked.nodes}
+    for edge in checked.edges:
+        for end, said in ((edge.source, "from"), (edge.target, "to")):
+            if end is not None and end not in nodes:
+                raise InvalidNetwork(f"{edge.name} goes {said} {end}, which isn't one of the network's nodes")
+        if edge.source is not None and edge.source == edge.target:
+            raise InvalidNetwork(f"{edge.name} goes from a node back to the same one")
+
+
+_ITEMS = {"nodes": "Node", "edges": "Edge"}
+_SAID = {
+    "missing": "{whose} has no {field}",
+    "string_too_short": "{whose} has no {field}",
+    "string_type": "{its} isn't text",
+    "string_too_long": "{its} is longer than {max_length} characters",
+    "int_type": "{its} isn't a whole number",
+    "float_type": "{its} isn't a number",
+    "finite_number": "{its} isn't a finite number",
+    "greater_than_equal": "{its} has to be at least {ge}",
+    "less_than_equal": "{its} is newer than this server knows of: reload the page",
+    "list_type": "{its} isn't a list",
+    "too_long": "{its} has more than {max_length}",
+    "model_type": "{its} isn't an object",
+}
+
+
+def _in_words(error: ErrorDetails) -> str:
+    """What pydantic found wrong, in words: "Node 3 has no name", "Edge 2's source isn't text"."""
+    loc = error["loc"]
+    if len(loc) >= 2 and loc[0] in _ITEMS and isinstance(loc[1], int):
+        whose, field = f"{_ITEMS[str(loc[0])]} {loc[1] + 1}", str(loc[2]) if len(loc) > 2 else ""
+    else:
+        whose, field = "The network", str(loc[0]) if loc else ""
+    its = f"{whose}'s {field}" if field else whose
+    said = _SAID.get(error["type"], "{its}: {msg}")
+    return said.format(whose=whose, its=its, field=field, msg=error["msg"], **error.get("ctx", {}))
+
+
+# --- bodies -------------------------------------------------------------------------------------------------------
+
+
+def _ref(user: User | None) -> UserRef | None:
+    return UserRef.of(user) if user else None
+
+
+class NetworkIn(BaseModel):
+    """A new network, in a folder (folder_id) or at the top."""
+
+    name: Name
+    folder_id: int | None = None
+    description: str = Field("", max_length=5000)
+    network: dict[str, Any] | None = None  # None: an empty one
+
+
+class NetworkChangeIn(BaseModel):
+    """A new name, folder (null: the top), description, or Yorg folder for its runs' results (null: none). Leave out
+    what doesn't change."""
+
+    name: Name | None = None
+    folder_id: int | None = None
+    description: str | None = Field(None, max_length=5000)
+    yorg_folder_id: int | None = None
+
+
+class DuplicateIn(BaseModel):
+    """A copy's name ("" or left out: the network's, with " copy"), and folder (left out: the network's)."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    folder_id: int | None = None
+
+
+class NetworksIn(BaseModel):
+    """Networks, by their ids, to delete or restore together."""
+
+    networks: list[int] = Field(min_length=1, max_length=MAX_CHOSEN)
+
+
+class MoveIn(NetworksIn):
+    folder_id: int | None = None  # None: the top
+
+
+class FolderIn(BaseModel):
+    name: FolderName
+    parent_id: int | None = None  # None: at the top
+
+
+class FolderChangeIn(BaseModel):
+    """A new name, or a new place (parent_id; null: the top). Leave out what doesn't change."""
+
+    name: FolderName | None = None
+    parent_id: int | None = None
+
+
+class FolderOut(BaseModel):
+    id: int
+    parent_id: int | None  # the folder it's in; None: the top
+    name: str
+    path: str  # its folders' names, from the top down to it: "Vespula/Feed system"
+    created_at: datetime
+    created_by: UserRef | None
+
+    @classmethod
+    def of(cls, folder: NetworkFolder) -> "FolderOut":
+        return cls(
+            id=folder.id,
+            parent_id=folder.parent_id,
+            name=folder.name,
+            path=folder.path,
+            created_at=folder.created_at,
+            created_by=_ref(folder.creator),
+        )
+
+
+class NetworkSaveIn(BaseModel):
+    network: dict[str, Any]
+    version: int = Field(ge=1)  # the network's version it was changed from
+    fresh: bool = False  # start a new revision, even if the latest is yours and would take this save
+
+
+class LockIn(BaseModel):
+    force: bool = False  # an admin taking over from whoever's editing it
+
+
+class RevisionNoteIn(BaseModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]  # its name; "": none
+
+
+class RevisionRestoreIn(BaseModel):
+    version: int = Field(ge=1)  # the network's version, as a save names it
+
+
+class EditingOut(BaseModel):
+    """Who's editing a network: only they change it until they're done (networks.take_lock)."""
+
+    by: UserRef
+    since: datetime
+
+
+class NetworkOut(BaseModel):
+    id: int
+    name: str
+    folder: str  # its folder's path ("Vespula/Feed system"), "" at the top
+    folder_id: int | None  # its folder; None: the top
+    description: str
+    version: int  # what a save names as the version it was changed from
+    revision: int  # its latest revision's number
+    nodes: int  # how many its network has
+    edges: int
+    piper: int  # how many Piper diagrams it's connected to
+    yorg_folder_id: int | None  # the Yorg folder its runs' results go to; None: not set
+    created_at: datetime
+    created_by: UserRef | None
+    updated_at: datetime
+    updated_by: UserRef | None
+    deleted_at: datetime | None
+    deleted_by: UserRef | None
+    can_delete: bool  # you made it (or you're an admin): you can delete it, and restore it
+    editing: EditingOut | None = None  # who's editing it, if anyone
+
+    @classmethod
+    def fields(cls, network: Network, can_delete: bool, editing: User | None = None) -> dict[str, Any]:
+        return {
+            "id": network.id,
+            "name": network.name,
+            "folder": network.folder_path,
+            "folder_id": network.folder_id,
+            "description": network.description,
+            "version": network.version,
+            "revision": network.revision,
+            "nodes": network.summary.get("nodes", 0),
+            "edges": network.summary.get("edges", 0),
+            "piper": network.summary.get("piper", 0),
+            "yorg_folder_id": network.yorg_folder_id,
+            "created_at": network.created_at,
+            "created_by": _ref(network.creator),
+            "updated_at": network.updated_at,
+            "updated_by": _ref(network.editor),
+            "deleted_at": network.deleted_at,
+            "deleted_by": _ref(network.deleter),
+            "can_delete": can_delete,
+            "editing": (
+                EditingOut(by=UserRef.of(editing), since=network.locked_at or network.updated_at) if editing else None
+            ),
+        }
+
+    @classmethod
+    def of(cls, network: Network, *, can_delete: bool, editing: User | None = None) -> "NetworkOut":
+        return cls(**cls.fields(network, can_delete, editing))
+
+
+class NetworkDetailOut(NetworkOut):
+    network: dict[str, Any]  # its latest revision's, as the web app saved it
+
+    @classmethod
+    def of_detail(
+        cls, found: Network, network: dict[str, Any], *, can_delete: bool, editing: User | None = None
+    ) -> "NetworkDetailOut":
+        return cls(**NetworkOut.fields(found, can_delete, editing), network=network)
+
+
+class RevisionOut(BaseModel):
+    number: int
+    note: str  # its name, if it has one: a named revision stays as it is
+    size: int  # its network's JSON, in bytes
+    created_at: datetime  # when it began
+    saved_at: datetime  # its last save
+    author: UserRef | None
+    restored_from: int | None  # the revision it's a copy of, if it was restored from one
+
+    @classmethod
+    def fields(cls, revision: NetworkRevision) -> dict[str, Any]:
+        return {
+            "number": revision.number,
+            "note": revision.note,
+            "size": revision.size,
+            "created_at": revision.created_at,
+            "saved_at": revision.saved_at,
+            "author": _ref(revision.author),
+            "restored_from": revision.restored_from,
+        }
+
+    @classmethod
+    def of(cls, revision: NetworkRevision) -> "RevisionOut":
+        return cls(**cls.fields(revision))
+
+
+class RevisionDetailOut(RevisionOut):
+    network: dict[str, Any]
+
+    @classmethod
+    def of_detail(cls, revision: NetworkRevision, network: dict[str, Any]) -> "RevisionDetailOut":
+        return cls(**RevisionOut.fields(revision), network=network)

@@ -1,13 +1,267 @@
-"""FullFlow, the app: admins' while it's built."""
+"""FullFlow, the app: admins' while it's built. Its networks, in folders, saved one version at a time, with their
+history, who's editing one, and copies."""
 
+from datetime import timedelta
 from importlib import metadata
+
+import pytest
+from sqlalchemy import select
+
+from yjsp_server.fullflow.models import Network, NetworkRevision
+
+API = "/api/fullflow"
+
+
+def node(id: str, type: str = "tank", name: str = "", x: float = 0, y: float = 0, **more) -> dict:
+    return {"id": id, "type": type, "name": name or id.upper(), "x": x, "y": y, **more}
+
+
+def edge(id: str, source: str, target: str, type: str = "line", name: str = "", **more) -> dict:
+    return {
+        "id": id,
+        "type": type,
+        "name": name or id.upper(),
+        "source": source,
+        "target": target,
+        "x": 0,
+        "y": 0,
+        **more,
+    }
+
+
+def drawn(*nodes, edges: tuple = (), **more) -> dict:
+    return {"format": 1, "nodes": list(nodes), "edges": list(edges), **more}
+
+
+FEED = drawn(
+    node("tank", settings={"volume": 0.01}),
+    node("chamber", "outlet"),
+    edges=(edge("mov", "tank", "chamber", "valve", settings={"cda": 1e-5}),),
+    piper=[{"diagram": 7}],
+)
+
+
+def make(team, who, name: str = "Feed system", **body) -> dict:
+    made = team.client.post(f"{API}/networks", json={"name": name, **body}, headers=who)
+    assert made.status_code == 201, made.text
+    return made.json()
+
+
+def save(team, who, network: dict, sent: dict, version: int, **more):
+    body = {"network": sent, "version": version, **more}
+    return team.client.put(f"{API}/networks/{network['id']}/network", json=body, headers=who)
+
+
+def saved(team, who, network: dict, sent: dict, version: int, **more) -> dict:
+    response = save(team, who, network, sent, version, **more)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def opened(team, who, network: dict) -> dict:
+    response = team.client.get(f"{API}/networks/{network['id']}", headers=who)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def history(team, who, network: dict) -> list[tuple[int, str, str, int | None]]:
+    """Its revisions, the latest first: each one's number, author, name, and the revision it was restored from."""
+    response = team.client.get(f"{API}/networks/{network['id']}/revisions", headers=who)
+    assert response.status_code == 200, response.text
+    return [(r["number"], r["author"]["email"], r["note"], r["restored_from"]) for r in response.json()]
+
+
+def age(team, network: dict, number: int, minutes: int) -> None:
+    """As if a revision had begun `minutes` earlier."""
+    with team.app.state.sessionmaker() as db:
+        found = db.scalar(
+            select(NetworkRevision).where(NetworkRevision.network_id == network["id"], NetworkRevision.number == number)
+        )
+        found.created_at -= timedelta(minutes=minutes)
+        db.commit()
+
+
+def age_lock(team, network: dict, minutes: int) -> None:
+    """As if whoever's editing a network had last said so `minutes` earlier."""
+    with team.app.state.sessionmaker() as db:
+        found = db.get(Network, network["id"])
+        found.lock_seen_at -= timedelta(minutes=minutes)
+        db.commit()
 
 
 def test_fullflow_is_for_admins_while_its_built(team):
     chief = team.member("chief@x.test", admin=True)
     bob = team.member("bob@x.test")
-    response = team.client.get("/api/fullflow/about", headers=bob)
+    response = team.client.get(f"{API}/about", headers=bob)
     assert (response.status_code, response.json()["error"]) == (403, "fullflow_admins_only")
-    response = team.client.get("/api/fullflow/about", headers=chief)
+    response = team.client.get(f"{API}/about", headers=chief)
     assert response.status_code == 200
     assert response.json() == {"fullflow": metadata.version("fullflow")}
+    made = make(team, chief)
+    for method, path in [
+        ("get", "/networks"),
+        ("post", "/networks"),
+        ("get", f"/networks/{made['id']}"),
+        ("put", f"/networks/{made['id']}/network"),
+        ("post", f"/networks/{made['id']}/duplicate"),
+        ("get", "/folders"),
+        ("post", "/folders"),
+    ]:
+        response = team.client.request(method, f"{API}{path}", json={}, headers=bob)
+        assert (response.status_code, response.json()["error"]) == (403, "fullflow_admins_only"), path
+
+
+def test_a_network_is_made_saved_and_listed(team):
+    chief = team.member("chief@x.test", admin=True)
+    made = make(team, chief, description="Vespula's")
+    assert made["network"] == {"format": 1, "nodes": [], "edges": []}
+    assert (made["version"], made["revision"], made["nodes"], made["edges"], made["yorg_folder_id"]) == (
+        1,
+        1,
+        0,
+        0,
+        None,
+    )
+    assert made["editing"] is None and made["can_delete"]
+    after = saved(team, chief, made, FEED, 1)
+    assert (after["version"], after["nodes"], after["edges"], after["piper"]) == (2, 2, 1, 1)
+    loose = drawn(node("tank"), edges=({**edge("mov", "tank", "x"), "target": None},))  # not connected yet: kept
+    assert saved(team, chief, made, loose, 2)["edges"] == 1
+    saved(team, chief, made, FEED, 3)
+    assert opened(team, chief, made)["network"] == FEED  # as it was sent, settings and all
+    listed = team.client.get(f"{API}/networks", headers=chief).json()
+    assert [(each["name"], each["description"]) for each in listed] == [("Feed system", "Vespula's")]
+
+
+@pytest.mark.parametrize(
+    ("sent", "said"),
+    [
+        (drawn(node("a"), node("a", name="B")), "Two parts share the id a"),
+        (drawn(node("a", name="Tank"), node("b", name="Tank")), "Two parts are called Tank"),
+        (drawn(node("a"), edges=(edge("e", "a", "b"),)), "E goes to b, which isn't one of the network's nodes"),
+        (drawn(node("a"), edges=(edge("e", "a", "a"),)), "E goes from a node back to the same one"),
+        (drawn({"id": "a", "type": "tank", "x": 0, "y": 0}), "Node 1 has no name"),
+        (drawn(node("a", x="far")), "Node 1's x isn't a number"),
+        ({"format": 2, "nodes": [], "edges": []}, "The network's format is newer than this server knows of"),
+        ({"format": 1, "nodes": []}, "The network has no edges"),
+    ],
+)
+def test_what_isnt_a_network_is_refused(team, sent, said):
+    chief = team.member("chief@x.test", admin=True)
+    made = make(team, chief)
+    response = save(team, chief, made, sent, 1)
+    assert (response.status_code, response.json()["error"]) == (422, "invalid_network")
+    assert response.json()["message"].startswith(said)
+    assert opened(team, chief, made)["version"] == 1  # nothing saved
+
+
+def test_a_save_from_an_old_version_is_refused(team):
+    chief = team.member("chief@x.test", admin=True)
+    ada = team.member("ada@x.test", admin=True)
+    made = make(team, chief)
+    saved(team, chief, made, FEED, 1)
+    response = save(team, ada, made, drawn(), 1)
+    assert (response.status_code, response.json()["error"]) == (409, "changed")
+    assert (
+        response.json()["details"]["version"] == 2
+        and response.json()["details"]["updated_by"]["email"] == "chief@x.test"
+    )
+    assert opened(team, ada, made)["network"] == FEED
+
+
+def test_saves_amend_a_revision_until_its_someone_elses_named_or_old(team):
+    chief = team.member("chief@x.test", admin=True)
+    ada = team.member("ada@x.test", admin=True)
+    made = make(team, chief)
+    saved(team, chief, made, FEED, 1)
+    assert history(team, chief, made) == [(1, "chief@x.test", "", None)]  # your own revision takes your saves
+    saved(team, ada, made, drawn(), 2)
+    assert [each[:2] for each in history(team, chief, made)] == [(2, "ada@x.test"), (1, "chief@x.test")]
+    age(team, made, 2, 31)
+    saved(team, ada, made, FEED, 3)
+    assert [each[0] for each in history(team, chief, made)] == [3, 2, 1]
+    named = team.client.patch(f"{API}/networks/{made['id']}/revisions/3", json={"note": "Before the MOV"}, headers=ada)
+    assert named.json()["note"] == "Before the MOV"
+    saved(team, ada, made, drawn(), 4)
+    assert [each[:3] for each in history(team, chief, made)][:2] == [
+        (4, "ada@x.test", ""),
+        (3, "ada@x.test", "Before the MOV"),
+    ]
+    saved(team, ada, made, FEED, 5, fresh=True)
+    assert history(team, chief, made)[0][0] == 5
+    restored = team.client.post(f"{API}/networks/{made['id']}/revisions/2/restore", json={"version": 6}, headers=chief)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["network"] == drawn() and restored.json()["revision"] == 6
+    assert history(team, chief, made)[0] == (6, "chief@x.test", "", 2)
+    kept = team.client.get(f"{API}/networks/{made['id']}/revisions/5", headers=chief).json()
+    assert kept["network"] == FEED
+
+
+def test_one_person_edits_a_network_at_a_time(team):
+    chief = team.member("chief@x.test", admin=True)
+    ada = team.member("ada@x.test", admin=True)
+    made = make(team, chief)
+    taken = team.client.post(f"{API}/networks/{made['id']}/lock", headers=chief)
+    assert taken.json()["editing"]["by"]["email"] == "chief@x.test"
+    refused = team.client.post(f"{API}/networks/{made['id']}/lock", headers=ada)
+    assert (refused.status_code, refused.json()["error"]) == (409, "locked")
+    refused = save(team, ada, made, FEED, 1)
+    assert (refused.status_code, refused.json()["error"]) == (409, "locked")
+    assert refused.json()["details"]["editing"]["by"]["email"] == "chief@x.test"
+    assert opened(team, ada, made)["version"] == 1  # the refused save took no version
+    saved(team, chief, made, FEED, 1)
+    age_lock(team, made, 11)  # their editor stopped saying so: it lapses
+    assert team.client.post(f"{API}/networks/{made['id']}/lock", headers=ada).status_code == 200
+    forced = team.client.post(f"{API}/networks/{made['id']}/lock", json={"force": True}, headers=chief)
+    assert forced.json()["editing"]["by"]["email"] == "chief@x.test"
+    done = team.client.delete(f"{API}/networks/{made['id']}/lock", headers=chief)
+    assert done.json()["editing"] is None
+
+
+def test_a_duplicate_keeps_its_piper_links_but_not_its_yorg_folder(team):
+    chief = team.member("chief@x.test", admin=True)
+    ada = team.member("ada@x.test", admin=True)
+    stand = team.client.post(f"{API}/folders", json={"name": "Test stand"}, headers=chief).json()
+    made = make(team, chief, folder_id=stand["id"], network=FEED)
+    changed = team.client.patch(f"{API}/networks/{made['id']}", json={"yorg_folder_id": 12}, headers=chief)
+    assert changed.json()["yorg_folder_id"] == 12
+    copy = team.client.post(f"{API}/networks/{made['id']}/duplicate", json={}, headers=ada)
+    assert copy.status_code == 201, copy.text
+    copy = copy.json()
+    assert (copy["name"], copy["folder"], copy["version"], copy["revision"]) == ("Feed system copy", "Test stand", 1, 1)
+    assert copy["network"] == FEED  # its parts' links to Piper too
+    assert copy["yorg_folder_id"] is None and copy["created_by"]["email"] == "ada@x.test"
+    named = team.client.post(
+        f"{API}/networks/{made['id']}/duplicate", json={"name": "Hotfire", "folder_id": None}, headers=ada
+    )
+    assert (named.json()["name"], named.json()["folder"]) == ("Hotfire", "")
+    assert opened(team, chief, made)["yorg_folder_id"] == 12  # the original keeps its own
+    cleared = team.client.patch(f"{API}/networks/{made['id']}", json={"yorg_folder_id": None}, headers=chief)
+    assert cleared.json()["yorg_folder_id"] is None
+
+
+def test_networks_are_kept_in_folders(team):
+    chief = team.member("chief@x.test", admin=True)
+    vespula = team.client.post(f"{API}/folders", json={"name": "Vespula"}, headers=chief).json()
+    feed = team.client.post(f"{API}/folders", json={"name": "Feed", "parent_id": vespula["id"]}, headers=chief).json()
+    assert feed["path"] == "Vespula/Feed"
+    taken = team.client.post(f"{API}/folders", json={"name": "vespula"}, headers=chief)
+    assert (taken.status_code, taken.json()["error"]) == (409, "name_taken")
+    looped = team.client.patch(f"{API}/folders/{vespula['id']}", json={"parent_id": feed["id"]}, headers=chief)
+    assert (looped.status_code, looped.json()["error"]) == (409, "cycle")
+    made = make(team, chief)
+    moved = team.client.post(
+        f"{API}/networks/move", json={"networks": [made["id"]], "folder_id": feed["id"]}, headers=chief
+    )
+    assert moved.json()[0]["folder"] == "Vespula/Feed"
+    full = team.client.delete(f"{API}/folders/{feed['id']}", headers=chief)
+    assert (full.status_code, full.json()["error"]) == (409, "not_empty")
+    gone = team.client.post(f"{API}/networks/delete", json={"networks": [made["id"]]}, headers=chief).json()[0]
+    assert gone["deleted_at"] is not None
+    assert team.client.get(f"{API}/networks", headers=chief).json() == []
+    assert save(team, chief, made, FEED, 1).json()["error"] == "deleted"
+    assert team.client.delete(f"{API}/folders/{feed['id']}", headers=chief).status_code == 204
+    back = team.client.post(f"{API}/networks/restore", json={"networks": [made["id"]]}, headers=chief).json()[0]
+    assert (back["deleted_at"], back["folder"]) == (None, "Vespula")  # in the folder its folder was in
+    names = [each["path"] for each in team.client.get(f"{API}/folders", headers=chief).json()]
+    assert names == ["Vespula"]

@@ -1,0 +1,102 @@
+"""FullFlow's tables: networks, in their folders, and their revisions, each with a network as the web app sent it."""
+
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import JSON, ForeignKey, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from ..db import Base, UTCDateTime, utcnow
+from ..models import User
+
+
+class NetworkFolder(Base):
+    """A folder of networks, in another folder or at the top (parent_id None), as Piper's diagrams are in folders.
+    Anyone who may use FullFlow makes, renames, and moves one, and deletes it once it's empty (folders.py)."""
+
+    __tablename__ = "fullflow_folders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("fullflow_folders.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    name_key: Mapped[str] = mapped_column(String(200))  # lowercased: two in a folder can't differ only in case
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+    creator: Mapped[User | None] = relationship(foreign_keys=[created_by], lazy="selectin")
+    parent: Mapped["NetworkFolder | None"] = relationship(remote_side=[id])
+
+    @property
+    def path(self) -> str:
+        """Its folders' names from the top down to it, as a path: "Vespula/Feed system"."""
+        names: list[str] = []
+        at: NetworkFolder | None = self
+        while at is not None and len(names) < 100:  # a folder can't be in itself, but a path never goes on forever
+            names.insert(0, at.name)
+            at = at.parent
+        return "/".join(names)
+
+
+class Network(Base):
+    """A fluid network, with its name, folder, and description. Its networks as drawn are its revisions."""
+
+    __tablename__ = "fullflow_networks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    folder_id: Mapped[int | None] = mapped_column(ForeignKey("fullflow_folders.id"), index=True)  # None: at the top
+    description: Mapped[str] = mapped_column(Text, default="")
+    # 1, and one more with every save: a save names the version it was changed from, and is taken only if the network
+    # is still at it (networks.save).
+    version: Mapped[int] = mapped_column(default=1)
+    revision: Mapped[int] = mapped_column(default=1)  # its latest revision's number
+    # The Yorg folder its runs' results go to, as tests (Export > Set Yorg path), by its id in Yorg; None: not set. A
+    # duplicate has none, so its runs never land in the folder of the network it came from.
+    yorg_folder_id: Mapped[int | None]
+    # What the list shows, noted from the network as it's saved: {"nodes": n, "edges": n, "format": n, "piper": n}
+    # (networks.summarize).
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    deleted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # Who's editing it, if anyone: only they change it until they're done, or until they haven't been heard from in a
+    # while (networks.LOCK_LAPSES). locked_at: since when; lock_seen_at: when their editor last said so.
+    locked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    locked_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    lock_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+    creator: Mapped[User | None] = relationship(foreign_keys=[created_by], lazy="selectin")
+    editor: Mapped[User | None] = relationship(foreign_keys=[updated_by], lazy="selectin")
+    deleter: Mapped[User | None] = relationship(foreign_keys=[deleted_by], lazy="selectin")
+    locker: Mapped[User | None] = relationship(foreign_keys=[locked_by], lazy="selectin")
+    folder: Mapped[NetworkFolder | None] = relationship(lazy="selectin")
+
+    @property
+    def folder_path(self) -> str:
+        """Its folder's path, or "" at the top."""
+        return self.folder.path if self.folder else ""
+
+
+class NetworkRevision(Base):
+    """One of a network's versions as drawn, numbered from 1. The latest takes its author's saves for a while, unless
+    it's named or restored; the others never change (networks.save)."""
+
+    __tablename__ = "fullflow_revisions"
+    __table_args__ = (UniqueConstraint("network_id", "number", name="uq_fullflow_revisions_network_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    network_id: Mapped[int] = mapped_column(ForeignKey("fullflow_networks.id"), index=True)
+    number: Mapped[int]
+    # The network's JSON (UTF-8), zlib-compressed, loaded only when it's asked for.
+    network: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    size: Mapped[int]  # the JSON's bytes
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # when it began
+    saved_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # its last save
+    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    note: Mapped[str] = mapped_column(String(200), default="", server_default="")  # its name ("Before the new MOV")
+    restored_from: Mapped[int | None]  # the revision it was restored from, by number
+
+    author: Mapped[User | None] = relationship(foreign_keys=[author_id], lazy="selectin")

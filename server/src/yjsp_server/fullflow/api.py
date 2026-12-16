@@ -1,14 +1,35 @@
-"""FullFlow's API (/api/fullflow), for admins while the app is built: for now, only what the app's frame shows, the
-version of the FullFlow package the server has."""
+"""FullFlow's API (/api/fullflow), for admins while the app is built: the version of the FullFlow package the server
+has, and networks in their folders, saving them, their revisions, and who's editing one."""
 
 from importlib import metadata
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
+from sqlalchemy.orm import Session
 
-from ..api.deps import ActiveUser
+from ..api.deps import DB, ActiveUser
 from ..errors import Forbidden
 from ..models import User
+from . import folders, networks
+from .models import Network
+from .schemas import (
+    DuplicateIn,
+    FolderChangeIn,
+    FolderIn,
+    FolderOut,
+    LockIn,
+    MoveIn,
+    NetworkChangeIn,
+    NetworkDetailOut,
+    NetworkIn,
+    NetworkOut,
+    NetworkSaveIn,
+    NetworksIn,
+    RevisionDetailOut,
+    RevisionNoteIn,
+    RevisionOut,
+    RevisionRestoreIn,
+)
 
 router = APIRouter(prefix="/api/fullflow", tags=["fullflow"])
 
@@ -27,3 +48,172 @@ def get_about(user: AdminUser) -> dict[str, str]:
     """The FullFlow package the server simulates with: its version, read without importing it (only a run's own
     process imports FullFlow)."""
     return {"fullflow": metadata.version("fullflow")}
+
+
+# --- networks -----------------------------------------------------------------------------------------------------
+
+
+def _out(found: Network, user: User) -> NetworkOut:
+    return NetworkOut.of(found, can_delete=networks.can_delete(user, found), editing=networks.editing(found))
+
+
+def _detail(db: Session, found: Network, user: User) -> NetworkDetailOut:
+    drawn = networks.latest_network(db, found)
+    return NetworkDetailOut.of_detail(
+        found, drawn, can_delete=networks.can_delete(user, found), editing=networks.editing(found)
+    )
+
+
+@router.get("/networks")
+def get_networks(user: AdminUser, db: DB, deleted: bool = False) -> list[NetworkOut]:
+    """The networks, the most recently changed first, without what's drawn (deleted=true: the deleted ones)."""
+    return [_out(found, user) for found in networks.networks(db, deleted=deleted)]
+
+
+@router.post("/networks", status_code=201)
+def post_network(body: NetworkIn, user: AdminUser, db: DB) -> NetworkDetailOut:
+    """A new network, as drawn (nothing yet if there's no network): 422 `invalid_network` if it isn't one."""
+    new = networks.add(
+        db, user, name=body.name, folder_id=body.folder_id, description=body.description, network=body.network
+    )
+    return _detail(db, new, user)
+
+
+@router.post("/networks/move")
+def post_move(body: MoveIn, user: AdminUser, db: DB) -> list[NetworkOut]:
+    """Put networks in a folder (folder_id; null: the top): all of them, or none."""
+    return [_out(found, user) for found in networks.move_all(db, user, body.networks, body.folder_id)]
+
+
+@router.post("/networks/delete")
+def post_delete(body: NetworksIn, user: AdminUser, db: DB) -> list[NetworkOut]:
+    """Delete networks, each restorable: all of them, or none (403 `not_yours`) if any isn't yours or you're no
+    admin."""
+    return [_out(found, user) for found in networks.remove_all(db, user, body.networks)]
+
+
+@router.post("/networks/restore")
+def post_restore(body: NetworksIn, user: AdminUser, db: DB) -> list[NetworkOut]:
+    """Restore deleted networks, each in its folder: all of them, or none if any isn't yours to restore."""
+    return [_out(found, user) for found in networks.restore_all(db, user, body.networks)]
+
+
+@router.get("/networks/{network_id}")
+def get_network(network_id: int, user: AdminUser, db: DB) -> NetworkDetailOut:
+    """A network, as drawn (a deleted one too: deleted_at says so)."""
+    return _detail(db, networks.network(db, network_id), user)
+
+
+@router.patch("/networks/{network_id}")
+def patch_network(network_id: int, body: NetworkChangeIn, user: AdminUser, db: DB) -> NetworkOut:
+    """Rename, move, or describe a network, or set the Yorg folder its runs' results go to: what's left out stays as
+    it is."""
+    given = body.model_fields_set
+    changed = networks.change(
+        db,
+        user,
+        network_id,
+        name=body.name,
+        description=body.description,
+        folder_id=body.folder_id,
+        move="folder_id" in given,
+        yorg_folder_id=body.yorg_folder_id,
+        set_yorg="yorg_folder_id" in given,
+    )
+    return _out(changed, user)
+
+
+@router.post("/networks/{network_id}/duplicate", status_code=201)
+def post_duplicate(network_id: int, body: DuplicateIn, user: AdminUser, db: DB) -> NetworkDetailOut:
+    """A copy of a network as it's drawn now, yours, at version 1: with its links to Piper, without its Yorg folder."""
+    copy = networks.duplicate(
+        db, user, network_id, name=body.name, folder_id=body.folder_id, move="folder_id" in body.model_fields_set
+    )
+    return _detail(db, copy, user)
+
+
+@router.get("/networks/{network_id}/lock")
+def get_lock(network_id: int, user: AdminUser, db: DB) -> NetworkOut:
+    """A network without what's drawn: who's editing it (editing), and the version it's at, for someone looking at it
+    to ask now and then."""
+    return _out(networks.network(db, network_id), user)
+
+
+@router.post("/networks/{network_id}/lock")
+def post_lock(network_id: int, user: AdminUser, db: DB, body: LockIn | None = None) -> NetworkOut:
+    """Start editing a network, or say you're still at it (every minute or so: else it's let go after 10 minutes).
+    Someone else editing it: 409 `locked`, with who and since when; an admin can take it over (force)."""
+    return _out(networks.take_lock(db, user, network_id, force=body is not None and body.force), user)
+
+
+@router.delete("/networks/{network_id}/lock")
+def delete_lock(network_id: int, user: AdminUser, db: DB) -> NetworkOut:
+    """Done editing a network: anyone can edit it now."""
+    return _out(networks.release_lock(db, user, network_id), user)
+
+
+@router.put("/networks/{network_id}/network")
+def put_network(network_id: int, body: NetworkSaveIn, user: AdminUser, db: DB) -> NetworkOut:
+    """Save a network as drawn, changed from `version`. If someone saved it since, 409 `changed`, with the version it's
+    at, who saved it, and when; if someone else is editing it, 409 `locked`, with who. fresh: begin a new revision even
+    if the latest is yours."""
+    return _out(networks.save(db, user, network_id, body.network, body.version, fresh=body.fresh), user)
+
+
+@router.get("/networks/{network_id}/revisions")
+def get_revisions(network_id: int, user: AdminUser, db: DB) -> list[RevisionOut]:
+    """A network's revisions, the latest first, without what's drawn in them."""
+    return [RevisionOut.of(found) for found in networks.revisions(db, network_id)]
+
+
+@router.get("/networks/{network_id}/revisions/{number}")
+def get_revision(network_id: int, number: int, user: AdminUser, db: DB) -> RevisionDetailOut:
+    """A revision, as drawn."""
+    found = networks.revision(db, network_id, number)
+    return RevisionDetailOut.of_detail(found, networks.unpack(found.network))
+
+
+@router.patch("/networks/{network_id}/revisions/{number}")
+def patch_revision(network_id: int, number: int, body: RevisionNoteIn, user: AdminUser, db: DB) -> RevisionOut:
+    """Name a revision, which keeps it as it is ("": no name)."""
+    return RevisionOut.of(networks.name_revision(db, network_id, number, body.note))
+
+
+@router.post("/networks/{network_id}/revisions/{number}/restore")
+def post_restore_revision(
+    network_id: int, number: int, body: RevisionRestoreIn, user: AdminUser, db: DB
+) -> NetworkDetailOut:
+    """Make a revision the network again, as a new revision, if the network is still at `version` (else 409
+    `changed`, as for a save) and no one else is editing it (else 409 `locked`)."""
+    return _detail(db, networks.restore_revision(db, user, network_id, number, body.version), user)
+
+
+# --- folders ------------------------------------------------------------------------------------------------------
+
+
+@router.get("/folders")
+def get_folders(user: AdminUser, db: DB) -> list[FolderOut]:
+    """Every folder, by name: each says which it's in (parent_id), for building the tree."""
+    return [FolderOut.of(found) for found in folders.folders(db)]
+
+
+@router.post("/folders", status_code=201)
+def post_folder(body: FolderIn, user: AdminUser, db: DB) -> FolderOut:
+    """A new folder, in another (parent_id) or at the top: 409 `name_taken` if one there has its name."""
+    return FolderOut.of(folders.add_folder(db, user, name=body.name, parent_id=body.parent_id))
+
+
+@router.patch("/folders/{folder_id}")
+def patch_folder(folder_id: int, body: FolderChangeIn, user: AdminUser, db: DB) -> FolderOut:
+    """Rename a folder, or move it (parent_id; null: the top): 409 `name_taken`, or `cycle` into itself."""
+    changed = folders.change_folder(
+        db, user, folder_id, name=body.name, parent_id=body.parent_id, move="parent_id" in body.model_fields_set
+    )
+    return FolderOut.of(changed)
+
+
+@router.delete("/folders/{folder_id}", status_code=204)
+def delete_folder(folder_id: int, user: AdminUser, db: DB) -> Response:
+    """Delete an empty folder (409 `not_empty` if it isn't)."""
+    folders.remove_folder(db, user, folder_id)
+    return Response(status_code=204)

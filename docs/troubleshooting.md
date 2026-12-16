@@ -1059,6 +1059,11 @@ a number. A few codes come up in more than one place.
   address from the browser (`https://...`), or a page of the site's own from its path
   (`/vault/file/12`). A file on SharePoint: its *Copy link*, or its address from the browser.
 
+### FullFlow
+
+- **FullFlow is for admins, while it's being built** (`fullflow_admins_only`): FullFlow, the fluid
+  network app, is only for admins until it's ready for everyone. Ask an admin.
+
 ### Deals
 
 - **Deals aren't set up on this server** (`deals_off`): the server has no eBay keyset. Whoever runs it

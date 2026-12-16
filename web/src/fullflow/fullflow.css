@@ -1,0 +1,22 @@
+/* FullFlow: its first page and its Help. */
+
+/* The mark's gold node, ringed in its card's color on the site's own page. */
+.fullflow-node {
+    fill: var(--gold);
+    stroke: var(--surface);
+    stroke-width: 2.5;
+    paint-order: stroke;
+}
+
+.ff-lead {
+    max-width: 52rem;
+    margin: -0.5rem 0 1.25rem;
+}
+
+.ff-coming {
+    max-width: 52rem;
+}
+
+.ff-help section {
+    max-width: 52rem;
+}

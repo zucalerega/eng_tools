@@ -1,5 +1,5 @@
-"""The FastAPI application: the site (sign-in, accounts, the web app) and its four apps, Vault, Yorg, Piper, and
-Buildflow."""
+"""The FastAPI application: the site (sign-in, accounts, the web app) and its apps, Vault, Yorg, Piper, and Buildflow,
+and FullFlow, for admins while it's built."""
 
 from contextlib import asynccontextmanager
 
@@ -24,6 +24,7 @@ from .db import make_engine, migrate
 from .deals.finder import Deals
 from .errors import ApiError
 from .feedback import Requests
+from .fullflow import api as fullflow_api
 from .limits import BodyLimit
 from .piper import api as piper_api
 from .piper import wants as piper_wants
@@ -140,6 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(yorg_scripts.router)
     app.include_router(piper_api.router)
     app.include_router(buildflow_api.router)
+    app.include_router(fullflow_api.router)
     app.include_router(demo_api.router)
     web.mount_assets(app, settings)
     app.include_router(web.router)  # last: it takes every path nothing else did

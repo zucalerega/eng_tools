@@ -12,6 +12,7 @@ import {
 import { ChatStore, forgetChat } from "./chat";
 import { Dialog, Notice, usePopover } from "./components";
 import { HomeDeals } from "./deals";
+import { FULLFLOW, FULLFLOW_ICON, FullflowMark, FullflowPage, fullflowSection, inFullflow } from "./fullflow";
 import { HelpButton, HelpPanel } from "./help";
 import { inPiper, PIPER, PIPER_ICON, PiperMark, PiperPage, piperSection, piperWholeWindow, piperWide } from "./piper";
 import { onSite } from "./root";
@@ -66,11 +67,14 @@ export function App() {
     }, [me, chat]);
     // Four apps share the site and its sign-in: Vault (the CAD files, under /vault), Yorg (test data, under /yorg), Piper
     // (P&IDs, under /piper), and Buildflow (each program's bill of design, under /buildflow). The site's own page, at /
-    // (Home), goes to any of them.
+    // (Home), goes to any of them. FullFlow (fluid networks, under /fullflow) is a fifth, shown only to admins while it's
+    // built.
     const yorg = inYorg(pathname);
     const vaultApp = inVault(pathname);
     const piperApp = inPiper(pathname);
     const buildflowApp = inBuildflow(pathname);
+    const fullflowApp = inFullflow(pathname);
+    const admin = me?.is_admin ?? false;
     // A link from before Vault moved under /vault goes on to the same page there, with its query; one to Yorg's preview,
     // to the page it previewed.
     const moved = movedToVault(pathname) ?? fromPreview(pathname);
@@ -89,7 +93,17 @@ export function App() {
         }
     }, [vaultApp, store]);
     useEffect(() => {
-        document.title = yorg ? YORG : vaultApp ? "Vault" : piperApp ? PIPER : buildflowApp ? BUILDFLOW : siteName();
+        document.title = yorg
+            ? YORG
+            : vaultApp
+              ? "Vault"
+              : piperApp
+                ? PIPER
+                : buildflowApp
+                  ? BUILDFLOW
+                  : fullflowApp
+                    ? FULLFLOW
+                    : siteName();
         const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
         if (icon) {
             vaultIcon ??= icon.getAttribute("href");
@@ -103,10 +117,12 @@ export function App() {
                         ? PIPER_ICON
                         : buildflowApp
                           ? BUILDFLOW_ICON
-                          : SITE_ICON,
+                          : fullflowApp
+                            ? FULLFLOW_ICON
+                            : SITE_ICON,
             );
         }
-    }, [yorg, vaultApp, piperApp, buildflowApp]);
+    }, [yorg, vaultApp, piperApp, buildflowApp, fullflowApp]);
     if (moved !== null) {
         return null; // for the moment it takes to go on to the page's new address
     }
@@ -118,7 +134,9 @@ export function App() {
             ? piperSection(pathname)
             : buildflowApp
               ? buildflowSection(pathname)
-              : "";
+              : fullflowApp
+                ? fullflowSection(pathname)
+                : "";
     const nav = (to: string, name: string, label: string) => (
         <Link to={to} aria-current={section === name ? "page" : undefined}>
             {label}
@@ -156,6 +174,14 @@ export function App() {
                     <Link to="/buildflow" className="wordmark" aria-current={buildflowApp ? "page" : undefined}>
                         {BUILDFLOW}
                     </Link>
+                    {admin && (
+                        <>
+                            <Dot />
+                            <Link to="/fullflow" className="wordmark" aria-current={fullflowApp ? "page" : undefined}>
+                                {FULLFLOW}
+                            </Link>
+                        </>
+                    )}
                 </nav>
                 <nav className="nav" aria-label="Main">
                     {yorg ? (
@@ -179,12 +205,18 @@ export function App() {
                             {nav("/piper/schemes", "schemes", "Schemes")}
                             {nav("/piper/help", "help", "Help")}
                         </>
+                    ) : buildflowApp ? (
+                        <>
+                            {nav("/buildflow", "programs", "Programs")}
+                            {nav("/buildflow/shop", "shop", "Shop")}
+                            {nav("/buildflow/help", "help", "Help")}
+                        </>
                     ) : (
-                        buildflowApp && (
+                        fullflowApp &&
+                        admin && (
                             <>
-                                {nav("/buildflow", "programs", "Programs")}
-                                {nav("/buildflow/shop", "shop", "Shop")}
-                                {nav("/buildflow/help", "help", "Help")}
+                                {nav("/fullflow", "networks", "Networks")}
+                                {nav("/fullflow/help", "help", "Help")}
                             </>
                         )
                     )}
@@ -231,6 +263,10 @@ export function App() {
                 <main className={buildflowWide(pathname) ? "main-wide" : undefined}>
                     <BuildflowPage pathname={pathname} />
                 </main>
+            ) : fullflowApp ? (
+                <main>
+                    <FullflowPage pathname={pathname} />
+                </main>
             ) : (
                 <main>
                     <Home pathname={pathname} />
@@ -246,7 +282,9 @@ export function App() {
                               ? { to: `${VAULT}/solidworks`, label: "SolidWorks" }
                               : buildflowApp
                                 ? { to: "/buildflow/help", label: "Buildflow's help" }
-                                : undefined
+                                : fullflowApp
+                                  ? { to: "/fullflow/help", label: "FullFlow's help" }
+                                  : undefined
                     }
                     onClose={() => setHelping(false)}
                 />
@@ -258,6 +296,7 @@ export function App() {
 /** The site's own page, at its address alone: the team's logo and the site's name, its apps, to go to any, how full the
  * server's disk is, and the deals found for what the team wants. */
 function Home({ pathname }: { pathname: string }) {
+    const { me } = useSession();
     return (
         <section className="home">
             {pathname !== "/" && <Notice tone="error">There's no page here.</Notice>}
@@ -290,6 +329,12 @@ function Home({ pathname }: { pathname: string }) {
                     <BuildflowMark size={44} />
                     <span className="home-app-name">{BUILDFLOW}</span>
                 </Link>
+                {me?.is_admin && (
+                    <Link to="/fullflow" className="home-app">
+                        <FullflowMark size={44} />
+                        <span className="home-app-name">{FULLFLOW}</span>
+                    </Link>
+                )}
             </div>
             <HomeStorage />
             <HomeDeals />

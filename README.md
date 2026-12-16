@@ -12,8 +12,8 @@ goes between them.
 > **Status:** early development. The server, the web app, and Vault's `vault` command-line
 > tool work and are tested. Vault's SolidWorks add-in had its first run in SolidWorks
 > in September 2026, and is for SolidWorks 2026 since October 2026. See [docs/design.md](docs/design.md) for how the site works, and
-> [docs/vault.md](docs/vault.md), [docs/yorg.md](docs/yorg.md), [docs/piper.md](docs/piper.md), and
-> [docs/buildflow.md](docs/buildflow.md) for each app and its roadmap.
+> [docs/vault.md](docs/vault.md), [docs/yorg.md](docs/yorg.md), [docs/piper.md](docs/piper.md),
+> [docs/buildflow.md](docs/buildflow.md), and [docs/fullflow.md](docs/fullflow.md) for each app and its roadmap.
 
 ## About
 
@@ -743,6 +743,14 @@ Buildflow's top bar, has all of this on one page.
   machine takes no new parts, and a retired place isn't offered, keeping who was trained there.
   **Export CSV** saves the queue and who's trained as a spreadsheet.
 
+## FullFlow: fluid networks
+
+FullFlow (`/fullflow`) is coming: the team's fluid systems drawn as networks of FullFlow's
+components and simulated, for the systems a P&ID can't say enough about. It's for admins while
+it's built, so only they see it in the switcher and on the site's own page; anyone else is told
+it's for admins. For now it has only its first page, which says which FullFlow the server has, and
+its **Help**. [docs/fullflow.md](docs/fullflow.md) has the plan.
+
 ## Deals
 
 Once a day the site searches eBay for what the team wants, and shows the listings that would do
@@ -780,7 +788,7 @@ isn't shown. Admins see each search and check, and search at once, on Admin > De
 | `client/src/Vault.SolidWorks` | Vault's SolidWorks 2026 add-in ([install](client/src/Vault.SolidWorks/README.md))                                                                                                                                                                                          | working |
 | `client/src/Vault.Setup`      | `Vault-Setup.exe`, the add-in's installer                                                                                                                                                                                                                                  | working |
 | `deploy/`                     | The deploy script, the one-time move to YJSP, and the live server's service files; in `compose/`, a team's own site with Docker ([running it for your team](docs/self-hosting.md))                                                                                         | working |
-| `docs/`                       | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) |         |
+| `docs/`                       | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md), [fullflow.md](docs/fullflow.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) |         |
 
 ## Run the server locally
 

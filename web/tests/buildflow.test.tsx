@@ -36,7 +36,8 @@ const headline = () =>
 
 test("Buildflow is the site's fourth app: on its front page, and in the switcher", async () => {
     const team = await Team.create();
-    renderApp(team.chief, "/");
+    // Someone who isn't an admin: an admin's switcher has FullFlow too, while it's built (fullflow.test.tsx).
+    renderApp(await team.member("Reader"), "/");
     const home = within(await screen.findByRole("main"));
     const card = home.getByRole("link", { name: /^Buildflow/ });
     expect(card.getAttribute("href")).toBe("/buildflow");

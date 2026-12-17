@@ -774,10 +774,13 @@ admins.
   the inspector's Boundary values (Command, for a valve): type a constant, or click the arrow at its
   right to **Upload a .csv** (two columns: time in seconds, then the value in the field's unit; a
   header row is fine; at most 5000 rows) or **Link a Yorg channel** (pick a test, then a channel,
-  and where in the test the run starts: its first sample, unless you change it). **+** under the
+  and where in the test the run starts: the test's T0 if you've set one in Yorg, else its first
+  sample. **Select from file** beside it shows the channel: scroll to zoom, drag to pan, click
+  where the run starts (the run's length is shaded), then **Use this start**; Escape goes back). **+** under the
   box adds a row, with a time column: the value ramps between rows. Hover over a row's cell under
   the arrow for its trash can, to take it out. A Yorg channel's unit comes from its name (PT-101
-  (psig)); a valve's channel is its command, read with its closed and open values.
+  (psig)); a valve's position is 0 closed, 1 open, and its channel is its command, read with its
+  closed and open values.
 - **Running it:** **Properties** in the header switches between steady (one operating point) and
   transient, and sets the run's length, time step, and solver (how closely each step is solved).
   **Run** runs the network's fluid parts on the server (**Stop** stops it); a steady run shows each

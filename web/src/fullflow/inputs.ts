@@ -140,6 +140,20 @@ export const yorg = {
     },
 };
 
+/**
+ * Where this browser's Yorg puts T0 in a test (seconds in its file), or null: Yorg keeps it in the browser, with the
+ * rest of a test's layout ("yorg.layout.<id>"), not on the server, so it's read where Yorg leaves it.
+ */
+export function yorgT0(id: number): number | null {
+    try {
+        const stored = window.localStorage.getItem(`yorg.layout.${id}`);
+        const t0: unknown = stored ? (JSON.parse(stored) as { t0?: unknown }).t0 : null;
+        return typeof t0 === "number" && Number.isFinite(t0) ? t0 : null;
+    } catch {
+        return null; // storage blocked, or something unreadable in it
+    }
+}
+
 const PSI = 6894.757293168;
 const PRESSURE: Record<string, number> = {
     pa: 1,

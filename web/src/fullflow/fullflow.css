@@ -1078,3 +1078,81 @@
 .ff-code .tok-function {
     color: var(--code-function);
 }
+
+.ff-bound-hint {
+    font-size: 0.75rem;
+}
+
+.ff-link-start {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.ff-link-start input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The mini viewer of a Yorg channel, to pick where a run starts in it. */
+.ff-viewer {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.ff-viewer-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+}
+
+.ff-viewer-read {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-viewer-plot {
+    width: 100%;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+}
+
+.ff-viewer-frame {
+    fill: var(--bg);
+    stroke: var(--border);
+}
+
+.ff-viewer-grid {
+    stroke: var(--border);
+    stroke-width: 0.5;
+}
+
+.ff-viewer-window {
+    fill: var(--accent);
+    opacity: 0.12;
+}
+
+.ff-viewer-line {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1.2;
+    stroke-linejoin: round;
+}
+
+.ff-viewer-start {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+}
+
+.ff-viewer-tick {
+    fill: var(--muted);
+    font-size: 10px;
+    dominant-baseline: middle;
+}
+
+.ff-viewer-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}

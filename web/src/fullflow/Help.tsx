@@ -57,8 +57,10 @@ export function HelpPage() {
                         <strong>Boundary values:</strong> a boundary node&apos;s pressure and temperature, and a
                         valve&apos;s position, are typed as constants, or the arrow at their right uploads a CSV file
                         (time in seconds, then the value in the field&apos;s unit) or links a Yorg test&apos;s channel
-                        (from where the run starts in the test). + adds a row, with a time column: the value ramps
-                        between rows, and a row&apos;s trash can (hover under the arrow) takes it out.
+                        (from where the run starts in the test: its T0 if Yorg has one, or pick it with Select from
+                        file, where scroll zooms, a drag pans, and a click puts the start). A valve&apos;s position is 0
+                        closed, 1 open. + adds a row, with a time column: the value ramps between rows, and a row&apos;s
+                        trash can (hover under the arrow) takes it out.
                     </li>
                     <li>
                         <strong>Runs:</strong> Properties sets steady or transient, the length, the time step, and the

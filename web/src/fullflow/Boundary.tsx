@@ -3,7 +3,17 @@ import { Dialog, usePopover } from "../components";
 import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import { formatDate } from "../format";
 import type { PartKind } from "../systemModels";
-import { inputName, readCsv, yorg, type Followed, type YorgFolder, type YorgTest, type YorgTestDetail } from "./inputs";
+import { ChannelViewer, type Samples } from "./ChannelViewer";
+import {
+    inputName,
+    readCsv,
+    yorg,
+    yorgT0,
+    type Followed,
+    type YorgFolder,
+    type YorgTest,
+    type YorgTestDetail,
+} from "./inputs";
 import { MOST_ROWS, type BoundaryInput, type NetworkUnits, type Values } from "./network";
 import { shownText, typedValue, unitLabel } from "./units";
 
@@ -318,6 +328,7 @@ export function BoundaryField({
         <div className={`ff-bound${input ? " ff-bound-over-time" : ""}`} title={followed.link.help || undefined}>
             <div className="ff-bound-label">
                 <span>{label}</span>
+                {followed.link.role === "command" && <span className="muted ff-bound-hint">0 closed · 1 open</span>}
                 {!input && settings[followed.setting] !== undefined && (
                     <button
                         type="button"
@@ -350,6 +361,7 @@ export function BoundaryField({
             {linking && (
                 <LinkChannel
                     label={label}
+                    length={length}
                     linked={input?.source === "yorg" ? input : null}
                     onCancel={() => setLinking(false)}
                     onLink={(linked) => {
@@ -369,11 +381,13 @@ const keyOf = (id: number | null | undefined) => (id == null ? null : String(id)
  * in the test the run starts (its first sample, unless it's changed). */
 function LinkChannel({
     label,
+    length,
     linked,
     onCancel,
     onLink,
 }: {
     label: string;
+    length: number; // the run's
     linked: Extract<BoundaryInput, { source: "yorg" }> | null;
     onCancel: () => void;
     onLink: (input: Extract<BoundaryInput, { source: "yorg" }>) => void;
@@ -383,6 +397,8 @@ function LinkChannel({
     const [detail, setDetail] = useState<YorgTestDetail | null>(null);
     const [channel, setChannel] = useState(linked?.channel ?? "");
     const [start, setStart] = useState(linked ? String(linked.start) : "");
+    const [viewing, setViewing] = useState<Samples | null>(null);
+    const [loading, setLoading] = useState(false);
     const load = () => {
         setProblem(null);
         Promise.all([yorg.tests(), yorg.folders()]).then(
@@ -399,7 +415,7 @@ function LinkChannel({
                 setChannel((now) =>
                     found.channels.some((one) => one.name === now) ? now : (found.channels[0]?.name ?? ""),
                 );
-                setStart(String(found.t_min ?? 0));
+                setStart(String(yorgT0(found.id) ?? found.t_min ?? 0)); // the test's T0, where Yorg has one here
             },
             (error: unknown) => setProblem(message(error)),
         );
@@ -429,17 +445,51 @@ function LinkChannel({
     );
     const startAt = Number(start);
     const ready = detail !== null && channel !== "" && start.trim() !== "" && Number.isFinite(startAt);
+    const chosen = detail?.channels.find((one) => one.name === channel);
+    const view = () => {
+        if (!detail || !chosen) {
+            return;
+        }
+        setLoading(true);
+        setProblem(null);
+        yorg.samples(detail, chosen).then(
+            (samples) => {
+                setLoading(false);
+                setViewing(samples);
+            },
+            (error: unknown) => {
+                setLoading(false);
+                setProblem(message(error));
+            },
+        );
+    };
     return (
         <Dialog
             title={`Link a Yorg channel to ${label.toLowerCase()}`}
             confirm="Link"
-            disabled={!ready}
+            disabled={!ready || viewing !== null}
+            wide
             onCancel={onCancel}
             onConfirm={() =>
                 detail && onLink({ source: "yorg", dataset: detail.id, test: detail.name, channel, start: startAt })
             }
         >
-            <div className="ff-link">
+            {viewing && detail && chosen && (
+                <ChannelViewer
+                    samples={viewing}
+                    channel={chosen.name}
+                    unit={chosen.unit}
+                    t0={yorgT0(detail.id)}
+                    start={ready ? startAt : (viewing.t[0] ?? 0)}
+                    length={length}
+                    onPick={(picked) => {
+                        setStart(String(picked));
+                        setViewing(null);
+                    }}
+                    onBack={() => setViewing(null)}
+                />
+            )}
+            <div className="ff-link" style={viewing ? { display: "none" } : undefined}>
                 <div className="field">
                     <span>Test</span>
                     <ItemPicker
@@ -473,15 +523,25 @@ function LinkChannel({
                             ))}
                     </select>
                 </label>
-                <label className="field">
-                    <span>The run starts at (s in the test)</span>
-                    <input value={start} disabled={!detail} onChange={(event) => setStart(event.target.value)} />
-                </label>
+                <div className="field">
+                    <label htmlFor="ff-link-start">The run starts at (s in the test)</label>
+                    <span className="ff-link-start">
+                        <input
+                            id="ff-link-start"
+                            value={start}
+                            disabled={!detail || !chosen}
+                            onChange={(event) => setStart(event.target.value)}
+                        />
+                        <button type="button" disabled={!detail || !chosen || loading} onClick={view}>
+                            {loading ? "Reading…" : "Select from file"}
+                        </button>
+                    </span>
+                </div>
                 <p className="muted ff-small">
-                    The run&apos;s 0 is this time in the test (its first sample, unless you change it), and it reads as
-                    much of the channel as the run&apos;s length in Properties. Its unit comes from the channel&apos;s
-                    name (PT-101 (psig)), as Yorg&apos;s runs read it; a valve&apos;s channel is its command, read with
-                    its closed and open values.
+                    The run&apos;s 0 is this time in the test (its T0 in Yorg, else its first sample, unless you change
+                    it), and it reads as much of the channel as the run&apos;s length in Properties. Its unit comes from
+                    the channel&apos;s name (PT-101 (psig)), as Yorg&apos;s runs read it; a valve&apos;s channel is its
+                    command, read with its closed and open values.
                 </p>
                 {problem && detail && <p className="ff-field-problem">{problem}</p>}
             </div>

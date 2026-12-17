@@ -58,8 +58,13 @@ outlet only its pressure) and a valve's position (its command) are in the inspec
 values (Command, for a valve), each a box for a constant with a dropdown arrow at its right:
 **Upload a .csv** (two columns, time in s and the value in the field's unit, a header row or not;
 at most 5000 rows, kept in the network), **Link a Yorg channel** (Yorg's tests in their folders,
-then a channel, and where in the test the run starts, its first sample unless it's changed; the
-run reads as much of it as its length), or **Back to a constant**. **+** under the box adds a row,
+then a channel, and where in the test the run starts: the test's T0 where this browser's Yorg
+has one set (Yorg keeps T0 in the browser, not on the server), else its first sample; the box is
+grayed until a test and channel are picked, and **Select from file** beside it opens the channel
+in a small plot (scroll zooms, drag pans, a click puts the start, the run's length from it is
+shaded, its time and value shown above; **Use this start** takes it, Escape goes back); the run
+reads as much of it as its length), or **Back to a constant**. A valve's position reads 0 closed,
+1 open (a hint beside it says so). **+** under the box adds a row,
 and with it a time column: the value ramps (linearly) between rows; hovering a row's cell under
 the arrow shows a trash can, which takes the row out (one row left is a constant again). The web
 app sends each value over time with the run as a series, in SI units from the run's start: a

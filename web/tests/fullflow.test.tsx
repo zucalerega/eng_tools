@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, expect, onTestFinished, test } from "vitest";
 import { renderApp, Team } from "./team";
 
 // FullFlow, through the app: for admins while it's built, on the site's own page and in the switcher only for them.
@@ -166,6 +166,18 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     await userEvent.clear(name);
     await userEvent.type(name, "LOX MOV{Enter}");
     expect(inspector.getByText(/Another part is called LOX MOV/)).toBeTruthy();
+
+    // A valve's position says which end is open; a node's pressure doesn't need that.
+    await userEvent.pointer({
+        keys: "[MouseLeft]",
+        target: screen.getByRole("img", { name: "LOX MOV, Valve" }).querySelector("circle")!,
+    });
+    expect(inspector.getByText("0 closed · 1 open")).toBeTruthy();
+    await userEvent.pointer({
+        keys: "[MouseLeft]",
+        target: screen.getByRole("img", { name: "LOX tank, Tank" }).querySelector("rect")!,
+    });
+    expect(inspector.queryByText("0 closed · 1 open")).toBeNull();
 });
 
 test("a block put on the network has its type picked in the inspector, which decides its settings", async () => {
@@ -371,12 +383,33 @@ test("a boundary value can follow a Yorg test's channel, from where the run star
     await waitFor(() => expect(channel.value).toBe("PT-ATM"));
     const start = dialog.getByRole("textbox", { name: "The run starts at (s in the test)" }) as HTMLInputElement;
     expect(start.value).toBe("-1"); // its first sample
+    expect(start.disabled).toBe(false);
+
+    // Select from file: the channel in a mini viewer; a click there puts the start, and Escape goes back as it was.
+    await userEvent.click(dialog.getByRole("button", { name: "Select from file" }));
+    const plot = await dialog.findByRole("img", { name: "PT-ATM: click where the run starts" });
+    expect(document.querySelector(".ff-viewer-read")?.textContent).toBe("Starts at −1 s · 0 psig");
+    fireEvent.pointerDown(plot, { clientX: 180, pointerId: 1 });
+    fireEvent.pointerUp(plot, { clientX: 180, pointerId: 1 });
+    expect(document.querySelector(".ff-viewer-read")?.textContent).not.toContain("−1 s");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Link a Yorg channel to pressure" })).toBeTruthy();
+    expect(start.value).toBe("-1");
+    await userEvent.click(dialog.getByRole("button", { name: "Select from file" }));
+    const again = await dialog.findByRole("img", { name: "PT-ATM: click where the run starts" });
+    fireEvent.pointerDown(again, { clientX: 180, pointerId: 1 });
+    fireEvent.pointerUp(again, { clientX: 180, pointerId: 1 });
+    await userEvent.click(dialog.getByRole("button", { name: "Use this start" }));
+    const picked = Number(start.value);
+    expect(picked).toBeGreaterThan(-1);
+    expect(picked).toBeLessThan(1);
+
     await userEvent.click(dialog.getByRole("button", { name: "Link" }));
     expect(await screen.findByText(`${test.name}: PT-ATM`)).toBeTruthy();
     await waitFor(async () => {
         const saved = (await team.fullflowNetwork(team.chief, made.id)).network as Saved;
         expect(saved.nodes.find((one) => one.id === "p2")!.inputs).toEqual({
-            pressure: { source: "yorg", dataset: test.id, test: test.name, channel: "PT-ATM", start: -1 },
+            pressure: { source: "yorg", dataset: test.id, test: test.name, channel: "PT-ATM", start: picked },
         });
     });
 });
@@ -425,3 +458,28 @@ test("Properties run it steady, its values are shown beside each part, and its s
         false,
     );
 }, 90000);
+
+test("a linked channel's start is its test's T0, where this browser's Yorg has one", async () => {
+    const team = await Team.create();
+    const test = await team.data(team.chief, "Cold flow", "Time (s),PT-ATM (psig)\n-1,0\n0,10\n1,20\n");
+    window.localStorage.setItem(`yorg.layout.${test.id}`, JSON.stringify({ t0: 0.25 }));
+    onTestFinished(() => window.localStorage.removeItem(`yorg.layout.${test.id}`));
+    const made = await team.network(team.chief, "Drain", DRAIN);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const outlet = await screen.findByRole("img", { name: "Atmosphere, Outlet" });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: outlet.querySelector("rect")! });
+    await userEvent.click(screen.getByRole("button", { name: "Pressure: a value over time" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Link a Yorg channel…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Link a Yorg channel to pressure" }));
+    // Grayed out until a test is picked.
+    const start = dialog.getByRole("textbox", { name: "The run starts at (s in the test)" }) as HTMLInputElement;
+    expect(start.disabled).toBe(true);
+    expect((dialog.getByRole("button", { name: "Select from file" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(await dialog.findByRole("button", { name: new RegExp(`^${test.name}`) }));
+    await waitFor(() => expect(start.value).toBe("0.25"));
+    await userEvent.click(dialog.getByRole("button", { name: "Select from file" }));
+    // Times read from T0 there.
+    await waitFor(() =>
+        expect(document.querySelector(".ff-viewer-read")?.textContent).toBe("Starts at T0 · 12.5 psig"),
+    );
+});

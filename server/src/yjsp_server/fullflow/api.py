@@ -1,16 +1,18 @@
 """FullFlow's API (/api/fullflow), for admins while the app is built: the version of the FullFlow package the server
-has, and networks in their folders, saving them, their revisions, and who's editing one."""
+has, networks in their folders, saving them, their revisions, and who's editing one, and running one (on the site's
+runner) and its script."""
 
 from importlib import metadata
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from ..api.deps import DB, ActiveUser
 from ..errors import Forbidden
 from ..models import User
-from . import folders, networks
+from ..simulation.runs import Runs
+from . import folders, networks, runs
 from .models import Network
 from .schemas import (
     DuplicateIn,
@@ -217,3 +219,42 @@ def delete_folder(folder_id: int, user: AdminUser, db: DB) -> Response:
     """Delete an empty folder (409 `not_empty` if it isn't)."""
     folders.remove_folder(db, user, folder_id)
     return Response(status_code=204)
+
+
+# --- runs ---------------------------------------------------------------------------------------------------------
+
+
+def get_runs(request: Request) -> Runs:
+    return request.app.state.runs
+
+
+NetworkRuns = Annotated[Runs, Depends(get_runs)]
+
+
+@router.post("/runs", status_code=201)
+def post_run(body: runs.NetworkRunIn, user: AdminUser, model_runs: NetworkRuns) -> dict[str, str]:
+    """Start running a network as it's drawn (its fluid parts), as its Properties say (network.run), with the boundary
+    values it follows over time (series, by part.link, in SI units from the run's start): 422 `unrunnable` or
+    `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going."""
+    checked, inputs, settings = runs.model_of(body)
+    # Its own kind: a FullFlow run replaces your last FullFlow run still going, never a Yorg run.
+    return {"id": model_runs.start(user.id, runs.job_of(checked, settings), inputs, kind="fullflow").id}
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: str, user: AdminUser, model_runs: NetworkRuns) -> dict:
+    """How a run is going, and its result (each output's values, by part.output, at its times) when it's done."""
+    return model_runs.status(run_id, user.id)
+
+
+@router.delete("/runs/{run_id}", status_code=204)
+def delete_run(run_id: str, user: AdminUser, model_runs: NetworkRuns) -> Response:
+    """Stop a run."""
+    model_runs.cancel(run_id, user.id)
+    return Response(status_code=204)
+
+
+@router.post("/script")
+def post_script(body: runs.NetworkRunIn, user: AdminUser) -> dict[str, str]:
+    """The FullFlow script a run of the network runs, as the server runs it (the series it follows are its data)."""
+    return {"script": runs.script_of(body)}

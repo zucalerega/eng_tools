@@ -1,0 +1,490 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Dialog, usePopover } from "../components";
+import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
+import { formatDate } from "../format";
+import type { PartKind } from "../systemModels";
+import { inputName, readCsv, yorg, type Followed, type YorgFolder, type YorgTest, type YorgTestDetail } from "./inputs";
+import { MOST_ROWS, type BoundaryInput, type NetworkUnits, type Values } from "./network";
+import { shownText, typedValue, unitLabel } from "./units";
+
+// A value a part follows (a boundary node's pressure or temperature, a valve's position): a constant typed in its box,
+// with a dropdown arrow at its right to upload a CSV file or link a Yorg test's channel instead. + under it adds a row,
+// and with a second row a time column on its left: the value ramps between rows. Hovering a row's cell under the arrow
+// shows a trash can, which takes the row out; one row left is a constant again.
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** A cell of a table: changes what it's for when it's left or Enter is pressed (Escape: back as it was). */
+function Cell({
+    label,
+    value,
+    disabled,
+    problemOf,
+    onCommit,
+}: {
+    label: string;
+    value: string;
+    disabled: boolean;
+    problemOf: (typed: string) => string | null;
+    onCommit: (typed: string) => void;
+}) {
+    const [typed, setTyped] = useState(value);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        setTyped(value);
+        setProblem(null);
+    }, [value]);
+    return (
+        <input
+            aria-label={label}
+            value={typed}
+            disabled={disabled}
+            aria-invalid={problem !== null}
+            title={problem ?? undefined}
+            onChange={(event) => setTyped(event.target.value)}
+            onBlur={() => {
+                if (typed === value) {
+                    setProblem(null);
+                    return;
+                }
+                const wrong = problemOf(typed);
+                setProblem(wrong);
+                if (!wrong) {
+                    onCommit(typed);
+                }
+            }}
+            onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                    event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                    setTyped(value);
+                    setProblem(null);
+                }
+            }}
+        />
+    );
+}
+
+const TRASH = (
+    <svg
+        viewBox="0 0 16 16"
+        width={14}
+        height={14}
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.4}
+    >
+        <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4" strokeLinecap="round" />
+    </svg>
+);
+
+export function BoundaryField({
+    followed,
+    settings,
+    kind,
+    input,
+    units,
+    length,
+    disabled,
+    onConstant,
+    onInput,
+}: {
+    followed: Followed;
+    settings: Values;
+    kind: PartKind;
+    input: BoundaryInput | undefined;
+    units: NetworkUnits;
+    length: number; // the run's, from its Properties: how much of a channel it reads
+    disabled: boolean;
+    onConstant: (value: number | undefined) => void; // its setting (in SI), or back to its default
+    onInput: (input: BoundaryInput | null, constant?: number) => void; // constant: its setting, with it let go
+}) {
+    const [open, setOpen, within] = usePopover<HTMLDivElement>();
+    const [problem, setProblem] = useState<string | null>(null);
+    const [linking, setLinking] = useState(false);
+    const file = useRef<HTMLInputElement>(null);
+    const { quantity, label } = followed;
+    const setting = kind.settings.find((one) => one.key === followed.setting);
+    const constant = Number(settings[followed.setting] ?? setting?.default ?? 0);
+    const unit = unitLabel(quantity, units);
+    const valueProblem = (typed: string) => {
+        const read = typedValue(quantity, typed, units);
+        if (read === null) {
+            return "That isn't a number";
+        }
+        if (setting?.minimum != null && read < setting.minimum * (1 - 1e-9)) {
+            return `At least ${shownText(quantity, setting.minimum, units)} ${unit}`.trim();
+        }
+        if (setting?.maximum != null && read > setting.maximum * (1 + 1e-9)) {
+            return `At most ${shownText(quantity, setting.maximum, units)} ${unit}`.trim();
+        }
+        return null;
+    };
+    const timeProblem = (typed: string) =>
+        Number.isFinite(Number(typed)) && typed.trim() !== "" ? null : "Not a time";
+    const rows: [number, number][] = input?.source === "table" ? input.rows : [[0, constant]];
+    const table = input?.source === "table" && rows.length > 1;
+
+    const setRows = (next: [number, number][]) => {
+        setProblem(null);
+        if (next.length <= 1) {
+            onInput(null, next[0]?.[1] ?? constant);
+        } else {
+            onInput({ source: "table", rows: next });
+        }
+    };
+    const setRow = (index: number, row: [number, number]) => {
+        const next = rows.map((one, at) => (at === index ? row : one));
+        if (next.some((one, at) => at > 0 && one[0] < next[at - 1]![0])) {
+            setProblem("Times have to go up, row by row");
+            return;
+        }
+        if (next.length === 1) {
+            onConstant(row[1]);
+        } else {
+            setRows(next);
+        }
+    };
+    const add = () => {
+        const last = rows.at(-1)!;
+        if (rows.length >= MOST_ROWS) {
+            return;
+        }
+        setRows([...rows, [Number((last[0] + Math.max(length / 10, 0.1)).toPrecision(12)), last[1]]]);
+    };
+
+    async function upload(chosen: File) {
+        const read = readCsv(await chosen.text(), quantity, units);
+        if ("problem" in read) {
+            setProblem(`${chosen.name}: ${read.problem}`);
+            return;
+        }
+        setProblem(null);
+        onInput({ source: "csv", file: chosen.name, rows: read.rows });
+    }
+
+    const arrow = (
+        <div className="popover ff-bound-menu" ref={within}>
+            <button
+                type="button"
+                className="ff-bound-arrow"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label={`${label}: a value over time`}
+                title="Upload a CSV file, or link a Yorg channel"
+                disabled={disabled}
+                onClick={() => setOpen(!open)}
+            >
+                ▾
+            </button>
+            {open && (
+                <div className="menu" role="menu" aria-label={`${label} from`}>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                            setOpen(false);
+                            file.current?.click();
+                        }}
+                    >
+                        Upload a .csv…
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                            setOpen(false);
+                            setLinking(true);
+                        }}
+                    >
+                        Link a Yorg channel…
+                    </button>
+                    {input && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="menu-item"
+                            onClick={() => {
+                                setOpen(false);
+                                setRows([[0, input.source === "yorg" ? constant : (input.rows[0]?.[1] ?? constant)]]);
+                            }}
+                        >
+                            Back to a constant
+                        </button>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+
+    let body;
+    if (input?.source === "csv" || input?.source === "yorg") {
+        body = (
+            <>
+                <div className="ff-bound-row">
+                    <span className="ff-bound-linked" title={inputName(input)}>
+                        <span className="ff-bound-source">{input.source === "csv" ? "CSV" : "Yorg"}</span>
+                        <span className="ff-bound-name">{inputName(input)}</span>
+                        {input.source === "csv" && <span className="muted">{input.rows.length} rows</span>}
+                    </span>
+                    {arrow}
+                </div>
+                {input.source === "yorg" && (
+                    <label className="ff-bound-start">
+                        <span>Starts at</span>
+                        <Cell
+                            label={`${label}: where in the test the run starts (s)`}
+                            value={String(input.start)}
+                            disabled={disabled}
+                            problemOf={timeProblem}
+                            onCommit={(typed) => onInput({ ...input, start: Number(typed) })}
+                        />
+                        <span className="muted">s in the test, for the run&apos;s {length} s</span>
+                    </label>
+                )}
+                {input.source === "csv" && (
+                    <p className="muted ff-small">
+                        Time (s), then {label.toLowerCase()} in {unit || "its value"}; ramped between rows.
+                    </p>
+                )}
+            </>
+        );
+    } else {
+        body = (
+            <>
+                {table && (
+                    <div className="ff-bound-head" aria-hidden="true">
+                        <span>Time (s)</span>
+                        <span>{unit ? `${label} (${unit})` : label}</span>
+                    </div>
+                )}
+                {rows.map((row, index) => (
+                    <div key={index} className={`ff-bound-row${table ? " ff-bound-table" : ""}`}>
+                        {table && (
+                            <Cell
+                                label={`${label}: row ${index + 1}'s time (s)`}
+                                value={String(row[0])}
+                                disabled={disabled}
+                                problemOf={timeProblem}
+                                onCommit={(typed) => setRow(index, [Number(typed), row[1]])}
+                            />
+                        )}
+                        <span className="ff-input">
+                            <Cell
+                                label={
+                                    table ? `${label}: row ${index + 1}'s value` : `${label} (${unit || "constant"})`
+                                }
+                                value={shownText(quantity, row[1], units)}
+                                disabled={disabled}
+                                problemOf={valueProblem}
+                                onCommit={(typed) => setRow(index, [row[0], typedValue(quantity, typed, units)!])}
+                            />
+                            {!table && unit && <span className="ff-unit">{unit}</span>}
+                        </span>
+                        {index === 0 ? (
+                            arrow
+                        ) : (
+                            <button
+                                type="button"
+                                className="ff-bound-trash"
+                                aria-label={`Take out row ${index + 1} of ${label.toLowerCase()}`}
+                                title="Take this row out"
+                                disabled={disabled}
+                                onClick={() => setRows(rows.filter((_, at) => at !== index))}
+                            >
+                                {TRASH}
+                            </button>
+                        )}
+                    </div>
+                ))}
+                <button
+                    type="button"
+                    className="ff-bound-add"
+                    aria-label={`Add a row to ${label.toLowerCase()}`}
+                    title={table ? "Add a row" : "Add a row: the value then changes over time"}
+                    disabled={disabled}
+                    onClick={add}
+                >
+                    +
+                </button>
+            </>
+        );
+    }
+
+    return (
+        <div className={`ff-bound${input ? " ff-bound-over-time" : ""}`} title={followed.link.help || undefined}>
+            <div className="ff-bound-label">
+                <span>{label}</span>
+                {!input && settings[followed.setting] !== undefined && (
+                    <button
+                        type="button"
+                        className="ff-bound-reset"
+                        disabled={disabled}
+                        title="Back to its default"
+                        aria-label={`${label} back to its default`}
+                        onClick={() => onConstant(undefined)}
+                    >
+                        ↺
+                    </button>
+                )}
+            </div>
+            {body}
+            {problem && <span className="ff-field-problem">{problem}</span>}
+            <input
+                ref={file}
+                type="file"
+                accept=".csv,.txt,text/csv"
+                hidden
+                aria-label={`${label}: a CSV file`}
+                onChange={(event) => {
+                    const chosen = event.target.files?.[0];
+                    event.target.value = "";
+                    if (chosen) {
+                        void upload(chosen).catch((error: unknown) => setProblem(message(error)));
+                    }
+                }}
+            />
+            {linking && (
+                <LinkChannel
+                    label={label}
+                    linked={input?.source === "yorg" ? input : null}
+                    onCancel={() => setLinking(false)}
+                    onLink={(linked) => {
+                        setLinking(false);
+                        setProblem(null);
+                        onInput(linked);
+                    }}
+                />
+            )}
+        </div>
+    );
+}
+
+const keyOf = (id: number | null | undefined) => (id == null ? null : String(id));
+
+/** Linking a Yorg channel: Yorg's tests in their folders (opened at once), then one of the test's channels, and where
+ * in the test the run starts (its first sample, unless it's changed). */
+function LinkChannel({
+    label,
+    linked,
+    onCancel,
+    onLink,
+}: {
+    label: string;
+    linked: Extract<BoundaryInput, { source: "yorg" }> | null;
+    onCancel: () => void;
+    onLink: (input: Extract<BoundaryInput, { source: "yorg" }>) => void;
+}) {
+    const [lists, setLists] = useState<{ tests: YorgTest[]; folders: YorgFolder[] } | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [detail, setDetail] = useState<YorgTestDetail | null>(null);
+    const [channel, setChannel] = useState(linked?.channel ?? "");
+    const [start, setStart] = useState(linked ? String(linked.start) : "");
+    const load = () => {
+        setProblem(null);
+        Promise.all([yorg.tests(), yorg.folders()]).then(
+            ([tests, folders]) =>
+                setLists({ tests: tests.filter((one) => one.status === "ready" && !one.deleted_at), folders }),
+            (error: unknown) => setProblem(message(error)),
+        );
+    };
+    const pick = (id: number) => {
+        setProblem(null);
+        yorg.test(id).then(
+            (found) => {
+                setDetail(found);
+                setChannel((now) =>
+                    found.channels.some((one) => one.name === now) ? now : (found.channels[0]?.name ?? ""),
+                );
+                setStart(String(found.t_min ?? 0));
+            },
+            (error: unknown) => setProblem(message(error)),
+        );
+    };
+    useEffect(() => {
+        load();
+        if (linked) {
+            yorg.test(linked.dataset).then(setDetail, () => undefined);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once
+    }, []);
+    const folders = useMemo<BrowseFolder[] | null>(
+        () =>
+            lists?.folders.map((one) => ({ key: String(one.id), parent: keyOf(one.parent_id), name: one.name })) ??
+            null,
+        [lists],
+    );
+    const items = useMemo<BrowseItem[] | null>(
+        () =>
+            lists?.tests.map((one) => ({
+                key: String(one.id),
+                name: one.name,
+                folder: keyOf(one.folder_id),
+                note: formatDate(one.created_at),
+            })) ?? null,
+        [lists],
+    );
+    const startAt = Number(start);
+    const ready = detail !== null && channel !== "" && start.trim() !== "" && Number.isFinite(startAt);
+    return (
+        <Dialog
+            title={`Link a Yorg channel to ${label.toLowerCase()}`}
+            confirm="Link"
+            disabled={!ready}
+            onCancel={onCancel}
+            onConfirm={() =>
+                detail && onLink({ source: "yorg", dataset: detail.id, test: detail.name, channel, start: startAt })
+            }
+        >
+            <div className="ff-link">
+                <div className="field">
+                    <span>Test</span>
+                    <ItemPicker
+                        label="Test"
+                        button={detail ? detail.name : "Choose a test from Yorg"}
+                        buttonLabel={`Test: ${detail ? detail.name : "none yet"}`}
+                        folders={folders}
+                        items={items}
+                        start={keyOf(
+                            detail?.folder_id ?? lists?.tests.find((one) => one.id === linked?.dataset)?.folder_id,
+                        )}
+                        chosen={keyOf(detail?.id)}
+                        top="Yorg"
+                        findLabel="Find a test"
+                        empty="No tests in it"
+                        problem={problem && `Yorg's tests couldn't be listed: ${problem}`}
+                        openAtFirst={!linked}
+                        onPick={(key) => pick(Number(key))}
+                    />
+                </div>
+                <label className="field">
+                    <span>Channel</span>
+                    <select value={channel} disabled={!detail} onChange={(event) => setChannel(event.target.value)}>
+                        {!detail && <option value="">Choose a test first</option>}
+                        {detail?.channels
+                            .filter((one) => one.kind === "number" || label === "Position")
+                            .map((one) => (
+                                <option key={one.name} value={one.name}>
+                                    {one.unit ? `${one.name} (${one.unit})` : one.name}
+                                </option>
+                            ))}
+                    </select>
+                </label>
+                <label className="field">
+                    <span>The run starts at (s in the test)</span>
+                    <input value={start} disabled={!detail} onChange={(event) => setStart(event.target.value)} />
+                </label>
+                <p className="muted ff-small">
+                    The run&apos;s 0 is this time in the test (its first sample, unless you change it), and it reads as
+                    much of the channel as the run&apos;s length in Properties. Its unit comes from the channel&apos;s
+                    name (PT-101 (psig)), as Yorg&apos;s runs read it; a valve&apos;s channel is its command, read with
+                    its closed and open values.
+                </p>
+                {problem && detail && <p className="ff-field-problem">{problem}</p>}
+            </div>
+        </Dialog>
+    );
+}

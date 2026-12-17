@@ -710,3 +710,371 @@
 .ff-wire-target .ff-shape {
     stroke: var(--accent);
 }
+
+/* A steady run's values, under each part's name. */
+.ff-result {
+    fill: var(--accent);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The header's menus: Properties, Run, and Script, after the network's name; Export at its right. */
+.ff-menus {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.ff-menu-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 2rem;
+    padding: 0 0.65rem;
+    font-size: 0.85rem;
+}
+
+.ff-menu-button svg {
+    display: block;
+}
+
+.ff-menus .ff-menu-button[aria-pressed="true"],
+.ff-menus .ff-menu-button[aria-pressed="true"]:hover {
+    background: var(--ff-ink);
+    border-color: var(--ff-ink);
+    color: #fff;
+}
+
+.ff-run-said {
+    margin-left: 0.35rem;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ff-export .menu-item:disabled,
+.ff-bound-menu .menu-item:disabled {
+    color: var(--muted);
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* Properties: a switch between steady and transient, then the run's length, time step, and solver. */
+.ff-properties {
+    left: 0;
+    right: auto;
+    width: 19rem;
+    padding: 0.7rem 0.8rem;
+}
+
+.ff-switch-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.88rem;
+    color: var(--muted);
+}
+
+.ff-switch-on {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.ff-switch {
+    position: relative;
+    width: 2.6rem;
+    min-width: 2.6rem;
+    height: 1.4rem;
+    padding: 0;
+    border-radius: 999px;
+    background: var(--border);
+    border: none;
+    transition: background 0.15s;
+}
+
+.ff-switch[aria-checked="true"] {
+    background: var(--ff-ink);
+}
+
+.ff-switch-knob {
+    position: absolute;
+    top: 0.15rem;
+    left: 0.15rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+    transition: transform 0.15s;
+}
+
+.ff-switch[aria-checked="true"] .ff-switch-knob {
+    transform: translateX(1.2rem);
+}
+
+/* The canvas, with the script docked under it. */
+.ff-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.ff-dock {
+    display: flex;
+    flex: 0 0 38%;
+    flex-direction: column;
+    min-height: 8rem;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
+
+.ff-dock-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.35rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-dock-head h2 {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.ff-dock-tools {
+    display: flex;
+    gap: 0.3rem;
+    margin-left: auto;
+}
+
+.ff-dock-problem {
+    margin: 0;
+    padding: 0.35rem 0.75rem;
+    color: var(--danger);
+    font-size: 0.82rem;
+}
+
+.ff-dock-wait {
+    padding: 0.5rem 0.75rem;
+}
+
+.ff-code {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0.6rem 0.9rem;
+    overflow: auto;
+    font:
+        0.8rem/1.45 ui-monospace,
+        "Cascadia Code",
+        Consolas,
+        monospace;
+    background: var(--bg);
+    color: var(--text);
+    tab-size: 4;
+    --code-keyword: #1d4d94;
+    --code-string: #0f7b3f;
+    --code-number: #b45309;
+    --code-comment: #6b778a;
+    --code-function: #7a3ec8;
+    --code-definition: #0b1b33;
+    --code-builtin: #0e7490;
+    --code-property: #24364f;
+    --code-punctuation: #5b677a;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .ff-code {
+        --code-keyword: #e0a500;
+        --code-string: #7ee2a8;
+        --code-number: #f6b26b;
+        --code-comment: #7b8799;
+        --code-function: #b9a2ff;
+        --code-definition: #8fb6f2;
+        --code-builtin: #56d4dd;
+        --code-property: #c9d4e4;
+        --code-punctuation: #95a1b5;
+    }
+}
+
+:root[data-theme="dark"] .ff-code {
+    --code-keyword: #e0a500;
+    --code-string: #7ee2a8;
+    --code-number: #f6b26b;
+    --code-comment: #7b8799;
+    --code-function: #b9a2ff;
+    --code-definition: #8fb6f2;
+    --code-builtin: #56d4dd;
+    --code-property: #c9d4e4;
+    --code-punctuation: #95a1b5;
+}
+
+/* Python's parts, as @lezer/highlight's classHighlighter names them, colored as Yorg's editor colors them. */
+.ff-code .tok-keyword {
+    color: var(--code-keyword);
+    font-weight: 600;
+}
+
+.ff-code .tok-string,
+.ff-code .tok-string2 {
+    color: var(--code-string);
+}
+
+.ff-code .tok-number,
+.ff-code .tok-bool,
+.ff-code .tok-null,
+.ff-code .tok-atom {
+    color: var(--code-number);
+}
+
+.ff-code .tok-comment {
+    color: var(--code-comment);
+    font-style: italic;
+}
+
+.ff-code .tok-variableName.tok-definition,
+.ff-code .tok-className {
+    color: var(--code-definition);
+    font-weight: 600;
+}
+
+.ff-code .tok-propertyName {
+    color: var(--code-property);
+}
+
+.ff-code .tok-operator,
+.ff-code .tok-punctuation {
+    color: var(--code-punctuation);
+}
+
+.ff-code .tok-variableName2,
+.ff-code .tok-self {
+    color: var(--code-builtin);
+}
+
+/* A boundary value: its constant box with a dropdown arrow at its right, + under it; with rows, a time column. */
+.ff-bound {
+    margin-bottom: 0.6rem;
+}
+
+.ff-bound-label {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.2rem;
+    font-size: 0.85rem;
+}
+
+.ff-bound-reset {
+    height: 1.3rem;
+    min-width: 1.3rem;
+    padding: 0;
+    font-size: 0.8rem;
+}
+
+.ff-bound-head {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 1.9rem;
+    gap: 0.3rem;
+    margin-bottom: 0.15rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+.ff-bound-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1.9rem;
+    gap: 0.3rem;
+    align-items: center;
+    margin-bottom: 0.25rem;
+}
+
+.ff-bound-row.ff-bound-table {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 1.9rem;
+}
+
+.ff-bound-row input {
+    width: 100%;
+    min-width: 0;
+}
+
+.ff-bound-menu .menu {
+    min-width: 13rem;
+}
+
+.ff-bound-arrow,
+.ff-bound-trash {
+    width: 1.9rem;
+    min-width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+}
+
+/* A row's cell under the arrow: its trash can shows as it's hovered. */
+.ff-bound-trash {
+    opacity: 0;
+    color: var(--danger);
+}
+
+.ff-bound-row:hover .ff-bound-trash,
+.ff-bound-trash:focus-visible {
+    opacity: 1;
+}
+
+.ff-bound-add {
+    height: 1.6rem;
+    min-width: 1.9rem;
+    padding: 0 0.5rem;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.ff-bound-linked {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    height: 1.9rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 0.85rem;
+}
+
+.ff-bound-source {
+    padding: 0 0.3rem;
+    border-radius: 3px;
+    background: var(--ff-ink);
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.ff-bound-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-bound-start {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+}
+
+.ff-bound-start input {
+    width: 5rem;
+}
+
+/* Linking a Yorg channel: the test, its channel, and where the run starts in it. */
+.ff-link {
+    display: grid;
+    gap: 0.6rem;
+    min-width: 24rem;
+}
+
+.ff-code .tok-function {
+    color: var(--code-function);
+}

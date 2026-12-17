@@ -1,0 +1,319 @@
+import { request, requestBytes } from "../api";
+import { applies, type Link, type PartKind, type Quantity } from "../systemModels";
+import {
+    isEdge,
+    MOST_ROWS,
+    partsOf,
+    type BoundaryInput,
+    type Network,
+    type NetworkUnits,
+    type Part,
+    type Values,
+} from "./network";
+import { fromShown } from "./units";
+
+// A network's boundary values: what a boundary node follows (a gas supply's, an outlet's, a fixed tank's pressure and
+// temperature) and a valve's command, each a constant (its setting) or a value over time (a table, a CSV file, or a
+// Yorg test's channel). When the network runs, those over time are sent as series (SI units, seconds from the run's
+// start), as the server's runs take them (server: fullflow/runs.py). A Yorg channel is read as any client of Yorg's API
+// reads one: FullFlow imports none of Yorg's code.
+
+/** A value a part follows, as its inspector shows it: the catalog's link, and the setting that's its constant. */
+export interface Followed {
+    link: Link;
+    setting: string; // the setting its constant is: a pressure's, or a valve's position
+    label: string;
+    quantity: Quantity; // of its constant and of its rows: a valve's is its position, a ratio
+}
+
+/** The values a part follows, that can change over time: a boundary node's (pressure, temperature) and a valve's
+ * command, as its type is set up. */
+export function followedOf(part: Part, kind: PartKind | undefined): Followed[] {
+    if (!kind || part.domain !== "fluid" || (!isEdge(part) && part.role !== "boundary")) {
+        return [];
+    }
+    const settings: Values = {
+        ...Object.fromEntries(kind.settings.map((one) => [one.key, one.default])),
+        ...part.settings,
+    };
+    const keys = new Set(kind.settings.map((one) => one.key));
+    return kind.links
+        .filter((link) => applies(link.only_when, settings))
+        .filter(
+            (link) =>
+                (applies(link.start_when, settings) ? "start" : link.role) === (isEdge(part) ? "command" : "boundary"),
+        )
+        .map((link) =>
+            link.role === "command"
+                ? { link, setting: "position", label: "Position", quantity: "ratio" as Quantity }
+                : { link, setting: link.key, label: link.label, quantity: link.quantity },
+        )
+        .filter((one) => keys.has(one.setting));
+}
+
+/** The settings a part's followed values hide from its plain settings (they're shown with their own fields). */
+export const followedSettings = (part: Part, kind: PartKind | undefined): Set<string> =>
+    new Set(followedOf(part, kind).map((one) => one.setting));
+
+// --- CSV files -----------------------------------------------------------------------------------------------------
+
+/**
+ * A CSV file's rows: two columns, time (s) and the value in the field's unit (as the network shows it), with a header
+ * row or not; its values in SI. Or what's wrong with it.
+ */
+export function readCsv(
+    text: string,
+    quantity: Quantity,
+    units: NetworkUnits,
+): { rows: [number, number][] } | { problem: string } {
+    const lines = text
+        .replace(/^\uFEFF/, "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== "");
+    const rows: [number, number][] = [];
+    for (const [index, line] of lines.entries()) {
+        const cells = line.split(/[,;\t]/).map((cell) => cell.trim());
+        const t = Number(cells[0]);
+        const v = Number(cells[1]);
+        if (cells.length < 2 || cells[0] === "" || cells[1] === "" || !Number.isFinite(t) || !Number.isFinite(v)) {
+            if (index === 0) {
+                continue; // its header
+            }
+            return { problem: `Row ${index + 1} isn't two numbers: a time (s), then a value` };
+        }
+        if (rows.length > 0 && t < rows.at(-1)![0]) {
+            return { problem: `Row ${index + 1}'s time is before the row above's: times have to go up` };
+        }
+        rows.push([t, Number(fromShown(quantity, v, units).toPrecision(12))]);
+    }
+    if (rows.length === 0) {
+        return { problem: "There are no rows in it: two columns, a time (s), then a value" };
+    }
+    if (rows.length > MOST_ROWS) {
+        return { problem: `It has ${rows.length} rows: the most a network keeps is ${MOST_ROWS}` };
+    }
+    return { rows };
+}
+
+// --- Yorg's tests --------------------------------------------------------------------------------------------------
+
+/** A test as Yorg lists it (one of its datasets), and its folders. */
+export interface YorgTest {
+    id: number;
+    folder_id?: number | null;
+    name: string;
+    status: "reading" | "ready" | "failed";
+    created_at: string;
+    t_min: number | null;
+    t_max: number | null;
+    deleted_at: string | null;
+}
+
+export interface YorgChannel {
+    name: string;
+    unit: string;
+    kind: "number" | "state";
+    time: string; // its arrays, in the test's data
+    values: string;
+}
+
+export interface YorgTestDetail extends YorgTest {
+    data_version: string | null;
+    channels: YorgChannel[];
+}
+
+export interface YorgFolder {
+    id: number;
+    parent_id: number | null;
+    name: string;
+}
+
+export const yorg = {
+    tests: () => request<YorgTest[]>("GET", "/api/yorg/datasets"),
+    folders: () => request<YorgFolder[]>("GET", "/api/yorg/folders"),
+    test: (id: number) => request<YorgTestDetail>("GET", `/api/yorg/datasets/${id}`),
+    async samples(detail: YorgTestDetail, channel: YorgChannel): Promise<{ t: Float64Array; v: Float64Array }> {
+        const base = `/api/yorg/datasets/${detail.id}/data/${detail.data_version}/`;
+        const [t, v] = await Promise.all([requestBytes(base + channel.time), requestBytes(base + channel.values)]);
+        return { t: new Float64Array(t), v: new Float64Array(v) };
+    },
+};
+
+const PSI = 6894.757293168;
+const PRESSURE: Record<string, number> = {
+    pa: 1,
+    kpa: 1e3,
+    mpa: 1e6,
+    bar: 1e5,
+    mbar: 100,
+    psi: PSI,
+    ksi: 1000 * PSI,
+    atm: 101325,
+    torr: 133.322,
+    mmhg: 133.322,
+    inhg: 3386.39,
+};
+
+const unitKey = (unit: string) => unit.toLowerCase().replace(/[\s°º]|deg/g, "");
+
+/**
+ * A channel's values in SI, from its unit (PT-1 (psig): psig), as Yorg's runs read them: psig, psia, barg, bara (plain
+ * psi and bar, and a channel with no unit, as the network's pressures are shown); K, C, F, R; a command as it is.
+ */
+export function channelToSI(quantity: Quantity, unit: string, value: number, units: NetworkUnits): number {
+    let key = unitKey(unit);
+    if (quantity === "pressure") {
+        let gauge = units.gauge;
+        if ((key.endsWith("g") || key.endsWith("a")) && key.slice(0, -1) in PRESSURE) {
+            gauge = key.endsWith("g");
+            key = key.slice(0, -1);
+        }
+        if (!(key in PRESSURE)) {
+            return fromShown(quantity, value, units);
+        }
+        return value * PRESSURE[key]! + (gauge ? units.ambient : 0);
+    }
+    if (quantity === "temperature") {
+        switch (key) {
+            case "k":
+                return value;
+            case "c":
+                return value + 273.15;
+            case "f":
+                return ((value - 32) * 5) / 9 + 273.15;
+            case "r":
+                return (value * 5) / 9;
+            default:
+                return fromShown(quantity, value, units);
+        }
+    }
+    return value;
+}
+
+const MOST_POINTS = 100_000; // in one series, as the server takes
+
+/**
+ * A channel's samples over a run: from the last one before its start to the first after its end (so its edges have
+ * values), on the run's clock (its start, in the test's, is 0), in SI, those with no value left out; thinned evenly to
+ * the most a series has.
+ */
+export function windowOf(
+    samples: { t: Float64Array; v: Float64Array },
+    start: number,
+    length: number,
+    toSI: (value: number) => number,
+): { t: number[]; v: number[] } {
+    const { t, v } = samples;
+    let first = 0;
+    while (first + 1 < t.length && t[first + 1]! <= start) {
+        first++;
+    }
+    let last = first;
+    while (last + 1 < t.length && t[last]! < start + length) {
+        last++;
+    }
+    const count = last - first + 1;
+    const every = Math.max(1, Math.ceil(count / MOST_POINTS));
+    const out = { t: [] as number[], v: [] as number[] };
+    for (let index = first; index <= last; index += every) {
+        if (Number.isFinite(v[index]!) && Number.isFinite(t[index]!)) {
+            out.t.push(t[index]! - start);
+            out.v.push(toSI(v[index]!));
+        }
+    }
+    if ((last - first) % every !== 0 && Number.isFinite(v[last]!)) {
+        out.t.push(t[last]! - start);
+        out.v.push(toSI(v[last]!));
+    }
+    return out;
+}
+
+// --- a run's series ------------------------------------------------------------------------------------------------
+
+/** A series as the server's runs take it: what it is (for the script to say), its times and SI values. */
+export interface Series {
+    name: string;
+    t: number[];
+    v: number[];
+}
+
+/** A valve's position (0 closed, 1 open) as its command (its closed value to its open one), as the server follows it. */
+const commandOf = (settings: Values, kind: PartKind, position: number) => {
+    const value = (key: string, otherwise: number) => {
+        const one = settings[key] ?? kind.settings.find((setting) => setting.key === key)?.default;
+        return typeof one === "number" ? one : otherwise;
+    };
+    const closed = value("closed_value", 0);
+    return closed + position * (value("open_value", 1) - closed);
+};
+
+/** What an input is called, as the inspector and the script say it. */
+export function inputName(input: BoundaryInput): string {
+    switch (input.source) {
+        case "table":
+            return "Table";
+        case "csv":
+            return input.file;
+        case "yorg":
+            return `${input.test}: ${input.channel}`;
+    }
+}
+
+/**
+ * A network's values over time, as a run's series by part.link: tables and CSV files as they're kept, Yorg channels
+ * read from their tests (each test read once), over the run. A channel that isn't in its test any more says so.
+ */
+export async function seriesOf(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    channels = true, // false: a Yorg channel as one point, for the script (its data doesn't change it), reading no test
+): Promise<Record<string, Series>> {
+    const series: Record<string, Series> = {};
+    const tests = new Map<number, Promise<YorgTestDetail>>();
+    const length = network.run.mode === "steady" ? network.run.dt : network.run.length;
+    for (const part of partsOf(network)) {
+        const kind = kinds.get(part.type);
+        for (const followed of followedOf(part, kind)) {
+            const input = part.inputs[followed.link.key];
+            if (!input || !kind) {
+                continue;
+            }
+            const key = `${part.id}.${followed.link.key}`;
+            const command = followed.link.role === "command";
+            if (input.source !== "yorg") {
+                if (input.rows.length < 2 && input.source === "table") {
+                    continue; // one row is its constant
+                }
+                series[key] = {
+                    name: inputName(input),
+                    t: input.rows.map((row) => row[0]),
+                    v: input.rows.map((row) => (command ? commandOf(part.settings, kind, row[1]) : row[1])),
+                };
+                continue;
+            }
+            if (!channels) {
+                series[key] = { name: inputName(input), t: [0], v: [0] };
+                continue;
+            }
+            if (!tests.has(input.dataset)) {
+                tests.set(input.dataset, yorg.test(input.dataset));
+            }
+            const detail = await tests.get(input.dataset)!;
+            const channel = detail.channels.find((one) => one.name === input.channel);
+            if (!channel || !detail.data_version) {
+                throw new Error(
+                    `${part.name}'s ${followed.label.toLowerCase()}: ${detail.name} has no channel ${input.channel}`,
+                );
+            }
+            const read = windowOf(await yorg.samples(detail, channel), input.start, length, (value) =>
+                channelToSI(followed.link.quantity, channel.unit, value, network.units),
+            );
+            if (read.t.length === 0) {
+                throw new Error(`${part.name}'s ${followed.label.toLowerCase()}: ${input.channel} has no values then`);
+            }
+            series[key] = { name: inputName(input), ...read };
+        }
+    }
+    return series;
+}

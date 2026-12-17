@@ -1072,6 +1072,21 @@ a number. A few codes come up in more than one place.
   restore it first** (`deleted`): as for Piper's diagrams. Someone saved the network after you opened it,
   is editing it now (it's let go 10 minutes after their editor last said so), or deleted it. Duplicate it
   to keep your change, or reload theirs.
+- **Pick ...'s type**, **Connect ...'s outlet to a node**, **There's nothing to run**, and the like
+  (`unrunnable`): the network can't be run as it's drawn. Each fluid part needs a type, and each fluid
+  edge both ends connected to fluid nodes (thermal, electrical, and custom parts are drawn, not run).
+  A boundary value set over time needs times that go up, row by row. Fix what it names, then run it
+  again. What a run's model can't be (a liquid line between gas parts, a setting past its limits)
+  comes as `bad_model`, as Piper's Simulation mode says it.
+- **...'s pressure has more than 5000 rows: shorten the file** (`invalid_network`): a network keeps at
+  most 5000 rows of each value over time. Thin the CSV file (a row every few milliseconds is more than a
+  run needs), or link the test's channel in Yorg instead. A CSV file the editor won't take says which
+  row: each row is two numbers, a time in seconds and then the value, with times going up.
+- **The simulation didn't settle**, in a steady run: a steady run looks for the one point the network
+  holds at, and a tank with an ullage being filled or drained may have none. Run it transient, or make the
+  tank a boundary node (a tank at a fixed pressure) for a steady run.
+- **... has no channel ...**, when a run starts: a boundary value is linked to a channel its Yorg test
+  no longer has (or the test was deleted). Link it again, from the field's arrow.
 
 ### Deals
 

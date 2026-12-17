@@ -40,6 +40,34 @@ Duplicate; Rotate (R), Flip (F), Bring to front (]), Send to back ([); Zoom to, 
 all; and Delete, in red. Every change is saved a moment later, as the next version; the editor
 holds the network while it's open (`locked`, as Piper's editing lock).
 
+**Runs** (roadmap 3, first version): the header's **Properties** sets how the network runs: a
+switch between steady (one operating point) and transient, the run's length (transient only) and
+time step, and the solver (FullFlow has one, backward Euler with Newton's method at each step, so
+the choice is its tolerance: 1e-4, 1e-6, 1e-8, or 1e-10). **Run** runs the network's fluid parts
+on the site's runner (thermal, electrical, and custom parts are drawn, not run), and **Stop** stops
+it. A steady run's values are shown beside each part: P (and T, where the run reports one) at
+nodes, ṁ at edges. A transient run's aren't shown (its results are for Yorg, later); **Export >
+Export last run as .csv** saves any run's (time, then each part's outputs in the network's units).
+Export's other items (FullFlow script, Copy diagram image, Set Yorg path, Open Yorg) are grayed out
+until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
+as the server writes it, colored as an editor colors Python, with Copy and Download, written again
+a moment after each change.
+
+**Boundary values:** a boundary node's pressure and temperature (those its type follows: an
+outlet only its pressure) and a valve's position (its command) are in the inspector's Boundary
+values (Command, for a valve), each a box for a constant with a dropdown arrow at its right:
+**Upload a .csv** (two columns, time in s and the value in the field's unit, a header row or not;
+at most 5000 rows, kept in the network), **Link a Yorg channel** (Yorg's tests in their folders,
+then a channel, and where in the test the run starts, its first sample unless it's changed; the
+run reads as much of it as its length), or **Back to a constant**. **+** under the box adds a row,
+and with it a time column: the value ramps (linearly) between rows; hovering a row's cell under
+the arrow shows a trash can, which takes the row out (one row left is a constant again). The web
+app sends each value over time with the run as a series, in SI units from the run's start: a
+table's and a file's as kept (a valve's position as its command, from its closed and open
+values), a channel's read through Yorg's API and put in SI from its unit, as Yorg's runs read
+channels (psig, psia, barg, bara, K, C, F, R; plain psi, bar, and none, as the network shows
+pressures; a valve's as its command).
+
 The server reads FullFlow's version without importing it (`GET /api/fullflow/about`): only a
 run's own process imports FullFlow ([yorg.md](yorg.md), System models).
 
@@ -49,23 +77,28 @@ run's own process imports FullFlow ([yorg.md](yorg.md), System models).
 {"format": 1,
  "nodes": [{"id": "p1", "domain": "fluid", "role": "interior", "type": "tank", "name": "LOX tank",
             "x": 0, "y": 0, "rotation": 0, "flip": false, "settings": {"fluid": "Oxygen", "mode": "ullage"},
-            "links": {}, "fields": [], "description": ""}],
+            "links": {}, "fields": [], "description": "",
+            "inputs": {"temperature": {"source": "table", "rows": [[0, 90], [2, 95]]}}}],
  "edges": [{"id": "p2", "domain": "fluid", "type": "valve", "name": "LOX MOV", "x": 150, "y": 0, ...,
             "source": {"node": "p1", "port": "e"}, "target": null}],
  "notes": [{"id": "p3", "kind": "text", "x": 0, "y": -80, "w": 120, "h": 24, "text": "Feed system",
             "rotation": 0, "flip": false}],
- "units": {"setup": {"pressure": "psi", ...}, "gauge": true, "ambient": 101325}}
+ "units": {"setup": {"pressure": "psi", ...}, "gauge": true, "ambient": 101325},
+ "run": {"mode": "transient", "length": 1, "dt": 0.01, "rtol": 1e-6}}
 ```
 
 Close to a Yorg system model's shape (nodes, edges with a `source` and a `target`, settings in
 SI, links to channels), with what the editor adds: each part's domain, a node's role (interior
 or boundary), rotation and flip, a custom part's fields, a description, notes, and where an edge's
-end is connected (`node`, at its point `port`). A run (roadmap 3)
-makes a system model of its fluid parts, each edge's end as its node's id. A part's `type` is ""
+end is connected (`node`, at its point `port`), each part's values over time (`inputs`, by link:
+`{"source": "table" | "csv", "rows": [[t, SI value], ...]}`, a CSV file's with its `file` name, or
+`{"source": "yorg", "dataset", "test", "channel", "start"}`), and how it runs (`run`, its
+Properties). A run makes a system model of its fluid parts, each edge's end as its node's id
+(`fullflow/runs.py`). A part's `type` is ""
 until it's picked. A setting that isn't there is at its default. The server checks only that ids
 are unique, that names are unique (FullFlow refuses a network where two components share one),
 that an edge's ends are nodes of the network (or null: not connected yet), and not the same node,
-and its size (`invalid_network`); the rest is kept as sent (`fullflow/schemas.py`).
+that no part's value over time has more than 5000 rows, and its size (`invalid_network`); the rest is kept as sent (`fullflow/schemas.py`).
 
 ### API (`/api/fullflow`, admins)
 
@@ -80,6 +113,9 @@ and its size (`invalid_network`); the rest is kept as sent (`fullflow/schemas.py
 | `GET /networks/{id}/revisions`, `/revisions/{n}`; `PATCH`, `POST .../restore` | History, named and restored as Piper's. |
 | `POST /networks/move`, `/delete`, `/restore` | Several at once. |
 | `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
+| `POST /runs` | Run a network as sent (`network`, as its Properties say), with its values over time (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. |
+| `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. |
+| `POST /script` | The FullFlow script that run runs, as the server writes it. |
 
 The Yorg folder is kept by its id, which the web app finds through Yorg's API; FullFlow doesn't
 read Yorg's tables.
@@ -148,8 +184,10 @@ From Luke's drawings (December 2026):
 1. **Foundations** (done): FullFlow 5 on the server; the app's frame, for admins.
 2. **The editor** (first version done; linked parts' Piper marks come with 6): networks in folders (a file tree, Duplicate), blocks by domain and place on a canvas, each typed as one of the 12 parts Yorg's catalog has, each part's
    settings from the catalog, units, saving, revisions, and the editing lock.
-3. **Runs on their own:** steady and transient, boundary conditions typed in (constants or
-   timed), results plotted, the script to read and download.
+3. **Runs on their own** (first version done): steady and transient, from Properties; boundary
+   values as constants, tables, CSV files, or Yorg channels; a steady run's values beside each
+   part; a run's results as a CSV file; the script docked under the canvas. Transient results
+   aren't plotted in FullFlow: they're for Yorg (split-screen with it, later).
 4. **Against a test:** linked channels, compared, fitted, and anchored, as Piper's Simulation
    mode does now.
 5. **More of FullFlow:** pumps and turbines with their maps, heat transfer and walls, a thrust

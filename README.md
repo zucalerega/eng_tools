@@ -746,7 +746,7 @@ Buildflow's top bar, has all of this on one page.
 ## FullFlow: fluid networks
 
 FullFlow (`/fullflow`) draws the team's fluid systems as networks of FullFlow's components, for
-the systems a P&ID can't say enough about; simulating them comes next. It's for admins while it's
+the systems a P&ID can't say enough about, and simulates them. It's for admins while it's
 built, so only they see it in the switcher and on the site's own page; anyone else is told it's for
 admins.
 
@@ -770,6 +770,21 @@ admins.
   or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all). Find a
   part by its name in the header's box (Ctrl+F). Right-click for Cut, Copy, Paste, Duplicate,
   Rotate, Flip, Bring to front, Send to back, Zoom to, Fit all, Select all, and Delete.
+- **Boundary values:** a boundary node's pressure and temperature, and a valve's position, are in
+  the inspector's Boundary values (Command, for a valve): type a constant, or click the arrow at its
+  right to **Upload a .csv** (two columns: time in seconds, then the value in the field's unit; a
+  header row is fine; at most 5000 rows) or **Link a Yorg channel** (pick a test, then a channel,
+  and where in the test the run starts: its first sample, unless you change it). **+** under the
+  box adds a row, with a time column: the value ramps between rows. Hover over a row's cell under
+  the arrow for its trash can, to take it out. A Yorg channel's unit comes from its name (PT-101
+  (psig)); a valve's channel is its command, read with its closed and open values.
+- **Running it:** **Properties** in the header switches between steady (one operating point) and
+  transient, and sets the run's length, time step, and solver (how closely each step is solved).
+  **Run** runs the network's fluid parts on the server (**Stop** stops it); a steady run shows each
+  part's values beside it: pressure (and temperature, where there is one) at nodes, mass flow at
+  edges. **Export > Export last run as .csv** saves the last run's results, steady or transient.
+  **Script** shows, under the canvas, the FullFlow code a run runs, with **Copy** and **Download**;
+  it changes as the network does.
 - Every change is saved a moment later, and kept in the network's history. One person edits a
   network at a time: anyone else sees it, and an admin can take it over.
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api";
-import { Notice } from "../components";
+import { Notice, usePopover } from "../components";
 import { union, type Point } from "../diagram/geometry";
 import { framing, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
@@ -34,14 +34,19 @@ import {
     reverse,
     rotateItems,
     setFields,
+    setInput,
     setSetting,
     setType,
     wire,
     type Copied,
     type Network,
     type NetworkUnits,
+    type RunSettings,
 } from "./network";
 import { folderUrl } from "./Networks";
+import { PropertiesMenu } from "./Properties";
+import { download, resultCsv, runSeries, runsApi, steadyLabels, type RunResult, type RunStatus } from "./runs";
+import { ScriptDock } from "./ScriptDock";
 import { boxOf, noteBox } from "./shapes";
 
 // A network's editor: the canvas, the library and the inspector beside it, and the header with the network's name,
@@ -51,6 +56,7 @@ import { boxOf, noteBox } from "./shapes";
 // theirs, and the editor says so. Someone else editing it: it's shown, and an admin can take it over.
 
 const SAVE_AFTER = 800; // ms after the last change
+const ASK_EVERY = 400; // ms between asking how a run's going
 const STILL_EDITING = 60_000; // how often the editor says you're still at it (the server lets it go after 10 minutes)
 const MOST_UNDO = 200;
 const DUPLICATE_BY: Point = { x: 40, y: 40 };
@@ -63,7 +69,66 @@ const ICONS: Record<string, ReactNode> = {
     redo: <path d="m10 4 3.5 3.5L10 11m3-3.5H6a3.5 3.5 0 0 0 0 7h2" />,
     minus: <path d="M4 8h8" />,
     plus: <path d="M4 8h8M8 4v8" />,
+    play: <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" />,
+    stop: <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />,
+    code: <path d="m6 4.5-3.5 3.5L6 11.5m4-7 3.5 3.5-3.5 3.5" />,
 };
+
+/** The last run: what it ran (the network as it was, how it ran, and when), and its result. */
+interface LastRun {
+    network: Network;
+    run: RunSettings;
+    at: Date;
+    result: RunResult;
+}
+
+/** The header's Export menu, at its right: a run's results as a CSV file; the rest, later milestones', grayed out. */
+function ExportMenu({ onCsv }: { onCsv: (() => void) | null }) {
+    const [open, setOpen, within] = usePopover<HTMLDivElement>();
+    const later = ["FullFlow script (.py)", "Copy diagram image", "Set Yorg path…", "Open Yorg…"];
+    return (
+        <div className="popover" ref={within}>
+            <button
+                type="button"
+                className="ff-menu-button"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+            >
+                Export
+            </button>
+            {open && (
+                <div className="menu ff-export" role="menu" aria-label="Export">
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={onCsv === null}
+                        title={onCsv === null ? "Run the network first" : undefined}
+                        onClick={() => {
+                            setOpen(false);
+                            onCsv?.();
+                        }}
+                    >
+                        Export last run as .csv
+                    </button>
+                    {later.map((label) => (
+                        <button
+                            key={label}
+                            type="button"
+                            role="menuitem"
+                            className="menu-item"
+                            disabled
+                            title="Coming in a later version of FullFlow"
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
     return (
@@ -110,6 +175,16 @@ export function EditorPage({ id }: { id: number }) {
     const [menu, setMenu] = useState<CanvasMenu | null>(null);
     const [undo, setUndo] = useState<Network[]>([]);
     const [redo, setRedo] = useState<Network[]>([]);
+    const [scriptOpen, setScriptOpen] = useState(false);
+    const [running, setRunning] = useState<{
+        id: string;
+        network: Network;
+        run: RunSettings;
+        status: Extract<RunStatus, { state: "running" }> | null;
+    } | null>(null);
+    const [starting, setStarting] = useState(false);
+    const [last, setLast] = useState<LastRun | null>(null);
+    const [runProblem, setRunProblem] = useState<string | null>(null);
     const size = useRef<Size>({ width: 800, height: 500 });
     const framed = useRef(false);
     // What saving needs between renders: the version the server has, the network to save, and whether a save is out.
@@ -475,6 +550,76 @@ export function EditorPage({ id }: { id: number }) {
         return () => window.removeEventListener("keydown", key);
     });
 
+    // A run going: asked how it's going every moment, until it's done (its result kept) or failed (why, said).
+    useEffect(() => {
+        if (!running) {
+            return;
+        }
+        let current = true;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const ask = () => {
+            runsApi.status(running.id).then(
+                (status) => {
+                    if (!current) {
+                        return;
+                    }
+                    if (status.state === "running") {
+                        setRunning((now) => (now?.id === running.id ? { ...now, status } : now));
+                        timer = setTimeout(ask, ASK_EVERY);
+                    } else {
+                        setRunning(null);
+                        if (status.state === "done") {
+                            setLast({
+                                network: running.network,
+                                run: running.run,
+                                at: new Date(),
+                                result: status.result,
+                            });
+                        } else {
+                            setRunProblem(status.message);
+                        }
+                    }
+                },
+                (error: unknown) => {
+                    if (current) {
+                        setRunning(null);
+                        setRunProblem(message(error));
+                    }
+                },
+            );
+        };
+        timer = setTimeout(ask, ASK_EVERY);
+        return () => {
+            current = false;
+            clearTimeout(timer);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- one loop for each run
+    }, [running?.id]);
+
+    async function startRun() {
+        if (!network) {
+            return;
+        }
+        setRunProblem(null);
+        setStarting(true);
+        try {
+            const series = await runSeries(network, byType);
+            const started = await runsApi.start(network, series);
+            setRunning({ id: started.id, network, run: network.run, status: null });
+        } catch (error) {
+            setRunProblem(message(error));
+        } finally {
+            setStarting(false);
+        }
+    }
+
+    function stopRun() {
+        if (running) {
+            void runsApi.stop(running.id).catch(() => undefined);
+            setRunning(null);
+        }
+    }
+
     if (problem) {
         return (
             <Notice tone="error">
@@ -485,6 +630,24 @@ export function EditorPage({ id }: { id: number }) {
     if (!network || !info || !kinds) {
         return <p className="muted ff-loading">Loading…</p>;
     }
+
+    const labels = last && last.run.mode === "steady" ? steadyLabels(network, byType, last.result) : undefined;
+    const changedSince = last !== null && last.network !== network;
+    const runSaid = running
+        ? running.run.mode === "steady"
+            ? "Running…"
+            : `Running… ${(running.status?.done ?? 0).toFixed(2)} of ${running.run.length} s`
+        : starting
+          ? "Starting…"
+          : last
+            ? `${last.run.mode === "steady" ? "Steady run" : `Ran ${last.run.length} s`} at ${last.at.toLocaleTimeString(
+                  [],
+                  {
+                      hour: "numeric",
+                      minute: "2-digit",
+                  },
+              )}${changedSince ? ", changed since" : ""}`
+            : null;
 
     const said =
         status.kind === "saved"
@@ -511,6 +674,42 @@ export function EditorPage({ id }: { id: number }) {
                     {hold.kind === "yours" && (
                         <span className={`ff-status ff-status-${status.kind}`} role="status">
                             {said}
+                        </span>
+                    )}
+                </div>
+                <div className="ff-menus">
+                    <PropertiesMenu
+                        run={network.run}
+                        readOnly={readOnly}
+                        onChange={(run) => commit({ ...network, run })}
+                    />
+                    {running ? (
+                        <button type="button" className="ff-menu-button ff-run" onClick={stopRun}>
+                            <Icon name="stop" /> Stop
+                        </button>
+                    ) : (
+                        <button
+                            type="button"
+                            className="ff-menu-button ff-run"
+                            disabled={starting}
+                            title={`Run the network, ${network.run.mode === "steady" ? "steady" : `for ${network.run.length} s`}`}
+                            onClick={() => void startRun()}
+                        >
+                            <Icon name="play" /> Run
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="ff-menu-button"
+                        aria-pressed={scriptOpen}
+                        title="Show the FullFlow script a run runs"
+                        onClick={() => setScriptOpen(!scriptOpen)}
+                    >
+                        <Icon name="code" /> Script
+                    </button>
+                    {runSaid && (
+                        <span className="ff-run-said muted" role="status">
+                            {runSaid}
                         </span>
                     )}
                 </div>
@@ -555,6 +754,19 @@ export function EditorPage({ id }: { id: number }) {
                     </button>
                     <span className="ff-separator" />
                     <FindBox network={network} kinds={byType} onGo={goTo} />
+                    <span className="ff-separator" />
+                    <ExportMenu
+                        onCsv={
+                            last
+                                ? () =>
+                                      download(
+                                          `${info.name.replace(/[^\w.-]+/g, "_") || "network"} run.csv`,
+                                          resultCsv(last.network, byType, last.result),
+                                          "text/csv",
+                                      )
+                                : null
+                        }
+                    />
                 </div>
             </header>
             {hold.kind === "theirs" && (
@@ -577,6 +789,21 @@ export function EditorPage({ id }: { id: number }) {
                     </Notice>
                 </div>
             )}
+            {runProblem && (
+                <div className="ff-banner">
+                    <Notice tone="error">
+                        The run didn&apos;t go: {runProblem}{" "}
+                        <button type="button" className="button-small" onClick={() => setRunProblem(null)}>
+                            OK
+                        </button>
+                    </Notice>
+                </div>
+            )}
+            {last && last.result.notes.length > 0 && !running && (
+                <div className="ff-banner">
+                    <Notice tone="warning">{last.result.notes.join(" ")}</Notice>
+                </div>
+            )}
             {status.kind === "stopped" && (
                 <div className="ff-banner">
                     <Notice tone="error">
@@ -588,33 +815,44 @@ export function EditorPage({ id }: { id: number }) {
                 </div>
             )}
             <div className="ff-body">
-                <div className="ff-stage">
-                    <Canvas
-                        network={network}
-                        kinds={byType}
-                        problems={problems}
-                        selection={selection}
-                        view={view}
-                        readOnly={readOnly}
-                        onSelect={(ids) => setSelection(new Set(ids))}
-                        onMove={(ids, dx, dy) => commit(moveItems(network, ids, dx, dy))}
-                        onWire={(from, to) => commit(wire(network, from, to))}
-                        onView={setView}
-                        onSize={onSize}
-                        onDropBlock={(block, at) => {
-                            const made = addPart(network, block, at);
-                            commit(made.network, [made.id]);
-                        }}
-                        onDropNote={(kind, at) => {
-                            const made = addNote(network, kind, at);
-                            commit(made.network, [made.id]);
-                        }}
-                        onMenu={setMenu}
-                    />
-                    {itemsOf(network).length === 0 && (
-                        <p className="ff-empty muted">
-                            Drag a node or an edge here from the library on the right, then pick its type.
-                        </p>
+                <div className="ff-main">
+                    <div className="ff-stage">
+                        <Canvas
+                            network={network}
+                            kinds={byType}
+                            problems={problems}
+                            selection={selection}
+                            view={view}
+                            readOnly={readOnly}
+                            onSelect={(ids) => setSelection(new Set(ids))}
+                            onMove={(ids, dx, dy) => commit(moveItems(network, ids, dx, dy))}
+                            onWire={(from, to) => commit(wire(network, from, to))}
+                            onView={setView}
+                            onSize={onSize}
+                            onDropBlock={(block, at) => {
+                                const made = addPart(network, block, at);
+                                commit(made.network, [made.id]);
+                            }}
+                            onDropNote={(kind, at) => {
+                                const made = addNote(network, kind, at);
+                                commit(made.network, [made.id]);
+                            }}
+                            onMenu={setMenu}
+                            results={labels}
+                        />
+                        {itemsOf(network).length === 0 && (
+                            <p className="ff-empty muted">
+                                Drag a node or an edge here from the library on the right, then pick its type.
+                            </p>
+                        )}
+                    </div>
+                    {scriptOpen && (
+                        <ScriptDock
+                            network={network}
+                            kinds={byType}
+                            name={info.name}
+                            onClose={() => setScriptOpen(false)}
+                        />
                     )}
                 </div>
                 <aside className="ff-side">
@@ -647,6 +885,16 @@ export function EditorPage({ id }: { id: number }) {
                         onReverse={(edge) => commit(reverse(network, edge))}
                         onDescribe={(part, text) => commit(describe(network, part, text))}
                         onFields={(part, fields) => commit(setFields(network, part, fields))}
+                        onInput={(part, key, input, constant) =>
+                            commit(
+                                setInput(
+                                    constant ? setSetting(network, part, constant[0], constant[1]) : network,
+                                    part,
+                                    key,
+                                    input,
+                                ),
+                            )
+                        }
                         onNote={(note, change) => commit(changeNote(network, note, change))}
                         onUnits={(units: NetworkUnits) => commit({ ...network, units })}
                         onNetwork={async (change) => setInfo(await fullflow.change(id, change))}

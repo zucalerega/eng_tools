@@ -19,6 +19,7 @@ FolderName = Annotated[
 MAX_CHOSEN = 1000  # networks moved, deleted, or restored together
 MAX_NODES = 2000  # far more than a feed system has: Vespula's is a few dozen
 MAX_EDGES = 5000
+MAX_ROWS = 5000  # in a boundary value's table or CSV file, which the network keeps
 NETWORK_FORMAT = 1
 
 
@@ -45,12 +46,23 @@ class _Checked(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
+class InputShape(_Checked):
+    """A boundary value over time (the web app's: a table typed in, a CSV file's, or a link to a Yorg test's channel):
+    its rows, times and SI values, where it keeps them."""
+
+    rows: list[tuple[Coordinate, Coordinate]] = Field(default_factory=list)
+
+
+Inputs = Annotated[dict[str, InputShape], Field(default_factory=dict, max_length=8)]
+
+
 class NodeShape(_Checked):
     id: Id
     type: Kind
     name: PartName
     x: Coordinate
     y: Coordinate
+    inputs: Inputs
 
 
 class EndShape(_Checked):
@@ -69,6 +81,7 @@ class EdgeShape(_Checked):
     target: EndShape | None = None
     x: Coordinate
     y: Coordinate
+    inputs: Inputs
 
 
 class NetworkShape(_Checked):
@@ -92,6 +105,9 @@ def check_network(network: dict[str, Any]) -> None:
         if item.name in names:
             raise InvalidNetwork(f"Two parts are called {item.name}: FullFlow needs each part's name to be its own")
         names[item.name] = item.id
+        for key, value in item.inputs.items():
+            if len(value.rows) > MAX_ROWS:
+                raise InvalidNetwork(f"{item.name}'s {key} has more than {MAX_ROWS} rows: shorten the file")
     nodes = {node.id for node in checked.nodes}
     for edge in checked.edges:
         for end, said in ((edge.source, "from"), (edge.target, "to")):

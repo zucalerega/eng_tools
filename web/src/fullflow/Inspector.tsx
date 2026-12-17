@@ -11,6 +11,7 @@ import {
     SHAPE_LABELS,
     typeChoices,
     type Attach,
+    type BoundaryInput,
     type CustomField,
     type End,
     type Network,
@@ -19,6 +20,8 @@ import {
     type TypeChoice,
     type Values,
 } from "./network";
+import { BoundaryField } from "./Boundary";
+import { followedOf } from "./inputs";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
 
@@ -335,6 +338,7 @@ export function Inspector({
     onReverse,
     onDescribe,
     onFields,
+    onInput,
     onNote,
     onUnits,
     onNetwork,
@@ -354,6 +358,7 @@ export function Inspector({
     onReverse: (edge: string) => void;
     onDescribe: (id: string, description: string) => void;
     onFields: (id: string, fields: CustomField[]) => void;
+    onInput: (id: string, key: string, input: BoundaryInput | null, constant?: [string, number]) => void;
     onNote: (id: string, change: Partial<Pick<Note, "text" | "w" | "h">>) => void;
     onUnits: (units: NetworkUnits) => void;
     onNetwork: (change: { name?: string; description?: string }) => Promise<void>;
@@ -450,8 +455,10 @@ export function Inspector({
         ...Object.fromEntries((kind?.settings ?? []).map((one) => [one.key, one.default])),
         ...only.settings,
     };
+    const followed = followedOf(only, kind);
+    const hidden = new Set(followed.map((one) => one.setting));
     const shown = (kind?.settings ?? []).filter(
-        (setting) => !(setting.key in fixed) && applies(setting.only_when, all),
+        (setting) => !(setting.key in fixed) && !hidden.has(setting.key) && applies(setting.only_when, all),
     );
     const wrong = problems.get(only.id);
     const nodeChoices = (end: End) => {
@@ -536,6 +543,32 @@ export function Inspector({
                     disabled={readOnly}
                     onChange={(fields) => onFields(only.id, fields)}
                 />
+            )}
+            {kind && followed.length > 0 && (
+                <div className="ff-settings ff-bounds">
+                    <h3>{isEdge(only) ? "Command" : "Boundary values"}</h3>
+                    {followed.map((one) => (
+                        <BoundaryField
+                            key={one.link.key}
+                            followed={one}
+                            settings={only.settings}
+                            kind={kind}
+                            input={only.inputs[one.link.key]}
+                            units={network.units}
+                            length={network.run.length}
+                            disabled={readOnly}
+                            onConstant={(value) => onSetting(only.id, one.setting, value)}
+                            onInput={(input, constant) =>
+                                onInput(
+                                    only.id,
+                                    one.link.key,
+                                    input,
+                                    constant === undefined ? undefined : [one.setting, constant],
+                                )
+                            }
+                        />
+                    ))}
+                </div>
             )}
             {shown.length > 0 && (
                 <div className="ff-settings">

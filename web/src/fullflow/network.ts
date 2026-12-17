@@ -40,6 +40,30 @@ export const SHAPE_LABELS: Record<NoteKind, string> = {
     double: "Double arrow",
 };
 
+/**
+ * A boundary value over time (a boundary node's pressure or temperature, a valve's position), in place of its
+ * constant setting: a table typed in, a CSV file's rows, or a Yorg test's channel, read when the network runs. Rows are
+ * (seconds from the run's start, SI value: a valve's position is 0 closed to 1 open), ramped between; a channel is
+ * read from its test, `start` seconds in its own clock being the run's 0, and put in SI from its unit.
+ */
+export type BoundaryInput =
+    | { source: "table"; rows: [number, number][] }
+    | { source: "csv"; file: string; rows: [number, number][] }
+    | { source: "yorg"; dataset: number; test: string; channel: string; start: number };
+
+export const MOST_ROWS = 5000; // in a table or CSV file, which the network keeps (as the server holds it to)
+
+/** How a network runs, from its Properties: steady (one operating point) or over time, for how long (s), in what time
+ * steps (s), and how closely each step's solved (FullFlow's tolerance). */
+export interface RunSettings {
+    mode: "steady" | "transient";
+    length: number;
+    dt: number;
+    rtol: number;
+}
+
+export const DEFAULT_RUN: RunSettings = { mode: "transient", length: 1, dt: 0.01, rtol: 1e-6 };
+
 /** A custom part's field: what it's called, its value, and its unit, as typed. */
 export interface CustomField {
     name: string;
@@ -60,6 +84,7 @@ interface PartBase {
     links: Record<string, string>; // a link's key: a test channel's name (later milestones)
     fields: CustomField[]; // a custom part's
     description: string;
+    inputs: Record<string, BoundaryInput>; // a link's key (pressure, command): its value over time
 }
 
 export interface NetworkNode extends PartBase {
@@ -105,12 +130,20 @@ export interface Network {
     edges: NetworkEdge[];
     notes: Note[];
     units: NetworkUnits;
+    run: RunSettings;
 }
 
 export const ATMOSPHERE = 101325;
 export const STANDARD_UNITS: NetworkUnits = { setup: STANDARD_SETUP, gauge: true, ambient: ATMOSPHERE };
 
-export const emptyNetwork = (): Network => ({ format: 1, nodes: [], edges: [], notes: [], units: STANDARD_UNITS });
+export const emptyNetwork = (): Network => ({
+    format: 1,
+    nodes: [],
+    edges: [],
+    notes: [],
+    units: STANDARD_UNITS,
+    run: DEFAULT_RUN,
+});
 
 // --- the types a part can be ------------------------------------------------------------------------------------
 
@@ -191,6 +224,55 @@ function values(value: unknown): Values {
     return read;
 }
 
+function rowsOf(value: unknown): [number, number][] {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    return value
+        .filter(
+            (row): row is [number, number] =>
+                Array.isArray(row) &&
+                row.length === 2 &&
+                row.every((one) => typeof one === "number" && Number.isFinite(one)),
+        )
+        .slice(0, MOST_ROWS)
+        .map(([t, v]) => [t, v]);
+}
+
+function readInput(value: unknown): BoundaryInput | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    if (value.source === "yorg" && typeof value.dataset === "number" && typeof value.channel === "string") {
+        return {
+            source: "yorg",
+            dataset: value.dataset,
+            test: text(value.test),
+            channel: value.channel,
+            start: finite(value.start),
+        };
+    }
+    const rows = rowsOf(value.rows);
+    if (rows.length === 0) {
+        return null;
+    }
+    return value.source === "csv"
+        ? { source: "csv", file: text(value.file, "File.csv"), rows }
+        : { source: "table", rows };
+}
+
+function readRun(value: unknown): RunSettings {
+    const found = isRecord(value) ? value : {};
+    const within = (one: unknown, low: number, high: number, otherwise: number) =>
+        typeof one === "number" && one >= low && one <= high ? one : otherwise;
+    return {
+        mode: found.mode === "steady" ? "steady" : "transient",
+        length: within(found.length, 1e-6, 600, DEFAULT_RUN.length),
+        dt: within(found.dt, 0.0005, 1, DEFAULT_RUN.dt),
+        rtol: within(found.rtol, 1e-10, 0.1, DEFAULT_RUN.rtol),
+    };
+}
+
 function readPart(value: Record<string, unknown>): PartBase {
     const links: Record<string, string> = {};
     if (isRecord(value.links)) {
@@ -219,6 +301,11 @@ function readPart(value: Record<string, unknown>): PartBase {
               }))
             : [],
         description: text(value.description),
+        inputs: Object.fromEntries(
+            Object.entries(isRecord(value.inputs) ? value.inputs : {})
+                .map(([key, one]) => [key, readInput(one)] as const)
+                .filter((entry): entry is [string, BoundaryInput] => entry[1] !== null),
+        ),
     };
 }
 
@@ -264,6 +351,7 @@ export function readNetwork(raw: unknown): Network {
             gauge: units.gauge !== false,
             ambient: typeof units.ambient === "number" && units.ambient > 0 ? units.ambient : ATMOSPHERE,
         },
+        run: readRun(found.run),
     };
 }
 
@@ -342,6 +430,7 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
         links: {},
         fields: [],
         description: "",
+        inputs: {},
     };
     if (block.place === "edge") {
         return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
@@ -489,12 +578,18 @@ export const rename = (network: Network, id: string, name: string): Network =>
 export function setType(network: Network, id: string, choice: TypeChoice | null, kind: PartKind | undefined): Network {
     return changeItems(network, new Set([id]), (part) => {
         if (choice === null) {
-            return { ...part, type: "", settings: {} };
+            return { ...part, type: "", settings: {}, inputs: {} };
         }
         const keys = new Set((kind?.settings ?? []).map((one) => one.key));
-        const kept = part.type === choice.type ? part.settings : {};
+        const same = part.type === choice.type;
+        const kept = same ? part.settings : {};
         const settings = Object.fromEntries(Object.entries(kept).filter(([key]) => keys.has(key)));
-        return { ...part, type: choice.type, settings: { ...settings, ...choice.fixed } };
+        return {
+            ...part,
+            type: choice.type,
+            settings: { ...settings, ...choice.fixed },
+            inputs: same ? part.inputs : {},
+        };
     });
 }
 
@@ -508,6 +603,19 @@ export function setSetting(network: Network, id: string, key: string, value: num
             settings[key] = value;
         }
         return { ...part, settings };
+    });
+}
+
+/** A part's value over time for a link (pressure, command) set, or let go (null: back to its constant). */
+export function setInput(network: Network, id: string, key: string, input: BoundaryInput | null): Network {
+    return changeItems(network, new Set([id]), (part) => {
+        const inputs = { ...part.inputs };
+        if (input === null) {
+            delete inputs[key];
+        } else {
+            inputs[key] = input;
+        }
+        return { ...part, inputs };
     });
 }
 

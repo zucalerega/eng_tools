@@ -533,3 +533,13 @@ def test_an_engines_injector_stiffness_puts_its_manifold_above_its_chamber(team)
     too_stiff["nodes"][4]["settings"] = {"stiffness": 11.0}
     response = team.client.post("/api/yorg/models/script", json={**body, "model": too_stiff}, headers=chief)
     assert response.status_code == 422, response.text
+
+
+def test_a_scripts_library_is_the_sites_simulation_code(team):
+    """What a script imports (yorg_models) is the site's simulation code, as it is on the server."""
+    chief = team.member("chief@x.test", admin=True)
+    response = team.client.get("/api/yorg/models/library", headers=chief)
+    assert response.status_code == 200, response.text
+    files = response.json()["files"]
+    assert sorted(files) == ["yorg_models/__init__.py", "yorg_models/components.py"]
+    assert "class Run" in files["yorg_models/__init__.py"]

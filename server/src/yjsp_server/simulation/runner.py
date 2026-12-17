@@ -31,16 +31,17 @@ def _save(path: Path, value: dict) -> None:
 
 
 class _Progress:
-    """Says how far a run has got, at most twice a second."""
+    """Says how far a run has got, at most twice a second. Its file's path is kept as text: FullFlow's checkpoints put
+    back the attributes of what its components hold (this, through a recorder), and a Path's can't be set."""
 
     def __init__(self, path: Path):
-        self.path, self.last, self.shown = path, 0.0, 0.0
+        self.path, self.last, self.shown = str(path), 0.0, 0.0
 
     def __call__(self, t: float) -> None:
         now = time.monotonic()
         if t > self.shown and now - self.last > 0.5:
             self.shown, self.last = t, now
-            _save(self.path, {"t": t})
+            _save(Path(self.path), {"t": t})
 
 
 def main(folder: Path) -> None:

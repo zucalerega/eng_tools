@@ -10,11 +10,13 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, model_validator
 
+from ... import simulation
 from ...api.deps import DB, ActiveUser
 from ...errors import Forbidden
 from ...models import User
 from ...simulation import catalog
 from ...simulation.catalog import in_words
+from ...simulation.jobs import window_job
 from ...simulation.runs import Runs
 from ...simulation.script import Unrunnable, script
 from ...simulation.spec import BadModel, Runnable, SystemModelIn, runnable
@@ -120,16 +122,7 @@ def get_catalog(user: AdminUser) -> dict[str, Any]:
 
 def _window_job(body: WindowIn, checked: Runnable) -> dict[str, Any]:
     """A run's job, but for its data: the checked model, its window and time step, and its solver."""
-    return {
-        "model": {"nodes": checked.nodes, "edges": checked.edges},
-        "liquid_of": checked.liquid_of,
-        "gas_of": checked.gas_of,
-        "gas_model_of": checked.gas_model_of,
-        "start": body.start,
-        "end": body.end,
-        "dt": body.dt,
-        "solver": body.solver,
-    }
+    return window_job(checked, body.start, body.end, body.dt, body.solver)
 
 
 def _job(body: RunIn, db, files, checked: Runnable, strict: bool) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -326,7 +319,7 @@ def post_script(body: ScriptIn, user: AdminUser) -> dict[str, str]:
 def get_library(user: AdminUser) -> dict[str, Any]:
     """What a model's script imports besides FullFlow: yorg_models, a package of two files (by path); and the packages
     from PyPI it runs with, at the server's versions (FullFlow and ThermoProp)."""
-    folder = Path(__file__).parent
+    folder = Path(simulation.__file__).parent
     return {
         "files": {name: (folder / source).read_text(encoding="utf-8") for name, source in LIBRARY.items()},
         "packages": [f"{package}=={metadata.version(package)}" for package in PACKAGES],

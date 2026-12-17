@@ -1,0 +1,172 @@
+import { expect, test } from "vitest";
+import { channelToSI, followedOf, readCsv, seriesOf, windowOf } from "../src/fullflow/inputs";
+import {
+    addPart,
+    emptyNetwork,
+    readNetwork,
+    setInput,
+    setType,
+    STANDARD_UNITS,
+    type Network,
+} from "../src/fullflow/network";
+import type { PartKind } from "../src/systemModels";
+
+// A network's boundary values over time (src/fullflow/inputs.ts): CSV files read in the field's unit, Yorg channels
+// put in SI from theirs and cut to the run, and what a run is sent.
+
+const PSI = 6894.757293168;
+const ATMOSPHERE = 101325;
+
+const setting = (key: string, quantity: string, value: number | string) =>
+    ({ key, label: key, quantity, default: value, minimum: null, maximum: null, only_when: [] }) as never;
+const link = (key: string, quantity: string, role: string) =>
+    ({
+        key,
+        label: key[0]!.toUpperCase() + key.slice(1),
+        quantity,
+        role,
+        help: "",
+        only_when: [],
+        start_when: null,
+    }) as never;
+
+const KINDS = new Map<string, PartKind>([
+    [
+        "outlet",
+        {
+            type: "outlet",
+            settings: [setting("pressure", "pressure", ATMOSPHERE)],
+            links: [link("pressure", "pressure", "boundary")],
+            outputs: [],
+        } as unknown as PartKind,
+    ],
+    [
+        "valve",
+        {
+            type: "valve",
+            settings: [
+                setting("closed_value", "number", 0),
+                setting("open_value", "number", 1),
+                setting("position", "ratio", 1),
+            ],
+            links: [link("command", "command", "command")],
+            outputs: [],
+        } as unknown as PartKind,
+    ],
+]);
+
+test("a CSV file is two columns, a time and a value in the field's unit, with a header or not", () => {
+    const read = readCsv("Time (s),Chamber (psig)\n0,0\n0.5,100\n1;200\n", "pressure", STANDARD_UNITS);
+    expect(read).toEqual({
+        rows: [
+            [0, ATMOSPHERE],
+            [0.5, Number((ATMOSPHERE + 100 * PSI).toPrecision(12))],
+            [1, Number((ATMOSPHERE + 200 * PSI).toPrecision(12))],
+        ],
+    });
+    expect(readCsv("0,1\nnope,2\n", "pressure", STANDARD_UNITS)).toEqual({
+        problem: "Row 2 isn't two numbers: a time (s), then a value",
+    });
+    expect(readCsv("1,1\n0,2\n", "pressure", STANDARD_UNITS)).toEqual({
+        problem: "Row 2's time is before the row above's: times have to go up",
+    });
+    expect(readCsv("Time,Value\n", "pressure", STANDARD_UNITS)).toMatchObject({ problem: /no rows/ });
+});
+
+test("a Yorg channel is put in SI from its unit, and cut to the run, on its clock", () => {
+    expect(channelToSI("pressure", "psig", 100, STANDARD_UNITS)).toBeCloseTo(ATMOSPHERE + 100 * PSI);
+    expect(channelToSI("pressure", "bara", 2, STANDARD_UNITS)).toBeCloseTo(2e5);
+    expect(channelToSI("pressure", "", 100, STANDARD_UNITS)).toBeCloseTo(ATMOSPHERE + 100 * PSI); // as the network's
+    expect(channelToSI("temperature", "°F", 32, STANDARD_UNITS)).toBeCloseTo(273.15);
+    expect(channelToSI("command", "V", 5, STANDARD_UNITS)).toBe(5);
+    const samples = { t: Float64Array.from([-1, 0, 1, 2, 3, 4]), v: Float64Array.from([0, 1, Number.NaN, 3, 4, 5]) };
+    // From the last sample before its start to the first after its end, with no value left out.
+    expect(windowOf(samples, 0.5, 2, (value) => value * 10)).toEqual({ t: [-0.5, 1.5, 2.5], v: [10, 30, 40] });
+});
+
+test("a boundary node's and a valve's values over time are sent as series, a valve's position as its command", async () => {
+    let network: Network = emptyNetwork();
+    network = addPart(network, { domain: "fluid", place: "boundary" }, { x: 0, y: 0 }).network; // p1
+    network = addPart(network, { domain: "fluid", place: "edge" }, { x: 100, y: 0 }).network; // p2
+    network = setType(network, "p1", { type: "outlet", label: "Outlet", fixed: {} }, KINDS.get("outlet"));
+    network = setType(network, "p2", { type: "valve", label: "Valve", fixed: {} }, KINDS.get("valve"));
+    const outlet = network.nodes[0]!;
+    expect(followedOf(outlet, KINDS.get("outlet")).map((one) => [one.link.key, one.setting])).toEqual([
+        ["pressure", "pressure"],
+    ]);
+    expect(followedOf(network.edges[0]!, KINDS.get("valve")).map((one) => [one.label, one.quantity])).toEqual([
+        ["Position", "ratio"],
+    ]);
+    network = setInput(network, "p1", "pressure", {
+        source: "csv",
+        file: "Back.csv",
+        rows: [
+            [0, 1e5],
+            [1, 2e5],
+        ],
+    });
+    network = setInput(network, "p2", "command", {
+        source: "table",
+        rows: [
+            [0, 0],
+            [0.5, 1],
+        ],
+    });
+    network = {
+        ...network,
+        edges: network.edges.map((one) => ({ ...one, settings: { closed_value: 5, open_value: 0 } })),
+    };
+    expect(await seriesOf(network, KINDS)).toEqual({
+        "p1.pressure": { name: "Back.csv", t: [0, 1], v: [1e5, 2e5] },
+        "p2.command": { name: "Table", t: [0, 0.5], v: [5, 0] }, // closed at 5, open at 0
+    });
+    // A Yorg channel, for the script: one point, reading no test.
+    network = setInput(network, "p1", "pressure", {
+        source: "yorg",
+        dataset: 9,
+        test: "CF3",
+        channel: "PT-1",
+        start: 0,
+    });
+    expect((await seriesOf(network, KINDS, false))["p1.pressure"]).toEqual({ name: "CF3: PT-1", t: [0], v: [0] });
+    // Another type lets them go.
+    const changed = setType(network, "p2", { type: "line", label: "Line", fixed: {} }, undefined);
+    expect(changed.edges[0]!.inputs).toEqual({});
+});
+
+test("a network's values over time and its Properties are read back, and what's wrong is let go", () => {
+    const read = readNetwork({
+        format: 1,
+        nodes: [
+            {
+                id: "p1",
+                name: "Chamber",
+                inputs: {
+                    pressure: {
+                        source: "table",
+                        rows: [
+                            [0, 1],
+                            [1, "x"],
+                            [2, 3],
+                        ],
+                    },
+                    temperature: { source: "csv", rows: [] },
+                    other: { source: "yorg", dataset: 3, channel: "PT", test: "CF", start: -1 },
+                },
+            },
+        ],
+        edges: [],
+        run: { mode: "steady", length: 900, dt: 0.02 },
+    });
+    expect(read.nodes[0]!.inputs).toEqual({
+        pressure: {
+            source: "table",
+            rows: [
+                [0, 1],
+                [2, 3],
+            ],
+        },
+        other: { source: "yorg", dataset: 3, channel: "PT", test: "CF", start: -1 },
+    });
+    expect(read.run).toEqual({ mode: "steady", length: 1, dt: 0.02, rtol: 1e-6 }); // 900 s is past the most
+});

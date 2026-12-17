@@ -258,3 +258,170 @@ test("someone else's network being edited is only looked at", async () => {
     expect((screen.getByRole("button", { name: "Fluid edge" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
 });
+
+const PSI = 6894.757293168;
+
+/** A tank of water at 300 psig through an injector to the atmosphere, with nothing over time yet. */
+const DRAIN = {
+    format: 1,
+    nodes: [
+        {
+            ...part,
+            id: "p1",
+            domain: "fluid",
+            role: "boundary",
+            type: "tank",
+            name: "Water tank",
+            x: 0,
+            y: 0,
+            settings: { fluid: "Water", mode: "fixed", pressure: 101325 + 300 * PSI },
+        },
+        {
+            ...part,
+            id: "p2",
+            domain: "fluid",
+            role: "boundary",
+            type: "outlet",
+            name: "Atmosphere",
+            x: 300,
+            y: 0,
+            settings: {},
+        },
+    ],
+    edges: [
+        {
+            ...part,
+            id: "p3",
+            domain: "fluid",
+            type: "orifice",
+            name: "Injector",
+            x: 150,
+            y: 0,
+            settings: { cda: 3e-5 },
+            source: { node: "p1", port: "e" },
+            target: { node: "p2", port: "w" },
+        },
+    ],
+    notes: [],
+};
+
+type Saved = { nodes: { id: string; inputs?: Record<string, unknown>; settings: Record<string, unknown> }[] };
+
+test("a boundary value is a constant, or rows over time added with +, and a row goes with its trash can", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Drain", DRAIN);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const outlet = await screen.findByRole("img", { name: "Atmosphere, Outlet" });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: outlet.querySelector("rect")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByRole("heading", { name: "Boundary values" })).toBeTruthy();
+    expect((inspector.getByRole("textbox", { name: "Pressure (psig)" }) as HTMLInputElement).value).toBe("0");
+    // Its constant is no longer among its plain settings.
+    expect(inspector.queryAllByRole("textbox", { name: /^Pressure/ })).toHaveLength(1);
+
+    // +: a second row, and a time column beside it.
+    await userEvent.click(inspector.getByRole("button", { name: "Add a row to pressure" }));
+    const second = inspector.getByRole("textbox", { name: "Pressure: row 2's value" });
+    await userEvent.clear(second);
+    await userEvent.type(second, "100{Enter}");
+    const time = inspector.getByRole("textbox", { name: "Pressure: row 2's time (s)" });
+    await userEvent.clear(time);
+    await userEvent.type(time, "0.5{Enter}");
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as Saved;
+        expect(saved.nodes.find((one) => one.id === "p2")!.inputs).toEqual({
+            pressure: {
+                source: "table",
+                rows: [
+                    [0, 101325],
+                    [0.5, Number((101325 + 100 * PSI).toPrecision(12))],
+                ],
+            },
+        });
+    });
+    // A time before the row above's is refused.
+    await userEvent.clear(time);
+    await userEvent.type(time, "-1{Enter}");
+    expect(inspector.getByText("Times have to go up, row by row")).toBeTruthy();
+
+    // Its trash can takes the row out: one row left is its constant again.
+    await userEvent.click(inspector.getByRole("button", { name: "Take out row 2 of pressure" }));
+    expect(inspector.getByRole("textbox", { name: "Pressure (psig)" })).toBeTruthy();
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as Saved;
+        const node = saved.nodes.find((one) => one.id === "p2")!;
+        expect(node.inputs).toEqual({});
+        expect(node.settings).toEqual({ pressure: 101325 });
+    });
+});
+
+test("a boundary value can follow a Yorg test's channel, from where the run starts in it", async () => {
+    const team = await Team.create();
+    const test = await team.data(team.chief, "Cold flow", "Time (s),PT-ATM (psig)\n-1,0\n0,10\n1,20\n");
+    const made = await team.network(team.chief, "Drain", DRAIN);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const outlet = await screen.findByRole("img", { name: "Atmosphere, Outlet" });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: outlet.querySelector("rect")! });
+    await userEvent.click(screen.getByRole("button", { name: "Pressure: a value over time" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Link a Yorg channel…" }));
+    // Yorg's tests, in their folders, open at once.
+    const dialog = within(await screen.findByRole("dialog", { name: "Link a Yorg channel to pressure" }));
+    await userEvent.click(await dialog.findByRole("button", { name: new RegExp(`^${test.name}`) }));
+    const channel = (await dialog.findByRole("combobox", { name: "Channel" })) as HTMLSelectElement;
+    await waitFor(() => expect(channel.value).toBe("PT-ATM"));
+    const start = dialog.getByRole("textbox", { name: "The run starts at (s in the test)" }) as HTMLInputElement;
+    expect(start.value).toBe("-1"); // its first sample
+    await userEvent.click(dialog.getByRole("button", { name: "Link" }));
+    expect(await screen.findByText(`${test.name}: PT-ATM`)).toBeTruthy();
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as Saved;
+        expect(saved.nodes.find((one) => one.id === "p2")!.inputs).toEqual({
+            pressure: { source: "yorg", dataset: test.id, test: test.name, channel: "PT-ATM", start: -1 },
+        });
+    });
+});
+
+test("Properties run it steady, its values are shown beside each part, and its script and results can be had", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Drain", DRAIN);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "Injector, Orifice" });
+    // Export's only item for now needs a run; the rest are for later.
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    const items = within(screen.getByRole("menu", { name: "Export" })).getAllByRole("menuitem") as HTMLButtonElement[];
+    expect(items.map((item) => [item.textContent, item.disabled])).toEqual([
+        ["Export last run as .csv", true],
+        ["FullFlow script (.py)", true],
+        ["Copy diagram image", true],
+        ["Set Yorg path…", true],
+        ["Open Yorg…", true],
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Properties" }));
+    const properties = within(screen.getByRole("dialog", { name: "Properties" }));
+    const transient = properties.getByRole("switch", { name: "Transient" });
+    expect(transient.getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(transient);
+    expect(transient.getAttribute("aria-checked")).toBe("false");
+    expect((properties.getByRole("textbox", { name: "Length (s)" }) as HTMLInputElement).disabled).toBe(true);
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as { run?: { mode: string } };
+        expect(saved.run?.mode).toBe("steady");
+    });
+
+    // The script, docked under the canvas, as the server writes it.
+    await userEvent.click(screen.getByRole("button", { name: "Script" }));
+    const dock = within(screen.getByRole("region", { name: "Script" }));
+    expect(await dock.findByText(/A FullFlow network as a FullFlow script/, {}, { timeout: 5000 })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(await screen.findByText(/^Steady run at/, {}, { timeout: 60000 })).toBeTruthy();
+    // Water through 3e-5 m² of CdA at 300 psi: about 1.93 kg/s, 4.25 lbm/s.
+    expect(screen.getByText(/^ṁ 4\.2\d* lbm\/s$/)).toBeTruthy();
+    expect(screen.getByText("P 300 psig")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect((screen.getByRole("menuitem", { name: "Export last run as .csv" }) as HTMLButtonElement).disabled).toBe(
+        false,
+    );
+}, 90000);

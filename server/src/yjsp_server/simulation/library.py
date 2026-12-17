@@ -160,6 +160,7 @@ class Run:
         steady: bool = False,
         names: dict[str, str] | None = None,
         channels: dict[str, tuple[str, str]] | None = None,
+        rtol: float = SOLVER["rtol"],
     ):
         self.data = data
         self.start, self.end, self.dt = float(start), float(end), float(dt)
@@ -167,6 +168,7 @@ class Run:
         self.steady = steady
         self.names = dict(names or {})
         self.channels = dict(channels or {})
+        self.rtol = float(rtol)  # the most scaled residual FullFlow accepts at each step
         self.net = Network("System model")
         self.notes: list[str] = []
         self.liquids: dict[str, dict[str, Any]] = {}  # each tank's liquid: what, at what temperatures, how dense
@@ -496,7 +498,7 @@ class Run:
             self.net.track(name, state)
         started = time.monotonic()
         try:
-            solved = solve(dt=self.dt, t_final=self.duration, history="tracked", **SOLVER)
+            solved = solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
         except FullFlowError as error:
             raise ModelError(self.explain(error)) from error
         elapsed = time.monotonic() - started
@@ -544,7 +546,7 @@ class Run:
         # The residuals FullFlow lists, largest first ("- tank:liquid:ullage_volume.integration: -1.6e-05"): those within
         # its tolerance settled, so they aren't where it went wrong.
         listed = re.findall(r"^\s+- (\S+): ([-+0-9.eE]+)$", text, re.MULTILINE)
-        where = [component for component, value in listed if abs(float(value)) > SOLVER["rtol"]]
+        where = [component for component, value in listed if abs(float(value)) > self.rtol]
         parts = list(dict.fromkeys(self._named(component) for component in where))[:3]
         anchored = " If it settles without its anchors, anchor over a shorter span." if self.anchors else ""
         if at:

@@ -298,15 +298,28 @@ class _Writer:
     def _head(self) -> None:
         job = self.job
         how = "steady (FullFlow's quasi-steady sweep)" if self.steady else "transient"
-        self.emit('"""A system model as a FullFlow script, as Yorg writes it from a Piper P&ID\'s.')
-        self.emit("")
-        self.emit(
-            f"It runs from {_number(job['start'])} to {_number(job['end'])} s on the test's clock, {how}, in time steps "
-            f"of {_number(job['dt'])} s."
-        )
-        self.emit("Piper's Simulation mode runs it on the server, as it's written.")
-        self.emit("data['part.link'] is a linked channel's samples: their times on the test's clock, and their values")
-        self.emit("in SI units (Pa, K, kg/s; a valve's command as it is). Settings are in SI units too.")
+        if job.get("origin") == "fullflow":  # a FullFlow network's: its clock is the run's own, from 0
+            self.emit('"""A FullFlow network as a FullFlow script, as the site writes it from the network drawn.')
+            self.emit("")
+            self.emit(
+                f"It runs from {_number(job['start'])} to {_number(job['end'])} s, {how}, in time steps of "
+                f"{_number(job['dt'])} s."
+            )
+            self.emit("FullFlow's Run runs it on the server, as it's written.")
+            self.emit("data['part.link'] is a boundary value over time: its times from the run's start, and its values")
+            self.emit("in SI units (Pa, K; a valve's command as it is). Settings are in SI units too.")
+        else:
+            self.emit('"""A system model as a FullFlow script, as Yorg writes it from a Piper P&ID\'s.')
+            self.emit("")
+            self.emit(
+                f"It runs from {_number(job['start'])} to {_number(job['end'])} s on the test's clock, {how}, in time "
+                f"steps of {_number(job['dt'])} s."
+            )
+            self.emit("Piper's Simulation mode runs it on the server, as it's written.")
+            self.emit(
+                "data['part.link'] is a linked channel's samples: their times on the test's clock, and their values"
+            )
+            self.emit("in SI units (Pa, K, kg/s; a valve's command as it is). Settings are in SI units too.")
         self.emit('"""')
         self.emit("")
         self.emit("import math")
@@ -330,6 +343,7 @@ class _Writer:
             steady=repr(self.steady),
             names=_listed("{", names, "}"),
             channels=_listed("{", channels, "}"),
+            **({"rtol": _number(job["rtol"])} if job.get("rtol") is not None else {}),
         )
         self.emit(run.render("run = "))
         self.emit("net = run.net  # FullFlow's Network: each component below is added to it")

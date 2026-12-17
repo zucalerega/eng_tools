@@ -54,6 +54,19 @@ export function HelpPage() {
                         back ([), Zoom to, Fit all, Select all, and Delete; Ctrl+Z undoes.
                     </li>
                     <li>
+                        <strong>Boundary values:</strong> a boundary node&apos;s pressure and temperature, and a
+                        valve&apos;s position, are typed as constants, or the arrow at their right uploads a CSV file
+                        (time in seconds, then the value in the field&apos;s unit) or links a Yorg test&apos;s channel
+                        (from where the run starts in the test). + adds a row, with a time column: the value ramps
+                        between rows, and a row&apos;s trash can (hover under the arrow) takes it out.
+                    </li>
+                    <li>
+                        <strong>Runs:</strong> Properties sets steady or transient, the length, the time step, and the
+                        solver&apos;s tolerance. Run runs the network&apos;s fluid parts on the server; a steady
+                        run&apos;s pressures, temperatures, and mass flows are shown beside each part. Export saves the
+                        last run as a CSV file, and Script shows the FullFlow code a run runs, to copy or download.
+                    </li>
+                    <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
                         and an admin can take it over.
                     </li>
@@ -62,7 +75,6 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>Runs, steady and over time, with the results plotted and the FullFlow script to download.</li>
                     <li>Runs against a test in Yorg, and a run&apos;s results saved to a Yorg folder as a test.</li>
                     <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
                 </ul>

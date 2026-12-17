@@ -1,0 +1,126 @@
+import { pythonLanguage } from "@codemirror/lang-python";
+import { classHighlighter, highlightCode, tagHighlighter, tags } from "@lezer/highlight";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { PartKind } from "../systemModels";
+import type { Network } from "./network";
+import { download, runSeries, runsApi } from "./runs";
+
+// The script dock, at the bottom of the editor (the header's Script button opens and closes it): the FullFlow script a
+// run of the network runs on the server, as the server writes it, colored as an editor colors Python, with Copy and
+// Download at its top right. It's written again a moment after each change.
+
+const WRITE_AFTER = 600; // ms after the last change
+
+// Calls, which classHighlighter doesn't tell from other names.
+const calls = tagHighlighter([
+    { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], class: "tok-function" },
+]);
+
+/** Python, colored: each token in a span of its kind's class (tok-keyword, tok-string, ...), as fullflow.css colors. */
+function colored(code: string): ReactNode[] {
+    const out: ReactNode[] = [];
+    const tree = pythonLanguage.parser.parse(code);
+    highlightCode(
+        code,
+        tree,
+        [classHighlighter, calls],
+        (text, classes) => {
+            out.push(
+                classes ? (
+                    <span key={out.length} className={classes}>
+                        {text}
+                    </span>
+                ) : (
+                    text
+                ),
+            );
+        },
+        () => out.push("\n"),
+    );
+    return out;
+}
+
+export function ScriptDock({
+    network,
+    kinds,
+    name,
+    onClose,
+}: {
+    network: Network;
+    kinds: ReadonlyMap<string, PartKind>;
+    name: string; // the network's, for the file's name
+    onClose: () => void;
+}) {
+    const [script, setScript] = useState<string | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
+
+    useEffect(() => {
+        let current = true;
+        const timer = setTimeout(() => {
+            runSeries(network, kinds, false)
+                .then((series) => runsApi.script(network, series))
+                .then(
+                    (found) => {
+                        if (current) {
+                            setScript(found.script);
+                            setProblem(null);
+                        }
+                    },
+                    (error: unknown) => current && setProblem(error instanceof Error ? error.message : String(error)),
+                );
+        }, WRITE_AFTER);
+        return () => {
+            current = false;
+            clearTimeout(timer);
+        };
+    }, [network, kinds]);
+
+    const shown = useMemo(() => (script === null ? null : colored(script)), [script]);
+    const file = `${name.replace(/[^\w.-]+/g, "_") || "network"}.py`;
+    return (
+        <section className="ff-dock" aria-label="Script">
+            <header className="ff-dock-head">
+                <h2>Script</h2>
+                <span className="muted ff-small">
+                    The FullFlow code a run of this network runs
+                    {problem && script ? ", as it last could be written" : ""}
+                </span>
+                <span className="ff-dock-tools">
+                    <button
+                        type="button"
+                        className="button-small"
+                        disabled={script === null}
+                        onClick={() =>
+                            void navigator.clipboard.writeText(script ?? "").then(() => {
+                                setCopied(true);
+                                setTimeout(() => setCopied(false), 1500);
+                            })
+                        }
+                    >
+                        {copied ? "Copied" : "Copy"}
+                    </button>
+                    <button
+                        type="button"
+                        className="button-small"
+                        disabled={script === null}
+                        onClick={() => download(file, script ?? "", "text/x-python")}
+                    >
+                        Download
+                    </button>
+                    <button type="button" className="button-small" aria-label="Close the script" onClick={onClose}>
+                        ×
+                    </button>
+                </span>
+            </header>
+            {problem && <p className="ff-dock-problem">It can&apos;t be written as the network is: {problem}</p>}
+            {shown === null ? (
+                !problem && <p className="muted ff-small ff-dock-wait">Writing it…</p>
+            ) : (
+                <pre className="ff-code" aria-label={file} tabIndex={0}>
+                    {shown}
+                </pre>
+            )}
+        </section>
+    );
+}

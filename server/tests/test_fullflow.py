@@ -146,6 +146,10 @@ def test_a_network_is_made_saved_and_listed(team):
         (drawn(node("a", x="far")), "Node 1's x isn't a number"),
         ({"format": 2, "nodes": [], "edges": []}, "The network's format is newer than this server knows of"),
         ({"format": 1, "nodes": []}, "The network has no edges"),
+        (
+            drawn(node("a", inputs={"pressure": {"source": "csv", "rows": [[0, 1]] * 5001}})),
+            "A's pressure has more than 5000 rows",
+        ),
     ],
 )
 def test_what_isnt_a_network_is_refused(team, sent, said):
@@ -267,3 +271,142 @@ def test_networks_are_kept_in_folders(team):
     assert (back["deleted_at"], back["folder"]) == (None, "Vespula")  # in the folder its folder was in
     names = [each["path"] for each in team.client.get(f"{API}/folders", headers=chief).json()]
     assert names == ["Vespula"]
+
+
+# --- runs ---------------------------------------------------------------------------------------------------------
+
+PSI = 6894.757293168
+ATMOSPHERE = 101325.0
+
+
+def drain(**run) -> dict:
+    """A tank of water at 300 psig draining through an injector to the atmosphere, as FullFlow draws it, with a note
+    (which isn't run) and the run's Properties."""
+    return drawn(
+        node("tank", "tank", "Water tank", settings={"fluid": "Water", "pressure": 300 * PSI + ATMOSPHERE}),
+        node("out", "outlet", "Atmosphere", role="boundary"),
+        node("heater", "", "Heater", domain="thermal"),
+        edges=(edge("inj", "tank", "out", "orifice", "Injector", settings={"cda": 3e-5}),),
+        notes=[{"id": "n1", "text": "Drain test", "x": 0, "y": 0}],
+        **({"run": run} if run else {}),
+    )
+
+
+def start(team, who, network: dict, series: dict | None = None):
+    return team.client.post(f"{API}/runs", json={"network": network, "series": series or {}}, headers=who)
+
+
+def finished(team, who, run_id: str) -> dict:
+    assert team.app.state.runs.wait(run_id, timeout=120) == 0
+    response = team.client.get(f"{API}/runs/{run_id}", headers=who)
+    assert response.status_code == 200, response.text
+    status = response.json()
+    assert status["state"] == "done", status
+    return status["result"]
+
+
+def script_text(team, who, network: dict, series: dict | None = None) -> str:
+    response = team.client.post(f"{API}/script", json={"network": network, "series": series or {}}, headers=who)
+    assert response.status_code == 200, response.text
+    return response.json()["script"]
+
+
+def test_only_admins_run_networks(team):
+    bob = team.member("bob@x.test")
+    assert start(team, bob, drain()).status_code == 403
+    response = team.client.post(f"{API}/script", json={"network": drain()}, headers=bob)
+    assert response.status_code == 403
+
+
+def test_a_steady_run_finds_the_networks_operating_point(team):
+    chief = team.member("chief@x.test", admin=True)
+    response = start(team, chief, drain(mode="steady", dt=0.01))
+    assert response.status_code == 201, response.text
+    run_id = response.json()["id"]
+    assert team.app.state.runs._runs[run_id].kind == "fullflow"  # it replaces no Yorg run of yours
+    result = finished(team, chief, run_id)
+    flow = result["series"]["inj.mass_flow"][-1]
+    # Water through a CdA of 3e-5 m² at 300 psi: mdot = CdA * sqrt(2 * rho * dp).
+    assert flow == pytest.approx(3e-5 * (2 * 998 * 300 * PSI) ** 0.5, rel=0.03)
+    assert result["series"]["out.pressure"][-1] == pytest.approx(ATMOSPHERE)
+
+
+def test_a_transient_run_follows_its_boundary_values_over_its_length(team):
+    chief = team.member("chief@x.test", admin=True)
+    # The atmosphere's pressure ramps from 0 to 200 psig over the run's half second.
+    series = {"out.pressure": {"name": "Back pressure.csv", "t": [0, 0.5], "v": [ATMOSPHERE, ATMOSPHERE + 200 * PSI]}}
+    network = drain(mode="transient", length=0.5, dt=0.05, rtol=1e-8)
+    text = script_text(team, chief, network, series)
+    assert "rtol=1e-08" in text and "Back pressure.csv" in text
+    assert text.startswith('"""A FullFlow network as a FullFlow script')
+    assert text.startswith('"""A FullFlow network as a FullFlow script')
+    response = start(team, chief, network, series)
+    assert response.status_code == 201, response.text
+    result = finished(team, chief, response.json()["id"])
+    assert result["times"][-1] == pytest.approx(0.5)
+    back = result["series"]["out.pressure"]
+    assert back[0] == pytest.approx(ATMOSPHERE, rel=1e-3) and back[-1] == pytest.approx(
+        ATMOSPHERE + 200 * PSI, rel=1e-3
+    )
+    flows = result["series"]["inj.mass_flow"]
+    assert flows[-1] < flows[0]
+
+
+def unhook(network: dict, end: str) -> dict:
+    return {**network, "edges": [{**network["edges"][0], end: None}]}
+
+
+@pytest.mark.parametrize(
+    ("network", "series", "said"),
+    [
+        (drawn(node("heater", "", domain="thermal")), {}, "There's nothing to run: put fluid parts on the network"),
+        (drawn(node("tank", ""), node("out", "outlet")), {}, "Pick TANK's type"),
+        (unhook(drain(), "target"), {}, "Connect Injector's outlet to a node"),
+        (unhook(drain(), "source"), {}, "Connect Injector's inlet to a node"),
+        (
+            {**drain(), "edges": [edge("inj", "heater", "out", "orifice", "Injector", settings={"cda": 3e-5})]},
+            {},
+            "Injector's inlet is connected to Heater, which isn't a fluid node",
+        ),
+        (drain(), {"inj.cda": {"t": [0], "v": [1e-5]}}, "Injector has no cda to set over time"),
+        (drain(), {"heater.pressure": {"t": [0], "v": [1]}}, "A boundary value is for Heater"),
+        (drain(), {"out.pressure": {"t": [0, 1], "v": [1]}}, "Atmosphere's pressure has 2 times but 1 values"),
+        (drain(), {"out.pressure": {"t": [1, 0], "v": [1, 2]}}, "Atmosphere's pressure: its times have to go up"),
+        (drain(length=200, dt=0.0005, mode="transient"), {}, "That's more than 200000 time steps"),
+        (drain(dt=5), {}, "The run's dt can't be that"),
+    ],
+)
+def test_what_keeps_a_network_from_running_is_said(team, network, series, said):
+    chief = team.member("chief@x.test", admin=True)
+    for response in (
+        start(team, chief, network, series),
+        team.client.post(f"{API}/script", json={"network": network, "series": series}, headers=chief),
+    ):
+        assert response.status_code == 422, response.text
+        assert response.json()["error"] == "unrunnable"
+        assert response.json()["message"].startswith(said), response.json()["message"]
+
+
+def test_a_pressurized_tank_runs_over_time(team):
+    """A COPV through a regulator pressing a tank of water, which drains through a valve and an injector: FullFlow's
+    checkpoints, which such a run takes, put back what its components hold, the runner's progress among them."""
+    chief = team.member("chief@x.test", admin=True)
+    network = drawn(
+        node("copv", "source", "COPV", settings={"pressure": 31e6}, role="boundary"),
+        node("manifold", "gas_junction", "Press manifold"),
+        node("tank", "tank", "Water tank", settings={"fluid": "Water", "mode": "ullage", "pressure": 4e6}),
+        node("feed", "junction", "Feed manifold"),
+        node("out", "outlet", "Chamber", settings={"pressure": 2.4e6}, role="boundary"),
+        edges=(
+            edge("reg", "copv", "manifold", "regulator", "Regulator"),
+            edge("press", "manifold", "tank", "gas_valve", "Press valve"),
+            edge("mov", "tank", "feed", "valve", "Main valve", settings={"cda": 1.2e-4}),
+            edge("inj", "feed", "out", "orifice", "Injector", settings={"cda": 1.25e-4}),
+        ),
+        run={"mode": "transient", "length": 0.2, "dt": 0.01},
+    )
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    result = finished(team, chief, response.json()["id"])
+    assert result["times"][-1] == pytest.approx(0.2)
+    assert result["series"]["inj.mass_flow"][-1] > 0

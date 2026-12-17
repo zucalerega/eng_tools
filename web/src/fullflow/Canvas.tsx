@@ -86,6 +86,7 @@ export function Canvas({
     onDropBlock,
     onDropNote,
     onMenu,
+    results,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -101,6 +102,7 @@ export function Canvas({
     onDropBlock: (block: Block, at: Point) => void;
     onDropNote: (kind: NoteKind, at: Point) => void;
     onMenu: (menu: CanvasMenu) => void;
+    results?: ReadonlyMap<string, string[]>; // a steady run's values beside each part, by its id
 }) {
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
@@ -539,6 +541,16 @@ export function Canvas({
                             <text className="ff-label" x={part.x} y={part.y + half + 14}>
                                 {part.name}
                             </text>
+                            {results?.get(part.id)?.map((line, index) => (
+                                <text
+                                    key={index}
+                                    className="ff-label ff-result"
+                                    x={part.x}
+                                    y={part.y + half + 27 + index * 12}
+                                >
+                                    {line}
+                                </text>
+                            ))}
                             {problem && (
                                 <circle
                                     className="ff-problem"

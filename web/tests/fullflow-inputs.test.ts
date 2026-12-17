@@ -3,10 +3,12 @@ import { channelToSI, followedOf, readCsv, seriesOf, windowOf } from "../src/ful
 import {
     addPart,
     emptyNetwork,
+    problemsOf,
     readNetwork,
     setInput,
     setType,
     STANDARD_UNITS,
+    yorgUnsetOf,
     type Network,
 } from "../src/fullflow/network";
 import type { PartKind } from "../src/systemModels";
@@ -169,4 +171,42 @@ test("a network's values over time and its Properties are read back, and what's 
         other: { source: "yorg", dataset: 3, channel: "PT", test: "CF", start: -1 },
     });
     expect(read.run).toEqual({ mode: "steady", length: 1, dt: 0.02, rtol: 1e-6 }); // 900 s is past the most
+});
+
+test("a setting out of its limits makes a part underdefined, and a Yorg channel not set or gone is said", () => {
+    const limited = new Map<string, PartKind>([
+        [
+            "outlet",
+            {
+                ...KINDS.get("outlet")!,
+                settings: [{ ...(setting("pressure", "pressure", ATMOSPHERE) as object), minimum: 0, maximum: 1e8 }],
+            } as unknown as PartKind,
+        ],
+    ]);
+    let network: Network = emptyNetwork();
+    network = addPart(network, { domain: "fluid", place: "boundary" }, { x: 0, y: 0 }).network; // p1
+    network = setType(network, "p1", { type: "outlet", label: "Outlet", fixed: {} }, limited.get("outlet"));
+    expect(problemsOf(network, limited).get("p1")).toBeUndefined();
+    const below = { ...network, nodes: network.nodes.map((one) => ({ ...one, settings: { pressure: -5 } })) };
+    expect(problemsOf(below, limited).get("p1")).toBe("Its pressure is out of its limits");
+
+    expect(yorgUnsetOf(network, new Set()).size).toBe(0);
+    network = setInput(network, "p1", "pressure", {
+        source: "yorg",
+        dataset: 7,
+        test: "Cold flow",
+        channel: "",
+        start: 0,
+    });
+    expect(yorgUnsetOf(network, null).get("p1")).toBe("Pick the Yorg channel its pressure follows");
+    network = setInput(network, "p1", "pressure", {
+        source: "yorg",
+        dataset: 7,
+        test: "Cold flow",
+        channel: "PT",
+        start: 0,
+    });
+    expect(yorgUnsetOf(network, null).size).toBe(0); // Yorg's tests not read yet
+    expect(yorgUnsetOf(network, new Set([7])).size).toBe(0);
+    expect(yorgUnsetOf(network, new Set([8])).get("p1")).toMatch(/follows Cold flow, which isn't in Yorg anymore/);
 });

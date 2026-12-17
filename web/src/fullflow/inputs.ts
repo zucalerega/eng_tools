@@ -1,4 +1,4 @@
-import { request, requestBytes } from "../api";
+import { Bytes, request, requestBytes } from "../api";
 import { applies, type Link, type PartKind, type Quantity } from "../systemModels";
 import {
     isEdge,
@@ -132,6 +132,17 @@ export interface YorgFolder {
 export const yorg = {
     tests: () => request<YorgTest[]>("GET", "/api/yorg/datasets"),
     folders: () => request<YorgFolder[]>("GET", "/api/yorg/folders"),
+    addFolder: (name: string, parent: number | null) =>
+        request<YorgFolder>("POST", "/api/yorg/folders", { name, parent_id: parent }),
+    /** A run's results, as a CSV file, added to Yorg as a test in a folder, as Yorg's own upload adds one. */
+    upload: (csv: string, name: string, folder: number) =>
+        request<YorgTestDetail>(
+            "POST",
+            `/api/yorg/datasets?${new URLSearchParams({ filename: `${name}.csv`, name, folder: String(folder) }).toString()}`,
+            new Bytes(new TextEncoder().encode(csv) as Uint8Array<ArrayBuffer>),
+        ),
+    /** Tests deleted, as Yorg deletes them: each can be restored from Yorg's deleted tests. */
+    remove: (ids: number[]) => request<unknown>("POST", "/api/yorg/datasets/delete", { datasets: ids }),
     test: (id: number) => request<YorgTestDetail>("GET", `/api/yorg/datasets/${id}`),
     async samples(detail: YorgTestDetail, channel: YorgChannel): Promise<{ t: Float64Array; v: Float64Array }> {
         const base = `/api/yorg/datasets/${detail.id}/data/${detail.data_version}/`;

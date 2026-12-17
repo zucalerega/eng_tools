@@ -71,10 +71,13 @@ interface Wire {
     outlet: boolean;
 }
 
+const NONE: ReadonlyMap<string, string> = new Map();
+
 export function Canvas({
     network,
     kinds,
     problems,
+    unset = NONE,
     selection,
     view,
     readOnly,
@@ -90,7 +93,8 @@ export function Canvas({
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
-    problems: ReadonlyMap<string, string>;
+    problems: ReadonlyMap<string, string>; // what keeps each part from running (its red dot: underdefined)
+    unset?: ReadonlyMap<string, string>; // what keeps each part from reading Yorg (its orange dot)
     selection: ReadonlySet<string>;
     view: View;
     readOnly: boolean;
@@ -521,6 +525,8 @@ export function Canvas({
                     const place = isEdge(part) ? "edge" : part.role;
                     const half = isEdge(part) ? RADIUS : HALF;
                     const problem = problems.get(part.id);
+                    const unread = unset.get(part.id);
+                    const said = [problem, unread].filter(Boolean).join("; ");
                     const kind = kinds.get(part.type);
                     return (
                         <g
@@ -532,7 +538,7 @@ export function Canvas({
                             role="img"
                             aria-label={`${part.name}, ${kind?.label ?? "no type yet"}`}
                         >
-                            <title>{problem ? `${part.name}: ${problem}` : part.name}</title>
+                            <title>{said ? `${part.name}: ${said}` : part.name}</title>
                             <g transform={partTransform(part)}>
                                 <PartShape domain={part.domain} place={place} />
                                 <PartGlyph type={part.type} size={glyphSize(place)} />
@@ -555,6 +561,14 @@ export function Canvas({
                                 <circle
                                     className="ff-problem"
                                     cx={part.x + half * 0.8}
+                                    cy={part.y - half * 0.8}
+                                    r={3.5}
+                                />
+                            )}
+                            {unread && (
+                                <circle
+                                    className="ff-unset"
+                                    cx={part.x + half * 0.8 - (problem ? 9 : 0)}
                                     cy={part.y - half * 0.8}
                                     r={3.5}
                                 />

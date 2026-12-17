@@ -12,7 +12,7 @@ from ..api.deps import DB, ActiveUser
 from ..errors import Forbidden
 from ..models import User
 from ..simulation.runs import Runs
-from . import folders, networks, runs
+from . import folders, history, networks, runs
 from .models import Network
 from .schemas import (
     DuplicateIn,
@@ -31,6 +31,8 @@ from .schemas import (
     RevisionNoteIn,
     RevisionOut,
     RevisionRestoreIn,
+    RunRecordIn,
+    RunRecordOut,
 )
 
 router = APIRouter(prefix="/api/fullflow", tags=["fullflow"])
@@ -218,6 +220,30 @@ def patch_folder(folder_id: int, body: FolderChangeIn, user: AdminUser, db: DB) 
 def delete_folder(folder_id: int, user: AdminUser, db: DB) -> Response:
     """Delete an empty folder (409 `not_empty` if it isn't)."""
     folders.remove_folder(db, user, folder_id)
+    return Response(status_code=204)
+
+
+# --- run history --------------------------------------------------------------------------------------------------
+
+
+@router.get("/networks/{network_id}/history")
+def get_history(network_id: int, user: AdminUser, db: DB) -> list[RunRecordOut]:
+    """A network's runs, newest first: how each ran, and where its results are (a Yorg test, or a steady run's
+    values)."""
+    return [RunRecordOut.of(run) for run in history.history(db, network_id)]
+
+
+@router.post("/networks/{network_id}/history", status_code=201)
+def post_history(network_id: int, body: RunRecordIn, user: AdminUser, db: DB) -> RunRecordOut:
+    """A run, done, in the network's history: a new one, or (overwrite) over its latest run of the same mode (409
+    `no_last_run` if it has none)."""
+    return RunRecordOut.of(history.record(db, user, network_id, body))
+
+
+@router.delete("/networks/{network_id}/history/{number}", status_code=204)
+def delete_history(network_id: int, number: int, user: AdminUser, db: DB) -> Response:
+    """A run out of the network's history (its Yorg test stays in Yorg)."""
+    history.remove(db, network_id, number)
     return Response(status_code=204)
 
 

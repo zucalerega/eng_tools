@@ -44,13 +44,23 @@ holds the network while it's open (`locked`, as Piper's editing lock).
 switch between steady (one operating point) and transient, the run's length (transient only) and
 time step, and the solver residual (FullFlow has one solver, backward Euler with Newton's method at
 each step; this is the most scaled residual it accepts at each step, typed in from 1e-10 to 0.1,
-1e-6 by default). **Run**, the header's first button (blue, as Piper's Edit), runs the network's fluid parts
-on the site's runner (thermal, electrical, and custom parts are drawn, not run), and **Stop** stops
-it. A steady run's values are shown beside each part: P (and T, where the run reports one) at
-nodes, ṁ at edges. A transient run's aren't shown (its results are for Yorg, later); **Export >
-Export last run as .csv** saves any run's (time, then each part's outputs in the network's units).
-Export's other items (FullFlow script, Copy diagram image, Set Yorg path, Open Yorg) are grayed out
-until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
+1e-6 by default). **Run**, the header's first button (blue, as Piper's Edit), opens a dropdown:
+**Overwrite last run file** (over the network's last run of the same mode) or **Run in new Yorg
+file** (**New file**, steady). It runs the network's fluid parts on the site's runner (thermal,
+electrical, and custom parts are drawn, not run), and **Stop** stops it. A transient run's results
+are written, by the web app through Yorg's API, to the network's Yorg folder (**Export > Set Yorg
+path**) as a test, "<network> run <n>" (time, then each part's outputs in the network's units);
+overwriting uploads a new test of the same name and deletes the old one in Yorg (restorable there),
+as Yorg keeps a test's file as uploaded. A steady run never goes to Yorg: its values (each output's
+last, in SI) are kept in the network's run history, and shown beside each part: P (and T, where the
+run reports one) at nodes, ṁ at edges. **History** in the header lists the runs, the last first
+(how each ran, the revision, who; a steady run's **Show its values**, a transient run's Yorg test).
+Run's options are grayed, and Run has a red dot, while a part is underdefined (its own red dot: no
+type, an edge end not connected, a setting with no value or past its limits, starting values
+included), and an orange dot while Yorg isn't set (no Yorg path, for a transient run; a part's Yorg
+channel not picked, or its test gone from Yorg: that part's own orange dot); the dropdown says why.
+**Export > Export last run as .csv** saves any run's. Export's FullFlow script, Copy diagram image,
+and Open Yorg are grayed out until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
 as the server writes it, colored as an editor colors Python, with Copy and Download, written again
 a moment after each change.
 
@@ -121,6 +131,9 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
 | `POST /runs` | Run a network as sent (`network`, as its Properties say), with its values over time (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. |
 | `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. |
+| `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `ran_at`, `ran_by`, `overwrites`. |
+| `POST /networks/{id}/history` | A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
+| `DELETE /networks/{id}/history/{number}` | A run out of its history (its Yorg test stays in Yorg). |
 | `POST /script` | The FullFlow script that run runs, as the server writes it. |
 
 The Yorg folder is kept by its id, which the web app finds through Yorg's API; FullFlow doesn't

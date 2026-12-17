@@ -1,14 +1,16 @@
 import { request } from "../api";
+import { fullflow, type RunRecord } from "./api";
 import { formatNumber } from "../diagram/units";
 import type { PartKind, Quantity } from "../systemModels";
-import { seriesOf, type Series } from "./inputs";
+import { seriesOf, yorg, type Series } from "./inputs";
 import { isEdge, partsOf, type Network } from "./network";
 import { toShown, unitLabel } from "./units";
 
 // Running a network on the server (server: fullflow/runs.py): its fluid parts, as its Properties say, with its values
 // over time as series. A run's status says how it's going, and its result when it's done: each output's values by
-// part.output, at its times. A steady run's last values are shown beside each part; any run's can be saved as a CSV
-// file (transient results are for Yorg, later, not shown here).
+// part.output, at its times. A steady run's last values are shown beside each part, and kept in the network's run
+// history; a transient run's are written to its Yorg folder as a test (as a CSV file, through Yorg's API), and its
+// history names the test. Any run's can be saved as a CSV file too.
 
 export interface RunResult {
     times: number[];
@@ -123,4 +125,65 @@ export function download(name: string, text: string, type: string): void {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** How a run is kept: as a new run (in a new Yorg test, if it's transient), or over the last run of its mode. */
+export type RunAs = "new" | "overwrite";
+
+/** A history's last run of a mode, the one "Overwrite last run file" runs over (the history is the last first). */
+export const lastOf = (history: readonly RunRecord[], mode: RunRecord["mode"]): RunRecord | null =>
+    history.find((one) => one.mode === mode) ?? null;
+
+/** A steady run's values as its history keeps them: each output's last value, by part.output, in SI. */
+export function lastValues(result: RunResult): Record<string, number | null> {
+    const last = result.times.length - 1;
+    return Object.fromEntries(Object.entries(result.series).map(([key, values]) => [key, values[last] ?? null]));
+}
+
+/** A steady run kept in the history, as a result of one point, to show beside each part. */
+export const resultOfValues = (values: Record<string, number | null>): RunResult => ({
+    times: [0],
+    series: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, [value]])),
+    notes: [],
+    steps: 1,
+    elapsed: 0,
+});
+
+/**
+ * A run, done, kept: a steady run's values in the network's history; a transient run's results written to its Yorg
+ * folder as a test, named for the network and the run ("Feed system run 3"), then the run in the history. Over the
+ * last run, the test it wrote is replaced: a new one, with its name, and the old one deleted in Yorg (where it can be
+ * restored from), as Yorg keeps a test's file as it was uploaded.
+ */
+export async function keepRun(
+    {
+        id,
+        name,
+        revision,
+        folder,
+        history,
+    }: { id: number; name: string; revision: number; folder: number | null; history: readonly RunRecord[] },
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    result: RunResult,
+    as: RunAs,
+): Promise<RunRecord> {
+    const { mode, length, dt, rtol } = network.run;
+    const over = as === "overwrite" ? lastOf(history, mode) : null;
+    const kept = { mode, length, dt, rtol, revision, notes: result.notes.slice(0, 50), steps: result.steps };
+    const base = { ...kept, elapsed: result.elapsed, overwrite: as === "overwrite" };
+    if (mode === "steady") {
+        return fullflow.record(id, { ...base, values: lastValues(result), yorg_dataset_id: null, yorg_name: "" });
+    }
+    if (folder === null) {
+        throw new Error("Set the Yorg folder its runs go to first: Export > Set Yorg path");
+    }
+    const next = Math.max(0, ...history.map((one) => one.number)) + 1;
+    const testName = over?.yorg_name || `${name} run ${over?.number ?? next}`;
+    const test = await yorg.upload(resultCsv(network, kinds, result), testName.slice(0, 200), folder);
+    const record = await fullflow.record(id, { ...base, values: {}, yorg_dataset_id: test.id, yorg_name: test.name });
+    if (over?.yorg_dataset_id != null && over.yorg_dataset_id !== test.id) {
+        await yorg.remove([over.yorg_dataset_id]).catch(() => undefined); // gone already, or not yours: it stays
+    }
+    return record;
 }

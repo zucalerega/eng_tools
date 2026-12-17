@@ -246,6 +246,41 @@ def test_a_duplicate_keeps_its_piper_links_but_not_its_yorg_folder(team):
     assert cleared.json()["yorg_folder_id"] is None
 
 
+def test_a_networks_runs_are_its_history_new_or_over_the_last_of_their_mode(team):
+    chief = team.member("chief@x.test", admin=True)
+    ada = team.member("ada@x.test", admin=True)
+    made = make(team, chief, network=FEED)
+    path = f"{API}/networks/{made['id']}/history"
+    run = {"mode": "transient", "length": 2, "dt": 0.01, "rtol": 1e-6, "revision": 1, "steps": 200, "elapsed": 1.5}
+    # Nothing to overwrite yet.
+    response = team.client.post(path, json={**run, "overwrite": True}, headers=chief)
+    assert (response.status_code, response.json()["error"]) == (409, "no_last_run")
+    first = team.client.post(path, json={**run, "yorg_dataset_id": 40, "yorg_name": "Feed system run 1"}, headers=chief)
+    assert first.status_code == 201, first.text
+    assert (first.json()["number"], first.json()["yorg_dataset_id"], first.json()["overwrites"]) == (1, 40, 0)
+    # A steady run's values are kept here, never a Yorg test's.
+    steady = {**run, "mode": "steady", "values": {"tank.pressure": 2e6, "mov.mass_flow": None}, "yorg_dataset_id": 9}
+    second = team.client.post(path, json=steady, headers=ada).json()
+    assert (second["number"], second["values"], second["yorg_dataset_id"]) == (2, steady["values"], None)
+    # Over the last transient run: its number kept, its results the new ones.
+    again = team.client.post(
+        path, json={**run, "yorg_dataset_id": 41, "yorg_name": "Feed system run 1", "overwrite": True}, headers=ada
+    ).json()
+    assert (again["number"], again["yorg_dataset_id"], again["overwrites"], again["ran_by"]["email"]) == (
+        1,
+        41,
+        1,
+        "ada@x.test",
+    )
+    listed = team.client.get(path, headers=chief).json()
+    assert [one["number"] for one in listed] == [1, 2]  # the last run first
+    assert team.client.delete(f"{path}/2", headers=chief).status_code == 204
+    assert [one["number"] for one in team.client.get(path, headers=chief).json()] == [1]
+    assert team.client.delete(f"{path}/2", headers=chief).status_code == 404
+    bob = team.member("bob@x.test")
+    assert team.client.get(path, headers=bob).status_code == 403
+
+
 def test_networks_are_kept_in_folders(team):
     chief = team.member("chief@x.test", admin=True)
     vespula = team.client.post(f"{API}/folders", json={"name": "Vespula"}, headers=chief).json()

@@ -784,9 +784,16 @@ admins.
 - **Running it:** **Properties** in the header switches between steady (one operating point) and
   transient, and sets the run's length, time step, and solver residual (the most residual the
   solver accepts at each step: 1e-6 by default; smaller is closer and slower). **Run**, the blue
-  button first in the header, runs the network's fluid parts on the server (**Stop** stops it); a steady run shows each
-  part's values beside it: pressure (and temperature, where there is one) at nodes, mass flow at
-  edges. **Export > Export last run as .csv** saves the last run's results, steady or transient.
+  button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
+  file** (**New file** for a steady run). A transient run's results go to the network's Yorg folder
+  (**Export > Set Yorg path**) as a test, "Feed system run 3"; overwriting replaces that test (the
+  old one goes to Yorg's deleted datasets). A steady run stays in the network: its values are shown
+  beside each part (pressure, and temperature where there is one, at nodes; mass flow at edges).
+  **History** lists every run, with its Yorg test or **Show its values**. A red dot on a part means
+  it keeps the network from running (no type, an end not connected, a setting past its limits); an
+  orange one means Yorg isn't set (a channel not picked, or its test gone); Run shows them too, with
+  its options grayed and the reason in its dropdown (no Yorg path is orange for a transient run).
+  **Export > Export last run as .csv** saves the last run's results, steady or transient.
   **Script** shows, under the canvas, the FullFlow code a run runs, with **Copy** and **Download**;
   it changes as the network does.
 - Every change is saved a moment later, and kept in the network's history. One person edits a

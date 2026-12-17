@@ -65,9 +65,12 @@ export function HelpPage() {
                     <li>
                         <strong>Runs:</strong> Properties sets steady or transient, the length, the time step, and the
                         solver residual (1e-6 by default; smaller is closer and slower). Run, the blue button first in
-                        the header, runs the network&apos;s fluid parts on the server; a steady run&apos;s pressures,
-                        temperatures, and mass flows are shown beside each part. Export saves the last run as a CSV
-                        file, and Script shows the FullFlow code a run runs, to copy or download.
+                        the header, runs the network&apos;s fluid parts on the server, over the last run or in a new
+                        file. A transient run goes to the network&apos;s Yorg folder (Export &gt; Set Yorg path) as a
+                        test; a steady run stays in the network, its pressures, temperatures, and mass flows shown
+                        beside each part. History lists every run. A red dot means a part keeps it from running; an
+                        orange one, Yorg isn&apos;t set; Run shows them too. Export saves the last run as a CSV file,
+                        and Script shows the FullFlow code a run runs, to copy or download.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,

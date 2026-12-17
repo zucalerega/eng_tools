@@ -40,6 +40,45 @@ export interface NetworkDetail extends NetworkInfo {
     network: unknown; // network.ts reads it
 }
 
+/**
+ * One of a network's runs, as its history keeps it (server: fullflow/history.py): how it ran, the revision it ran, and
+ * where its results are: a transient run's in a Yorg test (by its id and name), a steady run's here (its last value of
+ * each output, by part.output, in SI).
+ */
+export interface RunRecord {
+    number: number;
+    mode: "steady" | "transient";
+    length: number;
+    dt: number;
+    rtol: number;
+    revision: number;
+    yorg_dataset_id: number | null;
+    yorg_name: string;
+    values: Record<string, number | null>;
+    notes: string[];
+    steps: number;
+    elapsed: number;
+    created_at: string;
+    ran_at: string;
+    ran_by: UserRef | null;
+    overwrites: number; // how many times it was run again over itself
+}
+
+export type RunRecordIn = Pick<
+    RunRecord,
+    | "mode"
+    | "length"
+    | "dt"
+    | "rtol"
+    | "revision"
+    | "yorg_dataset_id"
+    | "yorg_name"
+    | "values"
+    | "notes"
+    | "steps"
+    | "elapsed"
+> & { overwrite: boolean };
+
 /** A folder of networks, in another folder or at the top (parent_id null). */
 export interface NetworkFolder {
     id: number;
@@ -79,6 +118,12 @@ export const fullflow = {
     doneEditing: (id: number) => request<NetworkInfo>("DELETE", `${one(id)}/lock`),
     /** Done editing, as the page closes: sent even as it goes, and not waited for. */
     doneEditingAsLeaving: (id: number) => requestAsLeaving("DELETE", `${one(id)}/lock`),
+
+    /** Its runs, the last first. */
+    history: (id: number) => request<RunRecord[]>("GET", `${one(id)}/history`),
+    /** A run, done, in its history: a new one, or over its last run of the same mode. */
+    record: (id: number, body: RunRecordIn) => request<RunRecord>("POST", `${one(id)}/history`, body),
+    forget: (id: number, number: number) => request<void>("DELETE", `${one(id)}/history/${number}`),
 
     folders: () => request<NetworkFolder[]>("GET", `${BASE}/folders`),
     addFolder: (name: string, parent: number | null) =>

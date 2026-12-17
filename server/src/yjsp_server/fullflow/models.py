@@ -1,9 +1,10 @@
-"""FullFlow's tables: networks, in their folders, and their revisions, each with a network as the web app sent it."""
+"""FullFlow's tables: networks, in their folders, and their revisions, each with a network as the web app sent it; and
+each network's runs, as its run history."""
 
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Float, ForeignKey, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..db import Base, UTCDateTime, utcnow
@@ -100,3 +101,35 @@ class NetworkRevision(Base):
     restored_from: Mapped[int | None]  # the revision it was restored from, by number
 
     author: Mapped[User | None] = relationship(foreign_keys=[author_id], lazy="selectin")
+
+
+class NetworkRun(Base):
+    """One of a network's runs, numbered from 1, as its history lists them: how it ran, the revision it ran, and where its
+    results are. A transient run's are a Yorg test (by its id in Yorg, which the web app wrote through Yorg's API, and
+    its name then); a steady run's are its values here (its last value of each output, by part.output, in SI), as
+    they're never written to Yorg. "Overwrite last run file" runs again over the latest run of its mode, which keeps
+    its number (history.record)."""
+
+    __tablename__ = "fullflow_runs"
+    __table_args__ = (UniqueConstraint("network_id", "number", name="uq_fullflow_runs_network_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    network_id: Mapped[int] = mapped_column(ForeignKey("fullflow_networks.id"), index=True)
+    number: Mapped[int]
+    mode: Mapped[str] = mapped_column(String(20))  # "steady" or "transient"
+    length: Mapped[float] = mapped_column(Float)  # s; a steady run's is its one step
+    dt: Mapped[float] = mapped_column(Float)
+    rtol: Mapped[float] = mapped_column(Float)
+    revision: Mapped[int]  # the network's revision it ran
+    yorg_dataset_id: Mapped[int | None]
+    yorg_name: Mapped[str] = mapped_column(String(200), default="")
+    values: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    notes: Mapped[list[str]] = mapped_column(JSON, default=list)  # what FullFlow said of it
+    steps: Mapped[int] = mapped_column(default=0)
+    elapsed: Mapped[float] = mapped_column(Float, default=0.0)  # s it took
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # when it first ran
+    ran_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # its last run (an overwrite's)
+    ran_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    overwrites: Mapped[int] = mapped_column(default=0)  # how many times it was run again over itself
+
+    runner: Mapped[User | None] = relationship(foreign_keys=[ran_by], lazy="selectin")

@@ -24,7 +24,7 @@ import type {
 import type { Diagram, DiagramDetail, DiagramFolder, Revision, Scheme } from "../src/piper/api";
 import { readDocument, readDrawing, type Document, type Drawing } from "../src/piper/drawing";
 import type { Catalog } from "../src/piper/sim/api";
-import type { NetworkDetail, NetworkInfo } from "../src/fullflow/api";
+import type { NetworkDetail, NetworkInfo, RunRecord } from "../src/fullflow/api";
 import type { DataFolder, Dataset, DatasetDetail, Formula, SavedView, ViewFolder } from "../src/yorg/api";
 import { CHIEF } from "./server";
 
@@ -383,6 +383,11 @@ export class Team {
     /** A FullFlow network as the server keeps it. */
     async fullflowNetwork(who: Member, id: number): Promise<NetworkDetail> {
         return call<NetworkDetail>("GET", `/api/fullflow/networks/${id}`, who.token);
+    }
+
+    /** A FullFlow network's run history, the last first. */
+    async fullflowHistory(who: Member, id: number): Promise<RunRecord[]> {
+        return call<RunRecord[]>("GET", `/api/fullflow/networks/${id}/history`, who.token);
     }
 
     /** Start editing a FullFlow network, as another window would. */

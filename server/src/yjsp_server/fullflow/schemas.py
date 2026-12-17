@@ -1,7 +1,7 @@
 """The shape of a network, as far as the server checks it, and the request and response bodies of FullFlow's API."""
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from pydantic_core import ErrorDetails
@@ -9,7 +9,7 @@ from pydantic_core import ErrorDetails
 from ..api.schemas import UserRef
 from ..errors import ApiError
 from ..models import User
-from .models import Network, NetworkFolder, NetworkRevision
+from .models import Network, NetworkFolder, NetworkRevision, NetworkRun
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 # A folder's name: no slashes, as its path is its folders' names with slashes between.
@@ -340,3 +340,67 @@ class RevisionDetailOut(RevisionOut):
     @classmethod
     def of_detail(cls, revision: NetworkRevision, network: dict[str, Any]) -> "RevisionDetailOut":
         return cls(**RevisionOut.fields(revision), network=network)
+
+
+MAX_VALUES = 20_000  # a steady run's outputs: every part's, of the most parts a network has
+
+
+class RunRecordIn(BaseModel):
+    """A run, done, for the network's history: how it ran, the revision it ran, and its results (a transient run's Yorg
+    test, by its id and name; a steady run's last values, by part.output, in SI). overwrite: over the latest run of its
+    mode, else a new one."""
+
+    mode: Literal["steady", "transient"]
+    length: float = Field(gt=0, le=600)
+    dt: float = Field(gt=0, le=1)
+    rtol: float = Field(ge=1e-10, le=0.1)
+    revision: int = Field(ge=1)
+    yorg_dataset_id: int | None = None
+    yorg_name: str = Field(default="", max_length=200)
+    values: dict[Annotated[str, StringConstraints(max_length=200)], float | None] = Field(
+        default_factory=dict, max_length=MAX_VALUES
+    )
+    notes: list[Annotated[str, StringConstraints(max_length=2000)]] = Field(default_factory=list, max_length=50)
+    steps: int = Field(default=0, ge=0)
+    elapsed: float = Field(default=0.0, ge=0)
+    overwrite: bool = False
+
+
+class RunRecordOut(BaseModel):
+    number: int
+    mode: str
+    length: float
+    dt: float
+    rtol: float
+    revision: int
+    yorg_dataset_id: int | None
+    yorg_name: str
+    values: dict[str, float | None]
+    notes: list[str]
+    steps: int
+    elapsed: float
+    created_at: datetime
+    ran_at: datetime
+    ran_by: UserRef | None
+    overwrites: int
+
+    @classmethod
+    def of(cls, run: NetworkRun) -> "RunRecordOut":
+        return cls(
+            number=run.number,
+            mode=run.mode,
+            length=run.length,
+            dt=run.dt,
+            rtol=run.rtol,
+            revision=run.revision,
+            yorg_dataset_id=run.yorg_dataset_id,
+            yorg_name=run.yorg_name,
+            values=run.values,
+            notes=run.notes,
+            steps=run.steps,
+            elapsed=run.elapsed,
+            created_at=run.created_at,
+            ran_at=run.ran_at,
+            ran_by=_ref(run.runner),
+            overwrites=run.overwrites,
+        )

@@ -1085,6 +1085,11 @@ a number. A few codes come up in more than one place.
 - **The simulation didn't settle**, in a steady run: a steady run looks for the one point the network
   holds at, and a tank with an ullage being filled or drained may have none. Run it transient, or make the
   tank a boundary node (a tank at a fixed pressure) for a steady run.
+- **This network has no ... run to overwrite yet** (`no_last_run`): Overwrite last run file runs over the
+  network's last run of the same mode (steady or transient), and it has none. Run it in a new file.
+- **It ran, but wasn't kept**: the run finished, but writing it to Yorg (or to the network's history)
+  failed: the Yorg folder may be gone (set the Yorg path again), or the server was unreachable. Export >
+  Export last run as .csv still saves its results.
 - **... has no channel ...**, when a run starts: a boundary value is linked to a channel its Yorg test
   no longer has (or the test was deleted). Link it again, from the field's arrow.
 

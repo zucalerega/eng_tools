@@ -426,7 +426,7 @@ test("Properties run it steady, its values are shown beside each part, and its s
         ["Export last run as .csv", true],
         ["FullFlow script (.py)", true],
         ["Copy diagram image", true],
-        ["Set Yorg path…", true],
+        ["Set Yorg path…", false],
         ["Open Yorg…", true],
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
@@ -464,11 +464,28 @@ test("Properties run it steady, its values are shown beside each part, and its s
     const dock = within(screen.getByRole("region", { name: "Script" }));
     expect(await dock.findByText(/A FullFlow network as a FullFlow script/, {}, { timeout: 5000 })).toBeTruthy();
 
+    // Run: a steady run has nothing to overwrite yet, and goes in a new file, kept in the network, not in Yorg.
     await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    const runMenu = within(screen.getByRole("menu", { name: "Run" }));
+    expect((runMenu.getByRole("menuitem", { name: "Overwrite last run file" }) as HTMLButtonElement).disabled).toBe(
+        true,
+    );
+    expect(runMenu.queryByRole("menuitem", { name: "Run in new Yorg file" })).toBeNull();
+    await userEvent.click(runMenu.getByRole("menuitem", { name: "New file" }));
     expect(await screen.findByText(/^Steady run at/, {}, { timeout: 60000 })).toBeTruthy();
     // Water through 3e-5 m² of CdA at 300 psi: about 1.93 kg/s, 4.25 lbm/s.
     expect(screen.getByText(/^ṁ 4\.2\d* lbm\/s$/)).toBeTruthy();
     expect(screen.getByText("P 300 psig")).toBeTruthy();
+    await waitFor(async () => {
+        const kept = await team.fullflowHistory(team.chief, made.id);
+        expect(kept.map((one) => [one.number, one.mode, one.yorg_dataset_id])).toEqual([[1, "steady", null]]);
+        expect(kept[0]!.values["p3.mass_flow"]).toBeGreaterThan(1.9);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "History" }));
+    const runs = within(screen.getByRole("dialog", { name: "Run history" }));
+    expect(runs.getByText("Run 1")).toBeTruthy();
+    expect(runs.getByRole("button", { name: "Shown beside the parts" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "History" }));
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
     expect((screen.getByRole("menuitem", { name: "Export last run as .csv" }) as HTMLButtonElement).disabled).toBe(
         false,
@@ -498,4 +515,83 @@ test("a linked channel's start is its test's T0, where this browser's Yorg has o
     await waitFor(() =>
         expect(document.querySelector(".ff-viewer-read")?.textContent).toBe("Starts at T0 · 12.5 psig"),
     );
+});
+
+test("a transient run is written to its Yorg folder as a test, new or over the last, and Run says what keeps it", async () => {
+    const team = await Team.create();
+    const runs = await team.dataFolder(team.chief, "Runs");
+    const made = await team.network(team.chief, "Drain", {
+        ...DRAIN,
+        run: { mode: "transient", length: 0.05, dt: 0.01, rtol: 1e-6 },
+    });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "Injector, Orifice" });
+    // No Yorg path: Run's orange dot, and its options grayed, saying why.
+    const run = () => screen.getByRole("button", { name: "Run" }); // a new one once a run is done
+    await waitFor(() => expect(run().querySelector(".ff-dot-orange")).toBeTruthy());
+    expect(run().querySelector(".ff-dot-red")).toBeNull();
+    await userEvent.click(run());
+    let menu = within(screen.getByRole("menu", { name: "Run" }));
+    expect((menu.getByRole("menuitem", { name: "Run in new Yorg file" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(menu.getByText(/Yorg not set: pick the folder its runs go to/)).toBeTruthy();
+    await userEvent.click(run());
+
+    // Export > Set Yorg path: a Yorg folder.
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Set Yorg path…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Set Yorg path" }));
+    await userEvent.click(await dialog.findByRole("button", { name: "Yorg folder: Datasets" }));
+    const chooser = within(await screen.findByRole("dialog", { name: "Yorg folder" }));
+    await userEvent.click(chooser.getByRole("button", { name: `${runs.name}: folder` }));
+    await userEvent.click(chooser.getByRole("button", { name: `Choose ${runs.name}` }));
+    await userEvent.click(dialog.getByRole("button", { name: "Set" }));
+    await waitFor(async () => expect((await team.fullflowNetwork(team.chief, made.id)).yorg_folder_id).toBe(runs.id));
+    await waitFor(() => expect(run().querySelector(".ff-dot-orange")).toBeNull());
+
+    const inRuns = async () =>
+        (await team.datasets(team.chief)).filter((one) => one.folder_id === runs.id && !one.deleted_at);
+    await userEvent.click(run());
+    menu = within(screen.getByRole("menu", { name: "Run" }));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Run in new Yorg file" }));
+    await waitFor(async () => expect((await inRuns()).map((one) => one.name)).toEqual([`${made.name} run 1`]), {
+        timeout: 60000,
+    });
+    const first = (await inRuns())[0]!;
+    await waitFor(async () =>
+        expect((await team.fullflowHistory(team.chief, made.id)).map((one) => one.yorg_dataset_id)).toEqual([first.id]),
+    );
+
+    // Over the last: a new test of the same name, the old one deleted in Yorg, and the history's run 1 run again.
+    await userEvent.click(run());
+    menu = within(screen.getByRole("menu", { name: "Run" }));
+    await userEvent.click(menu.getByRole("menuitem", { name: "Overwrite last run file" }));
+    await waitFor(
+        async () => {
+            const now = await inRuns();
+            expect(now.map((one) => one.name)).toEqual([`${made.name} run 1`]);
+            expect(now[0]!.id).not.toBe(first.id);
+        },
+        { timeout: 60000 },
+    );
+    await waitFor(async () => {
+        const kept = await team.fullflowHistory(team.chief, made.id);
+        expect(kept.map((one) => [one.number, one.overwrites])).toEqual([[1, 1]]);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "History" }));
+    expect(
+        within(screen.getByRole("dialog", { name: "Run history" })).getByRole("link", { name: `${made.name} run 1` }),
+    ).toBeTruthy();
+}, 120000);
+
+test("a part that keeps a run from going has a red dot, on Run too", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system", FEED);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "LOX tank, Tank" });
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run.querySelector(".ff-dot-red")).toBeTruthy(); // its vent line isn't connected at its outlet
+    await userEvent.click(run);
+    const menu = within(screen.getByRole("menu", { name: "Run" }));
+    expect((menu.getByRole("menuitem", { name: "Overwrite last run file" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(menu.getByText(/Underdefined\. Vent line: Not connected at its outlet/)).toBeTruthy();
 });

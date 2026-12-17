@@ -6,9 +6,10 @@ import { framing, zoomedAround, zoomToBox, type Size, type View } from "../diagr
 import { Link } from "../router";
 import { useSession } from "../session";
 import { systemCatalog, type PartKind } from "../systemModels";
-import { fullflow, type NetworkInfo } from "./api";
+import { fullflow, type NetworkInfo, type RunRecord } from "./api";
 import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
 import { FIND_BOX, FindBox } from "./Find";
+import { yorg } from "./inputs";
 import { Inspector } from "./Inspector";
 import { Library } from "./Library";
 import {
@@ -38,6 +39,7 @@ import {
     setSetting,
     setType,
     wire,
+    yorgUnsetOf,
     type Copied,
     type Network,
     type NetworkUnits,
@@ -45,7 +47,20 @@ import {
 } from "./network";
 import { folderUrl } from "./Networks";
 import { PropertiesMenu } from "./Properties";
-import { download, resultCsv, runSeries, runsApi, steadyLabels, type RunResult, type RunStatus } from "./runs";
+import {
+    download,
+    keepRun,
+    lastOf,
+    resultCsv,
+    resultOfValues,
+    runSeries,
+    runsApi,
+    steadyLabels,
+    type RunAs,
+    type RunResult,
+    type RunStatus,
+} from "./runs";
+import { HistoryMenu, RunMenu, YorgPathDialog, type RunBlocks } from "./RunMenus";
 import { ScriptDock } from "./ScriptDock";
 import { boxOf, noteBox } from "./shapes";
 
@@ -69,8 +84,6 @@ const ICONS: Record<string, ReactNode> = {
     redo: <path d="m10 4 3.5 3.5L10 11m3-3.5H6a3.5 3.5 0 0 0 0 7h2" />,
     minus: <path d="M4 8h8" />,
     plus: <path d="M4 8h8M8 4v8" />,
-    play: <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" />,
-    stop: <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />,
     code: <path d="m6 4.5-3.5 3.5L6 11.5m4-7 3.5 3.5-3.5 3.5" />,
 };
 
@@ -83,9 +96,9 @@ interface LastRun {
 }
 
 /** The header's Export menu, at its right: a run's results as a CSV file; the rest, later milestones', grayed out. */
-function ExportMenu({ onCsv }: { onCsv: (() => void) | null }) {
+function ExportMenu({ onCsv, onYorgPath }: { onCsv: (() => void) | null; onYorgPath: (() => void) | null }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
-    const later = ["FullFlow script (.py)", "Copy diagram image", "Set Yorg path…", "Open Yorg…"];
+    const later = ["FullFlow script (.py)", "Copy diagram image"];
     return (
         <div className="popover" ref={within}>
             <button
@@ -124,6 +137,28 @@ function ExportMenu({ onCsv }: { onCsv: (() => void) | null }) {
                             {label}
                         </button>
                     ))}
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={onYorgPath === null}
+                        title={onYorgPath === null ? "Only while you're editing it" : undefined}
+                        onClick={() => {
+                            setOpen(false);
+                            onYorgPath?.();
+                        }}
+                    >
+                        Set Yorg path…
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled
+                        title="Coming in a later version of FullFlow"
+                    >
+                        Open Yorg…
+                    </button>
                 </div>
             )}
         </div>
@@ -180,11 +215,16 @@ export function EditorPage({ id }: { id: number }) {
         id: string;
         network: Network;
         run: RunSettings;
+        as: RunAs;
         status: Extract<RunStatus, { state: "running" }> | null;
     } | null>(null);
     const [starting, setStarting] = useState(false);
     const [last, setLast] = useState<LastRun | null>(null);
     const [runProblem, setRunProblem] = useState<string | null>(null);
+    const [history, setHistory] = useState<RunRecord[] | null>(null);
+    const [shownRun, setShownRun] = useState<number | null>(null); // the steady run beside the parts, from the history
+    const [yorgTests, setYorgTests] = useState<ReadonlySet<number> | null>(null);
+    const [settingPath, setSettingPath] = useState(false);
     const size = useRef<Size>({ width: 800, height: 500 });
     const framed = useRef(false);
     // What saving needs between renders: the version the server has, the network to save, and whether a save is out.
@@ -200,6 +240,31 @@ export function EditorPage({ id }: { id: number }) {
         () => (network ? problemsOf(network, byType) : new Map<string, string>()),
         [network, byType],
     );
+    const unset = useMemo(
+        () => (network ? yorgUnsetOf(network, yorgTests) : new Map<string, string>()),
+        [network, yorgTests],
+    );
+
+    // Its run history, and the tests Yorg has (to see a linked test that's gone), as it opens.
+    useEffect(() => {
+        let current = true;
+        fullflow.history(id).then(
+            (found) => {
+                if (current) {
+                    setHistory(found);
+                    setShownRun(lastOf(found, "steady")?.number ?? null);
+                }
+            },
+            () => current && setHistory([]),
+        );
+        yorg.tests().then(
+            (tests) => current && setYorgTests(new Set(tests.filter((one) => !one.deleted_at).map((one) => one.id))),
+            () => undefined, // not known: no orange dot for a gone test
+        );
+        return () => {
+            current = false;
+        };
+    }, [id]);
 
     // Open it: the network, the catalog, and (unless someone else has it) the hold on it.
     useEffect(() => {
@@ -575,15 +640,16 @@ export function EditorPage({ id }: { id: number }) {
                                 at: new Date(),
                                 result: status.result,
                             });
+                            void keep(running.network, status.result, running.as);
                         } else {
-                            setRunProblem(status.message);
+                            setRunProblem(`The run didn't go: ${status.message}`);
                         }
                     }
                 },
                 (error: unknown) => {
                     if (current) {
                         setRunning(null);
-                        setRunProblem(message(error));
+                        setRunProblem(`The run didn't go: ${message(error)}`);
                     }
                 },
             );
@@ -596,7 +662,37 @@ export function EditorPage({ id }: { id: number }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps -- one loop for each run
     }, [running?.id]);
 
-    async function startRun() {
+    /** A run, done, kept: in Yorg as a test (transient), and in the history. */
+    async function keep(ran: Network, result: RunResult, as: RunAs) {
+        if (!info) {
+            return;
+        }
+        try {
+            const kept = await keepRun(
+                {
+                    id,
+                    name: info.name,
+                    revision: info.revision,
+                    folder: info.yorg_folder_id,
+                    history: history ?? [],
+                },
+                ran,
+                byType,
+                result,
+                as,
+            );
+            setHistory((now) => [kept, ...(now ?? []).filter((one) => one.number !== kept.number)]);
+            if (kept.mode === "steady") {
+                setShownRun(kept.number);
+            }
+        } catch (error) {
+            setRunProblem(
+                `It ran, but wasn't kept: ${message(error)}. Export > Export last run as .csv still saves it.`,
+            );
+        }
+    }
+
+    async function startRun(as: RunAs) {
         if (!network) {
             return;
         }
@@ -605,9 +701,9 @@ export function EditorPage({ id }: { id: number }) {
         try {
             const series = await runSeries(network, byType);
             const started = await runsApi.start(network, series);
-            setRunning({ id: started.id, network, run: network.run, status: null });
+            setRunning({ id: started.id, network, run: network.run, as, status: null });
         } catch (error) {
-            setRunProblem(message(error));
+            setRunProblem(`The run didn't go: ${message(error)}`);
         } finally {
             setStarting(false);
         }
@@ -631,7 +727,31 @@ export function EditorPage({ id }: { id: number }) {
         return <p className="muted ff-loading">Loading…</p>;
     }
 
-    const labels = last && last.run.mode === "steady" ? steadyLabels(network, byType, last.result) : undefined;
+    // Beside the parts: the steady run picked in the history (the last one kept, unless another's picked), or, if it
+    // wasn't kept, the last steady run's.
+    const shownRecord = history?.find((one) => one.number === shownRun && one.mode === "steady") ?? null;
+    const labels = shownRecord
+        ? steadyLabels(network, byType, resultOfValues(shownRecord.values))
+        : last && last.run.mode === "steady"
+          ? steadyLabels(network, byType, last.result)
+          : undefined;
+    const firstOf = (said: ReadonlyMap<string, string>) => {
+        const [partId, why] = [...said.entries()][0] ?? [];
+        return partId ? `${partById(network, partId)?.name ?? partId}: ${why}` : null;
+    };
+    const steadyMode = network.run.mode === "steady";
+    const blocks: RunBlocks = {
+        red:
+            problems.size > 0
+                ? `Underdefined. ${firstOf(problems)}${problems.size > 1 ? ` (and ${problems.size - 1} more)` : ""}`
+                : null,
+        orange:
+            unset.size > 0
+                ? `Yorg not set. ${firstOf(unset)}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
+                : !steadyMode && info.yorg_folder_id === null
+                  ? "Yorg not set: pick the folder its runs go to in Export > Set Yorg path"
+                  : null,
+    };
     const changedSince = last !== null && last.network !== network;
     const runSaid = running
         ? running.run.mode === "steady"
@@ -678,21 +798,15 @@ export function EditorPage({ id }: { id: number }) {
                     )}
                 </div>
                 <div className="ff-menus">
-                    {running ? (
-                        <button type="button" className="ff-menu-button ff-run button-primary" onClick={stopRun}>
-                            <Icon name="stop" /> Stop
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            className="ff-menu-button ff-run button-primary"
-                            disabled={starting}
-                            title={`Run the network, ${network.run.mode === "steady" ? "steady" : `for ${network.run.length} s`}`}
-                            onClick={() => void startRun()}
-                        >
-                            <Icon name="play" /> Run
-                        </button>
-                    )}
+                    <RunMenu
+                        mode={network.run.mode}
+                        running={running !== null}
+                        starting={starting}
+                        blocks={blocks}
+                        hasLast={history !== null && lastOf(history, network.run.mode) !== null}
+                        onRun={(as) => void startRun(as)}
+                        onStop={stopRun}
+                    />
                     <PropertiesMenu
                         run={network.run}
                         readOnly={readOnly}
@@ -707,6 +821,11 @@ export function EditorPage({ id }: { id: number }) {
                     >
                         <Icon name="code" /> Script
                     </button>
+                    <HistoryMenu
+                        history={history}
+                        shown={shownRecord?.number ?? null}
+                        onShow={(run) => setShownRun(run.number)}
+                    />
                     {runSaid && (
                         <span className="ff-run-said muted" role="status">
                             {runSaid}
@@ -766,9 +885,20 @@ export function EditorPage({ id }: { id: number }) {
                                       )
                                 : null
                         }
+                        onYorgPath={readOnly ? null : () => setSettingPath(true)}
                     />
                 </div>
             </header>
+            {settingPath && (
+                <YorgPathDialog
+                    folder={info.yorg_folder_id}
+                    onCancel={() => setSettingPath(false)}
+                    onSet={async (folder) => {
+                        setInfo(await fullflow.change(id, { yorg_folder_id: folder }));
+                        setSettingPath(false);
+                    }}
+                />
+            )}
             {hold.kind === "theirs" && (
                 <div className="ff-banner">
                     <Notice tone="warning">
@@ -792,7 +922,7 @@ export function EditorPage({ id }: { id: number }) {
             {runProblem && (
                 <div className="ff-banner">
                     <Notice tone="error">
-                        The run didn&apos;t go: {runProblem}{" "}
+                        {runProblem}{" "}
                         <button type="button" className="button-small" onClick={() => setRunProblem(null)}>
                             OK
                         </button>
@@ -821,6 +951,7 @@ export function EditorPage({ id }: { id: number }) {
                             network={network}
                             kinds={byType}
                             problems={problems}
+                            unset={unset}
                             selection={selection}
                             view={view}
                             readOnly={readOnly}
@@ -871,6 +1002,7 @@ export function EditorPage({ id }: { id: number }) {
                         network={network}
                         kinds={byType}
                         problems={problems}
+                        unset={unset}
                         selection={selection}
                         readOnly={readOnly}
                         name={info.name}

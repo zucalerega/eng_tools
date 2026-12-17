@@ -1,0 +1,303 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "../router";
+import { Dialog, usePopover } from "../components";
+import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
+import type { RunRecord } from "./api";
+import { yorg, type YorgFolder, type YorgTest } from "./inputs";
+import type { RunAs } from "./runs";
+
+// The header's run menus. Run opens a dropdown: "Overwrite last run file" (over the last run of its mode) or "Run in
+// new Yorg file" (steady: "New file", as a steady run is kept in the network, never in Yorg). Its options are grayed
+// while anything keeps it from running: a red dot (a part underdefined) or an orange one (Yorg not set: no Yorg path,
+// for a transient run, or a part's Yorg channel), on Run as on the parts. History lists the network's runs.
+
+/** What keeps a run from starting: red, a part underdefined; orange, Yorg not set. Each says why, or null. */
+export interface RunBlocks {
+    red: string | null;
+    orange: string | null;
+}
+
+const PLAY = (
+    <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
+        <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" />
+    </svg>
+);
+const STOP = (
+    <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
+        <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />
+    </svg>
+);
+
+export function RunMenu({
+    mode,
+    running,
+    starting,
+    blocks,
+    hasLast,
+    onRun,
+    onStop,
+}: {
+    mode: "steady" | "transient";
+    running: boolean;
+    starting: boolean;
+    blocks: RunBlocks;
+    hasLast: boolean; // a run of this mode to overwrite
+    onRun: (as: RunAs) => void;
+    onStop: () => void;
+}) {
+    const [open, setOpen, within] = usePopover<HTMLDivElement>();
+    if (running) {
+        return (
+            <button type="button" className="ff-menu-button ff-run button-primary" onClick={onStop}>
+                {STOP} Stop
+            </button>
+        );
+    }
+    const blocked = blocks.red ?? blocks.orange;
+    const pick = (as: RunAs) => {
+        setOpen(false);
+        onRun(as);
+    };
+    return (
+        <div className="popover" ref={within}>
+            <button
+                type="button"
+                className="ff-menu-button ff-run button-primary"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                disabled={starting}
+                title={blocked ?? undefined}
+                onClick={() => setOpen(!open)}
+            >
+                {PLAY} Run
+                {(blocks.red || blocks.orange) && (
+                    <span className="ff-run-dots" aria-hidden="true">
+                        {blocks.red && <span className="ff-dot ff-dot-red" />}
+                        {blocks.orange && <span className="ff-dot ff-dot-orange" />}
+                    </span>
+                )}
+            </button>
+            {open && (
+                <div className="menu ff-run-menu" role="menu" aria-label="Run">
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={blocked !== null || !hasLast}
+                        title={blocked ?? (hasLast ? undefined : `There's no ${mode} run to overwrite yet`)}
+                        onClick={() => pick("overwrite")}
+                    >
+                        Overwrite last run file
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={blocked !== null}
+                        title={blocked ?? undefined}
+                        onClick={() => pick("new")}
+                    >
+                        {mode === "steady" ? "New file" : "Run in new Yorg file"}
+                    </button>
+                    {blocks.red && (
+                        <p className="ff-run-why">
+                            <span className="ff-dot ff-dot-red" aria-hidden="true" /> {blocks.red}
+                        </p>
+                    )}
+                    {blocks.orange && (
+                        <p className="ff-run-why">
+                            <span className="ff-dot ff-dot-orange" aria-hidden="true" /> {blocks.orange}
+                        </p>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+const when = (iso: string) =>
+    new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+/** How a run ran, in a few words: "Transient, 2 s at 0.01 s, residual 1e-6". */
+export const runWords = (run: Pick<RunRecord, "mode" | "length" | "dt" | "rtol">) =>
+    run.mode === "steady"
+        ? `Steady, residual ${run.rtol.toExponential()}`
+        : `Transient, ${run.length} s at ${run.dt} s, residual ${run.rtol.toExponential()}`;
+
+/** The header's History: the network's runs, the last first, each with how it ran and where its results are (a steady
+ * run's are shown beside the parts with Show; a transient run's Yorg test opens in Yorg). */
+export function HistoryMenu({
+    history,
+    shown,
+    onShow,
+}: {
+    history: readonly RunRecord[] | null;
+    shown: number | null; // the steady run whose values are beside the parts
+    onShow: (run: RunRecord) => void;
+}) {
+    const [open, setOpen, within] = usePopover<HTMLDivElement>();
+    return (
+        <div className="popover" ref={within}>
+            <button
+                type="button"
+                className="ff-menu-button"
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
+            >
+                History
+            </button>
+            {open && (
+                <div className="menu ff-history" role="dialog" aria-label="Run history">
+                    {history === null ? (
+                        <p className="muted ff-small">Loading…</p>
+                    ) : history.length === 0 ? (
+                        <p className="muted ff-small">No runs yet: Run keeps each one here.</p>
+                    ) : (
+                        <ol className="ff-history-list">
+                            {history.map((run) => (
+                                <li key={run.number} className="ff-history-run">
+                                    <div className="ff-history-head">
+                                        <strong>Run {run.number}</strong>
+                                        <span className="muted">
+                                            {when(run.ran_at)}
+                                            {run.ran_by ? ` · ${run.ran_by.name}` : ""}
+                                        </span>
+                                    </div>
+                                    <div className="muted ff-small">
+                                        {runWords(run)} · revision {run.revision}
+                                        {run.overwrites > 0
+                                            ? ` · run over ${run.overwrites} time${run.overwrites === 1 ? "" : "s"}`
+                                            : ""}
+                                    </div>
+                                    <div className="ff-history-where">
+                                        {run.mode === "steady" ? (
+                                            <button
+                                                type="button"
+                                                className="button-small"
+                                                aria-pressed={shown === run.number}
+                                                onClick={() => onShow(run)}
+                                            >
+                                                {shown === run.number ? "Shown beside the parts" : "Show its values"}
+                                            </button>
+                                        ) : run.yorg_dataset_id !== null ? (
+                                            <Link to={`/yorg/datasets/${run.yorg_dataset_id}`}>{run.yorg_name}</Link>
+                                        ) : (
+                                            <span className="muted">No Yorg test</span>
+                                        )}
+                                    </div>
+                                </li>
+                            ))}
+                        </ol>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+/**
+ * Export > Set Yorg path: the Yorg folder a network's transient runs are written to, as tests, chosen from Yorg's
+ * folders (read through Yorg's API), or a new one made there. A run's folder is a folder, not Yorg's top.
+ */
+export function YorgPathDialog({
+    folder,
+    onSet,
+    onCancel,
+}: {
+    folder: number | null;
+    onSet: (folder: number | null) => Promise<void>;
+    onCancel: () => void;
+}) {
+    const [folders, setFolders] = useState<YorgFolder[] | null>(null);
+    const [tests, setTests] = useState<YorgTest[]>([]);
+    const [picked, setPicked] = useState<string | null>(folder === null ? null : String(folder));
+    const [problem, setProblem] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        let current = true;
+        Promise.all([yorg.folders(), yorg.tests()]).then(
+            ([found, listed]) => {
+                if (current) {
+                    setFolders(found);
+                    setTests(listed.filter((one) => !one.deleted_at));
+                }
+            },
+            (error: unknown) => current && setProblem(error instanceof Error ? error.message : String(error)),
+        );
+        return () => {
+            current = false;
+        };
+    }, []);
+    const browse: BrowseFolder[] = useMemo(
+        () =>
+            (folders ?? []).map((one) => ({
+                key: String(one.id),
+                parent: one.parent_id === null ? null : String(one.parent_id),
+                name: one.name,
+            })),
+        [folders],
+    );
+    const items: BrowseItem[] = useMemo(
+        () =>
+            tests.map((one) => ({
+                key: String(one.id),
+                name: one.name,
+                folder: one.folder_id == null ? null : String(one.folder_id),
+            })),
+        [tests],
+    );
+    const save = async (value: number | null) => {
+        setBusy(true);
+        setProblem(null);
+        try {
+            await onSet(value);
+        } catch (error) {
+            setProblem(error instanceof Error ? error.message : String(error));
+            setBusy(false);
+        }
+    };
+    return (
+        <Dialog
+            title="Set Yorg path"
+            confirm="Set"
+            busy={busy}
+            disabled={picked === null || folders === null}
+            onCancel={onCancel}
+            onConfirm={() => void save(Number(picked))}
+        >
+            <p className="muted">
+                Each transient run is written to this Yorg folder as a test, named for the network and the run. Steady
+                runs are kept in the network&apos;s history, not in Yorg.
+            </p>
+            {folders === null ? (
+                !problem && <p className="muted">Reading Yorg&apos;s folders…</p>
+            ) : (
+                <div className="field">
+                    <FolderChooser
+                        label="Yorg folder"
+                        top="Datasets"
+                        folders={browse}
+                        items={items}
+                        value={picked}
+                        onChange={setPicked}
+                        onNewFolder={async (parent, name) => {
+                            const made = await yorg.addFolder(name, parent === null ? null : Number(parent));
+                            setFolders((now) => [...(now ?? []), made]);
+                            return String(made.id);
+                        }}
+                    />
+                    {picked === null && (
+                        <span className="muted ff-small">Pick a folder: runs don&apos;t go at the top.</span>
+                    )}
+                </div>
+            )}
+            {folder !== null && (
+                <button type="button" className="button-small" disabled={busy} onClick={() => void save(null)}>
+                    Clear the Yorg path
+                </button>
+            )}
+            {problem && <p className="ff-field-problem">{problem}</p>}
+        </Dialog>
+    );
+}

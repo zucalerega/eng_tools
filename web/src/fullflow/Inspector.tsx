@@ -326,6 +326,7 @@ export function Inspector({
     network,
     kinds,
     problems,
+    unset,
     selection,
     readOnly,
     name,
@@ -346,6 +347,7 @@ export function Inspector({
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
     problems: ReadonlyMap<string, string>;
+    unset: ReadonlyMap<string, string>; // what keeps a part from reading Yorg
     selection: ReadonlySet<string>;
     readOnly: boolean;
     name: string; // the network's
@@ -461,6 +463,7 @@ export function Inspector({
         (setting) => !(setting.key in fixed) && !hidden.has(setting.key) && applies(setting.only_when, all),
     );
     const wrong = problems.get(only.id);
+    const unread = unset.get(only.id);
     const nodeChoices = (end: End) => {
         if (!isEdge(only)) {
             return null;
@@ -496,6 +499,7 @@ export function Inspector({
         <section className="ff-inspector" aria-label="Inspector">
             <h2>{placeOf(only)}</h2>
             {wrong && <p className="ff-field-problem">{wrong}</p>}
+            {unread && <p className="ff-field-problem ff-unset-text">{unread}</p>}
             <CommitField
                 label="Name"
                 value={only.name}

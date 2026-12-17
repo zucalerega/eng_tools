@@ -1,6 +1,6 @@
 import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
 import type { Point, Rotation } from "../diagram/geometry";
-import type { PartKind } from "../systemModels";
+import { applies, type PartKind } from "../systemModels";
 
 // A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where what flows is (an interior node, a
 // box: a junction, a tank with an ullage; a boundary node, a double box: a gas supply, an outlet, a tank at a fixed
@@ -756,13 +756,68 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
 
 /** What keeps a network from being run, part by part: a fluid part with no type yet, an edge that isn't connected at
  * both ends. Shown as a red dot on each (and what it says, on hover and in the inspector). */
+/** What's wrong with a part's settings for a run, if anything: one that has no value (none set, and no default), or is
+ * out of its limits; the settings that don't apply as it's set up aren't read. Its starting values too: an interior
+ * node's pressure and temperature, say. */
+function settingProblem(part: Part, kind: PartKind): string | null {
+    const all: Values = { ...Object.fromEntries(kind.settings.map((one) => [one.key, one.default])), ...part.settings };
+    for (const setting of kind.settings) {
+        if (!applies(setting.only_when, all)) {
+            continue;
+        }
+        const value = all[setting.key];
+        if (value === undefined || value === "" || (typeof value === "number" && !Number.isFinite(value))) {
+            return `Set its ${setting.label.toLowerCase()}`;
+        }
+        if (typeof value === "number") {
+            if (
+                (setting.minimum !== null && value < setting.minimum) ||
+                (setting.maximum !== null && value > setting.maximum)
+            ) {
+                return `Its ${setting.label.toLowerCase()} is out of its limits`;
+            }
+        } else if (setting.choices.length > 0 && !setting.choices.includes(value)) {
+            return `Its ${setting.label.toLowerCase()} isn't one it can be`;
+        }
+    }
+    return null;
+}
+
+/**
+ * What keeps each part from reading Yorg, as a run needs it (the orange dot): a value linked to a Yorg channel with no
+ * test or channel picked, or whose test is gone from Yorg (tests: the ids Yorg lists, once they're read; null: not
+ * known yet, so not said).
+ */
+export function yorgUnsetOf(network: Network, tests: ReadonlySet<number> | null): Map<string, string> {
+    const unset = new Map<string, string>();
+    for (const part of partsOf(network)) {
+        for (const [key, input] of Object.entries(part.inputs)) {
+            if (input.source !== "yorg") {
+                continue;
+            }
+            if (!input.dataset || !input.channel) {
+                unset.set(part.id, `Pick the Yorg channel its ${key} follows`);
+            } else if (tests !== null && !tests.has(input.dataset)) {
+                unset.set(part.id, `Its ${key} follows ${input.test}, which isn't in Yorg anymore: link another test`);
+            }
+        }
+    }
+    return unset;
+}
+
 export function problemsOf(network: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
     const problems = new Map<string, string>();
     for (const part of partsOf(network)) {
+        const kind = kinds.get(part.type);
         if (part.domain === "fluid" && !part.type) {
             problems.set(part.id, "Pick its type");
-        } else if (part.domain === "fluid" && !kinds.has(part.type)) {
+        } else if (part.domain === "fluid" && !kind) {
             problems.set(part.id, `FullFlow has no part called ${part.type}`);
+        } else if (kind) {
+            const wrong = settingProblem(part, kind);
+            if (wrong) {
+                problems.set(part.id, wrong);
+            }
         }
     }
     for (const edge of network.edges) {

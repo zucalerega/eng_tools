@@ -13,14 +13,15 @@ from pydantic import BaseModel, Field, model_validator
 from ...api.deps import DB, ActiveUser
 from ...errors import Forbidden
 from ...models import User
+from ...simulation import catalog
+from ...simulation.catalog import in_words
+from ...simulation.runs import Runs
+from ...simulation.script import Unrunnable, script
+from ...simulation.spec import BadModel, Runnable, SystemModelIn, runnable
 from .. import datasets
 from ..api import Files
 from ..models import DatasetStatus
-from . import catalog, channels
-from .catalog import in_words
-from .runs import Runs
-from .script import Unrunnable, script
-from .spec import BadModel, Runnable, SystemModelIn, runnable
+from . import channels
 
 router = APIRouter(prefix="/api/yorg/models", tags=["yorg-models"])
 
@@ -42,7 +43,7 @@ AdminUser = Annotated[User, Depends(admin_user)]
 
 
 def get_runs(request: Request) -> Runs:
-    return request.app.state.yorg_runs
+    return request.app.state.runs
 
 
 ModelRuns = Annotated[Runs, Depends(get_runs)]

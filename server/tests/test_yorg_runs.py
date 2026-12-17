@@ -1,4 +1,4 @@
-"""Yorg's model runs as processes (yorg/system/runs.py): what a run's process sees and may use, and the watchdog that
+"""Yorg's model runs as processes (simulation/runs.py): what a run's process sees and may use, and the watchdog that
 stops one at its time limit. Each run here runs code of the test's own in place of runner.py's model (Runs.runner), so
 it can say what it sees, wait, or ask for more memory than it may have, without FullFlow."""
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from yjsp_server.yorg.system.runs import CPU_MARGIN, FILE_SIZE, MEMORY, TIME_LIMIT
+from yjsp_server.simulation.runs import CPU_MARGIN, FILE_SIZE, MEMORY, TIME_LIMIT
 
 
 def start_run(team, who) -> str:
@@ -72,7 +72,7 @@ def test_a_runs_process_has_a_folder_of_its_own_and_none_of_the_servers_settings
     server's settings or secrets), and held to its limits."""
     monkeypatch.setenv("YJSP_SECRET_KEY", "the server's, never a run's")
     chief = team.member("chief@x.test", admin=True)
-    runs = team.app.state.yorg_runs
+    runs = team.app.state.runs
     runs.runner = ["-c", LOOK_AROUND]
     run_id = start_run(team, chief)
     assert runs.wait(run_id, timeout=60) == 0
@@ -100,7 +100,7 @@ def test_a_run_past_its_time_limit_is_stopped_with_no_one_asking(team):
     """A watchdog looks at the runs every few seconds and stops one past its time limit whether or not anyone's asking
     how it's going (its page closed, say): asked to stop, it says why."""
     chief = team.member("chief@x.test", admin=True)
-    runs = team.app.state.yorg_runs
+    runs = team.app.state.runs
     runs.runner = ["-c", "import time; time.sleep(3600)"]  # a run that would take an hour
     runs.check_every = 0.01
     run_id = start_run(team, chief)
@@ -116,9 +116,9 @@ def test_a_run_past_its_time_limit_is_stopped_with_no_one_asking(team):
 @pytest.mark.skipif(os.name != "posix", reason="SIGTERM and SIGKILL are POSIX's")
 def test_a_run_that_wont_stop_is_killed(team, monkeypatch):
     """A run that won't stop when it's asked to (it ignores SIGTERM) is killed GRACE seconds later."""
-    monkeypatch.setattr("yjsp_server.yorg.system.runs.GRACE", 0.1)
+    monkeypatch.setattr("yjsp_server.simulation.runs.GRACE", 0.1)
     chief = team.member("chief@x.test", admin=True)
-    runs = team.app.state.yorg_runs
+    runs = team.app.state.runs
     with socket.create_server(("127.0.0.1", 0)) as ready:
         ready.settimeout(60)
         runs.runner = [
@@ -139,7 +139,7 @@ def test_a_run_that_crashes_says_the_last_thing_it_printed(team):
     """A run that stops without saying why (it crashed) says the last line it printed, from the end of a log that may
     be as big as a run may write."""
     chief = team.member("chief@x.test", admin=True)
-    runs = team.app.state.yorg_runs
+    runs = team.app.state.runs
     runs.runner = ["-c", "import sys\nfor i in range(100_000): print('working on step', i)\nsys.exit('lost in space')"]
     run_id = start_run(team, chief)
     assert runs.wait(run_id, timeout=60) == 1
@@ -151,7 +151,7 @@ NEEDS_8_GB = """
 import sys
 from pathlib import Path
 import numpy as np
-from yjsp_server.yorg.system import runner
+from yjsp_server.simulation import runner
 runner.run = lambda job, inputs, progress: {"bytes": np.empty(2**30).nbytes}
 runner.main(Path(sys.argv[1]))
 """
@@ -162,7 +162,7 @@ def test_a_run_out_of_memory_says_so(team):
     """A run that needs more memory than it may have fails, saying so, while the server carries on. The system refuses
     the 8 GB at once, so none of it is ever used, whatever the machine has."""
     chief = team.member("chief@x.test", admin=True)
-    runs = team.app.state.yorg_runs
+    runs = team.app.state.runs
     runs.runner = ["-c", NEEDS_8_GB]
     run_id = start_run(team, chief)
     assert runs.wait(run_id, timeout=120) == 0

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ...errors import Conflict, NotFound
+from ..errors import Conflict, NotFound
 
 if os.name == "posix":
     import resource
@@ -46,7 +46,7 @@ GRACE = 5.0  # seconds a run asked to stop has to end before it's killed
 MEMORY = 2 * 1024**3  # bytes of address space: on Linux, as macOS doesn't hold a process to one
 FILE_SIZE = 1024**3  # bytes in any one file it writes
 CPU_MARGIN = 60.0  # CPU seconds past its time limit: the watchdog stops it before then, unless the server is gone
-RUNNER = ("-m", "yjsp_server.yorg.system.runner")  # what a run's Python runs, given its folder
+RUNNER = ("-m", "yjsp_server.simulation.runner")  # what a run's Python runs, given its folder
 
 
 @dataclass

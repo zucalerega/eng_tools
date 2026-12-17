@@ -230,7 +230,8 @@ in `web/src/yorg/index.tsx`).
   with FullFlow (a network solver) and ThermoProp (fluid properties) against a test, to tune
   it until it matches. Piper's Simulation mode builds each model from a P&ID and keeps it in
   the diagram's drawing ([piper.md](piper.md#simulation)); Yorg runs it, through its API
-  (`/api/yorg/models`), as any client's. `yorg/system/catalog.py` lists the parts, their
+  (`/api/yorg/models`), as any client's, on the site's simulation runner (`yjsp_server/simulation/`, which
+  FullFlow's runs share). `simulation/catalog.py` lists the parts, their
   settings (SI units; some only when others are set a way, as an ullage's wall only with wall
   heat transfer), links (followed, starting the model, compared, or commanding a valve), and
   outputs; Piper draws its settings from it, and `spec.py` checks a model with it (running

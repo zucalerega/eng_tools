@@ -1,4 +1,4 @@
-"""A model run's (or fit's, or anchored run's) process: python -m yjsp_server.yorg.system.runner <folder>.
+"""A model run's (or fit's, or anchored run's) process: python -m yjsp_server.simulation.runner <folder>.
 
 The folder holds job.json (the checked model, the window, the time step, the solver; for a fit, what to fit; for an
 anchored run, its anchors and what to fit if they don't work; the memory it may use) and inputs/ (each linked

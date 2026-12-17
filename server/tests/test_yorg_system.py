@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from fullflow import FullFlowError
 
-from yjsp_server.yorg.system.catalog import PSI
+from yjsp_server.simulation.catalog import PSI
+from yjsp_server.simulation.library import Run
+from yjsp_server.simulation.spec import SystemModelIn, runnable
 from yjsp_server.yorg.system.channels import Reading, to_si
-from yjsp_server.yorg.system.library import Run
-from yjsp_server.yorg.system.spec import SystemModelIn, runnable
 
 ATMOSPHERE = 101325.0
 
@@ -420,7 +420,7 @@ def script_of(team, who, body: dict) -> str:
 def data_of(team, who, body: dict) -> dict:
     """A run's data as its process gets it (the arrays in its folder's inputs), by part.link: its runner does nothing
     here."""
-    runs = team.app.state.yorg_runs
+    runs = team.app.state.runs
     runs.runner = ["-c", "pass"]
     response = team.client.post("/api/yorg/models/runs", json=body, headers=who)
     assert response.status_code == 201, response.text

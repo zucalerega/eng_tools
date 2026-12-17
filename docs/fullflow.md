@@ -95,9 +95,9 @@ read Yorg's tables.
   settings in SI units, its boundary conditions, and its solver's settings. FullFlow itself has
   no file format (a model is Python), so the server writes a FullFlow script from a network to
   run it, as Yorg writes one from a P&ID's model, and runs only scripts it wrote.
-- **Who runs simulations:** the plan is that FullFlow becomes their home. The sandboxed runner
-  (`yorg/system/runner.py`, `runs.py`) moves to the site, the catalog and script writer to
-  FullFlow, and Piper's Simulation mode becomes FullFlow's client, as it's Yorg's now.
+- **Who runs simulations:** the site (`yjsp_server/simulation/`): the sandboxed runner (`runner.py`,
+  `runs.py`), the catalog, the checks, and the script writer, moved out of Yorg so that Yorg (Piper's
+  runs against a test) and FullFlow (its networks' runs) both run on it, importing neither's code.
 
 ## The editor, as planned
 

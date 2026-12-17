@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ...errors import ApiError
+from ..errors import ApiError
 from .catalog import BY_TYPE, in_words, settings_of
 
 _ID = r"^[A-Za-z0-9_-]{1,40}$"

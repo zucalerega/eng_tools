@@ -1,13 +1,32 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { METRIC_SETUP, sameSetup, STANDARD_SETUP } from "../diagram/units";
 import { applies, type PartKind, type Setting } from "../systemModels";
-import { isEdge, nameProblem, partById, type End, type Network, type NetworkUnits, type Values } from "./network";
+import {
+    choiceOf,
+    isEdge,
+    nameProblem,
+    noteById,
+    partById,
+    placeOf,
+    SHAPE_LABELS,
+    typeChoices,
+    type Attach,
+    type CustomField,
+    type End,
+    type Network,
+    type NetworkUnits,
+    type Note,
+    type TypeChoice,
+    type Values,
+} from "./network";
+import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
 
-// The inspector, below the parts library: what's selected. One part: its kind, its name (FullFlow's, which no two
-// share), an edge's nodes, and its settings from Yorg's catalog, in the network's units, those that matter for it as
-// it's set up (an ullage's only with an ullage); one that's changed shows it, and goes back to its default. Nothing:
-// the network's name, description, and units.
+// The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then its
+// type, picked from those of its domain and place, which decides its settings: an edge's nodes, and its settings from
+// Yorg's catalog, in the network's units, those that matter for it as it's set up (an ullage's only with an ullage);
+// one that's changed shows it, and goes back to its default. A custom part has fields of its own instead. Its
+// description is at the bottom. A note: its text, or its size. Nothing: the network's name, description, and units.
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -167,6 +186,139 @@ function SettingField({
     );
 }
 
+/** A custom part's fields: a name, a value, and a unit each, added and taken out here. */
+function CustomFields({
+    fields,
+    disabled,
+    onChange,
+}: {
+    fields: CustomField[];
+    disabled: boolean;
+    onChange: (fields: CustomField[]) => void;
+}) {
+    const cell = (index: number, key: keyof CustomField, label: string) => (
+        <CommitCell
+            label={`Field ${index + 1}'s ${label}`}
+            placeholder={label[0]!.toUpperCase() + label.slice(1)}
+            value={fields[index]![key]}
+            disabled={disabled}
+            onCommit={(typed) =>
+                onChange(fields.map((one, at) => (at === index ? { ...one, [key]: typed.trim() } : one)))
+            }
+        />
+    );
+    return (
+        <div className="ff-custom">
+            <h3>Fields</h3>
+            {fields.length === 0 && <p className="muted ff-small">No fields yet: add what this part needs.</p>}
+            {fields.map((_, index) => (
+                <div key={index} className="ff-custom-row">
+                    {cell(index, "name", "name")}
+                    {cell(index, "value", "value")}
+                    {cell(index, "unit", "unit")}
+                    <button
+                        type="button"
+                        className="ff-reset"
+                        disabled={disabled}
+                        aria-label={`Take out field ${index + 1}`}
+                        title="Take this field out"
+                        onClick={() => onChange(fields.filter((__, at) => at !== index))}
+                    >
+                        ×
+                    </button>
+                </div>
+            ))}
+            <button
+                type="button"
+                className="button-small"
+                disabled={disabled}
+                onClick={() => onChange([...fields, { name: "", value: "", unit: "" }])}
+            >
+                Add a field
+            </button>
+        </div>
+    );
+}
+
+/** A small text box with no label of its own shown, changing what it's for when it's left or Enter is pressed. */
+function CommitCell({
+    label,
+    placeholder,
+    value,
+    disabled,
+    onCommit,
+}: {
+    label: string;
+    placeholder: string;
+    value: string;
+    disabled: boolean;
+    onCommit: (typed: string) => void;
+}) {
+    const [typed, setTyped] = useState(value);
+    useEffect(() => setTyped(value), [value]);
+    return (
+        <input
+            aria-label={label}
+            placeholder={placeholder}
+            value={typed}
+            disabled={disabled}
+            onChange={(event) => setTyped(event.target.value)}
+            onBlur={() => typed !== value && onCommit(typed)}
+            onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                    event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                    setTyped(value);
+                }
+            }}
+        />
+    );
+}
+
+/** A note's panel: its text, or its size. */
+function NotePanel({
+    note,
+    readOnly,
+    onNote,
+}: {
+    note: Note;
+    readOnly: boolean;
+    onNote: (id: string, change: Partial<Pick<Note, "text" | "w" | "h">>) => void;
+}) {
+    const size = (label: string, key: "w" | "h") => (
+        <CommitField
+            label={label}
+            value={String(Math.round(note[key]))}
+            disabled={readOnly}
+            problemOf={(typed) =>
+                Number.isFinite(Number(typed)) && typed.trim() !== "" ? null : "That isn't a number"
+            }
+            onCommit={(typed) => onNote(note.id, { [key]: Math.max(-2000, Math.min(2000, Number(typed))) })}
+        />
+    );
+    const line = note.kind === "line" || note.kind === "arrow" || note.kind === "double";
+    return (
+        <section className="ff-inspector" aria-label="Inspector">
+            <h2>{SHAPE_LABELS[note.kind]}</h2>
+            <p className="muted ff-small">A note on the drawing: it isn&apos;t part of the network.</p>
+            {note.kind === "text" ? (
+                <CommitField
+                    label="Text"
+                    value={note.text}
+                    disabled={readOnly}
+                    multiline
+                    onCommit={(typed) => onNote(note.id, { text: typed })}
+                />
+            ) : (
+                <div className="ff-ends">
+                    {size(line ? "Across" : "Width", "w")}
+                    {size(line ? "Down" : "Height", "h")}
+                </div>
+            )}
+        </section>
+    );
+}
+
 export function Inspector({
     network,
     kinds,
@@ -176,10 +328,14 @@ export function Inspector({
     name,
     description,
     onRename,
+    onType,
     onSetting,
     onReset,
     onConnect,
     onReverse,
+    onDescribe,
+    onFields,
+    onNote,
     onUnits,
     onNetwork,
 }: {
@@ -191,23 +347,33 @@ export function Inspector({
     name: string; // the network's
     description: string;
     onRename: (id: string, name: string) => void;
+    onType: (id: string, choice: TypeChoice | null) => void;
     onSetting: (id: string, key: string, value: number | string | undefined) => void;
-    onReset: (id: string) => void;
-    onConnect: (edge: string, end: End, node: string | null) => void;
+    onReset: (id: string, fixed: Values) => void;
+    onConnect: (edge: string, end: End, attach: Attach | null) => void;
     onReverse: (edge: string) => void;
+    onDescribe: (id: string, description: string) => void;
+    onFields: (id: string, fields: CustomField[]) => void;
+    onNote: (id: string, change: Partial<Pick<Note, "text" | "w" | "h">>) => void;
     onUnits: (units: NetworkUnits) => void;
     onNetwork: (change: { name?: string; description?: string }) => Promise<void>;
 }) {
     const [problem, setProblem] = useState<string | null>(null);
-    const only = selection.size === 1 ? partById(network, [...selection][0]!) : undefined;
+    const id = selection.size === 1 ? [...selection][0]! : undefined;
+    const only = id === undefined ? undefined : partById(network, id);
+    const note = id === undefined ? undefined : noteById(network, id);
 
     if (selection.size > 1) {
         return (
             <section className="ff-inspector" aria-label="Inspector">
-                <h2>{selection.size} parts selected</h2>
+                <h2>{selection.size} items selected</h2>
                 <p className="muted ff-small">Drag them to move them together, or right-click for what they can do.</p>
             </section>
         );
+    }
+
+    if (note) {
+        return <NotePanel note={note} readOnly={readOnly} onNote={onNote} />;
     }
 
     if (!only) {
@@ -268,38 +434,51 @@ export function Inspector({
                     </select>
                 </label>
                 <p className="muted ff-small">
-                    {network.nodes.length} nodes and {network.edges.length} components. Drag parts from above onto the
-                    canvas, then drag each component&apos;s inlet (left) and outlet (right) to the nodes it joins.
+                    {network.nodes.length} nodes and {network.edges.length} edges. Drag blocks from above onto the
+                    canvas and pick each one&apos;s type here, then drag from a node&apos;s point to an edge&apos;s to
+                    connect them: an edge&apos;s first connection is its inlet.
                 </p>
             </section>
         );
     }
 
-    const kind = kinds.get(only.type);
+    const choices = typeChoices(only, kinds);
+    const choice = choiceOf(only, kinds);
+    const kind = only.type ? kinds.get(only.type) : undefined;
+    const fixed = choice?.fixed ?? {};
     const all: Values = {
         ...Object.fromEntries((kind?.settings ?? []).map((one) => [one.key, one.default])),
         ...only.settings,
     };
-    const shown = (kind?.settings ?? []).filter((setting) => applies(setting.only_when, all));
+    const shown = (kind?.settings ?? []).filter(
+        (setting) => !(setting.key in fixed) && applies(setting.only_when, all),
+    );
     const wrong = problems.get(only.id);
     const nodeChoices = (end: End) => {
         if (!isEdge(only)) {
             return null;
         }
+        const attach = only[end];
+        const other = only[end === "source" ? "target" : "source"];
+        const node = endNode(network, attach);
         return (
             <label className="field ff-field">
-                <span>{end === "source" ? "From" : "To"}</span>
+                <span>{end === "source" ? "From (inlet)" : "To (outlet)"}</span>
                 <select
-                    value={only[end] ?? ""}
+                    value={node?.id ?? ""}
                     disabled={readOnly}
-                    onChange={(event) => onConnect(only.id, end, event.target.value || null)}
+                    title={node && attach ? `At ${node.name}'s ${PORT_LABELS[attach.port]} point` : undefined}
+                    onChange={(event) => {
+                        const picked = network.nodes.find((one) => one.id === event.target.value);
+                        onConnect(only.id, end, picked ? nearestAttach(only, picked) : null);
+                    }}
                 >
                     <option value="">Not connected</option>
                     {network.nodes
-                        .filter((node) => node.id !== only[end === "source" ? "target" : "source"])
-                        .map((node) => (
-                            <option key={node.id} value={node.id}>
-                                {node.name}
+                        .filter((one) => one.id !== other?.node)
+                        .map((one) => (
+                            <option key={one.id} value={one.id}>
+                                {one.name}
                             </option>
                         ))}
                 </select>
@@ -308,8 +487,7 @@ export function Inspector({
     };
     return (
         <section className="ff-inspector" aria-label="Inspector">
-            <h2>{kind?.label ?? only.type}</h2>
-            {kind && <p className="muted ff-small">{kind.help}</p>}
+            <h2>{placeOf(only)}</h2>
             {wrong && <p className="ff-field-problem">{wrong}</p>}
             <CommitField
                 label="Name"
@@ -318,6 +496,26 @@ export function Inspector({
                 problemOf={(typed) => nameProblem(network, only.id, typed)}
                 onCommit={(typed) => onRename(only.id, typed)}
             />
+            {only.domain !== "custom" && (
+                <label className="field ff-field">
+                    <span>Type</span>
+                    <select
+                        value={choice ? String(choices.indexOf(choice)) : ""}
+                        disabled={readOnly || choices.length === 0}
+                        onChange={(event) =>
+                            onType(only.id, event.target.value === "" ? null : choices[Number(event.target.value)]!)
+                        }
+                    >
+                        <option value="">{choices.length === 0 ? "None yet in FullFlow" : "Pick a type"}</option>
+                        {choices.map((one, index) => (
+                            <option key={`${one.type}-${index}`} value={index}>
+                                {one.label}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+            )}
+            {kind && <p className="muted ff-small">{kind.help}</p>}
             {isEdge(only) && (
                 <div className="ff-ends">
                     {nodeChoices("source")}
@@ -332,6 +530,13 @@ export function Inspector({
                     </button>
                 </div>
             )}
+            {only.domain === "custom" && (
+                <CustomFields
+                    fields={only.fields}
+                    disabled={readOnly}
+                    onChange={(fields) => onFields(only.id, fields)}
+                />
+            )}
             {shown.length > 0 && (
                 <div className="ff-settings">
                     <div className="ff-settings-head">
@@ -339,8 +544,8 @@ export function Inspector({
                         <button
                             type="button"
                             className="button-small"
-                            disabled={readOnly || Object.keys(only.settings).length === 0}
-                            onClick={() => onReset(only.id)}
+                            disabled={readOnly || Object.keys(only.settings).every((key) => key in fixed)}
+                            onClick={() => onReset(only.id, fixed)}
                         >
                             All to defaults
                         </button>
@@ -357,6 +562,13 @@ export function Inspector({
                     ))}
                 </div>
             )}
+            <CommitField
+                label="Description"
+                value={only.description}
+                disabled={readOnly}
+                multiline
+                onCommit={(typed) => onDescribe(only.id, typed.trim())}
+            />
         </section>
     );
 }

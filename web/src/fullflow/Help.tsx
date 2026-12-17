@@ -30,19 +30,28 @@ export function HelpPage() {
                         Piper but not its Yorg folder.
                     </li>
                     <li>
-                        <strong>The editor:</strong> nodes are circles, components are boxes; blue carries liquid, teal
-                        gas. Drag a part from the right onto the canvas (or click it), then drag each component&apos;s
-                        inlet (its left dot) and outlet (its right dot) to the nodes it joins. A red dot marks one that
-                        isn&apos;t connected yet.
+                        <strong>The editor:</strong> nodes are boxes (a boundary node, a box in a box) and edges are
+                        circles, all in black; a thermal part&apos;s outline is thick, and an electrical one&apos;s box
+                        has shaded corners. Drag a block from the library on the right onto the canvas (or click it),
+                        then pick its type in the inspector, which decides its settings; a custom part has fields of
+                        your own instead. Text and Shape put notes on the drawing.
                     </li>
                     <li>
-                        Click a part to name it (no two share a name, as FullFlow needs) and set it up, in the
-                        network&apos;s units; click nothing for the network&apos;s name, description, and units.
+                        Hover over a part for its 8 points: drag from a node&apos;s point to an edge&apos;s to connect
+                        them (an edge&apos;s first connection is its inlet, and the arrow shows the flow), or drag an
+                        edge&apos;s connected point onto nothing to disconnect it. A red dot marks a part with no type
+                        yet, or an edge that isn&apos;t connected at both ends.
+                    </li>
+                    <li>
+                        Click a part to name it (no two share a name, as FullFlow needs), set it up in the
+                        network&apos;s units, and describe it; click nothing for the network&apos;s name, description,
+                        and units.
                     </li>
                     <li>
                         Drag to select several. Space or the middle button drags the view; the wheel scrolls, and zooms
-                        with Ctrl or ⌘, as − 100% + in the header does. Right-click for Cut, Copy, Paste, Duplicate,
-                        Zoom to, Fit all, Select all, and Delete; Ctrl+Z undoes.
+                        with Ctrl or ⌘, as − 100% + in the header does. Find a part by its name in the header (Ctrl+F).
+                        Right-click for Cut, Copy, Paste, Duplicate, Rotate (R), Flip (F), Bring to front (]), Send to
+                        back ([), Zoom to, Fit all, Select all, and Delete; Ctrl+Z undoes.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,

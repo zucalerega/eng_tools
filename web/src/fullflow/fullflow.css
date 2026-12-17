@@ -74,11 +74,9 @@
 
 /* --- the editor --------------------------------------------------------------------------------------------------- */
 
-/* Liquid's blue, gas's teal, and anything's slate: a part's and its lines' color says what goes through them. */
+/* Everything on the canvas is drawn in black: a part's look says its domain and place, never what flows in it. */
 .ff-editor {
-    --ff-liquid: #2a5fb0;
-    --ff-gas: #13968a;
-    --ff-any: #5b677a;
+    --ff-ink: #111;
     display: flex;
     flex-direction: column;
     height: calc(100dvh - 3.5rem);
@@ -148,47 +146,81 @@
     display: flex;
     align-items: center;
     gap: 0.3rem;
+    flex-wrap: wrap;
 }
 
-.ff-tools button {
+.ff-tools > button {
     height: 2rem;
     min-width: 2rem;
     padding: 0 0.55rem;
-    font-size: 0.9rem;
+    font-size: 0.85rem;
 }
 
-.ff-divider {
+.ff-tools svg {
+    display: block;
+}
+
+/* As Piper's header is: − 100% +, between separators, the level fitting all when it's clicked. */
+.ff-separator {
     width: 1px;
     height: 1.4rem;
     margin: 0 0.3rem;
     background: var(--border);
 }
 
-/* The zoom, in line with the header's other tools: − 100% +, the level fitting all when it's clicked. */
 .ff-zoom {
-    display: inline-flex;
-    align-items: center;
-}
-
-.ff-zoom button {
-    border-radius: 0;
-}
-
-.ff-zoom button:first-child {
-    border-radius: var(--radius) 0 0 var(--radius);
-}
-
-.ff-zoom button:last-child {
-    border-radius: 0 var(--radius) var(--radius) 0;
-}
-
-.ff-zoom button + button {
-    margin-left: -1px;
-}
-
-.ff-zoom .ff-zoom-level {
-    min-width: 3.6rem;
+    min-width: 3.6rem !important;
     font-variant-numeric: tabular-nums;
+}
+
+/* Finding a part, as Piper's find box is: a box in the header, with what it finds under it. */
+.ff-find {
+    position: relative;
+}
+
+.ff-find input {
+    width: 11rem;
+    height: 1.9rem;
+    font-size: 0.82rem;
+}
+
+.ff-find-pop {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    right: 0;
+    z-index: 45;
+    min-width: 16rem;
+    max-height: 18rem;
+    overflow-y: auto;
+    padding: 0.3rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
+    box-shadow: var(--shadow-pop);
+}
+
+.ff-find-pop p {
+    margin: 0.3rem 0.5rem;
+}
+
+.ff-find-pop ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ff-find-pop li {
+    display: flex;
+    gap: 0.6rem;
+    align-items: baseline;
+    padding: 0.35rem 0.55rem;
+    border-radius: var(--radius);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.ff-find-pop li[aria-selected="true"] {
+    background: var(--row-hover);
 }
 
 .ff-banner {
@@ -239,46 +271,47 @@
 }
 
 .ff-arrow {
-    fill: context-stroke;
-}
-
-.ff-phase-liquid {
-    --ff-color: var(--ff-liquid);
-}
-
-.ff-phase-gas {
-    --ff-color: var(--ff-gas);
-}
-
-.ff-phase-any {
-    --ff-color: var(--ff-any);
+    fill: var(--ff-ink);
 }
 
 .ff-line {
-    stroke: var(--ff-color);
-    stroke-width: 2.5;
-    stroke-linecap: round;
+    fill: none;
+    stroke: var(--ff-ink);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
 }
 
 .ff-line-live {
     stroke-dasharray: 5 4;
 }
 
-.ff-node,
-.ff-edge {
+.ff-part {
     cursor: pointer;
-    color: var(--ff-color);
+    color: var(--ff-ink);
 }
 
+/* A part's outline, by its domain: fluid plain, thermal three times as thick, electrical with shaded corners, and a
+   custom boundary node one thick box. */
 .ff-shape {
     fill: var(--surface);
-    stroke: var(--ff-color);
-    stroke-width: 2;
+    stroke: var(--ff-ink);
+    stroke-width: 1.5;
+}
+
+.ff-stroke-thermal {
+    stroke-width: 4.5;
+}
+
+.ff-stroke-custom-boundary {
+    stroke-width: 3;
+}
+
+.ff-corners {
+    fill: var(--ff-ink);
 }
 
 .ff-selected .ff-shape {
-    stroke-width: 3;
-    filter: drop-shadow(0 0 4px rgb(29 77 148 / 45%));
+    filter: drop-shadow(0 0 3px rgb(29 77 148 / 70%));
 }
 
 .ff-selected .ff-label {
@@ -309,23 +342,71 @@
     pointer-events: none;
 }
 
-.ff-port {
-    fill: var(--surface);
-    stroke: var(--ff-color);
-    stroke-width: 1.5;
+/* A part's 8 points: shown on hover, on what's selected, and on everything while a wire's drawn. */
+.ff-port-hit {
+    opacity: 0;
     cursor: crosshair;
 }
 
-.ff-port-loose {
-    fill: var(--danger-soft);
-    stroke: var(--danger);
+.ff-part:hover .ff-port-hit,
+.ff-selected .ff-port-hit,
+.ff-wiring .ff-port-hit {
+    opacity: 1;
 }
 
-/* What keeps a part from running: a red dot at its top right (an edge not connected). */
+.ff-port-catch {
+    fill: transparent;
+}
+
+.ff-port {
+    fill: var(--surface);
+    stroke: var(--ff-ink);
+    stroke-width: 1;
+}
+
+.ff-port-on {
+    fill: var(--ff-ink);
+}
+
+.ff-port-target {
+    fill: var(--accent);
+    stroke: var(--accent);
+}
+
+/* What keeps a part from running: a red dot at its top right. */
 .ff-problem {
     fill: var(--danger);
     stroke: var(--surface);
     stroke-width: 1.5;
+}
+
+/* Notes: text and shapes, drawn in black, not part of the network. */
+.ff-note {
+    cursor: pointer;
+}
+
+.ff-note-shape {
+    fill: none;
+    stroke: var(--ff-ink);
+    stroke-width: 1.5;
+}
+
+.ff-note-text {
+    fill: var(--ff-ink);
+    font-size: 14px;
+    text-anchor: middle;
+}
+
+.ff-note-hit {
+    fill: transparent;
+}
+
+.ff-note-box {
+    fill: transparent;
+    stroke: var(--accent);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
 }
 
 .ff-marquee {
@@ -336,19 +417,53 @@
     vector-effect: non-scaling-stroke;
 }
 
-.ff-menu-danger {
+/* The right-click menu, as Piper's is: each item's key on its right, lighter and smaller, and Delete in red. */
+.ff-menu {
+    position: fixed;
+    z-index: 30;
+    min-width: 13rem;
+}
+
+.ff-menu .menu-item {
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1.5rem;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.88rem;
+}
+
+.ff-menu .menu-item:disabled {
+    color: var(--muted);
+    opacity: 0.55;
+    cursor: default;
+}
+
+.ff-menu-hint {
+    font: inherit;
+    font-size: 0.75rem;
+    color: var(--muted);
+    opacity: 0.8;
+}
+
+.ff-menu .ff-menu-danger:not(:disabled) {
     color: var(--danger);
 }
 
-/* Beside the canvas: the parts library above, the inspector below it, each with room of its own. */
+.ff-menu .ff-menu-danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+}
+
+/* Beside the canvas: the library above, the inspector below it, each a panel of its own with a space between. */
 .ff-side {
     display: flex;
     flex-direction: column;
-    flex: 0 0 21rem;
-    width: 21rem;
+    gap: 0.6rem;
+    flex: 0 0 25.5rem;
+    width: 25.5rem;
     min-width: 0;
     min-height: 0;
-    background: var(--surface);
+    padding: 0.6rem;
+    background: var(--bg);
     border-left: 1px solid var(--border);
 }
 
@@ -371,77 +486,115 @@
 }
 
 .ff-library {
+    display: flex;
     flex: 0 0 auto;
-    max-height: 52%;
-    overflow-y: auto;
-    padding: 0.6rem 0.8rem 0.8rem;
-    border-bottom: 1px solid var(--border);
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.6rem 0.7rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
 }
 
-.ff-tabs {
-    display: flex;
-    gap: 0.25rem;
-    border-bottom: 1px solid var(--border);
-}
-
-.ff-tab {
-    height: 1.9rem;
-    padding: 0 0.6rem;
-    border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: none;
-    color: var(--muted);
-    font-size: 0.85rem;
-}
-
-.ff-tab:hover:not(:disabled) {
-    background: none;
-    color: var(--text);
-}
-
-.ff-tab-on {
-    border-bottom-color: var(--accent);
-    color: var(--text);
-    font-weight: 700;
-}
-
-.ff-library-parts {
+/* The blocks: a column for each domain, a row for each place. */
+.ff-blocks {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(4.3rem, 1fr));
-    gap: 0.3rem;
+    grid-template-columns: auto repeat(4, 2.95rem);
+    gap: 0.25rem 0.2rem;
+    align-items: center;
 }
 
-.ff-library-part {
-    display: flex;
-    flex-direction: column;
+.ff-blocks-row {
+    display: contents;
+}
+
+.ff-library-head {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-align: center;
+    color: var(--muted);
+}
+
+.ff-library-row {
+    padding-right: 0.3rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+.ff-block {
+    display: inline-flex;
     align-items: center;
-    gap: 0.15rem;
-    height: auto;
-    padding: 0.35rem 0.2rem;
+    justify-content: center;
+    gap: 0.1rem;
+    height: 2.4rem;
+    min-width: 2.4rem;
+    padding: 0 0.2rem;
     border: 1px solid transparent;
     background: none;
-    font-size: 0.72rem;
-    line-height: 1.15;
-    text-align: center;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    color: var(--ff-ink, #111);
     cursor: grab;
 }
 
-.ff-library-part:hover:not(:disabled) {
+.ff-block:hover:not(:disabled) {
     border-color: var(--border-strong);
     background: var(--row-hover);
 }
 
-.ff-part-icon {
-    color: var(--muted);
+.ff-block-icon,
+.ff-shape-icon {
+    display: block;
 }
 
-.ff-icon-frame {
-    fill: var(--surface);
+.ff-shape-icon {
+    fill: none;
     stroke: currentColor;
     stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Text and shapes, past a dotted line. */
+.ff-notes {
+    display: flex;
+    align-self: stretch;
+    gap: 0.4rem;
+    padding-left: 0.6rem;
+    border-left: 2px dotted var(--border-strong);
+}
+
+.ff-notes-one {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.ff-notes-one .ff-library-head {
+    line-height: 1.2rem;
+}
+
+.ff-shapes {
+    position: relative;
+}
+
+.ff-shape-button {
+    border-color: var(--border);
+    cursor: pointer;
+}
+
+.ff-shape-pop {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    right: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 0.2rem;
+    padding: 0.35rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
+    box-shadow: var(--shadow-pop);
 }
 
 .ff-inspector {
@@ -449,6 +602,9 @@
     min-height: 0;
     overflow-y: auto;
     padding: 0.8rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
 }
 
 .ff-inspector p {
@@ -528,4 +684,24 @@
     margin-bottom: 0.55rem;
     padding: 0;
     font-size: 0.95rem;
+}
+
+.ff-custom-row {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 0.8fr auto;
+    gap: 0.3rem;
+    align-items: center;
+    margin-bottom: 0.35rem;
+}
+
+.ff-custom-row input {
+    min-width: 0;
+}
+
+.ff-custom-row .ff-reset {
+    margin-bottom: 0;
+}
+
+.ff-custom {
+    margin-bottom: 0.6rem;
 }

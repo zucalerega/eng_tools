@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { Notice } from "../components";
 import { union, type Point } from "../diagram/geometry";
@@ -7,33 +7,45 @@ import { Link } from "../router";
 import { useSession } from "../session";
 import { systemCatalog, type PartKind } from "../systemModels";
 import { fullflow, type NetworkInfo } from "./api";
-import { boxOf, Canvas, CanvasContextMenu, type CanvasMenu } from "./Canvas";
+import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
+import { FIND_BOX, FindBox } from "./Find";
 import { Inspector } from "./Inspector";
 import { Library } from "./Library";
 import {
+    addNote,
     addPart,
+    changeNote,
     connect,
-    copyParts,
-    duplicateParts,
-    moveParts,
+    copyItems,
+    describe,
+    duplicateItems,
+    flipItems,
+    itemsOf,
+    moveItems,
+    partById,
     partsOf,
-    pasteParts,
+    pasteItems,
     problemsOf,
     readNetwork,
-    removeParts,
+    removeItems,
     rename,
+    reorder,
     resetSettings,
     reverse,
+    rotateItems,
+    setFields,
     setSetting,
+    setType,
+    wire,
     type Copied,
-    type End,
     type Network,
     type NetworkUnits,
 } from "./network";
 import { folderUrl } from "./Networks";
+import { boxOf, noteBox } from "./shapes";
 
-// A network's editor: the canvas, the parts library and the inspector beside it, and the header with the network's
-// name, whether it's saved, undo and redo, and the zoom. While it's open it holds the network for you (only you change
+// A network's editor: the canvas, the library and the inspector beside it, and the header with the network's name,
+// whether it's saved, undo and redo, the zoom, and finding a part, as Piper's are. While it's open it holds the network for you (only you change
 // it, as the server sees to; it says you're still at it every minute), and saves each change a moment after it's made,
 // as the next version: if someone else saved it since you opened it, or took it over, nothing of yours is saved over
 // theirs, and the editor says so. Someone else editing it: it's shown, and an admin can take it over.
@@ -43,7 +55,33 @@ const STILL_EDITING = 60_000; // how often the editor says you're still at it (t
 const MOST_UNDO = 200;
 const DUPLICATE_BY: Point = { x: 40, y: 40 };
 
-let clipboard: Copied | null = null; // parts copied, to paste in any network open in this tab
+let clipboard: Copied | null = null; // parts and notes copied, to paste in any network open in this tab
+
+// The header's icons, as Piper's are.
+const ICONS: Record<string, ReactNode> = {
+    undo: <path d="M6 4 2.5 7.5 6 11M3 7.5h7a3.5 3.5 0 0 1 0 7H8" />,
+    redo: <path d="m10 4 3.5 3.5L10 11m3-3.5H6a3.5 3.5 0 0 0 0 7h2" />,
+    minus: <path d="M4 8h8" />,
+    plus: <path d="M4 8h8M8 4v8" />,
+};
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+    return (
+        <svg
+            viewBox="0 0 16 16"
+            width={16}
+            height={16}
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+        >
+            {ICONS[name]}
+        </svg>
+    );
+}
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const typing = (target: EventTarget | null) =>
@@ -256,7 +294,7 @@ export function EditorPage({ id }: { id: number }) {
         (back ? setUndo : setRedo)(from.slice(0, -1));
         (back ? setRedo : setUndo)((list) => [...list, network]);
         setNetwork(to);
-        const ids = new Set(partsOf(to).map((one) => one.id));
+        const ids = new Set(itemsOf(to).map((one) => one.id));
         setSelection((chosen) => new Set([...chosen].filter((one) => ids.has(one))));
         unsaved.current = to;
         setStatus({ kind: "waiting" });
@@ -278,8 +316,16 @@ export function EditorPage({ id }: { id: number }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps -- once
     }, [network]);
 
+    /** Where everything chosen is, names and all. */
+    const boxesOf = (of: Network, only?: ReadonlySet<string>) => [
+        ...partsOf(of)
+            .filter((one) => !only || only.has(one.id))
+            .map(boxOf),
+        ...of.notes.filter((one) => !only || only.has(one.id)).map(noteBox),
+    ];
+
     function fit(of: Network | null = network) {
-        const box = of ? union(partsOf(of).map((one) => boxOf(one))) : null;
+        const box = of ? union(boxesOf(of)) : null;
         if (box) {
             setView(framing({ x0: box.x0 - 40, y0: box.y0 - 40, x1: box.x1 + 40, y1: box.y1 + 40 }, size.current, 1));
         } else {
@@ -292,52 +338,62 @@ export function EditorPage({ id }: { id: number }) {
         y: Math.round((view.y + size.current.height / 2 / view.zoom) / 10) * 10,
     });
 
-    function run(
-        command: "cut" | "copy" | "paste" | "duplicate" | "delete" | "zoomTo" | "fit" | "selectAll",
-        at?: Point,
-    ) {
+    function run(command: MenuCommand, at?: Point) {
         if (!network) {
             return;
         }
+        const some = selection.size > 0;
         switch (command) {
             case "copy":
             case "cut":
-                if (selection.size > 0) {
-                    clipboard = copyParts(network, selection);
+                if (some) {
+                    clipboard = copyItems(network, selection);
                     if (command === "cut") {
-                        commit(removeParts(network, selection), []);
+                        commit(removeItems(network, selection), []);
                     }
                 }
                 return;
             case "paste":
                 if (clipboard) {
-                    const pasted = pasteParts(network, clipboard, at ?? middle());
+                    const pasted = pasteItems(network, clipboard, at ?? middle());
                     commit(pasted.network, pasted.ids);
                 }
                 return;
             case "duplicate":
-                if (selection.size > 0) {
-                    const copied = duplicateParts(network, selection, DUPLICATE_BY);
+                if (some) {
+                    const copied = duplicateItems(network, selection, DUPLICATE_BY);
                     commit(copied.network, copied.ids);
                 }
                 return;
+            case "rotate":
+                if (some) {
+                    commit(rotateItems(network, selection));
+                }
+                return;
+            case "flip":
+                if (some) {
+                    commit(flipItems(network, selection));
+                }
+                return;
+            case "front":
+            case "back":
+                if (some) {
+                    commit(reorder(network, selection, command === "front"));
+                }
+                return;
             case "delete":
-                if (selection.size > 0) {
-                    commit(removeParts(network, selection), []);
+                if (some) {
+                    commit(removeItems(network, selection), []);
                 }
                 return;
             case "selectAll":
-                setSelection(new Set(partsOf(network).map((one) => one.id)));
+                setSelection(new Set(itemsOf(network).map((one) => one.id)));
                 return;
             case "fit":
                 fit();
                 return;
             case "zoomTo": {
-                const box = union(
-                    partsOf(network)
-                        .filter((one) => selection.has(one.id))
-                        .map((one) => boxOf(one)),
-                );
+                const box = union(boxesOf(network, selection));
                 if (box) {
                     setView(zoomToBox(box, size.current));
                 }
@@ -346,15 +402,30 @@ export function EditorPage({ id }: { id: number }) {
         }
     }
 
-    // The keys: Delete, undo and redo, select all, copy, cut, paste, duplicate, Escape, and the zoom's.
+    /** A part found: selected, and the view on it. */
+    function goTo(id: string) {
+        const part = network && partById(network, id);
+        if (part) {
+            setSelection(new Set([id]));
+            setView(zoomToBox(boxOf(part), size.current));
+        }
+    }
+
+    // The keys: Delete, undo and redo, select all, copy, cut, paste, duplicate, rotate, flip, the order, find, Escape,
+    // and the zoom's.
     useEffect(() => {
         const key = (event: KeyboardEvent) => {
-            if (typing(event.target) || event.defaultPrevented) {
-                return;
-            }
             const mod = event.ctrlKey || event.metaKey;
             const letter = event.key.toLowerCase();
             const handled = () => event.preventDefault();
+            if (mod && letter === "f" && !event.shiftKey && !event.altKey) {
+                handled();
+                document.getElementById(FIND_BOX)?.focus();
+                return;
+            }
+            if (typing(event.target) || event.defaultPrevented) {
+                return;
+            }
             if (event.key === "Delete" || event.key === "Backspace") {
                 handled();
                 run("delete");
@@ -378,6 +449,18 @@ export function EditorPage({ id }: { id: number }) {
             } else if (mod && letter === "d") {
                 handled();
                 run("duplicate");
+            } else if (!mod && !event.altKey && letter === "r") {
+                handled();
+                run("rotate");
+            } else if (!mod && !event.altKey && letter === "f") {
+                handled();
+                run("flip");
+            } else if (!mod && event.key === "]") {
+                handled();
+                run("front");
+            } else if (!mod && event.key === "[") {
+                handled();
+                run("back");
             } else if (event.key === "Escape") {
                 setSelection(new Set());
             } else if (!mod && (event.key === "+" || event.key === "=")) {
@@ -439,7 +522,7 @@ export function EditorPage({ id }: { id: number }) {
                         disabled={readOnly || undo.length === 0}
                         onClick={() => step(true)}
                     >
-                        ↶
+                        <Icon name="undo" />
                     </button>
                     <button
                         type="button"
@@ -448,30 +531,30 @@ export function EditorPage({ id }: { id: number }) {
                         disabled={readOnly || redo.length === 0}
                         onClick={() => step(false)}
                     >
-                        ↷
+                        <Icon name="redo" />
                     </button>
-                    <span className="ff-divider" aria-hidden="true" />
-                    <div className="ff-zoom" role="group" aria-label="Zoom">
-                        <button
-                            type="button"
-                            aria-label="Zoom out"
-                            title="Zoom out (-)"
-                            onClick={() => setView((now) => zoomedAround(now, size.current, now.zoom * 0.8))}
-                        >
-                            −
-                        </button>
-                        <button type="button" className="ff-zoom-level" title="Fit all (0)" onClick={() => fit()}>
-                            {Math.round(view.zoom * 100)}%
-                        </button>
-                        <button
-                            type="button"
-                            aria-label="Zoom in"
-                            title="Zoom in (+)"
-                            onClick={() => setView((now) => zoomedAround(now, size.current, now.zoom * 1.25))}
-                        >
-                            +
-                        </button>
-                    </div>
+                    <span className="ff-separator" />
+                    <button
+                        type="button"
+                        aria-label="Zoom out"
+                        title="Zoom out (-)"
+                        onClick={() => setView((now) => zoomedAround(now, size.current, now.zoom * 0.8))}
+                    >
+                        <Icon name="minus" />
+                    </button>
+                    <button type="button" className="ff-zoom" title="Fit the network in view (0)" onClick={() => fit()}>
+                        {Math.round(view.zoom * 100)}%
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Zoom in"
+                        title="Zoom in (+)"
+                        onClick={() => setView((now) => zoomedAround(now, size.current, now.zoom * 1.25))}
+                    >
+                        <Icon name="plus" />
+                    </button>
+                    <span className="ff-separator" />
+                    <FindBox network={network} kinds={byType} onGo={goTo} />
                 </div>
             </header>
             {hold.kind === "theirs" && (
@@ -514,31 +597,35 @@ export function EditorPage({ id }: { id: number }) {
                         view={view}
                         readOnly={readOnly}
                         onSelect={(ids) => setSelection(new Set(ids))}
-                        onMove={(ids, dx, dy) => commit(moveParts(network, ids, dx, dy))}
-                        onConnect={(edge, end, node) => commit(connect(network, edge, end, node))}
+                        onMove={(ids, dx, dy) => commit(moveItems(network, ids, dx, dy))}
+                        onWire={(from, to) => commit(wire(network, from, to))}
                         onView={setView}
                         onSize={onSize}
-                        onDropKind={(type, at) => {
-                            const kind = byType.get(type);
-                            if (kind) {
-                                const made = addPart(network, kind, at);
-                                commit(made.network, [made.id]);
-                            }
+                        onDropBlock={(block, at) => {
+                            const made = addPart(network, block, at);
+                            commit(made.network, [made.id]);
+                        }}
+                        onDropNote={(kind, at) => {
+                            const made = addNote(network, kind, at);
+                            commit(made.network, [made.id]);
                         }}
                         onMenu={setMenu}
                     />
-                    {network.nodes.length === 0 && network.edges.length === 0 && (
+                    {itemsOf(network).length === 0 && (
                         <p className="ff-empty muted">
-                            Drag a tank, a junction, or a valve here from the parts on the right.
+                            Drag a node or an edge here from the library on the right, then pick its type.
                         </p>
                     )}
                 </div>
                 <aside className="ff-side">
                     <Library
-                        kinds={kinds}
                         readOnly={readOnly}
-                        onAdd={(kind) => {
-                            const made = addPart(network, kind, middle());
+                        onAdd={(block) => {
+                            const made = addPart(network, block, middle());
+                            commit(made.network, [made.id]);
+                        }}
+                        onNote={(kind) => {
+                            const made = addNote(network, kind, middle());
                             commit(made.network, [made.id]);
                         }}
                     />
@@ -551,10 +638,16 @@ export function EditorPage({ id }: { id: number }) {
                         name={info.name}
                         description={info.description}
                         onRename={(part, name) => commit(rename(network, part, name))}
+                        onType={(part, choice) =>
+                            commit(setType(network, part, choice, choice ? byType.get(choice.type) : undefined))
+                        }
                         onSetting={(part, key, value) => commit(setSetting(network, part, key, value))}
-                        onReset={(part) => commit(resetSettings(network, part))}
-                        onConnect={(edge, end: End, node) => commit(connect(network, edge, end, node))}
+                        onReset={(part, fixed) => commit(resetSettings(network, part, fixed))}
+                        onConnect={(edge, end, attach) => commit(connect(network, edge, end, attach))}
                         onReverse={(edge) => commit(reverse(network, edge))}
+                        onDescribe={(part, text) => commit(describe(network, part, text))}
+                        onFields={(part, fields) => commit(setFields(network, part, fields))}
+                        onNote={(note, change) => commit(changeNote(network, note, change))}
                         onUnits={(units: NetworkUnits) => commit({ ...network, units })}
                         onNetwork={async (change) => setInfo(await fullflow.change(id, change))}
                     />

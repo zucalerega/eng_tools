@@ -35,7 +35,7 @@ class InvalidNetwork(ApiError):
 # as it was sent.
 
 Id = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
-Kind = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
+Kind = Annotated[str, Field(strict=True, max_length=64)]  # "" while it isn't chosen yet
 PartName = Annotated[str, Field(strict=True, min_length=1, max_length=100)]
 Coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
 
@@ -53,15 +53,21 @@ class NodeShape(_Checked):
     y: Coordinate
 
 
+class EndShape(_Checked):
+    """Where an edge's end is connected: to a node, by its id (and, the web app's, at which of their points)."""
+
+    node: Id
+
+
 class EdgeShape(_Checked):
     id: Id
     type: Kind
     name: PartName
-    # The node fluid goes from, by its id, and to; None while it isn't connected yet: a network with such an edge is
+    # Where fluid comes in from, and goes out to; None while it isn't connected yet: a network with such an edge is
     # kept, as it's drawn, but isn't one FullFlow can run until it is.
-    source: Id | None = None
-    target: Id | None = None
-    x: Coordinate  # where its box is drawn, between them
+    source: EndShape | None = None
+    target: EndShape | None = None
+    x: Coordinate
     y: Coordinate
 
 
@@ -89,9 +95,9 @@ def check_network(network: dict[str, Any]) -> None:
     nodes = {node.id for node in checked.nodes}
     for edge in checked.edges:
         for end, said in ((edge.source, "from"), (edge.target, "to")):
-            if end is not None and end not in nodes:
-                raise InvalidNetwork(f"{edge.name} goes {said} {end}, which isn't one of the network's nodes")
-        if edge.source is not None and edge.source == edge.target:
+            if end is not None and end.node not in nodes:
+                raise InvalidNetwork(f"{edge.name} goes {said} {end.node}, which isn't one of the network's nodes")
+        if edge.source is not None and edge.target is not None and edge.source.node == edge.target.node:
             raise InvalidNetwork(f"{edge.name} goes from a node back to the same one")
 
 

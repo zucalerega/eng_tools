@@ -1,8 +1,60 @@
 import type { ReactElement } from "react";
+import type { Domain, Note, NoteKind, Role } from "./network";
+import { BOX, HALF, RADIUS } from "./shapes";
 
-// Each of FullFlow's parts as a glyph, drawn in a 24-unit square around (0, 0) in the current color: in a node's circle,
-// an edge's box, and the parts library. A part of a kind with no glyph of its own (one the catalog adds later) is drawn
-// as a dot in a circle, or a plain bar.
+// How FullFlow's parts look, all in black: a node is a box (a boundary node, a box in a box), an edge a circle, and
+// the domain is in its outline: a fluid part's is plain, a thermal one's three times as thick, an electrical one's box
+// has shaded corners, and a custom boundary node is one thick box. Once a part's type is picked, its glyph is drawn in
+// it. Notes (text and shapes) are drawn as they are.
+
+const INNER = HALF - 5; // a boundary node's inner box, half across
+
+/** A part's outline, drawn around (0, 0): a node's box (or boxes) or an edge's circle. */
+export function PartShape({ domain, place }: { domain: Domain; place: Role | "edge" }) {
+    const stroke = `ff-shape ff-stroke-${domain}`;
+    if (place === "edge") {
+        return <circle className={stroke} r={RADIUS} />;
+    }
+    const corners = (half: number) =>
+        domain === "electrical" && (
+            <path
+                className="ff-corners"
+                d={[
+                    [-1, -1],
+                    [1, -1],
+                    [1, 1],
+                    [-1, 1],
+                ]
+                    .map(([sx, sy]) => {
+                        const x = sx! * half;
+                        const y = sy! * half;
+                        return `M${x} ${y}h${-sx! * 7}L${x} ${y - sy! * 7}z`;
+                    })
+                    .join("")}
+            />
+        );
+    if (place === "interior") {
+        return (
+            <>
+                <rect className={stroke} x={-HALF} y={-HALF} width={BOX} height={BOX} />
+                {corners(HALF)}
+            </>
+        );
+    }
+    if (domain === "custom") {
+        return <rect className="ff-shape ff-stroke-custom-boundary" x={-HALF} y={-HALF} width={BOX} height={BOX} />;
+    }
+    return (
+        <>
+            <rect className="ff-shape ff-stroke-fluid" x={-HALF} y={-HALF} width={BOX} height={BOX} />
+            <rect className={stroke} x={-INNER} y={-INNER} width={INNER * 2} height={INNER * 2} />
+            {corners(INNER)}
+        </>
+    );
+}
+
+/** How big a part's glyph is drawn in it. */
+export const glyphSize = (place: Role | "edge"): number => (place === "edge" ? 16 : place === "boundary" ? 20 : 24);
 
 const GLYPHS: Record<string, ReactElement> = {
     // A propellant tank: a capsule with its liquid level.
@@ -64,8 +116,11 @@ const GLYPHS: Record<string, ReactElement> = {
 
 const FALLBACK = <circle cx={0} cy={0} r={3} className="ff-glyph-fill" />;
 
-/** A part's glyph, as SVG drawn around (0, 0), `size` units across. */
+/** A part's glyph, drawn around (0, 0), `size` units across; nothing for a part with no type yet. */
 export function PartGlyph({ type, size = 24 }: { type: string; size?: number }) {
+    if (!type) {
+        return null;
+    }
     return (
         <g className="ff-glyph" transform={size === 24 ? undefined : `scale(${size / 24})`}>
             {GLYPHS[type] ?? FALLBACK}
@@ -73,16 +128,57 @@ export function PartGlyph({ type, size = 24 }: { type: string; size?: number }) 
     );
 }
 
-/** A part's glyph on its own, for the parts library: in a circle for a node, a box for an edge. */
-export function PartIcon({ type, kind }: { type: string; kind: "node" | "edge" }) {
+/** A block of the library: a part's outline, small, an edge's with the stubs it's connected by. */
+export function BlockIcon({ domain, place }: { domain: Domain; place: Role | "edge" }) {
     return (
-        <svg className="ff-part-icon" width={36} height={36} viewBox="-18 -18 36 36" aria-hidden="true">
-            {kind === "node" ? (
-                <circle className="ff-icon-frame" cx={0} cy={0} r={16} />
-            ) : (
-                <rect className="ff-icon-frame" x={-17} y={-11} width={34} height={22} rx={3} />
-            )}
-            <PartGlyph type={type} size={kind === "node" ? 22 : 20} />
+        <svg className="ff-block-icon" width={30} height={30} viewBox="-25 -25 50 50" aria-hidden="true">
+            {place === "edge" && <path className="ff-shape ff-stroke-fluid" d={`M0 ${-RADIUS}V-24M0 ${RADIUS}V24`} />}
+            <PartShape domain={domain} place={place} />
+        </svg>
+    );
+}
+
+/** A note drawn in its own frame, around (0, 0). */
+export function NoteShape({ note }: { note: Note }) {
+    const { w, h } = note;
+    switch (note.kind) {
+        case "text":
+            return (
+                <text className="ff-note-text" dominantBaseline="central">
+                    {note.text || " "}
+                </text>
+            );
+        case "rect":
+            return <rect className="ff-note-shape" x={-w / 2} y={-h / 2} width={w} height={h} />;
+        case "ellipse":
+            return <ellipse className="ff-note-shape" rx={w / 2} ry={h / 2} />;
+        case "triangle":
+            return <path className="ff-note-shape" d={`M0 ${-h / 2}L${w / 2} ${h / 2}H${-w / 2}z`} />;
+        default:
+            return (
+                <line
+                    className="ff-note-shape"
+                    x1={-w / 2}
+                    y1={-h / 2}
+                    x2={w / 2}
+                    y2={h / 2}
+                    markerEnd={note.kind === "line" ? undefined : "url(#ff-note-arrow)"}
+                    markerStart={note.kind === "double" ? "url(#ff-note-arrow)" : undefined}
+                />
+            );
+    }
+}
+
+/** A shape of the library's pop-up, small. */
+export function ShapeIcon({ kind }: { kind: NoteKind }) {
+    const lines = { line: "M4 18L24 2", arrow: "M4 18L24 2M17 3h7v7", double: "M4 18L24 2M17 3h7v7M11 17H4v-7" };
+    return (
+        <svg className="ff-shape-icon" width={28} height={20} viewBox="0 0 28 20" aria-hidden="true">
+            {kind === "rect" && <rect x={3} y={3} width={22} height={14} />}
+            {kind === "ellipse" && <ellipse cx={14} cy={10} rx={11} ry={7} />}
+            {kind === "triangle" && <path d="M14 2L25 18H3z" />}
+            {kind === "text" && <path d="M7 4h14M14 4v13" />}
+            {(kind === "line" || kind === "arrow" || kind === "double") && <path d={lines[kind]} />}
         </svg>
     );
 }

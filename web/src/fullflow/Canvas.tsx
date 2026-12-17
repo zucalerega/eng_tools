@@ -1,6 +1,7 @@
 import {
     useEffect,
     useLayoutEffect,
+    useMemo,
     useRef,
     useState,
     type DragEvent,
@@ -8,50 +9,50 @@ import {
     type PointerEvent,
 } from "react";
 import { placeMenuAt } from "../components";
-import { GRID, snapPoint, snapToGrid, type Box, type Point } from "../diagram/geometry";
+import { GRID, grow, inBox, partTransform, snapPoint, snapToGrid, type Box, type Point } from "../diagram/geometry";
 import type { Size, View } from "../diagram/view";
 import type { PartKind } from "../systemModels";
-import { PartGlyph } from "./icons";
-import { isEdge, type End, type Network, type NetworkEdge, type NetworkNode } from "./network";
+import { glyphSize, NoteShape, PartGlyph, PartShape } from "./icons";
+import {
+    isEdge,
+    PORTS,
+    type Block,
+    type End,
+    type Network,
+    type NoteKind,
+    type Part,
+    type Port,
+    type PortRef,
+} from "./network";
+import { HALF, noteBox, outlineOf, PORT_LABELS, portLocal, portPoint, RADIUS } from "./shapes";
 
-// The network drawn: its nodes as circles and its edges (components) as boxes, each with its kind's glyph and its name
-// under it, and the lines from each edge's inlet and outlet to the nodes it goes from and to. A part that keeps the
-// network from running (an edge not connected at both ends) has a red dot at its top right.
+// The network drawn, all in black: its nodes as boxes (a boundary node's, a box in a box) and its edges as circles,
+// each with its type's glyph once it has one and its name under it; the wires from each edge to the nodes it's
+// connected to, straight from point to point at any angle, a small arrowhead where the flow leaves it; and the notes (text and
+// shapes) under them. A part that keeps the network from running has a red dot at its top right.
 //
 // The pointer: a click selects (Shift, Ctrl, or ⌘ adds to what's selected), dragging what's selected moves it on the
-// grid, dragging on nothing selects what's in the box, and dragging an edge's inlet or outlet connects it to the node
-// it's let go on (or, let go on nothing, disconnects it). Space or the middle button drags the view; the wheel scrolls
-// it, and zooms with Ctrl or ⌘. A part of the library dropped on the canvas is put there. A right-click opens a menu.
+// grid, and dragging on nothing selects what's in the box. A part's 8 points show on hover: dragging from a node's to
+// an edge's (or back) connects them, and dragging an edge's connected point onto another node's moves it there, or,
+// let go on nothing, lets it go. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
+// or ⌘. A block or a shape from the library dropped on the canvas is put there. A right-click opens a menu.
 
-export const NODE_RADIUS = 22;
-export const BOX_WIDTH = 60;
-export const BOX_HEIGHT = 34;
-const PORT_RADIUS = 5;
-const CATCH = 10; // how near a node a wire's let go to connect to it, beyond its circle
+const CATCH = 10; // how near a point a wire's let go to connect there
 
-export const LIBRARY_DRAG = "application/x-fullflow-part"; // a part kind's type, dragged from the library
+export const BLOCK_DRAG = "application/x-fullflow-block"; // a library block: "fluid:interior"
+export const NOTE_DRAG = "application/x-fullflow-note"; // a note's kind: "text", "rect", ...
 
-/** Where an edge's inlet (source) or outlet (target) is: on the left and right of its box. */
-export const portOf = (edge: NetworkEdge, end: End): Point => ({
-    x: edge.x + (end === "source" ? -BOX_WIDTH / 2 : BOX_WIDTH / 2),
-    y: edge.y,
-});
-
-/** A part's box, on the drawing, label and all. */
-export function boxOf(part: NetworkNode | NetworkEdge): Box {
-    const [w, h] = isEdge(part) ? [BOX_WIDTH / 2, BOX_HEIGHT / 2] : [NODE_RADIUS, NODE_RADIUS];
-    return { x0: part.x - w - 6, y0: part.y - h - 6, x1: part.x + w + 6, y1: part.y + h + 22 };
-}
-
-/** The point `by` from a toward b (a itself, if they're the same point). */
-function toward(a: Point, b: Point, by: number): Point {
-    const length = Math.hypot(b.x - a.x, b.y - a.y);
-    return length < 1e-9 ? a : { x: a.x + ((b.x - a.x) / length) * by, y: a.y + ((b.y - a.y) / length) * by };
+export const blockData = (block: Block): string => `${block.domain}:${block.place}`;
+export function readBlock(data: string): Block | null {
+    const [domain, place] = data.split(":");
+    const domains = ["fluid", "thermal", "electrical", "custom"];
+    const places = ["interior", "boundary", "edge"];
+    return domains.includes(domain ?? "") && places.includes(place ?? "") ? ({ domain, place } as Block) : null;
 }
 
 type Drag =
     | { kind: "move"; start: Point; ids: Set<string>; moved: boolean }
-    | { kind: "wire"; edge: string; end: End }
+    | { kind: "wire"; from: PortRef; start: Point }
     | { kind: "marquee"; start: Point; before: string[] }
     | { kind: "pan"; client: Point; view: View };
 
@@ -59,6 +60,13 @@ export interface CanvasMenu {
     at: { left: number; top: number }; // in the window
     point: Point; // on the drawing
     items: number; // what's selected, which it's for: 0 for the drawing
+}
+
+/** The places a wire is drawn on: an edge's end, as its points are now. */
+interface Wire {
+    key: string;
+    points: Point[];
+    outlet: boolean;
 }
 
 export function Canvas({
@@ -70,10 +78,11 @@ export function Canvas({
     readOnly,
     onSelect,
     onMove,
-    onConnect,
+    onWire,
     onView,
     onSize,
-    onDropKind,
+    onDropBlock,
+    onDropNote,
     onMenu,
 }: {
     network: Network;
@@ -84,16 +93,17 @@ export function Canvas({
     readOnly: boolean;
     onSelect: (ids: string[]) => void;
     onMove: (ids: ReadonlySet<string>, dx: number, dy: number) => void;
-    onConnect: (edge: string, end: End, node: string | null) => void;
+    onWire: (from: PortRef, to: PortRef | null) => void;
     onView: (view: View) => void;
     onSize: (size: Size) => void;
-    onDropKind: (type: string, at: Point) => void;
+    onDropBlock: (block: Block, at: Point) => void;
+    onDropNote: (kind: NoteKind, at: Point) => void;
     onMenu: (menu: CanvasMenu) => void;
 }) {
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
     const [offset, setOffset] = useState<Point | null>(null); // what's being moved, how far, before it's let go
-    const [wire, setWire] = useState<{ edge: string; end: End; at: Point } | null>(null);
+    const [wiring, setWiring] = useState<{ from: Point; at: Point; to: PortRef | null } | null>(null);
     const [marquee, setMarquee] = useState<Box | null>(null);
     const [space, setSpace] = useState(false);
     const viewRef = useRef(view);
@@ -175,8 +185,50 @@ export function Canvas({
             y: view.y + (event.clientY - (rect?.top ?? 0)) / view.zoom,
         };
     };
-    const nodeAt = (at: Point): NetworkNode | undefined =>
-        network.nodes.find((one) => Math.hypot(one.x - at.x, one.y - at.y) <= NODE_RADIUS + CATCH);
+
+    const parts: Part[] = useMemo(() => [...network.nodes, ...network.edges], [network]);
+
+    // Where each part and note is drawn, moved by the drag under way.
+    const moving = offset && drag.current?.kind === "move" ? drag.current.ids : null;
+    const shown = <T extends { id: string; x: number; y: number }>(one: T): T =>
+        moving?.has(one.id) && offset ? { ...one, x: one.x + offset.x, y: one.y + offset.y } : one;
+
+    /** The point a wire let go at `at` connects to: one within reach, or the nearest of the part it's on. */
+    function portNear(at: Point, skip: string): PortRef | null {
+        let best: PortRef | null = null;
+        let least = CATCH;
+        for (const part of parts) {
+            if (part.id === skip) {
+                continue;
+            }
+            for (const port of PORTS) {
+                const point = portPoint(part, port);
+                const far = Math.hypot(point.x - at.x, point.y - at.y);
+                if (far <= least) {
+                    least = far;
+                    best = { part: part.id, port };
+                }
+            }
+        }
+        if (best) {
+            return best;
+        }
+        const on = parts.find((part) => part.id !== skip && inBox(at, grow(outlineOf(part), 6)));
+        if (!on) {
+            return null;
+        }
+        let nearest: Port = "n";
+        let close = Infinity;
+        for (const port of PORTS) {
+            const point = portPoint(on, port);
+            const far = Math.hypot(point.x - at.x, point.y - at.y);
+            if (far < close) {
+                close = far;
+                nearest = port;
+            }
+        }
+        return { part: on.id, port: nearest };
+    }
 
     function onPointerDown(event: PointerEvent<SVGSVGElement>) {
         if (event.button === 2) {
@@ -191,12 +243,15 @@ export function Canvas({
         const target = event.target instanceof Element ? event.target : null;
         const port = target?.closest("[data-port]")?.getAttribute("data-port");
         if (port && !readOnly) {
-            const [edge, end] = port.split(":") as [string, End];
-            drag.current = { kind: "wire", edge, end };
-            setWire({ edge, end, at });
-            return;
+            const [part, which] = port.split(":") as [string, Port];
+            const from = parts.find((one) => one.id === part);
+            if (from) {
+                drag.current = { kind: "wire", from: { part, port: which }, start: at };
+                setWiring({ from: portPoint(from, which), at, to: null });
+                return;
+            }
         }
-        const hit = target?.closest("[data-part]")?.getAttribute("data-part");
+        const hit = target?.closest("[data-item]")?.getAttribute("data-item");
         const additive = event.shiftKey || event.ctrlKey || event.metaKey;
         if (!hit) {
             drag.current = { kind: "marquee", start: at, before: additive ? [...selection] : [] };
@@ -242,7 +297,7 @@ export function Canvas({
             now.moved = now.moved || dx !== 0 || dy !== 0;
             setOffset({ x: dx, y: dy });
         } else if (now.kind === "wire") {
-            setWire({ edge: now.edge, end: now.end, at });
+            setWiring((wire) => wire && { ...wire, at, to: portNear(at, now.from.part) });
         } else {
             const box = {
                 x0: Math.min(now.start.x, at.x),
@@ -251,7 +306,7 @@ export function Canvas({
                 y1: Math.max(now.start.y, at.y),
             };
             setMarquee(box);
-            const inside = [...network.nodes, ...network.edges]
+            const inside = [...network.notes, ...parts]
                 .filter((one) => one.x >= box.x0 && one.x <= box.x1 && one.y >= box.y0 && one.y <= box.y1)
                 .map((one) => one.id);
             onSelect([...new Set([...now.before, ...inside])]);
@@ -264,17 +319,22 @@ export function Canvas({
         if (now?.kind === "move" && now.moved && offset && (offset.x !== 0 || offset.y !== 0)) {
             onMove(now.ids, offset.x, offset.y);
         } else if (now?.kind === "wire") {
-            onConnect(now.edge, now.end, nodeAt(pointAt(event))?.id ?? null);
+            const at = pointAt(event);
+            if (Math.hypot(at.x - now.start.x, at.y - now.start.y) < 3) {
+                onSelect([now.from.part]); // a click on a point: its part
+            } else {
+                onWire(now.from, portNear(at, now.from.part));
+            }
         }
         setOffset(null);
-        setWire(null);
+        setWiring(null);
         setMarquee(null);
     }
 
     function onContextMenu(event: MouseEvent<SVGSVGElement>) {
         event.preventDefault();
         const target = event.target instanceof Element ? event.target : null;
-        const hit = target?.closest("[data-part]")?.getAttribute("data-part");
+        const hit = target?.closest("[data-item]")?.getAttribute("data-item");
         let chosen = [...selection];
         if (hit && !selection.has(hit)) {
             chosen = [hit];
@@ -290,51 +350,59 @@ export function Canvas({
         });
     }
 
-    const kindOfDrag = (event: DragEvent) => event.dataTransfer.types.includes(LIBRARY_DRAG);
+    const dropped = (event: DragEvent) =>
+        event.dataTransfer.types.includes(BLOCK_DRAG) || event.dataTransfer.types.includes(NOTE_DRAG);
 
-    // Where each part is drawn, moved by the drag under way.
-    const shown = (part: NetworkNode | NetworkEdge): Point =>
-        offset && drag.current?.kind === "move" && drag.current.ids.has(part.id)
-            ? { x: part.x + offset.x, y: part.y + offset.y }
-            : { x: part.x, y: part.y };
-    const nodesById = new Map(network.nodes.map((one) => [one.id, one] as const));
-    const phaseOf = (type: string) => kinds.get(type)?.phase ?? "any";
+    // The wires, straight from an edge's point to a node's, from where the parts are drawn.
+    const placed = parts.map(shown);
+    const wires = useMemo(() => {
+        const byId = new Map(placed.map((one) => [one.id, one] as const));
+        const drawn: Wire[] = [];
+        for (const edge of placed) {
+            if (!isEdge(edge)) {
+                continue;
+            }
+            for (const end of ["source", "target"] as End[]) {
+                const attach = edge[end];
+                const node = attach ? byId.get(attach.node) : undefined;
+                if (!attach || !node) {
+                    continue;
+                }
+                const at = portPoint(edge, attach.at);
+                const there = portPoint(node, attach.port);
+                const points = end === "target" ? [at, there] : [there, at];
+                drawn.push({ key: `${edge.id}:${end}`, points, outlet: end === "target" });
+            }
+        }
+        return drawn;
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- placed is the network, moved by offset
+    }, [network, offset, moving]);
 
-    const lines = network.edges.flatMap((edge) => {
-        const at = shown(edge);
-        const placed = { ...edge, ...at };
-        return (["source", "target"] as End[]).flatMap((end) => {
-            const port = portOf(placed, end);
-            const loose = wire?.edge === edge.id && wire.end === end;
-            const id = edge[end];
-            const node = id === null ? undefined : nodesById.get(id);
-            if (loose) {
-                return [
-                    { key: `${edge.id}:${end}`, from: port, to: wire.at, end, phase: phaseOf(edge.type), live: true },
-                ];
-            }
-            if (!node) {
-                return [];
-            }
-            const center = shown(node);
-            return [
-                {
-                    key: `${edge.id}:${end}`,
-                    from: port,
-                    to: toward(center, port, NODE_RADIUS),
-                    end,
-                    phase: phaseOf(edge.type),
-                    live: false,
-                },
-            ];
+    const ports = (part: Part) =>
+        !readOnly &&
+        PORTS.map((port) => {
+            const at = portLocal(part, port);
+            const connected = isEdge(part) && (part.source?.at === port || part.target?.at === port);
+            const target = wiring?.to?.part === part.id && wiring.to.port === port;
+            return (
+                <g key={port} data-port={`${part.id}:${port}`} className="ff-port-hit">
+                    <title>{`${part.name}, ${PORT_LABELS[port]}: drag to connect`}</title>
+                    <circle className="ff-port-catch" cx={at.x} cy={at.y} r={7} />
+                    <circle
+                        className={`ff-port${connected ? " ff-port-on" : ""}${target ? " ff-port-target" : ""}`}
+                        cx={at.x}
+                        cy={at.y}
+                        r={3}
+                    />
+                </g>
+            );
         });
-    });
 
     const grid = GRID * view.zoom;
     return (
         <svg
             ref={svg}
-            className={`ff-canvas${space || drag.current?.kind === "pan" ? " ff-panning" : ""}`}
+            className={`ff-canvas${space || drag.current?.kind === "pan" ? " ff-panning" : ""}${wiring ? " ff-wiring" : ""}`}
             role="application"
             aria-label="Network"
             onPointerDown={onPointerDown}
@@ -343,15 +411,23 @@ export function Canvas({
             onPointerCancel={onPointerUp}
             onContextMenu={onContextMenu}
             onDragOver={(event) => {
-                if (kindOfDrag(event) && !readOnly) {
+                if (dropped(event) && !readOnly) {
                     event.preventDefault();
                     event.dataTransfer.dropEffect = "copy";
                 }
             }}
             onDrop={(event) => {
-                if (kindOfDrag(event) && !readOnly) {
-                    event.preventDefault();
-                    onDropKind(event.dataTransfer.getData(LIBRARY_DRAG), snapPoint(pointAt(event)));
+                if (!dropped(event) || readOnly) {
+                    return;
+                }
+                event.preventDefault();
+                const at = snapPoint(pointAt(event));
+                const block = readBlock(event.dataTransfer.getData(BLOCK_DRAG));
+                const note = event.dataTransfer.getData(NOTE_DRAG) as NoteKind;
+                if (block) {
+                    onDropBlock(block, at);
+                } else if (note) {
+                    onDropNote(note, at);
                 }
             }}
         >
@@ -369,94 +445,93 @@ export function Canvas({
                 <marker
                     id="ff-arrow"
                     viewBox="0 0 10 10"
-                    refX="9"
+                    refX="10"
                     refY="5"
-                    markerWidth="7"
-                    markerHeight="7"
+                    markerWidth="4.5"
+                    markerHeight="4.5"
                     orient="auto"
                 >
-                    <path d="M0 1L9 5L0 9z" className="ff-arrow" />
+                    <path d="M0 1.5L10 5L0 8.5z" className="ff-arrow" />
+                </marker>
+                <marker
+                    id="ff-note-arrow"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="4"
+                    markerHeight="4"
+                    orient="auto-start-reverse"
+                >
+                    <path d="M0 1.5L10 5L0 8.5z" className="ff-arrow" />
                 </marker>
             </defs>
             <rect width="100%" height="100%" fill="url(#ff-grid)" />
             <g transform={`scale(${view.zoom}) translate(${-view.x} ${-view.y})`}>
-                {lines.map((line) => (
-                    <line
-                        key={line.key}
-                        className={`ff-line ff-phase-${line.phase}${line.live ? " ff-line-live" : ""}`}
-                        x1={line.from.x}
-                        y1={line.from.y}
-                        x2={line.to.x}
-                        y2={line.to.y}
-                        markerEnd={line.end === "target" && !line.live ? "url(#ff-arrow)" : undefined}
-                    />
-                ))}
-                {network.nodes.map((node) => {
-                    const at = shown(node);
-                    const problem = problems.get(node.id);
+                {network.notes.map((raw) => {
+                    const note = shown(raw);
+                    const box = noteBox(note);
+                    const chosen = selection.has(note.id);
                     return (
-                        <g
-                            key={node.id}
-                            data-part={node.id}
-                            className={`ff-node ff-phase-${phaseOf(node.type)}${selection.has(node.id) ? " ff-selected" : ""}`}
-                            transform={`translate(${at.x} ${at.y})`}
-                            role="img"
-                            aria-label={`${node.name}, ${kinds.get(node.type)?.label ?? node.type}`}
-                        >
-                            <title>{problem ? `${node.name}: ${problem}` : node.name}</title>
-                            <circle className="ff-shape" r={NODE_RADIUS} />
-                            <PartGlyph type={node.type} size={26} />
-                            <text className="ff-label" y={NODE_RADIUS + 14}>
-                                {node.name}
-                            </text>
-                            {problem && (
-                                <circle className="ff-problem" cx={NODE_RADIUS * 0.72} cy={-NODE_RADIUS * 0.72} r={4} />
-                            )}
+                        <g key={note.id} data-item={note.id} className={`ff-note${chosen ? " ff-selected" : ""}`}>
+                            <rect
+                                className={chosen ? "ff-note-box" : "ff-note-hit"}
+                                x={box.x0}
+                                y={box.y0}
+                                width={box.x1 - box.x0}
+                                height={box.y1 - box.y0}
+                            />
+                            <g transform={partTransform(note)}>
+                                <NoteShape note={note} />
+                            </g>
                         </g>
                     );
                 })}
-                {network.edges.map((edge) => {
-                    const at = shown(edge);
-                    const problem = problems.get(edge.id);
+                {wires.map((one) => (
+                    <polyline
+                        key={one.key}
+                        className="ff-line"
+                        points={one.points.map((point) => `${point.x},${point.y}`).join(" ")}
+                        markerEnd={one.outlet ? "url(#ff-arrow)" : undefined}
+                    />
+                ))}
+                {wiring && (
+                    <line
+                        className="ff-line ff-line-live"
+                        x1={wiring.from.x}
+                        y1={wiring.from.y}
+                        x2={wiring.at.x}
+                        y2={wiring.at.y}
+                    />
+                )}
+                {placed.map((part) => {
+                    const place = isEdge(part) ? "edge" : part.role;
+                    const half = isEdge(part) ? RADIUS : HALF;
+                    const problem = problems.get(part.id);
+                    const kind = kinds.get(part.type);
                     return (
                         <g
-                            key={edge.id}
-                            data-part={edge.id}
-                            className={`ff-edge ff-phase-${phaseOf(edge.type)}${selection.has(edge.id) ? " ff-selected" : ""}`}
-                            transform={`translate(${at.x} ${at.y})`}
+                            key={part.id}
+                            data-item={part.id}
+                            className={`ff-part${selection.has(part.id) ? " ff-selected" : ""}`}
                             role="img"
-                            aria-label={`${edge.name}, ${kinds.get(edge.type)?.label ?? edge.type}`}
+                            aria-label={`${part.name}, ${kind?.label ?? "no type yet"}`}
                         >
-                            <title>{problem ? `${edge.name}: ${problem}` : edge.name}</title>
-                            <rect
-                                className="ff-shape"
-                                x={-BOX_WIDTH / 2}
-                                y={-BOX_HEIGHT / 2}
-                                width={BOX_WIDTH}
-                                height={BOX_HEIGHT}
-                                rx={4}
-                            />
-                            <PartGlyph type={edge.type} size={24} />
-                            <text className="ff-label" y={BOX_HEIGHT / 2 + 14}>
-                                {edge.name}
+                            <title>{problem ? `${part.name}: ${problem}` : part.name}</title>
+                            <g transform={partTransform(part)}>
+                                <PartShape domain={part.domain} place={place} />
+                                <PartGlyph type={part.type} size={glyphSize(place)} />
+                                {ports(part)}
+                            </g>
+                            <text className="ff-label" x={part.x} y={part.y + half + 14}>
+                                {part.name}
                             </text>
-                            {(["source", "target"] as End[]).map((end) => (
-                                <circle
-                                    key={end}
-                                    data-port={`${edge.id}:${end}`}
-                                    className={`ff-port${edge[end] === null ? " ff-port-loose" : ""}`}
-                                    cx={end === "source" ? -BOX_WIDTH / 2 : BOX_WIDTH / 2}
-                                    cy={0}
-                                    r={PORT_RADIUS}
-                                >
-                                    <title>
-                                        {end === "source" ? "Inlet" : "Outlet"}: drag to the node fluid goes{" "}
-                                        {end === "source" ? "from" : "to"}
-                                    </title>
-                                </circle>
-                            ))}
                             {problem && (
-                                <circle className="ff-problem" cx={BOX_WIDTH / 2 - 2} cy={-BOX_HEIGHT / 2 + 2} r={4} />
+                                <circle
+                                    className="ff-problem"
+                                    cx={part.x + half * 0.8}
+                                    cy={part.y - half * 0.8}
+                                    r={3.5}
+                                />
                             )}
                         </g>
                     );
@@ -475,7 +550,26 @@ export function Canvas({
     );
 }
 
-/** The menu a right-click opens: for what's selected, or for the network on nothing. */
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = MAC ? "⌘" : "Ctrl+";
+const DELETE = MAC ? "⌫" : "Del";
+
+export type MenuCommand =
+    | "cut"
+    | "copy"
+    | "paste"
+    | "duplicate"
+    | "rotate"
+    | "flip"
+    | "front"
+    | "back"
+    | "delete"
+    | "zoomTo"
+    | "fit"
+    | "selectAll";
+
+/** The menu a right-click opens, as Piper's is: for what's selected, or for the network on nothing. What can't be done
+ * there is grayed out, and a network only looked at has only what doesn't change it. */
 export function CanvasContextMenu({
     menu,
     readOnly,
@@ -487,7 +581,7 @@ export function CanvasContextMenu({
     readOnly: boolean;
     canPaste: boolean;
     close: () => void;
-    run: (command: "cut" | "copy" | "paste" | "duplicate" | "delete" | "zoomTo" | "fit" | "selectAll") => void;
+    run: (command: MenuCommand) => void;
 }) {
     const element = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
@@ -511,15 +605,18 @@ export function CanvasContextMenu({
         document.addEventListener("wheel", away, true);
         document.addEventListener("keydown", key, true);
         window.addEventListener("blur", close);
+        window.addEventListener("resize", close);
         return () => {
             document.removeEventListener("mousedown", away, true);
             document.removeEventListener("wheel", away, true);
             document.removeEventListener("keydown", key, true);
             window.removeEventListener("blur", close);
+            window.removeEventListener("resize", close);
         };
     }, [close]);
     const some = menu.items > 0;
-    const item = (name: string, command: Parameters<typeof run>[0], can: boolean, danger = false) => (
+    const what = menu.items === 0 ? "the network" : menu.items === 1 ? "1 item" : `${menu.items} items`;
+    const item = (name: string, command: MenuCommand, can: boolean, hint?: string, danger = false) => (
         <button
             type="button"
             className={`menu-item${danger ? " ff-menu-danger" : ""}`}
@@ -530,29 +627,47 @@ export function CanvasContextMenu({
                 run(command);
             }}
         >
-            {name}
+            <span>{name}</span>
+            {hint && (
+                <kbd className="ff-menu-hint" aria-hidden="true">
+                    {hint}
+                </kbd>
+            )}
         </button>
     );
     return (
         <div
             className="menu ff-menu"
             role="menu"
-            aria-label={`Right-click menu: ${menu.items === 0 ? "the network" : menu.items === 1 ? "1 part" : `${menu.items} parts`}`}
+            aria-label={`Right-click menu: ${what}`}
             ref={element}
             onContextMenu={(event) => event.preventDefault()}
         >
-            {!readOnly && item("Cut", "cut", some)}
-            {item("Copy", "copy", some)}
-            {!readOnly && item("Paste", "paste", canPaste)}
-            {!readOnly && item("Duplicate", "duplicate", some)}
-            <hr />
-            {item("Zoom to", "zoomTo", some)}
-            {item("Fit all", "fit", true)}
-            {item("Select all", "selectAll", true)}
-            {!readOnly && (
+            {readOnly ? (
                 <>
+                    {item("Copy", "copy", some, `${MOD}C`)}
                     <hr />
-                    {item("Delete", "delete", some, true)}
+                    {item("Zoom to", "zoomTo", some)}
+                    {item("Fit all", "fit", true, "0")}
+                    {item("Select all", "selectAll", true, `${MOD}A`)}
+                </>
+            ) : (
+                <>
+                    {item("Cut", "cut", some, `${MOD}X`)}
+                    {item("Copy", "copy", some, `${MOD}C`)}
+                    {item("Paste", "paste", canPaste, `${MOD}V`)}
+                    {item("Duplicate", "duplicate", some, `${MOD}D`)}
+                    <hr />
+                    {item("Rotate", "rotate", some, "R")}
+                    {item("Flip", "flip", some, "F")}
+                    {item("Bring to front", "front", some, "]")}
+                    {item("Send to back", "back", some, "[")}
+                    <hr />
+                    {item("Zoom to", "zoomTo", some)}
+                    {item("Fit all", "fit", true, "0")}
+                    {item("Select all", "selectAll", true, `${MOD}A`)}
+                    <hr />
+                    {item("Delete", "delete", some, DELETE, true)}
                 </>
             )}
         </div>

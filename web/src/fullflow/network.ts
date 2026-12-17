@@ -1,30 +1,96 @@
 import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
-import type { Point } from "../diagram/geometry";
+import type { Point, Rotation } from "../diagram/geometry";
 import type { PartKind } from "../systemModels";
 
-// A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where fluid is (tanks, junctions, gas
-// supplies, outlets), and its edges, what fluid goes through from one node to another (lines, valves, orifices,
-// regulators), each one of Yorg's system models' parts (systemModels.ts), with its settings in SI units. That's the
-// shape of a model Yorg runs, so a network is run as it is. Every change to one is a function here, which gives back a
-// new network and leaves the one it was given as it was: the editor keeps the old ones, to undo to.
+// A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where what flows is (an interior node, a
+// box: a junction, a tank with an ullage; a boundary node, a double box: a gas supply, an outlet, a tank at a fixed
+// pressure), its edges, what it flows through from one node to another (circles: lines, valves, orifices), and notes
+// drawn beside them (text and shapes), which aren't part of the model. A part is in a domain (fluid, thermal,
+// electrical, or custom) and has a type, picked once it's placed, from Yorg's catalog of system models' parts
+// (systemModels.ts) for a fluid one; its settings are in SI. A custom part has fields of its own instead.
+//
+// Each node and edge has 8 points to connect at (n, ne, e, se, s, sw, w, nw). An edge's first connection is its
+// inlet (source) and its second its outlet (target): a wire from a node's point to one of the edge's. Every change to
+// a network is a function here, which gives back a new network and leaves the one it was given as it was: the editor
+// keeps the old ones, to undo to.
 
 export type Values = Record<string, number | string>;
+export type Domain = "fluid" | "thermal" | "electrical" | "custom";
+export type Role = "interior" | "boundary";
+export type Port = "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "nw";
+export type End = "source" | "target";
+export type NoteKind = "text" | "rect" | "ellipse" | "triangle" | "line" | "arrow" | "double";
+
+export const DOMAINS: Domain[] = ["fluid", "thermal", "electrical", "custom"];
+export const DOMAIN_LABELS: Record<Domain, string> = {
+    fluid: "Fluid",
+    thermal: "Thermal",
+    electrical: "Electric",
+    custom: "Custom",
+};
+export const PORTS: Port[] = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
+export const SHAPES: NoteKind[] = ["rect", "ellipse", "triangle", "line", "arrow", "double"];
+export const SHAPE_LABELS: Record<NoteKind, string> = {
+    text: "Text",
+    rect: "Rectangle",
+    ellipse: "Ellipse",
+    triangle: "Triangle",
+    line: "Line",
+    arrow: "Arrow",
+    double: "Double arrow",
+};
+
+/** A custom part's field: what it's called, its value, and its unit, as typed. */
+export interface CustomField {
+    name: string;
+    value: string;
+    unit: string;
+}
 
 interface PartBase {
     id: string;
-    type: string; // the catalog's: tank, valve, ...
+    domain: Domain;
+    type: string; // the catalog's (tank, valve, ...); "" until it's picked
     name: string; // what FullFlow knows it by: no two share one
-    x: number; // where it's drawn: a node's middle, an edge's box's middle
+    x: number; // its middle, on the drawing
     y: number;
+    rotation: Rotation; // which way its points face
+    flip: boolean;
     settings: Values; // in SI; one that isn't here is at its default
-    links: Record<string, string>; // a link's key: the test channel's name (later milestones)
+    links: Record<string, string>; // a link's key: a test channel's name (later milestones)
+    fields: CustomField[]; // a custom part's
+    description: string;
 }
 
-export type NetworkNode = PartBase;
+export interface NetworkNode extends PartBase {
+    role: Role;
+}
+
+/** Where an edge's end is connected: a node, at one of its points (port), from one of the edge's own (at). */
+export interface Attach {
+    node: string;
+    port: Port;
+    at: Port;
+}
 
 export interface NetworkEdge extends PartBase {
-    source: string | null; // the node fluid goes from, by id; null: not connected yet
-    target: string | null; // and to
+    source: Attach | null; // its inlet: where it was first connected
+    target: Attach | null; // its outlet
+}
+
+export type Part = NetworkNode | NetworkEdge;
+
+/** Text or a shape drawn on the network: only to read, not part of the model. */
+export interface Note {
+    id: string;
+    kind: NoteKind;
+    x: number; // its middle
+    y: number;
+    w: number; // a line's or arrow's run, from its start to its end, is (w, h)
+    h: number;
+    text: string;
+    rotation: Rotation;
+    flip: boolean;
 }
 
 /** How a network's values are shown: in a unit setup, with pressures gauge (above `ambient`, Pa) or absolute. */
@@ -38,20 +104,81 @@ export interface Network {
     format: 1;
     nodes: NetworkNode[];
     edges: NetworkEdge[];
+    notes: Note[];
     units: NetworkUnits;
 }
-
-export type End = "source" | "target";
 
 export const ATMOSPHERE = 101325;
 export const STANDARD_UNITS: NetworkUnits = { setup: STANDARD_SETUP, gauge: true, ambient: ATMOSPHERE };
 
-export const emptyNetwork = (): Network => ({ format: 1, nodes: [], edges: [], units: STANDARD_UNITS });
+export const emptyNetwork = (): Network => ({ format: 1, nodes: [], edges: [], notes: [], units: STANDARD_UNITS });
+
+// --- the types a part can be ------------------------------------------------------------------------------------
+
+/** A type a part can be, in its domain and role: a catalog's part, maybe set up one way (a tank's mode). */
+export interface TypeChoice {
+    type: string;
+    label: string;
+    fixed: Values; // settings the choice holds (a tank inside the network has an ullage), not shown to change
+}
+
+/** The fluid parts of each place: inside the network, at its boundary, or between nodes. */
+const FLUID: Record<Role | "edge", TypeChoice[]> = {
+    interior: [
+        { type: "junction", label: "Junction", fixed: {} },
+        { type: "gas_junction", label: "Gas junction", fixed: {} },
+        { type: "tank", label: "Tank, with an ullage", fixed: { mode: "ullage" } },
+    ],
+    boundary: [
+        { type: "source", label: "Gas supply", fixed: {} },
+        { type: "outlet", label: "Outlet", fixed: {} },
+        { type: "tank", label: "Tank, at a fixed pressure", fixed: { mode: "fixed" } },
+    ],
+    edge: [
+        { type: "line", label: "Line", fixed: {} },
+        { type: "valve", label: "Valve", fixed: {} },
+        { type: "orifice", label: "Orifice", fixed: {} },
+        { type: "venturi", label: "Cavitating venturi", fixed: {} },
+        { type: "gas_valve", label: "Gas valve", fixed: {} },
+        { type: "gas_orifice", label: "Gas orifice", fixed: {} },
+        { type: "regulator", label: "Regulator", fixed: {} },
+    ],
+};
+
+/** What a part can be: a fluid one, the catalog's parts that go where it is (those the catalog has); the other domains
+ * have none yet. */
+export function typeChoices(part: Part, kinds: ReadonlyMap<string, PartKind>): TypeChoice[] {
+    if (part.domain !== "fluid") {
+        return [];
+    }
+    return FLUID[isEdge(part) ? "edge" : part.role].filter((choice) => kinds.has(choice.type));
+}
+
+/** The choice a part is now, if it's one. */
+export const choiceOf = (part: Part, kinds: ReadonlyMap<string, PartKind>): TypeChoice | undefined =>
+    typeChoices(part, kinds).find(
+        (choice) =>
+            choice.type === part.type &&
+            Object.entries(choice.fixed).every(([key, value]) => part.settings[key] === value),
+    );
+
+/** What a part is called, as the inspector heads it: "Fluid boundary node". */
+export function placeOf(part: Part): string {
+    const domain = DOMAIN_LABELS[part.domain];
+    return isEdge(part) ? `${domain} edge` : `${domain} ${part.role} node`;
+}
+
+// --- reading -------------------------------------------------------------------------------------------------------
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, otherwise = ""): string => (typeof value === "string" ? value : otherwise);
-const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const finite = (value: unknown, otherwise = 0): number =>
+    typeof value === "number" && Number.isFinite(value) ? value : otherwise;
+const rotation = (value: unknown): Rotation => ([90, 180, 270].includes(value as number) ? (value as Rotation) : 0);
+const port = (value: unknown, otherwise: Port): Port => (PORTS.includes(value as Port) ? (value as Port) : otherwise);
+const oneOf = <T extends string>(value: unknown, choices: readonly T[], otherwise: T): T =>
+    choices.includes(value as T) ? (value as T) : otherwise;
 
 function values(value: unknown): Values {
     const read: Values = {};
@@ -76,28 +203,63 @@ function readPart(value: Record<string, unknown>): PartBase {
     }
     return {
         id: text(value.id),
+        domain: oneOf(value.domain, DOMAINS, "fluid"),
         type: text(value.type),
         name: text(value.name),
         x: finite(value.x),
         y: finite(value.y),
+        rotation: rotation(value.rotation),
+        flip: value.flip === true,
         settings: values(value.settings),
         links,
+        fields: Array.isArray(value.fields)
+            ? value.fields.filter(isRecord).map((one) => ({
+                  name: text(one.name),
+                  value: text(one.value),
+                  unit: text(one.unit),
+              }))
+            : [],
+        description: text(value.description),
     };
 }
 
-/** A network as the server sent it, with anything missing at its default. The fields it doesn't know of are dropped: a
- * newer format is refused by the server when it's saved, so a tab this old doesn't save over one. */
+function readAttach(value: unknown, end: End): Attach | null {
+    if (!isRecord(value) || typeof value.node !== "string") {
+        return null;
+    }
+    return {
+        node: value.node,
+        port: port(value.port, end === "source" ? "e" : "w"),
+        at: port(value.at, end === "source" ? "w" : "e"),
+    };
+}
+
+/** A network as the server sent it, with anything missing at its default. */
 export function readNetwork(raw: unknown): Network {
     const found = isRecord(raw) ? raw : {};
     const listed = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
     const units = isRecord(found.units) ? found.units : {};
     return {
         format: 1,
-        nodes: listed(found.nodes).map(readPart),
+        nodes: listed(found.nodes).map((one) => ({
+            ...readPart(one),
+            role: oneOf(one.role, ["interior", "boundary"] as const, "interior"),
+        })),
         edges: listed(found.edges).map((one) => ({
             ...readPart(one),
-            source: typeof one.source === "string" ? one.source : null,
-            target: typeof one.target === "string" ? one.target : null,
+            source: readAttach(one.source, "source"),
+            target: readAttach(one.target, "target"),
+        })),
+        notes: listed(found.notes).map((one) => ({
+            id: text(one.id),
+            kind: oneOf(one.kind, ["text", ...SHAPES] as const, "rect"),
+            x: finite(one.x),
+            y: finite(one.y),
+            w: finite(one.w, 80),
+            h: finite(one.h, 50),
+            text: text(one.text),
+            rotation: rotation(one.rotation),
+            flip: one.flip === true,
         })),
         units: {
             setup: readSetup(units.setup) ?? STANDARD_SETUP,
@@ -107,17 +269,27 @@ export function readNetwork(raw: unknown): Network {
     };
 }
 
-export const partsOf = (network: Network): PartBase[] => [...network.nodes, ...network.edges];
+// --- finding -------------------------------------------------------------------------------------------------------
 
-export const partById = (network: Network, id: string): NetworkNode | NetworkEdge | undefined =>
+export const partsOf = (network: Network): Part[] => [...network.nodes, ...network.edges];
+
+export const partById = (network: Network, id: string): Part | undefined =>
     network.nodes.find((one) => one.id === id) ?? network.edges.find((one) => one.id === id);
 
-export const isEdge = (part: PartBase): part is NetworkEdge => "source" in part;
+export const noteById = (network: Network, id: string): Note | undefined => network.notes.find((one) => one.id === id);
 
-/** An id no part has: p1, p2, ... */
+export const isEdge = (part: Part): part is NetworkEdge => "source" in part;
+
+/** Everything selectable: parts and notes, with where each is. */
+export const itemsOf = (network: Network): { id: string; x: number; y: number }[] => [
+    ...network.notes,
+    ...partsOf(network),
+];
+
+/** An id nothing has: p1, p2, ... */
 function nextId(network: Network, taken: Set<string> = new Set()): string {
     let most = 0;
-    for (const id of [...partsOf(network).map((one) => one.id), ...taken]) {
+    for (const id of [...itemsOf(network).map((one) => one.id), ...taken]) {
         const number = /^p(\d+)$/.exec(id);
         if (number) {
             most = Math.max(most, Number(number[1]));
@@ -126,7 +298,7 @@ function nextId(network: Network, taken: Set<string> = new Set()): string {
     return `p${most + 1}`;
 }
 
-/** A name no part has, as FullFlow needs: "Tank 1", "Tank 2", ...; or the name itself, if it's free. */
+/** A name no part has, as FullFlow needs: "Node 1", "Node 2", ...; or the name itself, if it's free. */
 export function freeName(
     network: Network,
     wanted: string,
@@ -151,54 +323,159 @@ export function freeName(
     }
 }
 
-/** A new part of a kind at a point, named after its kind: the network with it, and its id. */
-export function addPart(network: Network, kind: PartKind, at: Point): { network: Network; id: string } {
+// --- changes -------------------------------------------------------------------------------------------------------
+
+/** What's put on a network from the library: a node (inside, or at the boundary) or an edge, in a domain. */
+export type Block = { domain: Domain; place: Role | "edge" };
+
+/** A new part from the library at a point, with no type yet: the network with it, and its id. */
+export function addPart(network: Network, block: Block, at: Point): { network: Network; id: string } {
     const id = nextId(network);
-    const part: PartBase = {
+    const base: PartBase = {
         id,
-        type: kind.type,
-        name: freeName(network, `${kind.label} 1`),
+        domain: block.domain,
+        type: "",
+        name: freeName(network, block.place === "edge" ? "Edge 1" : "Node 1"),
         x: at.x,
         y: at.y,
+        rotation: 0,
+        flip: false,
         settings: {},
         links: {},
+        fields: [],
+        description: "",
     };
-    if (kind.kind === "edge") {
-        return { network: { ...network, edges: [...network.edges, { ...part, source: null, target: null }] }, id };
+    if (block.place === "edge") {
+        return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
     }
-    return { network: { ...network, nodes: [...network.nodes, part] }, id };
+    return { network: { ...network, nodes: [...network.nodes, { ...base, role: block.place }] }, id };
 }
 
-function changeParts(network: Network, ids: ReadonlySet<string>, change: <T extends PartBase>(part: T) => T): Network {
+/** A new note (text, or a shape) at a point: the network with it, and its id. */
+export function addNote(network: Network, kind: NoteKind, at: Point): { network: Network; id: string } {
+    const id = nextId(network);
+    const size =
+        kind === "text"
+            ? { w: 120, h: 24 }
+            : kind === "line" || kind === "arrow" || kind === "double"
+              ? { w: 100, h: 0 }
+              : { w: 100, h: 60 };
+    const note: Note = {
+        id,
+        kind,
+        x: at.x,
+        y: at.y,
+        ...size,
+        text: kind === "text" ? "Text" : "",
+        rotation: 0,
+        flip: false,
+    };
+    return { network: { ...network, notes: [...network.notes, note] }, id };
+}
+
+function changeItems(
+    network: Network,
+    ids: ReadonlySet<string>,
+    part: <T extends Part>(one: T) => T,
+    note: (one: Note) => Note = (one) => one,
+): Network {
     return {
         ...network,
-        nodes: network.nodes.map((one) => (ids.has(one.id) ? change(one) : one)),
-        edges: network.edges.map((one) => (ids.has(one.id) ? change(one) : one)),
+        nodes: network.nodes.map((one) => (ids.has(one.id) ? part(one) : one)),
+        edges: network.edges.map((one) => (ids.has(one.id) ? part(one) : one)),
+        notes: network.notes.map((one) => (ids.has(one.id) ? note(one) : one)),
     };
 }
 
-/** Parts moved by (dx, dy). */
-export const moveParts = (network: Network, ids: ReadonlySet<string>, dx: number, dy: number): Network =>
-    changeParts(network, ids, (part) => ({ ...part, x: part.x + dx, y: part.y + dy }));
+/** Parts and notes moved by (dx, dy). */
+export const moveItems = (network: Network, ids: ReadonlySet<string>, dx: number, dy: number): Network =>
+    changeItems(
+        network,
+        ids,
+        (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
+        (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
+    );
 
-/** Parts put where `at` says, by id. */
-export const placeParts = (network: Network, at: ReadonlyMap<string, Point>): Network =>
-    changeParts(network, new Set(at.keys()), (part) => ({ ...part, ...at.get(part.id)! }));
+const TURNED: Record<Rotation, Rotation> = { 0: 90, 90: 180, 180: 270, 270: 0 };
 
-/** An edge's end connected to a node (null: not connected). The other end can't be the same node: it's let go. */
-export function connect(network: Network, edgeId: string, end: End, nodeId: string | null): Network {
+/** Parts and notes turned a quarter, clockwise, each about its middle. */
+export const rotateItems = (network: Network, ids: ReadonlySet<string>): Network =>
+    changeItems(
+        network,
+        ids,
+        (one) => ({ ...one, rotation: TURNED[one.rotation] }),
+        (one) => ({ ...one, rotation: TURNED[one.rotation] }),
+    );
+
+/** Parts and notes flipped left to right, each about its middle. */
+export const flipItems = (network: Network, ids: ReadonlySet<string>): Network =>
+    changeItems(
+        network,
+        ids,
+        (one) => ({ ...one, flip: !one.flip }),
+        (one) => ({ ...one, flip: !one.flip }),
+    );
+
+/** Parts and notes drawn over the rest (front) or under it. */
+export function reorder(network: Network, ids: ReadonlySet<string>, front: boolean): Network {
+    const sort = <T extends { id: string }>(list: T[]) => {
+        const chosen = list.filter((one) => ids.has(one.id));
+        const rest = list.filter((one) => !ids.has(one.id));
+        return front ? [...rest, ...chosen] : [...chosen, ...rest];
+    };
+    return { ...network, nodes: sort(network.nodes), edges: sort(network.edges), notes: sort(network.notes) };
+}
+
+/** An edge's end connected to a node's point, from one of the edge's points (null: let go). An edge can't go from a
+ * node back to it: connecting an end to the node its other end is at changes nothing. */
+export function connect(network: Network, edgeId: string, end: End, attach: Attach | null): Network {
     const other: End = end === "source" ? "target" : "source";
-    return {
-        ...network,
-        edges: network.edges.map((one) =>
-            one.id !== edgeId
-                ? one
-                : { ...one, [end]: nodeId, [other]: nodeId !== null && one[other] === nodeId ? null : one[other] },
-        ),
-    };
+    const edge = network.edges.find((one) => one.id === edgeId);
+    if (!edge || (attach !== null && edge[other]?.node === attach.node)) {
+        return network;
+    }
+    return { ...network, edges: network.edges.map((one) => (one === edge ? { ...one, [end]: attach } : one)) };
 }
 
-/** An edge turned around: fluid goes the other way through it. */
+/** Which of an edge's ends is connected from one of its points, if one is. */
+export const endAt = (edge: NetworkEdge, port: Port): End | null =>
+    edge.source?.at === port ? "source" : edge.target?.at === port ? "target" : null;
+
+/** A part's point, where a wire's drawn from or to. */
+export interface PortRef {
+    part: string;
+    port: Port;
+}
+
+/** A wire drawn on the canvas, from one part's point to another's (null: let go on nothing). Between a node and an
+ * edge, it connects the edge there: the end already connected at the edge's point, if one is (it's moved), else its
+ * first free end (its inlet, then its outlet), else its outlet. An edge's connected point dragged off onto nothing lets
+ * that end go. Anything else (a node to a node, an edge to an edge) changes nothing. */
+export function wire(network: Network, from: PortRef, to: PortRef | null): Network {
+    const start = partById(network, from.part);
+    if (!start) {
+        return network;
+    }
+    if (to === null) {
+        const end = isEdge(start) ? endAt(start, from.port) : null;
+        return isEdge(start) && end ? connect(network, start.id, end, null) : network;
+    }
+    const finish = partById(network, to.part);
+    if (!finish || finish.id === start.id || isEdge(start) === isEdge(finish)) {
+        return network;
+    }
+    const [edge, at, node, port] = isEdge(start)
+        ? [start, from.port, finish, to.port]
+        : [finish as NetworkEdge, to.port, start, from.port];
+    const end = endAt(edge, at) ?? freeEnd(edge) ?? "target";
+    return connect(network, edge.id, end, { node: node.id, port, at });
+}
+
+/** Which end of an edge a new connection is: its inlet if it has none, else its outlet; null if it has both. */
+export const freeEnd = (edge: NetworkEdge): End | null =>
+    edge.source === null ? "source" : edge.target === null ? "target" : null;
+
+/** An edge turned around: what flows goes the other way through it. */
 export const reverse = (network: Network, edgeId: string): Network => ({
     ...network,
     edges: network.edges.map((one) => (one.id === edgeId ? { ...one, source: one.target, target: one.source } : one)),
@@ -219,11 +496,25 @@ export function nameProblem(network: Network, id: string, name: string): string 
 
 /** A part renamed (checked first, with nameProblem). */
 export const rename = (network: Network, id: string, name: string): Network =>
-    changeParts(network, new Set([id]), (part) => ({ ...part, name: name.trim() }));
+    changeItems(network, new Set([id]), (part) => ({ ...part, name: name.trim() }));
+
+/** A part made one of its type choices ("": none), with the settings that choice holds; the settings it had that the
+ * new type doesn't have are let go. */
+export function setType(network: Network, id: string, choice: TypeChoice | null, kind: PartKind | undefined): Network {
+    return changeItems(network, new Set([id]), (part) => {
+        if (choice === null) {
+            return { ...part, type: "", settings: {} };
+        }
+        const keys = new Set((kind?.settings ?? []).map((one) => one.key));
+        const kept = part.type === choice.type ? part.settings : {};
+        const settings = Object.fromEntries(Object.entries(kept).filter(([key]) => keys.has(key)));
+        return { ...part, type: choice.type, settings: { ...settings, ...choice.fixed } };
+    });
+}
 
 /** A part's setting set (in SI), or put back to its default (undefined). */
 export function setSetting(network: Network, id: string, key: string, value: number | string | undefined): Network {
-    return changeParts(network, new Set([id]), (part) => {
+    return changeItems(network, new Set([id]), (part) => {
         const settings = { ...part.settings };
         if (value === undefined) {
             delete settings[key];
@@ -234,63 +525,149 @@ export function setSetting(network: Network, id: string, key: string, value: num
     });
 }
 
-/** A part's settings all back at their defaults. */
-export const resetSettings = (network: Network, id: string): Network =>
-    changeParts(network, new Set([id]), (part) => ({ ...part, settings: {} }));
+/** A part's settings back at their defaults, but for those its type choice holds. */
+export const resetSettings = (network: Network, id: string, fixed: Values): Network =>
+    changeItems(network, new Set([id]), (part) => ({ ...part, settings: { ...fixed } }));
 
-/** Parts taken out: an edge that went to a node taken out isn't connected there any more. */
-export function removeParts(network: Network, ids: ReadonlySet<string>): Network {
-    const gone = (end: string | null) => (end !== null && ids.has(end) ? null : end);
+/** A part's description, or a custom part's fields. */
+export const describe = (network: Network, id: string, description: string): Network =>
+    changeItems(network, new Set([id]), (part) => ({ ...part, description }));
+
+export const setFields = (network: Network, id: string, fields: CustomField[]): Network =>
+    changeItems(network, new Set([id]), (part) => ({ ...part, fields }));
+
+/** A note changed: its text or size. */
+export const changeNote = (network: Network, id: string, change: Partial<Pick<Note, "text" | "w" | "h">>): Network =>
+    changeItems(
+        network,
+        new Set([id]),
+        (one) => one,
+        (one) => ({ ...one, ...change }),
+    );
+
+/** Parts and notes taken out: an edge that went to a node taken out isn't connected there any more. */
+export function removeItems(network: Network, ids: ReadonlySet<string>): Network {
+    const gone = (end: Attach | null) => (end !== null && ids.has(end.node) ? null : end);
     return {
         ...network,
         nodes: network.nodes.filter((one) => !ids.has(one.id)),
         edges: network.edges
             .filter((one) => !ids.has(one.id))
             .map((one) => ({ ...one, source: gone(one.source), target: gone(one.target) })),
+        notes: network.notes.filter((one) => !ids.has(one.id)),
     };
 }
 
-/** Copies of parts, `by` from them, each with an id and a name of its own: an edge copied with the nodes it goes to
- * goes to their copies, and to the same node where only it was copied. The network with them, and their ids. */
-export function duplicateParts(
+/** Copies of parts and notes, `by` from them, each with an id (and a part, a name) of its own: an edge copied with the
+ * nodes it goes to goes to their copies, and to the same node where only it was copied. The network with them, and
+ * their ids. */
+export function duplicateItems(
     network: Network,
     ids: ReadonlySet<string>,
     by: Point,
-    skip: ReadonlySet<string> = new Set(), // parts whose names the copies can take, by id: those pasteParts takes out
+    skip: ReadonlySet<string> = new Set(), // parts whose names the copies can take, by id: those pasteItems takes out
 ): { network: Network; ids: Set<string> } {
     const newIds = new Map<string, string>();
     const takenIds = new Set<string>();
     const takenNames = new Set<string>();
-    const copy = <T extends PartBase>(part: T): T => {
+    const place = <T extends { id: string; x: number; y: number }>(one: T): T => {
         const id = nextId(network, takenIds);
         takenIds.add(id);
-        newIds.set(part.id, id);
+        newIds.set(one.id, id);
+        return { ...one, id, x: one.x + by.x, y: one.y + by.y };
+    };
+    const copy = <T extends Part>(part: T): T => {
         const name = freeName(network, part.name, takenNames, skip);
         takenNames.add(name);
-        return { ...part, id, name, x: part.x + by.x, y: part.y + by.y };
+        return { ...place(part), name };
     };
     const nodes = network.nodes.filter((one) => ids.has(one.id)).map(copy);
+    const moved = (end: Attach | null) => (end === null ? null : { ...end, node: newIds.get(end.node) ?? end.node });
     const edges = network.edges
         .filter((one) => ids.has(one.id))
         .map(copy)
-        .map((one) => ({
-            ...one,
-            source: one.source === null ? null : (newIds.get(one.source) ?? one.source),
-            target: one.target === null ? null : (newIds.get(one.target) ?? one.target),
-        }))
-        .map((one) => (one.source !== null && one.source === one.target ? { ...one, target: null } : one));
+        .map((one) => ({ ...one, source: moved(one.source), target: moved(one.target) }))
+        .map((one) =>
+            one.source !== null && one.target !== null && one.source.node === one.target.node
+                ? { ...one, target: null }
+                : one,
+        );
+    const notes = network.notes.filter((one) => ids.has(one.id)).map(place);
     return {
-        network: { ...network, nodes: [...network.nodes, ...nodes], edges: [...network.edges, ...edges] },
+        network: {
+            ...network,
+            nodes: [...network.nodes, ...nodes],
+            edges: [...network.edges, ...edges],
+            notes: [...network.notes, ...notes],
+        },
         ids: new Set(newIds.values()),
     };
 }
 
-/** What keeps a network from being run, part by part: an edge that isn't connected at both ends, a part of a kind the
- * catalog doesn't have. Shown as a red dot on each (and what it says, on hover and in the inspector). */
+/** What's copied, to paste: parts and notes as they were. */
+export interface Copied {
+    nodes: NetworkNode[];
+    edges: NetworkEdge[];
+    notes: Note[];
+}
+
+export const copyItems = (network: Network, ids: ReadonlySet<string>): Copied => ({
+    nodes: network.nodes.filter((one) => ids.has(one.id)),
+    edges: network.edges.filter((one) => ids.has(one.id)),
+    notes: network.notes.filter((one) => ids.has(one.id)),
+});
+
+/** What's copied put in a network, its middle at `at`, as duplicateItems puts copies: an edge goes to the copy of a
+ * node pasted with it, or to the node itself if it's still in the network. */
+export function pasteItems(network: Network, copied: Copied, at: Point): { network: Network; ids: Set<string> } {
+    const all = [...copied.nodes, ...copied.edges, ...copied.notes];
+    if (all.length === 0) {
+        return { network, ids: new Set() };
+    }
+    const middle = {
+        x: (Math.min(...all.map((one) => one.x)) + Math.max(...all.map((one) => one.x))) / 2,
+        y: (Math.min(...all.map((one) => one.y)) + Math.max(...all.map((one) => one.y))) / 2,
+    };
+    // The copies, given ids and names in the network they're pasted in, by duplicating them there: an edge copied
+    // without its nodes keeps going to them, if they're still there.
+    const mark = (id: string) => `\u0000${id}`;
+    const present = new Set(network.nodes.map((one) => one.id));
+    const pastedNode = new Set(copied.nodes.map((one) => one.id));
+    const end = (attach: Attach | null): Attach | null =>
+        attach === null
+            ? null
+            : pastedNode.has(attach.node)
+              ? { ...attach, node: mark(attach.node) }
+              : present.has(attach.node)
+                ? attach
+                : null;
+    const withCopied: Network = {
+        ...network,
+        nodes: [...network.nodes, ...copied.nodes.map((one) => ({ ...one, id: mark(one.id) }))],
+        edges: [
+            ...network.edges,
+            ...copied.edges.map((one) => ({
+                ...one,
+                id: mark(one.id),
+                source: end(one.source),
+                target: end(one.target),
+            })),
+        ],
+        notes: [...network.notes, ...copied.notes.map((one) => ({ ...one, id: mark(one.id) }))],
+    };
+    const temporary = new Set(all.map((one) => mark(one.id)));
+    const pasted = duplicateItems(withCopied, temporary, { x: at.x - middle.x, y: at.y - middle.y }, temporary);
+    return { network: removeItems(pasted.network, temporary), ids: pasted.ids };
+}
+
+/** What keeps a network from being run, part by part: a fluid part with no type yet, an edge that isn't connected at
+ * both ends. Shown as a red dot on each (and what it says, on hover and in the inspector). */
 export function problemsOf(network: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
     const problems = new Map<string, string>();
     for (const part of partsOf(network)) {
-        if (!kinds.has(part.type)) {
+        if (part.domain === "fluid" && !part.type) {
+            problems.set(part.id, "Pick its type");
+        } else if (part.domain === "fluid" && !kinds.has(part.type)) {
             problems.set(part.id, `FullFlow has no part called ${part.type}`);
         }
     }
@@ -306,56 +683,4 @@ export function problemsOf(network: Network, kinds: ReadonlyMap<string, PartKind
         }
     }
     return problems;
-}
-
-/** Parts copied, to paste: as they were, with the nodes their edges went to. */
-export interface Copied {
-    nodes: NetworkNode[];
-    edges: NetworkEdge[];
-}
-
-/** The selected parts, copied. */
-export const copyParts = (network: Network, ids: ReadonlySet<string>): Copied => ({
-    nodes: network.nodes.filter((one) => ids.has(one.id)),
-    edges: network.edges.filter((one) => ids.has(one.id)),
-});
-
-/** Parts copied put in a network, their middle at `at`, each with an id and a name of its own, as duplicateParts
- * does: an edge goes to the copy of a node pasted with it, or to the node itself if it's still in the network. */
-export function pasteParts(network: Network, copied: Copied, at: Point): { network: Network; ids: Set<string> } {
-    const all = [...copied.nodes, ...copied.edges];
-    if (all.length === 0) {
-        return { network, ids: new Set() };
-    }
-    const middle = {
-        x: (Math.min(...all.map((one) => one.x)) + Math.max(...all.map((one) => one.x))) / 2,
-        y: (Math.min(...all.map((one) => one.y)) + Math.max(...all.map((one) => one.y))) / 2,
-    };
-    // The copies, given ids and names in the network they're pasted in, by duplicating them there: an edge copied
-    // without its nodes keeps going to them, if they're still there.
-    const present = new Set(network.nodes.map((one) => one.id));
-    const withCopied: Network = {
-        ...network,
-        nodes: [...network.nodes, ...copied.nodes.map((one) => ({ ...one, id: `\u0000${one.id}` }))],
-        edges: [
-            ...network.edges,
-            ...copied.edges.map((one) => ({
-                ...one,
-                id: `\u0000${one.id}`,
-                source: copied.nodes.some((node) => node.id === one.source)
-                    ? `\u0000${one.source}`
-                    : one.source !== null && present.has(one.source)
-                      ? one.source
-                      : null,
-                target: copied.nodes.some((node) => node.id === one.target)
-                    ? `\u0000${one.target}`
-                    : one.target !== null && present.has(one.target)
-                      ? one.target
-                      : null,
-            })),
-        ],
-    };
-    const temporary = new Set(all.map((one) => `\u0000${one.id}`));
-    const pasted = duplicateParts(withCopied, temporary, { x: at.x - middle.x, y: at.y - middle.y }, temporary);
-    return { network: removeParts(pasted.network, temporary), ids: pasted.ids };
 }

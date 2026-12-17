@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, test } from "vitest";
 import { renderApp, Team } from "./team";
@@ -52,26 +52,60 @@ test("FullFlow's address, for anyone else, says it's for admins", async () => {
     expect(within(screen.getByRole("navigation", { name: "Main" })).queryAllByRole("link")).toEqual([]);
 });
 
+const part = { rotation: 0, flip: false, links: {}, fields: [], description: "" };
 const FEED = {
     format: 1,
     nodes: [
-        { id: "p1", type: "tank", name: "LOX tank", x: 0, y: 0, settings: { fluid: "Oxygen" }, links: {} },
-        { id: "p2", type: "outlet", name: "Chamber", x: 300, y: 0, settings: {}, links: {} },
+        {
+            ...part,
+            id: "p1",
+            domain: "fluid",
+            role: "interior",
+            type: "tank",
+            name: "LOX tank",
+            x: 0,
+            y: 0,
+            settings: { fluid: "Oxygen", mode: "ullage" },
+        },
+        {
+            ...part,
+            id: "p2",
+            domain: "fluid",
+            role: "boundary",
+            type: "outlet",
+            name: "Chamber",
+            x: 300,
+            y: 0,
+            settings: {},
+        },
     ],
     edges: [
-        { id: "p3", type: "valve", name: "LOX MOV", x: 150, y: 0, settings: {}, links: {}, source: "p1", target: "p2" },
         {
+            ...part,
+            id: "p3",
+            domain: "fluid",
+            type: "valve",
+            name: "LOX MOV",
+            x: 150,
+            y: 0,
+            settings: {},
+            source: { node: "p1", port: "e", at: "w" },
+            target: { node: "p2", port: "w", at: "e" },
+        },
+        {
+            ...part,
             id: "p4",
+            domain: "fluid",
             type: "line",
             name: "Vent line",
             x: 150,
             y: 120,
             settings: {},
-            links: {},
-            source: "p1",
+            source: { node: "p1", port: "s", at: "w" },
             target: null,
         },
     ],
+    notes: [],
 };
 
 test("networks are listed in their folders, and a duplicate opens in the editor", async () => {
@@ -96,28 +130,33 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     expect(await screen.findByRole("img", { name: "LOX tank, Tank" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Chamber, Outlet" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeTruthy(); // in the header
-    // The parts library has the catalog's parts.
-    const library = within(screen.getByRole("region", { name: "Parts" }));
-    expect(library.getByRole("button", { name: "Regulator" })).toBeTruthy();
+    // The library: a block for each domain and place.
+    const library = within(screen.getByRole("group", { name: "Parts" }));
+    expect(library.getAllByRole("button")).toHaveLength(12);
+    expect(library.getByRole("button", { name: "Thermal boundary node" })).toBeTruthy();
     expect(await screen.findByRole("status")).toBeTruthy();
 
-    // Selected (by the inspector, as a click on the canvas does): its settings, in the network's units.
+    // Selected (as a click on the canvas does): its type, its ends, and its settings, in the network's units.
     const vent = screen.getByRole("img", { name: "Vent line, Line" });
     expect(vent.querySelector(".ff-problem")).toBeTruthy(); // not connected at its outlet
-    await userEvent.pointer({ keys: "[MouseLeft]", target: vent.querySelector("rect")! });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: vent.querySelector("circle")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByRole("heading", { name: "Fluid edge" })).toBeTruthy();
     expect(inspector.getByText("Not connected at its outlet")).toBeTruthy();
-    expect((inspector.getByRole("combobox", { name: "To" }) as HTMLSelectElement).value).toBe("");
-    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "To" }), "Chamber");
+    const type = inspector.getByRole("combobox", { name: "Type" }) as HTMLSelectElement;
+    expect(type.selectedOptions[0]!.textContent).toBe("Line");
+    const to = inspector.getByRole("combobox", { name: "To (outlet)" }) as HTMLSelectElement;
+    expect(to.value).toBe("");
+    await userEvent.selectOptions(to, "Chamber");
     const length = inspector.getByRole("textbox", { name: "Length (in)" }) as HTMLInputElement;
     expect(length.value).toBe("39.3701"); // a meter, in inches
     await userEvent.clear(length);
     await userEvent.type(length, "24{Enter}");
-    // Saved a moment later, in SI.
+    // Saved a moment later, in SI, connected at the chamber's point nearest it.
     await waitFor(async () => {
         const saved = await team.fullflowNetwork(team.chief, made.id);
         const line = (saved.network as typeof FEED).edges.find((edge) => edge.id === "p4")!;
-        expect(line.target).toBe("p2");
+        expect(line.target).toEqual({ node: "p2", port: "sw", at: "ne" }); // it is below and left of it
         expect(line.settings).toEqual({ length: 0.6096 });
     });
     expect(vent.querySelector(".ff-problem")).toBeNull();
@@ -129,6 +168,86 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     expect(inspector.getByText(/Another part is called LOX MOV/)).toBeTruthy();
 });
 
+test("a block put on the network has its type picked in the inspector, which decides its settings", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system", FEED);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "LOX tank, Tank" });
+    await userEvent.click(screen.getByRole("button", { name: "Fluid boundary node" }));
+    const added = await screen.findByRole("img", { name: "Node 1, no type yet" });
+    expect(added.querySelector(".ff-problem")).toBeTruthy();
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByText("Pick its type")).toBeTruthy();
+    const type = inspector.getByRole("combobox", { name: "Type" }) as HTMLSelectElement;
+    // A boundary node's choices: those at the network's edge.
+    expect([...type.options].map((option) => option.textContent)).toEqual([
+        "Pick a type",
+        "Gas supply",
+        "Outlet",
+        "Tank, at a fixed pressure",
+    ]);
+    await userEvent.selectOptions(type, "Tank, at a fixed pressure");
+    expect(await screen.findByRole("img", { name: "Node 1, Tank" })).toBeTruthy();
+    expect(inspector.queryByRole("combobox", { name: "Pressurized by" })).toBeNull(); // its place decides it
+    expect(inspector.getByRole("textbox", { name: "Description" })).toBeTruthy();
+    await waitFor(async () => {
+        const saved = await team.fullflowNetwork(team.chief, made.id);
+        const node = (saved.network as typeof FEED).nodes.find((one) => one.name === "Node 1")!;
+        expect(node).toMatchObject({ domain: "fluid", role: "boundary", type: "tank", settings: { mode: "fixed" } });
+    });
+
+    // A custom part has fields of its own instead.
+    await userEvent.click(screen.getByRole("button", { name: "Custom interior node" }));
+    await screen.findByRole("img", { name: "Node 2, no type yet" });
+    expect(inspector.queryByRole("combobox", { name: "Type" })).toBeNull();
+    await userEvent.click(inspector.getByRole("button", { name: "Add a field" }));
+    await userEvent.type(inspector.getByRole("textbox", { name: "Field 1's name" }), "Heat leak{Enter}");
+    await waitFor(async () => {
+        const saved = await team.fullflowNetwork(team.chief, made.id);
+        const node = (saved.network as typeof FEED).nodes.find((one) => one.name === "Node 2")!;
+        expect(node.fields).toEqual([{ name: "Heat leak", value: "", unit: "" }]);
+    });
+});
+
+test("a part is found by its name, and the right-click menu is Piper's", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system", FEED);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "LOX tank, Tank" });
+    const find = screen.getByRole("combobox", { name: "Find on the network" });
+    await userEvent.type(find, "mov");
+    expect(screen.getByRole("option", { name: /LOX MOV/ })).toBeTruthy();
+    await userEvent.keyboard("{Enter}");
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect((inspector.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("LOX MOV");
+
+    const valve = screen.getByRole("img", { name: "LOX MOV, Valve" });
+    fireEvent.contextMenu(valve.querySelector("circle")!);
+    const menu = screen.getByRole("menu", { name: "Right-click menu: 1 item" });
+    expect(
+        within(menu)
+            .getAllByRole("menuitem")
+            .map((item) => item.querySelector("span")!.textContent),
+    ).toEqual([
+        "Cut",
+        "Copy",
+        "Paste",
+        "Duplicate",
+        "Rotate",
+        "Flip",
+        "Bring to front",
+        "Send to back",
+        "Zoom to",
+        "Fit all",
+        "Select all",
+        "Delete",
+    ]);
+    const remove = within(menu).getByRole("menuitem", { name: /Delete/ });
+    expect(remove.className).toContain("ff-menu-danger");
+    await userEvent.click(remove);
+    expect(screen.queryByRole("img", { name: "LOX MOV, Valve" })).toBeNull();
+});
+
 test("someone else's network being edited is only looked at", async () => {
     const team = await Team.create();
     const ada = await team.admin("Ada");
@@ -136,6 +255,6 @@ test("someone else's network being edited is only looked at", async () => {
     await team.editNetwork(ada, made.id);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     expect(await screen.findByText(/Ada is editing this network/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Regulator" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fluid edge" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
 });

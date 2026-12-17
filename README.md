@@ -754,15 +754,22 @@ admins.
   networks and folders onto a folder (or choose some and **Move to**), and **Delete** (they go to
   **Deleted networks**, where whoever made one, or an admin, restores it). **Duplicate** makes a
   copy that keeps its links to Piper but not the Yorg folder its runs' results go to.
-- **The editor:** nodes (tanks, gas supplies, junctions, outlets) are circles, components (lines,
-  valves, orifices, venturis, regulators) are boxes; blue carries liquid, teal gas. Drag a part from
-  the parts on the right onto the canvas (or click it), then drag each component's inlet (left dot)
-  and outlet (right dot) to the nodes it joins. A red dot marks a component that isn't connected at
-  both ends. Click a part to set its name (no two can share one, as FullFlow needs) and its settings,
-  in the network's units; with nothing selected, set the network's name, description, and units.
+- **The editor:** everything is drawn in black. Nodes are boxes (a boundary node, a box in a box)
+  and edges are circles; a thermal part's outline is thick, and an electrical one's box has shaded
+  corners. Drag a block from the library on the right (a column for each domain: Fluid, Thermal,
+  Electric, Custom; a row for interior node, boundary node, and edge) onto the canvas, or click it,
+  then pick its **type** in the inspector below (a valve, a tank, ...), which decides its settings;
+  a custom part has fields of your own (a name, a value, and a unit each) instead. **Text** and
+  **Shape** put notes on the drawing. Hover over a part for its 8 points: drag from a node's point
+  to an edge's to connect them (an edge's first connection is its inlet, and the arrow shows the
+  flow), or drag an edge's connected point onto another node, or onto nothing to disconnect it. A
+  red dot marks a part with no type yet, or an edge that isn't connected at both ends. Click a part
+  to set its name (no two can share one, as FullFlow needs), its settings, in the network's units,
+  and its description; with nothing selected, set the network's name, description, and units.
   Drag to select several; Space or the middle button drags the view, the wheel scrolls, and Ctrl
-  or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all).
-  Right-click for Cut, Copy, Paste, Duplicate, Zoom to, Fit all, Select all, and Delete.
+  or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all). Find a
+  part by its name in the header's box (Ctrl+F). Right-click for Cut, Copy, Paste, Duplicate,
+  Rotate, Flip, Bring to front, Send to back, Zoom to, Fit all, Select all, and Delete.
 - Every change is saved a moment later, and kept in the network's history. One person edits a
   network at a time: anyone else sees it, and an admin can take it over.
 

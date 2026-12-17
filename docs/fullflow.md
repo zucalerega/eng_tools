@@ -14,17 +14,30 @@ The editor's first version (roadmap 2). **Networks** (`/fullflow`) are in folder
 diagrams are: New folder, New network, drag networks and folders onto a folder (or Move to),
 Delete (to Deleted networks, restorable by whoever made it or an admin), and **Duplicate**, a copy
 that keeps its parts' Piper links but not its Yorg folder. A network opens in the **editor**
-(`/fullflow/networks/{id}`): the canvas, with nodes as circles and components (edges) as boxes,
-each with its kind's glyph, colored by what flows (liquid blue, gas teal); the **parts library**
-on the right (Fluid: Yorg's catalog's 12 parts; Thermal and Electrical empty for now), and the
-**inspector** under it (a part's name, an edge's nodes and Reverse the flow, and its settings from
-the catalog in the network's units; with nothing selected, the network's name, description,
-units, and gauge or absolute pressures). Parts are dragged from the library (or clicked into the
-view's middle), moved on the grid, and an edge's inlet (left) and outlet (right) are dragged to
-its nodes. An edge not connected at both ends has a red dot (it's kept, but can't run). Right-click:
-Cut, Copy, Paste, Duplicate, Zoom to, Fit all, Select all, Delete; the same keys as Piper's, with
-undo and redo. The zoom (− 100% +) is in the header. Every change is saved a moment later, as the
-next version; the editor holds the network while it's open (`locked`, as Piper's editing lock).
+(`/fullflow/networks/{id}`), all drawn in black: nodes are boxes (an interior node, one box; a
+boundary node, a box in a box) and edges are circles two thirds as wide, each with its type's
+glyph once it has one. A part's domain is in its outline: fluid plain, thermal three times as
+thick, electrical with shaded corners, and a custom boundary node one thick box. The **library**
+on the right is a grid of blocks, a column for each domain (Fluid, Thermal, Electric, Custom) and
+a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
+(a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
+part of the network. Below it, with a space between, the **inspector**: a part's name, then its
+**type**, picked from its domain's and place's (fluid interior: junction, gas junction, tank with
+an ullage; fluid boundary: gas supply, outlet, tank at a fixed pressure; fluid edge: Yorg's 7 edge
+parts; thermal and electrical have none yet), which decides its settings from the catalog, in the
+network's units (a tank's mode is its place's, not shown); an edge's From (inlet), To (outlet), and
+Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
+the bottom. With nothing selected: the network's name, description, units, and gauge or absolute
+pressures. Each part has 8 points (n, ne, e, se, s, sw, w, nw), shown on hover: a wire dragged
+from a node's point to an edge's (or back) connects them, the edge's first connection its inlet
+and its second its outlet, drawn straight, at any angle, with a small arrowhead where the flow
+leaves the edge. An edge's connected point dragged onto another node moves that end, or, let go on
+nothing, lets it go. A fluid part with no type, or an edge not connected at both ends, has a red
+dot (it's kept, but can't run). The header has Piper's zoom (− 100% +) and a find box (Ctrl+F: a
+part by its name or type, which the view goes to). Right-click is Piper's menu: Cut, Copy, Paste,
+Duplicate; Rotate (R), Flip (F), Bring to front (]), Send to back ([); Zoom to, Fit all, Select
+all; and Delete, in red. Every change is saved a moment later, as the next version; the editor
+holds the network while it's open (`locked`, as Piper's editing lock).
 
 The server reads FullFlow's version without importing it (`GET /api/fullflow/about`): only a
 run's own process imports FullFlow ([yorg.md](yorg.md), System models).
@@ -33,16 +46,24 @@ run's own process imports FullFlow ([yorg.md](yorg.md), System models).
 
 ```json
 {"format": 1,
- "nodes": [{"id": "p1", "type": "tank", "name": "LOX tank", "x": 0, "y": 0, "settings": {"fluid": "Oxygen"}, "links": {}}],
- "edges": [{"id": "p2", "type": "valve", "name": "LOX MOV", "x": 150, "y": 0, "settings": {}, "links": {},
-            "source": "p1", "target": null}],
+ "nodes": [{"id": "p1", "domain": "fluid", "role": "interior", "type": "tank", "name": "LOX tank",
+            "x": 0, "y": 0, "rotation": 0, "flip": false, "settings": {"fluid": "Oxygen", "mode": "ullage"},
+            "links": {}, "fields": [], "description": ""}],
+ "edges": [{"id": "p2", "domain": "fluid", "type": "valve", "name": "LOX MOV", "x": 150, "y": 0, ...,
+            "source": {"node": "p1", "port": "e", "at": "w"}, "target": null}],
+ "notes": [{"id": "p3", "kind": "text", "x": 0, "y": -80, "w": 120, "h": 24, "text": "Feed system",
+            "rotation": 0, "flip": false}],
  "units": {"setup": {"pressure": "psi", ...}, "gauge": true, "ambient": 101325}}
 ```
 
-The shape of a Yorg system model (nodes, edges with `source` and `target`, settings in SI, links
-to channels), so a network runs as it is. A setting that isn't there is at its default. The server
-checks only that ids are unique, that names are unique (FullFlow refuses a network where two
-components share one), that an edge's ends are nodes of the network (or null: not connected yet),
+Close to a Yorg system model's shape (nodes, edges with a `source` and a `target`, settings in
+SI, links to channels), with what the editor adds: each part's domain, a node's role (interior
+or boundary), rotation and flip, a custom part's fields, a description, notes, and where an edge's
+end is connected (`node`, at its point `port`, from the edge's point `at`). A run (roadmap 3)
+makes a system model of its fluid parts, each edge's end as its node's id. A part's `type` is ""
+until it's picked. A setting that isn't there is at its default. The server checks only that ids
+are unique, that names are unique (FullFlow refuses a network where two components share one),
+that an edge's ends are nodes of the network (or null: not connected yet), and not the same node,
 and its size (`invalid_network`); the rest is kept as sent (`fullflow/schemas.py`).
 
 ### API (`/api/fullflow`, admins)
@@ -124,7 +145,7 @@ From Luke's drawings (December 2026):
 ## Roadmap
 
 1. **Foundations** (done): FullFlow 5 on the server; the app's frame, for admins.
-2. **The editor** (first version done; linked parts' Piper marks come with 6): networks in folders (a file tree, Duplicate), nodes and paths on a canvas, the 12 parts Yorg's catalog has, each part's
+2. **The editor** (first version done; linked parts' Piper marks come with 6): networks in folders (a file tree, Duplicate), blocks by domain and place on a canvas, each typed as one of the 12 parts Yorg's catalog has, each part's
    settings from the catalog, units, saving, revisions, and the editing lock.
 3. **Runs on their own:** steady and transient, boundary conditions typed in (constants or
    timed), results plotted, the script to read and download.

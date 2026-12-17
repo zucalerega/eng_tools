@@ -21,8 +21,8 @@ def edge(id: str, source: str, target: str, type: str = "line", name: str = "", 
         "id": id,
         "type": type,
         "name": name or id.upper(),
-        "source": source,
-        "target": target,
+        "source": {"node": source, "port": "e", "at": "w"},  # the node's east point, to the edge's west
+        "target": {"node": target, "port": "w", "at": "e"},
         "x": 0,
         "y": 0,
         **more,
@@ -125,7 +125,8 @@ def test_a_network_is_made_saved_and_listed(team):
     assert made["editing"] is None and made["can_delete"]
     after = saved(team, chief, made, FEED, 1)
     assert (after["version"], after["nodes"], after["edges"], after["piper"]) == (2, 2, 1, 1)
-    loose = drawn(node("tank"), edges=({**edge("mov", "tank", "x"), "target": None},))  # not connected yet: kept
+    # Not connected yet, and its type not chosen yet: kept, as it's drawn.
+    loose = drawn(node("tank"), edges=({**edge("mov", "tank", "x"), "target": None, "type": ""},))
     assert saved(team, chief, made, loose, 2)["edges"] == 1
     saved(team, chief, made, FEED, 3)
     assert opened(team, chief, made)["network"] == FEED  # as it was sent, settings and all
@@ -138,6 +139,7 @@ def test_a_network_is_made_saved_and_listed(team):
     [
         (drawn(node("a"), node("a", name="B")), "Two parts share the id a"),
         (drawn(node("a", name="Tank"), node("b", name="Tank")), "Two parts are called Tank"),
+        (drawn(node("a"), edges=({**edge("e", "a", "a"), "source": "a"},)), "Edge 1's source isn't an object"),
         (drawn(node("a"), edges=(edge("e", "a", "b"),)), "E goes to b, which isn't one of the network's nodes"),
         (drawn(node("a"), edges=(edge("e", "a", "a"),)), "E goes from a node back to the same one"),
         (drawn({"id": "a", "type": "tank", "x": 0, "y": 0}), "Node 1 has no name"),

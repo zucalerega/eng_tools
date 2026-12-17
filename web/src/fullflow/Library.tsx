@@ -1,88 +1,136 @@
-import { useState } from "react";
-import type { PartKind } from "../systemModels";
-import { LIBRARY_DRAG } from "./Canvas";
-import { PartIcon } from "./icons";
+import { useEffect, useRef, useState } from "react";
+import { BLOCK_DRAG, blockData, NOTE_DRAG } from "./Canvas";
+import { BlockIcon, ShapeIcon } from "./icons";
+import { DOMAIN_LABELS, DOMAINS, SHAPE_LABELS, SHAPES, type Block, type NoteKind, type Role } from "./network";
 
-// The parts library, above the inspector: FullFlow's parts by domain. Fluid has Yorg's catalog's parts, its nodes
-// (circles) then its components (boxes); a part is dragged onto the canvas, or clicked to put it in the middle of the
-// view. Thermal and electrical networks are FullFlow's too (an electrical network is a fluid network with the right
-// assumptions), and come later.
+// The library, above the inspector: a block for each domain (fluid, thermal, electric, custom) and place (a node inside
+// the network, a node at its boundary, an edge between nodes), dragged onto the canvas or clicked to put it in the
+// middle of the view; its type is picked in the inspector once it's there. Beside them, past a dotted line, text and
+// shapes, to note things on the drawing.
 
-type Domain = "fluid" | "thermal" | "electrical";
-const DOMAINS: { key: Domain; label: string }[] = [
-    { key: "fluid", label: "Fluid" },
-    { key: "thermal", label: "Thermal" },
-    { key: "electrical", label: "Electrical" },
+const PLACES: { key: Role | "edge"; label: string; what: string }[] = [
+    { key: "interior", label: "Interior", what: "interior node" },
+    { key: "boundary", label: "Boundary", what: "boundary node" },
+    { key: "edge", label: "Edge", what: "edge" },
 ];
 
 export function Library({
-    kinds,
     readOnly,
     onAdd,
+    onNote,
 }: {
-    kinds: PartKind[];
     readOnly: boolean;
-    onAdd: (kind: PartKind) => void;
+    onAdd: (block: Block) => void;
+    onNote: (kind: NoteKind) => void;
 }) {
-    const [domain, setDomain] = useState<Domain>("fluid");
-    const group = (label: string, list: PartKind[]) => (
-        <div className="ff-library-group">
-            <h3>{label}</h3>
-            <div className="ff-library-parts">
-                {list.map((kind) => (
-                    <button
-                        key={kind.type}
-                        type="button"
-                        className="ff-library-part"
-                        draggable={!readOnly}
-                        disabled={readOnly}
-                        title={kind.help}
-                        onDragStart={(event) => {
-                            event.dataTransfer.setData(LIBRARY_DRAG, kind.type);
-                            event.dataTransfer.effectAllowed = "copy";
-                        }}
-                        onClick={() => onAdd(kind)}
-                    >
-                        <PartIcon type={kind.type} kind={kind.kind} />
-                        <span>{kind.label}</span>
-                    </button>
-                ))}
-            </div>
-        </div>
+    const [shapes, setShapes] = useState(false);
+    const pop = useRef<HTMLDivElement>(null);
+
+    // The shapes' pop-up closes on a click anywhere else, or Escape.
+    useEffect(() => {
+        if (!shapes) {
+            return;
+        }
+        const away = (event: Event) => {
+            if (!(event.target instanceof Node && pop.current?.contains(event.target))) {
+                setShapes(false);
+            }
+        };
+        const key = (event: KeyboardEvent) => event.key === "Escape" && setShapes(false);
+        document.addEventListener("mousedown", away, true);
+        document.addEventListener("keydown", key, true);
+        return () => {
+            document.removeEventListener("mousedown", away, true);
+            document.removeEventListener("keydown", key, true);
+        };
+    }, [shapes]);
+
+    const note = (kind: NoteKind, className: string) => (
+        <button
+            type="button"
+            className={className}
+            draggable={!readOnly}
+            disabled={readOnly}
+            aria-label={SHAPE_LABELS[kind]}
+            title={`${SHAPE_LABELS[kind]}: drag it onto the network, or click`}
+            onDragStart={(event) => {
+                event.dataTransfer.setData(NOTE_DRAG, kind);
+                event.dataTransfer.effectAllowed = "copy";
+            }}
+            onClick={() => {
+                setShapes(false);
+                onNote(kind);
+            }}
+        >
+            <ShapeIcon kind={kind} />
+        </button>
     );
+
     return (
-        <section className="ff-library" aria-label="Parts">
-            <div className="ff-tabs" role="tablist">
-                {DOMAINS.map((one) => (
-                    <button
-                        key={one.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={domain === one.key}
-                        className={domain === one.key ? "ff-tab ff-tab-on" : "ff-tab"}
-                        onClick={() => setDomain(one.key)}
-                    >
-                        {one.label}
-                    </button>
+        <section className="ff-library" aria-label="Library">
+            <div className="ff-blocks" role="group" aria-label="Parts">
+                <span />
+                {DOMAINS.map((domain) => (
+                    <span key={domain} className="ff-library-head">
+                        {DOMAIN_LABELS[domain]}
+                    </span>
+                ))}
+                {PLACES.map((place) => (
+                    <div key={place.key} className="ff-blocks-row">
+                        <span className="ff-library-row">{place.label}</span>
+                        {DOMAINS.map((domain) => {
+                            const label = `${DOMAIN_LABELS[domain]} ${place.what}`;
+                            return (
+                                <button
+                                    key={domain}
+                                    type="button"
+                                    className="ff-block"
+                                    draggable={!readOnly}
+                                    disabled={readOnly}
+                                    aria-label={label}
+                                    title={`${label}: drag it onto the network, or click`}
+                                    onDragStart={(event) => {
+                                        event.dataTransfer.setData(BLOCK_DRAG, blockData({ domain, place: place.key }));
+                                        event.dataTransfer.effectAllowed = "copy";
+                                    }}
+                                    onClick={() => onAdd({ domain, place: place.key })}
+                                >
+                                    <BlockIcon domain={domain} place={place.key} />
+                                </button>
+                            );
+                        })}
+                    </div>
                 ))}
             </div>
-            {domain === "fluid" ? (
-                <>
-                    {group(
-                        "Nodes",
-                        kinds.filter((kind) => kind.kind === "node"),
+            <div className="ff-notes" role="group" aria-label="Notes">
+                <div className="ff-notes-one">
+                    <span className="ff-library-head">Text</span>
+                    {note("text", "ff-block")}
+                </div>
+                <div className="ff-notes-one ff-shapes" ref={pop}>
+                    <span className="ff-library-head">Shape</span>
+                    <button
+                        type="button"
+                        className="ff-block ff-shape-button"
+                        aria-label="Shapes"
+                        aria-haspopup="true"
+                        aria-expanded={shapes}
+                        disabled={readOnly}
+                        title="Shapes to draw on the network"
+                        onClick={() => setShapes((open) => !open)}
+                    >
+                        <ShapeIcon kind="rect" />
+                        <span aria-hidden="true">▾</span>
+                    </button>
+                    {shapes && (
+                        <div className="ff-shape-pop" role="group" aria-label="Shapes">
+                            {SHAPES.map((kind) => (
+                                <span key={kind}>{note(kind, "ff-block")}</span>
+                            ))}
+                        </div>
                     )}
-                    {group(
-                        "Components",
-                        kinds.filter((kind) => kind.kind === "edge"),
-                    )}
-                </>
-            ) : (
-                <p className="muted ff-small">
-                    {domain === "thermal" ? "Thermal" : "Electrical"} parts come in a later version of FullFlow&apos;s
-                    editor.
-                </p>
-            )}
+                </div>
+            </div>
         </section>
     );
 }

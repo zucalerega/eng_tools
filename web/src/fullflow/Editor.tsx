@@ -678,19 +678,14 @@ export function EditorPage({ id }: { id: number }) {
                     )}
                 </div>
                 <div className="ff-menus">
-                    <PropertiesMenu
-                        run={network.run}
-                        readOnly={readOnly}
-                        onChange={(run) => commit({ ...network, run })}
-                    />
                     {running ? (
-                        <button type="button" className="ff-menu-button ff-run" onClick={stopRun}>
+                        <button type="button" className="ff-menu-button ff-run button-primary" onClick={stopRun}>
                             <Icon name="stop" /> Stop
                         </button>
                     ) : (
                         <button
                             type="button"
-                            className="ff-menu-button ff-run"
+                            className="ff-menu-button ff-run button-primary"
                             disabled={starting}
                             title={`Run the network, ${network.run.mode === "steady" ? "steady" : `for ${network.run.length} s`}`}
                             onClick={() => void startRun()}
@@ -698,6 +693,11 @@ export function EditorPage({ id }: { id: number }) {
                             <Icon name="play" /> Run
                         </button>
                     )}
+                    <PropertiesMenu
+                        run={network.run}
+                        readOnly={readOnly}
+                        onChange={(run) => commit({ ...network, run })}
+                    />
                     <button
                         type="button"
                         className="ff-menu-button"

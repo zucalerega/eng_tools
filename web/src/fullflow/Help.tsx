@@ -64,9 +64,10 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>Runs:</strong> Properties sets steady or transient, the length, the time step, and the
-                        solver&apos;s tolerance. Run runs the network&apos;s fluid parts on the server; a steady
-                        run&apos;s pressures, temperatures, and mass flows are shown beside each part. Export saves the
-                        last run as a CSV file, and Script shows the FullFlow code a run runs, to copy or download.
+                        solver residual (1e-6 by default; smaller is closer and slower). Run, the blue button first in
+                        the header, runs the network&apos;s fluid parts on the server; a steady run&apos;s pressures,
+                        temperatures, and mass flows are shown beside each part. Export saves the last run as a CSV
+                        file, and Script shows the FullFlow code a run runs, to copy or download.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,

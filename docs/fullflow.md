@@ -42,8 +42,9 @@ holds the network while it's open (`locked`, as Piper's editing lock).
 
 **Runs** (roadmap 3, first version): the header's **Properties** sets how the network runs: a
 switch between steady (one operating point) and transient, the run's length (transient only) and
-time step, and the solver (FullFlow has one, backward Euler with Newton's method at each step, so
-the choice is its tolerance: 1e-4, 1e-6, 1e-8, or 1e-10). **Run** runs the network's fluid parts
+time step, and the solver residual (FullFlow has one solver, backward Euler with Newton's method at
+each step; this is the most scaled residual it accepts at each step, typed in from 1e-10 to 0.1,
+1e-6 by default). **Run**, the header's first button (blue, as Piper's Edit), runs the network's fluid parts
 on the site's runner (thermal, electrical, and custom parts are drawn, not run), and **Stop** stops
 it. A steady run's values are shown beside each part: P (and T, where the run reports one) at
 nodes, ṁ at edges. A transient run's aren't shown (its results are for Yorg, later); **Export >

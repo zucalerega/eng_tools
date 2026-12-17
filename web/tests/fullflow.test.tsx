@@ -438,10 +438,26 @@ test("Properties run it steady, its values are shown beside each part, and its s
     await userEvent.click(transient);
     expect(transient.getAttribute("aria-checked")).toBe("false");
     expect((properties.getByRole("textbox", { name: "Length (s)" }) as HTMLInputElement).disabled).toBe(true);
+    // The solver residual, typed in: one out of its limits is refused.
+    const residual = properties.getByRole("textbox", { name: "Solver residual" }) as HTMLInputElement;
+    expect(residual.value).toBe("1e-6");
+    await userEvent.clear(residual);
+    await userEvent.type(residual, "1{Enter}");
+    expect(properties.getByText("From 1e-10 to 0.1")).toBeTruthy();
+    await userEvent.clear(residual);
+    await userEvent.type(residual, "0.00000005{Enter}");
+    expect(residual.value).toBe("5e-8");
     await waitFor(async () => {
-        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as { run?: { mode: string } };
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as {
+            run?: { mode: string; rtol: number };
+        };
         expect(saved.run?.mode).toBe("steady");
+        expect(saved.run?.rtol).toBe(5e-8);
     });
+    // Run is the header's first button, blue.
+    const header = screen.getByRole("button", { name: "Run" }).parentElement!;
+    expect(header.querySelector("button")!.textContent!.trim()).toBe("Run");
+    expect(screen.getByRole("button", { name: "Run" }).className).toContain("button-primary");
 
     // The script, docked under the canvas, as the server writes it.
     await userEvent.click(screen.getByRole("button", { name: "Script" }));

@@ -718,7 +718,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* The header's menus: Properties, Run, and Script, after the network's name; Export at its right. */
+/* The header's menus: Run (blue, as Piper's Edit), Properties, and Script, after the network's name; Export at its right. */
 .ff-menus {
     display: flex;
     align-items: center;

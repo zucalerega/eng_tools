@@ -89,8 +89,8 @@ const FEED = {
             x: 150,
             y: 0,
             settings: {},
-            source: { node: "p1", port: "e", at: "w" },
-            target: { node: "p2", port: "w", at: "e" },
+            source: { node: "p1", port: "e" },
+            target: { node: "p2", port: "w" },
         },
         {
             ...part,
@@ -101,7 +101,7 @@ const FEED = {
             x: 150,
             y: 120,
             settings: {},
-            source: { node: "p1", port: "s", at: "w" },
+            source: { node: "p1", port: "s" },
             target: null,
         },
     ],
@@ -156,7 +156,7 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     await waitFor(async () => {
         const saved = await team.fullflowNetwork(team.chief, made.id);
         const line = (saved.network as typeof FEED).edges.find((edge) => edge.id === "p4")!;
-        expect(line.target).toEqual({ node: "p2", port: "sw", at: "ne" }); // it is below and left of it
+        expect(line.target).toEqual({ node: "p2", port: "sw" }); // it is below and left of it
         expect(line.settings).toEqual({ length: 0.6096 });
     });
     expect(vent.querySelector(".ff-problem")).toBeNull();

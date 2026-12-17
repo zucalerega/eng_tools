@@ -760,9 +760,9 @@ admins.
   Electric, Custom; a row for interior node, boundary node, and edge) onto the canvas, or click it,
   then pick its **type** in the inspector below (a valve, a tank, ...), which decides its settings;
   a custom part has fields of your own (a name, a value, and a unit each) instead. **Text** and
-  **Shape** put notes on the drawing. Hover over a part for its 8 points: drag from a node's point
-  to an edge's to connect them (an edge's first connection is its inlet, and the arrow shows the
-  flow), or drag an edge's connected point onto another node, or onto nothing to disconnect it. A
+  **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one onto an
+  edge to connect them, or from an edge's free end onto a node (an edge's first connection is its
+  inlet, and the arrow shows the flow). To disconnect one, pick Not connected in the inspector. A
   red dot marks a part with no type yet, or an edge that isn't connected at both ends. Click a part
   to set its name (no two can share one, as FullFlow needs), its settings, in the network's units,
   and its description; with nothing selected, set the network's name, description, and units.

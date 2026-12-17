@@ -37,10 +37,10 @@ export function HelpPage() {
                         your own instead. Text and Shape put notes on the drawing.
                     </li>
                     <li>
-                        Hover over a part for its 8 points: drag from a node&apos;s point to an edge&apos;s to connect
-                        them (an edge&apos;s first connection is its inlet, and the arrow shows the flow), or drag an
-                        edge&apos;s connected point onto nothing to disconnect it. A red dot marks a part with no type
-                        yet, or an edge that isn&apos;t connected at both ends.
+                        Hover over a node for its 8 points: drag from one onto an edge to connect them, or from an
+                        edge&apos;s free end onto a node (an edge&apos;s first connection is its inlet, and the arrow
+                        shows the flow). To disconnect one, pick Not connected in the inspector. A red dot marks a part
+                        with no type yet, or an edge that isn&apos;t connected at both ends.
                     </li>
                     <li>
                         Click a part to name it (no two share a name, as FullFlow needs), set it up in the

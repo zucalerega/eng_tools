@@ -28,11 +28,12 @@ parts; thermal and electrical have none yet), which decides its settings from th
 network's units (a tank's mode is its place's, not shown); an edge's From (inlet), To (outlet), and
 Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
 the bottom. With nothing selected: the network's name, description, units, and gauge or absolute
-pressures. Each part has 8 points (n, ne, e, se, s, sw, w, nw), shown on hover: a wire dragged
-from a node's point to an edge's (or back) connects them, the edge's first connection its inlet
-and its second its outlet, drawn straight, at any angle, with a small arrowhead where the flow
-leaves the edge. An edge's connected point dragged onto another node moves that end, or, let go on
-nothing, lets it go. A fluid part with no type, or an edge not connected at both ends, has a red
+pressures. Each node has 8 points (n, ne, e, se, s, sw, w, nw), and an edge its free ends (1 or
+2), shown on hover: a wire dragged from a node's point to an edge (or from an edge's free end to a
+node) connects them, the edge's first connection its inlet and its second its outlet. A wire is
+drawn straight, at any angle, from the node's point to the edge's middle, under its circle, with a
+small arrowhead where the flow leaves the edge. A wire from a node to a node, or an edge to an
+edge, isn't drawn; an edge's end is let go in the inspector (Not connected). A fluid part with no type, or an edge not connected at both ends, has a red
 dot (it's kept, but can't run). The header has Piper's zoom (− 100% +) and a find box (Ctrl+F: a
 part by its name or type, which the view goes to). Right-click is Piper's menu: Cut, Copy, Paste,
 Duplicate; Rotate (R), Flip (F), Bring to front (]), Send to back ([); Zoom to, Fit all, Select
@@ -50,7 +51,7 @@ run's own process imports FullFlow ([yorg.md](yorg.md), System models).
             "x": 0, "y": 0, "rotation": 0, "flip": false, "settings": {"fluid": "Oxygen", "mode": "ullage"},
             "links": {}, "fields": [], "description": ""}],
  "edges": [{"id": "p2", "domain": "fluid", "type": "valve", "name": "LOX MOV", "x": 150, "y": 0, ...,
-            "source": {"node": "p1", "port": "e", "at": "w"}, "target": null}],
+            "source": {"node": "p1", "port": "e"}, "target": null}],
  "notes": [{"id": "p3", "kind": "text", "x": 0, "y": -80, "w": 120, "h": 24, "text": "Feed system",
             "rotation": 0, "flip": false}],
  "units": {"setup": {"pressure": "psi", ...}, "gauge": true, "ambient": 101325}}
@@ -59,7 +60,7 @@ run's own process imports FullFlow ([yorg.md](yorg.md), System models).
 Close to a Yorg system model's shape (nodes, edges with a `source` and a `target`, settings in
 SI, links to channels), with what the editor adds: each part's domain, a node's role (interior
 or boundary), rotation and flip, a custom part's fields, a description, notes, and where an edge's
-end is connected (`node`, at its point `port`, from the edge's point `at`). A run (roadmap 3)
+end is connected (`node`, at its point `port`). A run (roadmap 3)
 makes a system model of its fluid parts, each edge's end as its node's id. A part's `type` is ""
 until it's picked. A setting that isn't there is at its default. The server checks only that ids
 are unique, that names are unique (FullFlow refuses a network where two components share one),

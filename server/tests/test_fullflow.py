@@ -21,8 +21,8 @@ def edge(id: str, source: str, target: str, type: str = "line", name: str = "", 
         "id": id,
         "type": type,
         "name": name or id.upper(),
-        "source": {"node": source, "port": "e", "at": "w"},  # the node's east point, to the edge's west
-        "target": {"node": target, "port": "w", "at": "e"},
+        "source": {"node": source, "port": "e"},  # at the node's east point
+        "target": {"node": target, "port": "w"},
         "x": 0,
         "y": 0,
         **more,

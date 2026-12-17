@@ -435,7 +435,7 @@ export function Inspector({
                 </label>
                 <p className="muted ff-small">
                     {network.nodes.length} nodes and {network.edges.length} edges. Drag blocks from above onto the
-                    canvas and pick each one&apos;s type here, then drag from a node&apos;s point to an edge&apos;s to
+                    canvas and pick each one&apos;s type here, then drag from a node&apos;s point onto an edge to
                     connect them: an edge&apos;s first connection is its inlet.
                 </p>
             </section>

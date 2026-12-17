@@ -705,3 +705,8 @@
 .ff-custom {
     margin-bottom: 0.6rem;
 }
+
+/* An edge a wire would connect to, if it were let go there. */
+.ff-wire-target .ff-shape {
+    stroke: var(--accent);
+}

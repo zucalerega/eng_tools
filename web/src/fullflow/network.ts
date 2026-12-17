@@ -9,8 +9,8 @@ import type { PartKind } from "../systemModels";
 // electrical, or custom) and has a type, picked once it's placed, from Yorg's catalog of system models' parts
 // (systemModels.ts) for a fluid one; its settings are in SI. A custom part has fields of its own instead.
 //
-// Each node and edge has 8 points to connect at (n, ne, e, se, s, sw, w, nw). An edge's first connection is its
-// inlet (source) and its second its outlet (target): a wire from a node's point to one of the edge's. Every change to
+// Each node has 8 points to connect at (n, ne, e, se, s, sw, w, nw); an edge is connected to two nodes, by wires from
+// their points to its middle. Its first connection is its inlet (source), and its second its outlet (target). Every change to
 // a network is a function here, which gives back a new network and leaves the one it was given as it was: the editor
 // keeps the old ones, to undo to.
 
@@ -66,11 +66,10 @@ export interface NetworkNode extends PartBase {
     role: Role;
 }
 
-/** Where an edge's end is connected: a node, at one of its points (port), from one of the edge's own (at). */
+/** Where an edge's end is connected: a node, at one of its points; the wire runs from there to the edge's middle. */
 export interface Attach {
     node: string;
     port: Port;
-    at: Port;
 }
 
 export interface NetworkEdge extends PartBase {
@@ -230,7 +229,6 @@ function readAttach(value: unknown, end: End): Attach | null {
     return {
         node: value.node,
         port: port(value.port, end === "source" ? "e" : "w"),
-        at: port(value.at, end === "source" ? "w" : "e"),
     };
 }
 
@@ -426,7 +424,7 @@ export function reorder(network: Network, ids: ReadonlySet<string>, front: boole
     return { ...network, nodes: sort(network.nodes), edges: sort(network.edges), notes: sort(network.notes) };
 }
 
-/** An edge's end connected to a node's point, from one of the edge's points (null: let go). An edge can't go from a
+/** An edge's end connected to a node's point (null: let go). An edge can't go from a
  * node back to it: connecting an end to the node its other end is at changes nothing. */
 export function connect(network: Network, edgeId: string, end: End, attach: Attach | null): Network {
     const other: End = end === "source" ? "target" : "source";
@@ -437,38 +435,26 @@ export function connect(network: Network, edgeId: string, end: End, attach: Atta
     return { ...network, edges: network.edges.map((one) => (one === edge ? { ...one, [end]: attach } : one)) };
 }
 
-/** Which of an edge's ends is connected from one of its points, if one is. */
-export const endAt = (edge: NetworkEdge, port: Port): End | null =>
-    edge.source?.at === port ? "source" : edge.target?.at === port ? "target" : null;
+/** Where a wire's drawn from or to: a node's point, or an edge (one of its ends, or null: whichever is free). */
+export type Hook = { part: string; port: Port } | { part: string; end: End | null };
 
-/** A part's point, where a wire's drawn from or to. */
-export interface PortRef {
-    part: string;
-    port: Port;
-}
-
-/** A wire drawn on the canvas, from one part's point to another's (null: let go on nothing). Between a node and an
- * edge, it connects the edge there: the end already connected at the edge's point, if one is (it's moved), else its
- * first free end (its inlet, then its outlet), else its outlet. An edge's connected point dragged off onto nothing lets
- * that end go. Anything else (a node to a node, an edge to an edge) changes nothing. */
-export function wire(network: Network, from: PortRef, to: PortRef | null): Network {
-    const start = partById(network, from.part);
-    if (!start) {
+/** A wire drawn on the canvas, between a node's point and an edge (either way round): it connects the edge's end it
+ * was drawn from, or, drawn to the edge, its first free end (its inlet, then its outlet); an edge with neither free
+ * isn't changed. Anything else (a node to a node, an edge to an edge) changes nothing. */
+export function wire(network: Network, from: Hook, to: Hook): Network {
+    const ends = [from, to];
+    const nodeHook = ends.find((one): one is { part: string; port: Port } => "port" in one);
+    const edgeHook = ends.find((one): one is { part: string; end: End | null } => "end" in one);
+    if (!nodeHook || !edgeHook) {
         return network;
     }
-    if (to === null) {
-        const end = isEdge(start) ? endAt(start, from.port) : null;
-        return isEdge(start) && end ? connect(network, start.id, end, null) : network;
-    }
-    const finish = partById(network, to.part);
-    if (!finish || finish.id === start.id || isEdge(start) === isEdge(finish)) {
+    const node = network.nodes.find((one) => one.id === nodeHook.part);
+    const edge = network.edges.find((one) => one.id === edgeHook.part);
+    const end = edge && (edgeHook.end ?? freeEnd(edge));
+    if (!node || !edge || !end) {
         return network;
     }
-    const [edge, at, node, port] = isEdge(start)
-        ? [start, from.port, finish, to.port]
-        : [finish as NetworkEdge, to.port, start, from.port];
-    const end = endAt(edge, at) ?? freeEnd(edge) ?? "target";
-    return connect(network, edge.id, end, { node: node.id, port, at });
+    return connect(network, edge.id, end, { node: node.id, port: nodeHook.port });
 }
 
 /** Which end of an edge a new connection is: its inlet if it has none, else its outlet; null if it has both. */

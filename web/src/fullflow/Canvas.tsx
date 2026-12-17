@@ -22,19 +22,21 @@ import {
     type NoteKind,
     type Part,
     type Port,
-    type PortRef,
+    type Hook,
+    type NetworkNode,
 } from "./network";
-import { HALF, noteBox, outlineOf, PORT_LABELS, portLocal, portPoint, RADIUS } from "./shapes";
+import { endHandle, HALF, nearestPort, noteBox, outlineOf, PORT_LABELS, portLocal, portPoint, RADIUS } from "./shapes";
 
 // The network drawn, all in black: its nodes as boxes (a boundary node's, a box in a box) and its edges as circles,
 // each with its type's glyph once it has one and its name under it; the wires from each edge to the nodes it's
-// connected to, straight from point to point at any angle, a small arrowhead where the flow leaves it; and the notes (text and
+// connected to, straight from a node's point to the edge's middle at any angle, a small arrowhead where the flow
+// leaves it; and the notes (text and
 // shapes) under them. A part that keeps the network from running has a red dot at its top right.
 //
 // The pointer: a click selects (Shift, Ctrl, or ⌘ adds to what's selected), dragging what's selected moves it on the
-// grid, and dragging on nothing selects what's in the box. A part's 8 points show on hover: dragging from a node's to
-// an edge's (or back) connects them, and dragging an edge's connected point onto another node's moves it there, or,
-// let go on nothing, lets it go. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
+// grid, and dragging on nothing selects what's in the box. A node's 8 points, and an edge's free ends, show on hover:
+// a wire dragged from a node's point to an edge (or from an edge's free end to a node) connects them, the wire running
+// from the node's point to the edge's middle, under its circle. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
 // or ⌘. A block or a shape from the library dropped on the canvas is put there. A right-click opens a menu.
 
 const CATCH = 10; // how near a point a wire's let go to connect there
@@ -52,7 +54,7 @@ export function readBlock(data: string): Block | null {
 
 type Drag =
     | { kind: "move"; start: Point; ids: Set<string>; moved: boolean }
-    | { kind: "wire"; from: PortRef; start: Point }
+    | { kind: "wire"; from: Hook; start: Point }
     | { kind: "marquee"; start: Point; before: string[] }
     | { kind: "pan"; client: Point; view: View };
 
@@ -93,7 +95,7 @@ export function Canvas({
     readOnly: boolean;
     onSelect: (ids: string[]) => void;
     onMove: (ids: ReadonlySet<string>, dx: number, dy: number) => void;
-    onWire: (from: PortRef, to: PortRef | null) => void;
+    onWire: (from: Hook, to: Hook) => void;
     onView: (view: View) => void;
     onSize: (size: Size) => void;
     onDropBlock: (block: Block, at: Point) => void;
@@ -103,7 +105,7 @@ export function Canvas({
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
     const [offset, setOffset] = useState<Point | null>(null); // what's being moved, how far, before it's let go
-    const [wiring, setWiring] = useState<{ from: Point; at: Point; to: PortRef | null } | null>(null);
+    const [wiring, setWiring] = useState<{ from: Point; at: Point; to: Hook | null } | null>(null);
     const [marquee, setMarquee] = useState<Box | null>(null);
     const [space, setSpace] = useState(false);
     const viewRef = useRef(view);
@@ -193,41 +195,30 @@ export function Canvas({
     const shown = <T extends { id: string; x: number; y: number }>(one: T): T =>
         moving?.has(one.id) && offset ? { ...one, x: one.x + offset.x, y: one.y + offset.y } : one;
 
-    /** The point a wire let go at `at` connects to: one within reach, or the nearest of the part it's on. */
-    function portNear(at: Point, skip: string): PortRef | null {
-        let best: PortRef | null = null;
+    /** What a wire let go at `at` connects to: from a node, the edge it's on; from an edge, a node's point within
+     * reach, or the nearest point of the node it's on. */
+    function hookNear(at: Point, from: Hook): Hook | null {
+        if ("port" in from) {
+            const edge = network.edges.find((one) => inBox(at, grow(outlineOf(shown(one)), 6)));
+            return edge ? { part: edge.id, end: null } : null;
+        }
+        let best: Hook | null = null;
         let least = CATCH;
-        for (const part of parts) {
-            if (part.id === skip) {
-                continue;
-            }
+        for (const node of network.nodes.map(shown)) {
             for (const port of PORTS) {
-                const point = portPoint(part, port);
+                const point = portPoint(node, port);
                 const far = Math.hypot(point.x - at.x, point.y - at.y);
                 if (far <= least) {
                     least = far;
-                    best = { part: part.id, port };
+                    best = { part: node.id, port };
                 }
             }
         }
         if (best) {
             return best;
         }
-        const on = parts.find((part) => part.id !== skip && inBox(at, grow(outlineOf(part), 6)));
-        if (!on) {
-            return null;
-        }
-        let nearest: Port = "n";
-        let close = Infinity;
-        for (const port of PORTS) {
-            const point = portPoint(on, port);
-            const far = Math.hypot(point.x - at.x, point.y - at.y);
-            if (far < close) {
-                close = far;
-                nearest = port;
-            }
-        }
-        return { part: on.id, port: nearest };
+        const on = network.nodes.map(shown).find((node) => inBox(at, grow(outlineOf(node), 6)));
+        return on ? { part: on.id, port: nearestPort(on, at) } : null;
     }
 
     function onPointerDown(event: PointerEvent<SVGSVGElement>) {
@@ -241,13 +232,19 @@ export function Canvas({
             return;
         }
         const target = event.target instanceof Element ? event.target : null;
-        const port = target?.closest("[data-port]")?.getAttribute("data-port");
-        if (port && !readOnly) {
-            const [part, which] = port.split(":") as [string, Port];
-            const from = parts.find((one) => one.id === part);
-            if (from) {
-                drag.current = { kind: "wire", from: { part, port: which }, start: at };
-                setWiring({ from: portPoint(from, which), at, to: null });
+        const hook = target?.closest("[data-port], [data-end]");
+        if (hook && !readOnly) {
+            const [part, which] = (hook.getAttribute("data-port") ?? hook.getAttribute("data-end") ?? "").split(":");
+            const node = network.nodes.find((one) => one.id === part);
+            const edge = network.edges.find((one) => one.id === part);
+            if (node && hook.hasAttribute("data-port")) {
+                drag.current = { kind: "wire", from: { part: node.id, port: which as Port }, start: at };
+                setWiring({ from: portPoint(node, which as Port), at, to: null });
+                return;
+            }
+            if (edge) {
+                drag.current = { kind: "wire", from: { part: edge.id, end: which as End }, start: at };
+                setWiring({ from: { x: edge.x, y: edge.y }, at, to: null }); // from its middle
                 return;
             }
         }
@@ -297,7 +294,7 @@ export function Canvas({
             now.moved = now.moved || dx !== 0 || dy !== 0;
             setOffset({ x: dx, y: dy });
         } else if (now.kind === "wire") {
-            setWiring((wire) => wire && { ...wire, at, to: portNear(at, now.from.part) });
+            setWiring((wire) => wire && { ...wire, at, to: hookNear(at, now.from) });
         } else {
             const box = {
                 x0: Math.min(now.start.x, at.x),
@@ -323,7 +320,10 @@ export function Canvas({
             if (Math.hypot(at.x - now.start.x, at.y - now.start.y) < 3) {
                 onSelect([now.from.part]); // a click on a point: its part
             } else {
-                onWire(now.from, portNear(at, now.from.part));
+                const to = hookNear(at, now.from);
+                if (to) {
+                    onWire(now.from, to);
+                }
             }
         }
         setOffset(null);
@@ -368,8 +368,8 @@ export function Canvas({
                 if (!attach || !node) {
                     continue;
                 }
-                const at = portPoint(edge, attach.at);
-                const there = portPoint(node, attach.port);
+                const at = { x: edge.x, y: edge.y }; // its middle: the circle's drawn over it
+                const there = portPoint(node as NetworkNode, attach.port);
                 const points = end === "target" ? [at, there] : [there, at];
                 drawn.push({ key: `${edge.id}:${end}`, points, outlet: end === "target" });
             }
@@ -378,25 +378,37 @@ export function Canvas({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- placed is the network, moved by offset
     }, [network, offset, moving]);
 
-    const ports = (part: Part) =>
-        !readOnly &&
-        PORTS.map((port) => {
-            const at = portLocal(part, port);
-            const connected = isEdge(part) && (part.source?.at === port || part.target?.at === port);
-            const target = wiring?.to?.part === part.id && wiring.to.port === port;
+    // A node's 8 points, and an edge's free ends (its inlet's on its left, its outlet's on its right), to draw wires
+    // from: shown on hover, on what's selected, and while a wire's drawn.
+    const ports = (part: Part) => {
+        if (readOnly) {
+            return null;
+        }
+        if (isEdge(part)) {
+            const free = (["source", "target"] as End[]).filter((end) => part[end] === null);
+            return free.map((end) => {
+                const at = endHandle(end);
+                return (
+                    <g key={end} data-end={`${part.id}:${end}`} className="ff-port-hit">
+                        <title>{`${part.name}, its ${end === "source" ? "inlet" : "outlet"}: drag to a node`}</title>
+                        <circle className="ff-port-catch" cx={at.x} cy={at.y} r={7} />
+                        <circle className="ff-port" cx={at.x} cy={at.y} r={3} />
+                    </g>
+                );
+            });
+        }
+        return PORTS.map((port) => {
+            const at = portLocal(port);
+            const target = wiring?.to?.part === part.id && "port" in wiring.to && wiring.to.port === port;
             return (
                 <g key={port} data-port={`${part.id}:${port}`} className="ff-port-hit">
-                    <title>{`${part.name}, ${PORT_LABELS[port]}: drag to connect`}</title>
+                    <title>{`${part.name}, ${PORT_LABELS[port]}: drag to an edge`}</title>
                     <circle className="ff-port-catch" cx={at.x} cy={at.y} r={7} />
-                    <circle
-                        className={`ff-port${connected ? " ff-port-on" : ""}${target ? " ff-port-target" : ""}`}
-                        cx={at.x}
-                        cy={at.y}
-                        r={3}
-                    />
+                    <circle className={`ff-port${target ? " ff-port-target" : ""}`} cx={at.x} cy={at.y} r={3} />
                 </g>
             );
         });
+    };
 
     const grid = GRID * view.zoom;
     return (
@@ -512,7 +524,9 @@ export function Canvas({
                         <g
                             key={part.id}
                             data-item={part.id}
-                            className={`ff-part${selection.has(part.id) ? " ff-selected" : ""}`}
+                            className={`ff-part${selection.has(part.id) ? " ff-selected" : ""}${
+                                wiring?.to?.part === part.id && "end" in wiring.to ? " ff-wire-target" : ""
+                            }`}
                             role="img"
                             aria-label={`${part.name}, ${kind?.label ?? "no type yet"}`}
                         >

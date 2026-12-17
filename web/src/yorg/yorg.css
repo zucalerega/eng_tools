@@ -1581,3 +1581,37 @@
 .yorg-video-progress progress {
     flex: 1;
 }
+
+/* Yorg beside another app (Beside.tsx): a row of its runs over Yorg's own buttons. */
+.yorg-beside-runs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0.45rem 5rem 0.35rem 0.75rem; /* room for the split screen's Close */
+    border-bottom: 1px solid var(--border);
+}
+
+.yorg-beside-run {
+    height: 1.7rem;
+    padding: 0 0.75rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+}
+
+.yorg-beside-run.yorg-beside-plotted,
+.yorg-beside-run.yorg-beside-plotted:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+}
+
+.yorg-beside-run.yorg-beside-overlaid {
+    border-style: dashed;
+    border-color: var(--primary);
+    color: var(--primary);
+}
+
+/* Beside another app, Yorg's half is narrow: its buttons wrap rather than run off the edge. */
+.yorg-beside .yorg-tools {
+    flex-wrap: wrap;
+}

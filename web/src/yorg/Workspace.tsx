@@ -494,6 +494,16 @@ export function timeLabels(layout: Layout, primary: DatasetDetail | null): TimeL
     };
 }
 
+/**
+ * How a page that embeds the workspace marks its channels, by series id: picked out (the rest drawn faint), drawn
+ * dashed (another run's, beside it), and what a click on a channel does. Plain data: FullFlow's split screen sets it.
+ */
+export interface SeriesLook {
+    bold: ReadonlySet<string>;
+    dashed: ReadonlySet<string>;
+    onPick: (series: string | null) => void;
+}
+
 export function Workspace({
     layout,
     dispatch,
@@ -503,6 +513,8 @@ export function Workspace({
     dock,
     extraPlots = [],
     onRemoveExtra,
+    look,
+    above,
 }: {
     layout: Layout;
     dispatch: (action: Action) => void;
@@ -512,6 +524,8 @@ export function Workspace({
     dock?: ReactNode; // beside the plots: the page's Python
     extraPlots?: ExtraPlot[]; // under them
     onRemoveExtra?: (id: string) => void;
+    look?: SeriesLook;
+    above?: ReactNode; // a row over the workspace's own buttons (FullFlow's runs)
 }) {
     const demo = useDemo(); // the demo: plots to look at, not datasets to make
     const version = useLoaded();
@@ -665,7 +679,9 @@ export function Workspace({
                     .map((one) => ({
                         id: one.spec.id,
                         color: one.spec.color,
-                        width: one.spec.width,
+                        width: one.spec.width + (look?.bold.has(one.spec.id) ? 1.5 : 0),
+                        dash: look?.dashed.has(one.spec.id) ?? false,
+                        faded: !!look && look.bold.size > 0 && !look.bold.has(one.spec.id),
                         step: one.step,
                         axis: one.spec.axis,
                         samples: one.samples,
@@ -679,7 +695,7 @@ export function Workspace({
             );
         }
         return byPanel;
-    }, [resolved]);
+    }, [resolved, look]);
 
     const readouts = useMemo(() => {
         const found = new Map<string, { x: number; y: number } | null>();
@@ -944,6 +960,7 @@ export function Workspace({
                 onEditMask={(mask) => setMaskEditing({ mask })}
             />
             <section className="yorg-main" aria-label="Plots" ref={main}>
+                {above}
                 <div className="yorg-toolbar">
                     <div className="yorg-title">{title}</div>
                     <WindowInputs view={view} time={time} onChange={(next) => setWindow(next, true)} />
@@ -1081,6 +1098,7 @@ export function Workspace({
                                 onMenu: (x, left, top, target) => setMenu({ x, left, top, target, panel: panel.id }),
                                 placing: placing !== null,
                                 onPlace: (anchor, left, top, series) => place(panel.id, anchor, left, top, series),
+                                onPick: look?.onPick,
                                 onEditNote: (note, left, top) => setEditing({ panel: panel.id, note, left, top }),
                                 onEditSetpoint: (setpoint, left, top) =>
                                     setEditingSetpoint({ panel: panel.id, setpoint, left, top }),
@@ -1876,6 +1894,7 @@ interface PlotBits {
     onEditNote: (note: string, left: number, top: number) => void;
     onEditSetpoint: (setpoint: string, left: number, top: number) => void;
     onMoveMark: (marker: string, x: number) => void;
+    onPick?: (series: string | null) => void;
 }
 
 type Place = (panel: string | null, quantity: string) => AxisTarget | undefined;
@@ -2191,6 +2210,7 @@ function PanelView({
                         onEditSetpoint={plot.onEditSetpoint}
                         onMoveMark={plot.onMoveMark}
                         measure={measure}
+                        onPick={plot.onPick}
                     />
                     {dropTarget === "auto" && (
                         <div className="yorg-drop" aria-hidden="true">

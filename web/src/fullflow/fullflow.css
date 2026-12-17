@@ -854,6 +854,13 @@
     font-size: 0.9rem;
 }
 
+.ff-dock-head > .muted {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .ff-dock-tools {
     display: flex;
     gap: 0.3rem;

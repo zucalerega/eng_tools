@@ -794,6 +794,11 @@ admins.
   orange one means Yorg isn't set (a channel not picked, or its test gone); Run shows them too, with
   its options grayed and the reason in its dropdown (no Yorg path is orange for a transient run).
   **Export > Export last run as .csv** saves the last run's results, steady or transient.
+  **Export > Open Yorg** opens Yorg beside the network, at its last run (grayed until one's kept):
+  drag the divider to resize, **Close** at its top right. The row above Yorg's buttons lists the
+  network's runs: click one to plot it (the plots stay), shift-click another to draw it beside,
+  dashed. Selecting a part draws its traces bold, clicking a trace selects its part, and deleting a
+  part takes its traces off the plots (the test keeps them). Script's dock stays under FullFlow.
   **Script** shows, under the canvas, the FullFlow code a run runs, with **Copy** and **Download**;
   it changes as the network does.
 - Every change is saved a moment later, and kept in the network's history. One person edits a

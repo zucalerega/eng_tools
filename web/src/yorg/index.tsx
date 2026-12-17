@@ -5,6 +5,7 @@ import { DatasetsPage } from "./Datasets";
 import { HelpPage } from "./Help";
 import { AboutPage, DatasetPage, DeletedPage, ViewPage } from "./pages";
 import { ViewsPage } from "./Views";
+export { YorgBeside } from "./Beside";
 import "./yorg.css";
 
 // Yorg: test data, plotted. Its pages live under /yorg; the app switcher in the top bar goes between it and Vault.

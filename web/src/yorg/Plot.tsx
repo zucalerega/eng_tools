@@ -26,6 +26,8 @@ export interface PlotSeries {
     placement: Placement;
     unit: string;
     labels: string[] | null; // a state's names, by value: the axis shows them
+    dash?: boolean; // drawn dashed (another run's, beside this one)
+    faded?: boolean; // drawn faint, while others are picked out
 }
 
 /** How the time axis is labeled: seconds, from T0, or times of day. */
@@ -165,6 +167,7 @@ interface Props {
     onEditSetpoint?: (id: string, clientX: number, clientY: number) => void;
     onMoveMark: (id: string, x: number) => void;
     wheelScrolls?: boolean; // the wheel scrolls the page, unless Ctrl or ⌘ is held (a notebook's plots)
+    onPick?: (series: string | null) => void; // a click that didn't drag: the channel it's on, if any
 }
 
 /**
@@ -636,6 +639,8 @@ function draw(
         context.strokeStyle = one.color;
         context.lineWidth = one.width;
         context.lineJoin = "round";
+        context.setLineDash(one.dash ? [7, 4] : []);
+        context.globalAlpha = one.faded ? 0.3 : 1;
         context.beginPath();
         let down = false;
         let lastY = 0;
@@ -663,6 +668,7 @@ function draw(
             lastY = y;
         }
         context.stroke();
+        context.setLineDash([]);
         // Far enough apart to tell one sample from the next: show where each one is.
         if (points.raw && spacing > 7) {
             context.fillStyle = one.color;
@@ -676,6 +682,8 @@ function draw(
             }
         }
     }
+
+    context.globalAlpha = 1;
 
     // Labels, over the data.
     context.font = `12px ${colors.font}`;
@@ -1140,6 +1148,10 @@ export function Plot(props: Props) {
                 marker: hit?.kind === "mark" ? hit.id : null,
                 setpoint: hit ? null : setpointAt(px, py),
             });
+        }
+        // A plain click on the plot (no drag): the channel it's on, for a page that picks channels out.
+        if (props.onPick && current.mode === "zoom" && !current.moved && px >= geometry.left && px <= geometry.right) {
+            props.onPick(anchorAt(px, py)?.series ?? null);
         }
         redrawOverlay();
     }

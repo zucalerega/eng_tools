@@ -119,6 +119,9 @@ export const fullflow = {
     /** Done editing, as the page closes: sent even as it goes, and not waited for. */
     doneEditingAsLeaving: (id: number) => requestAsLeaving("DELETE", `${one(id)}/lock`),
 
+    /** One of its revisions, as it was drawn then. */
+    revision: (id: number, number: number) =>
+        request<{ number: number; network: unknown }>("GET", `${one(id)}/revisions/${number}`),
     /** Its runs, the last first. */
     history: (id: number) => request<RunRecord[]>("GET", `${one(id)}/history`),
     /** A run, done, in its history: a new one, or over its last run of the same mode. */

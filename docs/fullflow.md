@@ -59,8 +59,16 @@ Run's options are grayed, and Run has a red dot, while a part is underdefined (i
 type, an edge end not connected, a setting with no value or past its limits, starting values
 included), and an orange dot while Yorg isn't set (no Yorg path, for a transient run; a part's Yorg
 channel not picked, or its test gone from Yorg: that part's own orange dot); the dropdown says why.
-**Export > Export last run as .csv** saves any run's. Export's FullFlow script, Copy diagram image,
-and Open Yorg are grayed out until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
+**Export > Export last run as .csv** saves any run's. **Export > Open Yorg** (grayed until a transient
+run is kept) opens Yorg beside the network, at its last run: the site's split frame (`SplitFrame.tsx`,
+a divider to drag, Close at Yorg's top right) holds the editor on the left and Yorg's own workspace
+on the right (`YorgBeside`), the halves talking only through plain data (`split.ts`: the runs, the
+run plotted, the one beside it, the channels picked out and those taken away). A row of the
+network's runs sits above Yorg's buttons: a click plots that run (the plots stay as they are), a
+shift-click draws another beside it, dashed. Selecting a part draws its traces bold; clicking a
+trace selects its part; a part deleted takes its traces off the plots (the test keeps them). The
+layout beside a network is its own (`yorg.beside.<network>` in the browser). Export's FullFlow
+script and Copy diagram image are grayed out until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
 as the server writes it, colored as an editor colors Python, with Copy and Download, written again
 a moment after each change.
 

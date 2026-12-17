@@ -85,6 +85,21 @@ export function steadyLabels(
 
 const quoted = (text: string) => (/[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
 
+/** The name of a part's output as a column of a run's CSV file, and so as a channel in Yorg: "LOX tank pressure". */
+export const channelName = (part: { name: string }, output: { label: string }): string =>
+    `${part.name} ${output.label.toLowerCase()}`;
+
+/** Each channel a run of the network writes, by name, and the part it's of (its id). */
+export function channelsOf(network: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
+    const channels = new Map<string, string>();
+    for (const part of partsOf(network)) {
+        for (const output of kinds.get(part.type)?.outputs ?? []) {
+            channels.set(channelName(part, output), part.id);
+        }
+    }
+    return channels;
+}
+
 /** A run's result as a CSV file: its time (s), then each part's outputs, named and in the network's units. */
 export function resultCsv(network: Network, kinds: ReadonlyMap<string, PartKind>, result: RunResult): string {
     const columns: { title: string; values: (number | null)[]; quantity: Quantity }[] = [];
@@ -95,7 +110,7 @@ export function resultCsv(network: Network, kinds: ReadonlyMap<string, PartKind>
             if (values) {
                 const unit = unitLabel(output.quantity, network.units);
                 columns.push({
-                    title: `${part.name} ${output.label.toLowerCase()}${unit ? ` (${unit})` : ""}`,
+                    title: `${channelName(part, output)}${unit ? ` (${unit})` : ""}`,
                     values,
                     quantity: output.quantity,
                 });

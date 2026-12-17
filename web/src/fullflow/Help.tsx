@@ -73,6 +73,13 @@ export function HelpPage() {
                         and Script shows the FullFlow code a run runs, to copy or download.
                     </li>
                     <li>
+                        <strong>Yorg beside it:</strong> Export &gt; Open Yorg opens the last run in Yorg, beside the
+                        network (drag the divider; Close at its top right). The row above Yorg&apos;s buttons picks the
+                        run plotted; shift-click another to draw it beside, dashed. Selecting a part draws its traces
+                        bold, clicking a trace selects its part, and a part deleted leaves the plots (the test keeps
+                        it).
+                    </li>
+                    <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
                         and an admin can take it over.
                     </li>
@@ -81,7 +88,7 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>Runs against a test in Yorg, and a run&apos;s results saved to a Yorg folder as a test.</li>
+                    <li>Every output of every part as a Yorg channel, and parts held to a test in Yorg (anchors).</li>
                     <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

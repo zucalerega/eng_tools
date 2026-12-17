@@ -385,6 +385,11 @@ export class Team {
         return call<NetworkDetail>("GET", `/api/fullflow/networks/${id}`, who.token);
     }
 
+    /** The Yorg folder a FullFlow network's runs go to. */
+    async fullflowYorgPath(who: Member, id: number, folder: number | null): Promise<NetworkInfo> {
+        return call<NetworkInfo>("PATCH", `/api/fullflow/networks/${id}`, who.token, { yorg_folder_id: folder });
+    }
+
     /** A FullFlow network's run history, the last first. */
     async fullflowHistory(who: Member, id: number): Promise<RunRecord[]> {
         return call<RunRecord[]>("GET", `/api/fullflow/networks/${id}/history`, who.token);

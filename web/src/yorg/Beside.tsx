@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useReducer } from "react";
+import { split, type YorgSplit } from "../split";
+import { dataset as loadDataset, useLoaded } from "./data";
+import { forDataset, newLayout, readLayout, reduce, type Action, type Layout, type SeriesSpec } from "./layout";
+import { Workspace, type SeriesLook } from "./Workspace";
+
+// Yorg beside another app, in the split screen (split.ts): its plots of the other side's runs, each a test in Yorg.
+// A row of the runs above Yorg's own buttons picks which one is plotted (shift-click: another beside it, dashed),
+// and the plots are kept for the other side (its key), not for each test, so they stay as they are from run to run.
+// Channels the other side picks out are drawn bold (the rest faint), those it took away are left off, and a click on
+// a channel is handed back to it.
+
+const LAYOUT_KEY = "yorg.beside.";
+const OVERLAY = "~beside"; // a series id's ending: the overlaid run's copy of a series, drawn dashed
+
+function storedLayout(key: string, dataset: number): Layout {
+    try {
+        const stored = window.localStorage.getItem(LAYOUT_KEY + key);
+        if (stored) {
+            return forDataset(readLayout(JSON.parse(stored), dataset), dataset);
+        }
+    } catch {
+        // storage blocked, or something unreadable in it: start afresh
+    }
+    return newLayout(dataset);
+}
+
+/** The layout for another run: its channels, by name, in place of the last run's, in the same window. */
+const onRun = (layout: Layout, dataset: number): Layout =>
+    layout.datasets[0]?.id === dataset ? layout : { ...forDataset(layout, dataset), window: layout.window };
+
+export function YorgBeside({ state }: { state: YorgSplit }) {
+    useLoaded();
+    const [layout, dispatch] = useReducer(
+        (now: Layout, action: Action | { type: "run"; dataset: number }) =>
+            action.type === "run" ? onRun(now, action.dataset) : reduce(now, action),
+        null,
+        () => storedLayout(state.key, state.dataset),
+    );
+    useEffect(() => dispatch({ type: "run", dataset: state.dataset }), [state.dataset]);
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(LAYOUT_KEY + state.key, JSON.stringify(layout));
+        } catch {
+            // storage blocked or full: the layout lasts as long as the page
+        }
+    }, [state.key, layout]);
+
+    // What's drawn: the run's channels less those taken away, and the overlaid run's copy of each, dashed.
+    const hidden = useMemo(() => new Set(state.hidden), [state.hidden]);
+    const shown = useMemo((): Layout => {
+        const kept = (one: SeriesSpec) => !hidden.has(one.channel);
+        const overlay = state.overlay !== null && state.overlay !== state.dataset ? state.overlay : null;
+        return {
+            ...layout,
+            datasets:
+                overlay === null || layout.datasets.some((ref) => ref.id === overlay)
+                    ? layout.datasets
+                    : [...layout.datasets, { id: overlay, shift: 0 }],
+            panels: layout.panels.map((panel) => {
+                const series = panel.series.filter(kept);
+                const copies =
+                    overlay === null
+                        ? []
+                        : series
+                              .filter((one) => one.dataset === state.dataset && one.formula === null)
+                              .map((one) => ({ ...one, id: one.id + OVERLAY, dataset: overlay }));
+                return { ...panel, series: [...series, ...copies] };
+            }),
+        };
+    }, [layout, hidden, state.overlay, state.dataset]);
+    // A change to an overlaid copy is the run's own series's.
+    const change = (action: Action) => {
+        const own = (id: string) => (id.endsWith(OVERLAY) ? id.slice(0, -OVERLAY.length) : id);
+        dispatch(
+            "series" in action && typeof action.series === "string"
+                ? { ...action, series: own(action.series) }
+                : action,
+        );
+    };
+
+    const look = useMemo((): SeriesLook => {
+        const picked = new Set(state.highlight);
+        const all = shown.panels.flatMap((panel) => panel.series);
+        return {
+            bold: new Set(all.filter((one) => picked.has(one.channel)).map((one) => one.id)),
+            dashed: new Set(all.filter((one) => one.id.endsWith(OVERLAY)).map((one) => one.id)),
+            onPick: (id) => split.pick(all.find((one) => one.id === id)?.channel ?? null),
+        };
+    }, [shown, state.highlight]);
+
+    const choose = (dataset: number, beside: boolean) => {
+        if (beside) {
+            split.update({ overlay: dataset === state.overlay || dataset === state.dataset ? null : dataset });
+        } else {
+            split.update({ dataset, overlay: state.overlay === dataset ? null : state.overlay });
+        }
+    };
+    const loaded = loadDataset(state.dataset);
+    const name = loaded.status === "ready" ? loaded.value.name : "";
+
+    return (
+        <div className="yorg-beside">
+            <Workspace
+                layout={shown}
+                dispatch={change}
+                look={look}
+                above={
+                    <div className="yorg-beside-runs" role="toolbar" aria-label="Runs">
+                        {state.runs.map((run) => {
+                            const plotted = run.dataset === state.dataset;
+                            const overlaid = run.dataset === state.overlay && !plotted;
+                            return (
+                                <button
+                                    key={run.dataset}
+                                    type="button"
+                                    className={`yorg-beside-run${plotted ? " yorg-beside-plotted" : ""}${overlaid ? " yorg-beside-overlaid" : ""}`}
+                                    aria-pressed={plotted || overlaid}
+                                    title={
+                                        plotted
+                                            ? "Plotted"
+                                            : overlaid
+                                              ? "Beside it, dashed (shift-click to take it away)"
+                                              : "Plot this run (shift-click: beside the one plotted, dashed)"
+                                    }
+                                    onClick={(event) => choose(run.dataset, event.shiftKey)}
+                                >
+                                    {run.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                }
+                title={
+                    <>
+                        <h1>{name}</h1>
+                        {state.overlay !== null && state.overlay !== state.dataset && (
+                            <span className="muted">
+                                and {state.runs.find((one) => one.dataset === state.overlay)?.label ?? "another run"},
+                                dashed
+                            </span>
+                        )}
+                    </>
+                }
+            />
+        </div>
+    );
+}

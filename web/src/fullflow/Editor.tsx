@@ -5,6 +5,7 @@ import { union, type Point } from "../diagram/geometry";
 import { framing, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
 import { useSession } from "../session";
+import { split, useSplit, type SplitRun } from "../split";
 import { systemCatalog, type PartKind } from "../systemModels";
 import { fullflow, type NetworkInfo, type RunRecord } from "./api";
 import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
@@ -48,6 +49,7 @@ import {
 import { folderUrl } from "./Networks";
 import { PropertiesMenu } from "./Properties";
 import {
+    channelsOf,
     download,
     keepRun,
     lastOf,
@@ -96,7 +98,15 @@ interface LastRun {
 }
 
 /** The header's Export menu, at its right: a run's results as a CSV file; the rest, later milestones', grayed out. */
-function ExportMenu({ onCsv, onYorgPath }: { onCsv: (() => void) | null; onYorgPath: (() => void) | null }) {
+function ExportMenu({
+    onCsv,
+    onYorgPath,
+    onOpenYorg,
+}: {
+    onCsv: (() => void) | null;
+    onYorgPath: (() => void) | null;
+    onOpenYorg: (() => void) | null; // null: no run in Yorg yet
+}) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
     const later = ["FullFlow script (.py)", "Copy diagram image"];
     return (
@@ -154,10 +164,14 @@ function ExportMenu({ onCsv, onYorgPath }: { onCsv: (() => void) | null; onYorgP
                         type="button"
                         role="menuitem"
                         className="menu-item"
-                        disabled
-                        title="Coming in a later version of FullFlow"
+                        disabled={onOpenYorg === null}
+                        title={onOpenYorg === null ? "Run it over time first: its runs open in Yorg" : undefined}
+                        onClick={() => {
+                            setOpen(false);
+                            onOpenYorg?.();
+                        }}
                     >
-                        Open Yorg…
+                        Open Yorg
                     </button>
                 </div>
             )}
@@ -225,6 +239,11 @@ export function EditorPage({ id }: { id: number }) {
     const [shownRun, setShownRun] = useState<number | null>(null); // the steady run beside the parts, from the history
     const [yorgTests, setYorgTests] = useState<ReadonlySet<number> | null>(null);
     const [settingPath, setSettingPath] = useState(false);
+    const [ranAs, setRanAs] = useState<{ revision: number; network: Network } | null>(null); // the plotted run's
+    // Yorg beside the network (split.ts), plotting its runs: this network's, while it's open for it.
+    const splitKey = `fullflow-${id}`;
+    const splitState = useSplit();
+    const beside = splitState?.key === splitKey ? splitState : null;
     const size = useRef<Size>({ width: 800, height: 500 });
     const framed = useRef(false);
     // What saving needs between renders: the version the server has, the network to save, and whether a save is out.
@@ -265,6 +284,67 @@ export function EditorPage({ id }: { id: number }) {
             current = false;
         };
     }, [id]);
+
+    // The runs Yorg can plot: those written to it, the last first.
+    const yorgRuns = useMemo(
+        (): SplitRun[] =>
+            (history ?? []).flatMap((run) =>
+                run.yorg_dataset_id === null ? [] : [{ label: `Run ${run.number}`, dataset: run.yorg_dataset_id }],
+            ),
+        [history],
+    );
+    // The plotted run's network, as its revision has it: which part each of its channels is of, by the names they had.
+    const plottedRevision = history?.find((run) => run.yorg_dataset_id === beside?.dataset)?.revision ?? null;
+    useEffect(() => {
+        if (plottedRevision === null || ranAs?.revision === plottedRevision) {
+            return;
+        }
+        let current = true;
+        fullflow.revision(id, plottedRevision).then(
+            (found) => current && setRanAs({ revision: plottedRevision, network: readNetwork(found.network) }),
+            () => undefined, // gone: the network as it is says which part a channel's of
+        );
+        return () => {
+            current = false;
+        };
+    }, [id, plottedRevision, ranAs?.revision]);
+    const channels = useMemo(() => {
+        const now = network ? channelsOf(network, byType) : new Map<string, string>();
+        const then = ranAs ? channelsOf(ranAs.network, byType) : new Map<string, string>();
+        return { now, then, all: new Map([...then, ...now]) };
+    }, [network, ranAs, byType]);
+    // What Yorg shows of the network: its runs, the selected parts' channels picked out, and deleted parts' left off.
+    useEffect(() => {
+        if (!beside || !network) {
+            return;
+        }
+        const present = new Set(partsOf(network).map((part) => part.id));
+        split.update({
+            runs: yorgRuns,
+            highlight: [...channels.all].filter(([, part]) => selection.has(part)).map(([name]) => name),
+            hidden: [...channels.then].filter(([, part]) => !present.has(part)).map(([name]) => name),
+        });
+    }, [beside, network, selection, yorgRuns, channels]);
+    // A click on a channel in Yorg selects the part it's of (on nothing: none).
+    const channelsNow = useRef(channels);
+    channelsNow.current = channels;
+    useEffect(
+        () =>
+            split.onPick((channel) => {
+                const part = channel === null ? undefined : channelsNow.current.all.get(channel);
+                setSelection(new Set(part ? [part] : []));
+            }),
+        [],
+    );
+    // Leaving the network closes Yorg beside it.
+    useEffect(
+        () => () => {
+            if (split.get()?.key === splitKey) {
+                split.close();
+            }
+        },
+        [splitKey],
+    );
 
     // Open it: the network, the catalog, and (unless someone else has it) the hold on it.
     useEffect(() => {
@@ -682,6 +762,9 @@ export function EditorPage({ id }: { id: number }) {
                 as,
             );
             setHistory((now) => [kept, ...(now ?? []).filter((one) => one.number !== kept.number)]);
+            if (kept.yorg_dataset_id !== null && split.get()?.key === splitKey) {
+                split.update({ dataset: kept.yorg_dataset_id }); // Yorg beside it plots the run just made
+            }
             if (kept.mode === "steady") {
                 setShownRun(kept.number);
             }
@@ -886,6 +969,19 @@ export function EditorPage({ id }: { id: number }) {
                                 : null
                         }
                         onYorgPath={readOnly ? null : () => setSettingPath(true)}
+                        onOpenYorg={
+                            yorgRuns.length === 0
+                                ? null
+                                : () =>
+                                      split.open({
+                                          key: splitKey,
+                                          runs: yorgRuns,
+                                          dataset: yorgRuns[0]!.dataset,
+                                          overlay: null,
+                                          highlight: [],
+                                          hidden: [],
+                                      })
+                        }
                     />
                 </div>
             </header>

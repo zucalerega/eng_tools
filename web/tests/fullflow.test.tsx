@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, onTestFinished, test } from "vitest";
+import { split } from "../src/split";
 import { renderApp, Team } from "./team";
 
 // FullFlow, through the app: for admins while it's built, on the site's own page and in the switcher only for them.
@@ -427,7 +428,7 @@ test("Properties run it steady, its values are shown beside each part, and its s
         ["FullFlow script (.py)", true],
         ["Copy diagram image", true],
         ["Set Yorg path…", false],
-        ["Open Yorg…", true],
+        ["Open Yorg", true],
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
 
@@ -595,3 +596,60 @@ test("a part that keeps a run from going has a red dot, on Run too", async () =>
     expect((menu.getByRole("menuitem", { name: "Overwrite last run file" }) as HTMLButtonElement).disabled).toBe(true);
     expect(menu.getByText(/Underdefined\. Vent line: Not connected at its outlet/)).toBeTruthy();
 });
+
+test("Open Yorg puts the network's runs beside it, picks one or two to plot, and the two pick parts out together", async () => {
+    const team = await Team.create();
+    const runs = await team.dataFolder(team.chief, "Runs");
+    const made = await team.network(team.chief, "Drain", {
+        ...DRAIN,
+        run: { mode: "transient", length: 0.03, dt: 0.01, rtol: 1e-6 },
+    });
+    await team.fullflowYorgPath(team.chief, made.id, runs.id);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "Injector, Orifice" });
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect((screen.getByRole("menuitem", { name: "Open Yorg" }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    for (const number of [1, 2]) {
+        await userEvent.click(screen.getByRole("button", { name: "Run" }));
+        await userEvent.click(screen.getByRole("menuitem", { name: "Run in new Yorg file" }));
+        await waitFor(async () => expect(await team.fullflowHistory(team.chief, made.id)).toHaveLength(number), {
+            timeout: 60000,
+        });
+    }
+
+    // Yorg, beside the network, at its last run.
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open Yorg" }));
+    const yorg = within(await screen.findByRole("region", { name: "Yorg" }));
+    const row = within(yorg.getByRole("toolbar", { name: "Runs" }));
+    expect(row.getByRole("button", { name: "Run 2" }).getAttribute("aria-pressed")).toBe("true");
+    expect(await yorg.findByRole("heading", { name: `${made.name} run 2` })).toBeTruthy();
+    // Another run; and, shift-clicked, one beside it, dashed.
+    await userEvent.click(row.getByRole("button", { name: "Run 1" }));
+    expect(await yorg.findByRole("heading", { name: `${made.name} run 1` })).toBeTruthy();
+    fireEvent.click(row.getByRole("button", { name: "Run 2" }), { shiftKey: true });
+    expect(row.getByRole("button", { name: "Run 1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(row.getByRole("button", { name: "Run 2" }).getAttribute("aria-pressed")).toBe("true");
+    expect(await yorg.findByText(/and Run 2, dashed/)).toBeTruthy();
+
+    // A part selected picks its channels out in Yorg; a channel clicked there selects its part.
+    await userEvent.pointer({
+        keys: "[MouseLeft]",
+        target: screen.getByRole("img", { name: "Injector, Orifice" }).querySelector("circle")!,
+    });
+    await waitFor(() => expect(split.get()?.highlight).toEqual(["Injector flow"]));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(split.get()?.highlight).toEqual([]));
+    const name = () => (screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value;
+    expect(name()).not.toBe("Injector");
+    act(() => split.pick("Injector flow"));
+    await waitFor(() => expect(name()).toBe("Injector"));
+    await waitFor(() => expect(split.get()?.highlight).toEqual(["Injector flow"]));
+    // A part deleted: its channels off Yorg's plots.
+    await userEvent.keyboard("{Delete}");
+    await waitFor(() => expect(split.get()?.hidden).toEqual(["Injector flow"]));
+
+    await userEvent.click(yorg.getByRole("button", { name: "Close Yorg" }));
+    expect(screen.queryByRole("region", { name: "Yorg" })).toBeNull();
+}, 120000);

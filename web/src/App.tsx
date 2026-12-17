@@ -26,12 +26,14 @@ import { inPiper, PIPER, PIPER_ICON, PiperMark, PiperPage, piperSection, piperWh
 import { onSite } from "./root";
 import { Link, navigate, usePathname } from "./router";
 import { useSession, useSessionStore } from "./session";
+import { split, useSplit } from "./split";
+import { SplitFrame } from "./SplitFrame";
 import { StorageBar } from "./storage";
 import { setTheme, useTheme, type Theme } from "./theme";
 import { inVault, movedToVault, VAULT, VaultMark, VaultPage, vaultSection, wholeWindow, withFolderTree } from "./vault";
 import { canUseAdminMode, setAdminMode, useAdminMode } from "./vault/admin";
 import { useStore, useVault, type VaultState } from "./vault/store";
-import { fromPreview, inYorg, isWorkspace, YORG, YORG_ICON, YorgMark, YorgPage, yorgSection } from "./yorg";
+import { fromPreview, inYorg, isWorkspace, YORG, YORG_ICON, YorgBeside, YorgMark, YorgPage, yorgSection } from "./yorg";
 import { hasLogo, siteName } from "./site";
 
 // The site's own icon, as on the sign-in pages (the server's signin.py): the gold orbit both marks take from the
@@ -82,6 +84,7 @@ export function App() {
     const piperApp = inPiper(pathname);
     const buildflowApp = inBuildflow(pathname);
     const fullflowApp = inFullflow(pathname);
+    const splitState = useSplit();
     const admin = me?.is_admin ?? false;
     // A link from before Vault moved under /vault goes on to the same page there, with its query; one to Yorg's preview,
     // to the page it previewed.
@@ -272,8 +275,15 @@ export function App() {
                     <BuildflowPage pathname={pathname} />
                 </main>
             ) : fullflowApp ? (
+                // FullFlow, and Yorg beside it when a network opens its runs there (split.ts): the two talk through
+                // the split screen in plain data, never importing each other.
                 <main className={fullflowWholeWindow(pathname) ? "main-full" : undefined}>
-                    <FullflowPage pathname={pathname} />
+                    <SplitFrame
+                        left={<FullflowPage pathname={pathname} />}
+                        right={splitState ? <YorgBeside state={splitState} /> : null}
+                        rightLabel={YORG}
+                        onClose={split.close}
+                    />
                 </main>
             ) : (
                 <main>

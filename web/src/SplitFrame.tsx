@@ -1,0 +1,95 @@
+import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+
+// Two pages side by side (split.ts says what's in them), with a divider between them to drag, and Close at the right
+// side's top right. How wide the left is, this browser keeps.
+
+const KEY = "yjsp.split.left";
+const LEAST = 0.2; // of the width, either side
+
+function storedLeft(): number {
+    try {
+        const stored = Number(window.localStorage.getItem(KEY));
+        return stored >= LEAST && stored <= 1 - LEAST ? stored : 0.5;
+    } catch {
+        return 0.5;
+    }
+}
+
+export function SplitFrame({
+    left,
+    right,
+    rightLabel,
+    onClose,
+}: {
+    left: ReactNode;
+    right: ReactNode | null; // null: the left alone, where it was (so it isn't drawn afresh as the right comes and goes)
+    rightLabel: string; // "Yorg"
+    onClose: () => void;
+}) {
+    const [share, setShare] = useState(storedLeft);
+    const frame = useRef<HTMLDivElement>(null);
+    const dragging = useRef(false);
+    const move = (event: PointerEvent<HTMLDivElement>) => {
+        const box = frame.current?.getBoundingClientRect();
+        if (!dragging.current || !box || box.width === 0) {
+            return;
+        }
+        setShare(Math.min(1 - LEAST, Math.max(LEAST, (event.clientX - box.left) / box.width)));
+    };
+    const done = () => {
+        if (dragging.current) {
+            dragging.current = false;
+            try {
+                window.localStorage.setItem(KEY, String(share));
+            } catch {
+                // storage blocked: it lasts as long as the page
+            }
+        }
+    };
+    return (
+        <div
+            className="split-frame"
+            ref={frame}
+            style={{ gridTemplateColumns: right === null ? "1fr" : `${share}fr 6px ${1 - share}fr` }}
+        >
+            <div className="split-pane">{left}</div>
+            {right !== null && (
+                <>
+                    <div
+                        className="split-divider"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label="Drag to resize"
+                        aria-valuenow={Math.round(share * 100)}
+                        tabIndex={0}
+                        onPointerDown={(event) => {
+                            dragging.current = true;
+                            event.currentTarget.setPointerCapture?.(event.pointerId);
+                        }}
+                        onPointerMove={move}
+                        onPointerUp={done}
+                        onKeyDown={(event) => {
+                            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                                event.preventDefault();
+                                const step = event.key === "ArrowLeft" ? -0.05 : 0.05;
+                                setShare((now) => Math.min(1 - LEAST, Math.max(LEAST, now + step)));
+                            }
+                        }}
+                    />
+                    <section className="split-pane split-right" aria-label={rightLabel}>
+                        <button
+                            type="button"
+                            className="button-small split-close"
+                            aria-label={`Close ${rightLabel}`}
+                            title={`Close ${rightLabel}`}
+                            onClick={onClose}
+                        >
+                            Close
+                        </button>
+                        {right}
+                    </section>
+                </>
+            )}
+        </div>
+    );
+}

@@ -3204,3 +3204,37 @@ input[type="checkbox"] {
     color: var(--muted);
     font-weight: 400;
 }
+
+/* The split screen (SplitFrame.tsx): two pages side by side, a divider between them to drag. */
+.split-frame {
+    display: grid;
+    min-width: 0;
+}
+
+.split-pane {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.split-right {
+    position: relative;
+    border-left: 1px solid var(--border);
+}
+
+.split-divider {
+    cursor: col-resize;
+    background: var(--border);
+    touch-action: none;
+}
+
+.split-divider:hover,
+.split-divider:focus-visible {
+    background: var(--border-strong);
+}
+
+.split-close {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.6rem;
+    z-index: 5;
+}

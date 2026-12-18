@@ -31,10 +31,10 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>The editor:</strong> nodes are boxes (a boundary node, a box in a box) and edges are
-                        circles, all in black; a thermal part&apos;s outline is thick, and an electrical one&apos;s box
-                        has shaded corners. Drag a block from the library on the right onto the canvas (or click it),
-                        then pick its type in the inspector, which decides its settings; a custom part has fields of
-                        your own instead. Text and Shape put notes on the drawing.
+                        circles, all in black; a thermosolid part&apos;s outline is thick, and an electrical one&apos;s
+                        box has shaded corners. Drag a block from the library on the right onto the canvas (or click
+                        it), then pick its type in the inspector, which decides its settings; a custom part has fields
+                        of your own instead. Text and Shape put notes on the drawing.
                     </li>
                     <li>
                         Hover over a node for its 8 points: drag from one onto an edge to connect them, or from an
@@ -84,6 +84,25 @@ export function HelpPage() {
                         every value is under History &gt; All values.
                     </li>
                     <li>
+                        <strong>Against a test:</strong> the header&apos;s Test menu keeps a test config for each test
+                        of the system (its Yorg test, and where in it the run starts), to compare several in one
+                        network; the one picked is what runs and fits read. A part&apos;s Measured by rows, in the
+                        inspector, pick the channel each of its sensors read (an edge&apos;s ΔP can be two pressure
+                        transducers&apos;: its inlet&apos;s less its outlet&apos;s), and a small gauge marks it on the
+                        canvas. Anchor holds the model to a channel, from and to a time in the run: an edge&apos;s CdA
+                        (a line&apos;s fittings&apos; K) moves until its flow or ΔP matches, and a node&apos;s pressure
+                        is held to it; its gauge is filled. Anchors that hold the model too tight are a red dot. Each
+                        run writes what was measured beside its own channels, dashed in Yorg, and History shows what an
+                        anchor found (Apply sets it) and how far the run was from each channel.
+                    </li>
+                    <li>
+                        <strong>Fit…</strong>, beside Run, turns up to 8 knobs you tick until the model best matches
+                        what&apos;s measured and not anchored, run after run (up to 30 minutes; keep editing meanwhile,
+                        or Stop for the best so far). Apply sets what it found at once (one undo), and its best run is
+                        kept as its own (&quot;Run 4 · fit&quot;). A setting a fit or an anchor found is marked Fitted
+                        (hover for the test and when) until you change it.
+                    </li>
+                    <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
                         and an admin can take it over.
                     </li>
@@ -92,7 +111,9 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>Parts held to a test in Yorg (anchors), and fitting a network to a test.</li>
+                    <li>
+                        Thermosolids: walls and thermal resistances, and the convection between them and what flows.
+                    </li>
                     <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

@@ -6,8 +6,8 @@ import type { RunRecord } from "./api";
 import { yorg, type YorgFolder, type YorgTest } from "./inputs";
 import { channelName, outputsOf, type RunAs } from "./runs";
 import type { PartKind } from "../systemModels";
-import { partsOf, type Network } from "./network";
-import { shownText, unitLabel } from "./units";
+import { partById, partsOf, type Network } from "./network";
+import { differenceText, shownText, unitLabel } from "./units";
 
 // The header's run menus. Run opens a dropdown: "Overwrite last run file" (over the last run of its mode) or "Run in
 // new Yorg file" (steady: "New file", as a steady run is kept in the network, never in Yorg). Its options are grayed
@@ -183,18 +183,128 @@ function SteadyValues({
     );
 }
 
+/** What a run found (its anchors' knobs, where they held them; a fit's knobs) and how far it was from each channel
+ * it's measured by; Apply sets what it found (one change, to undo at once), each marked Fitted. */
+function RunFound({
+    run,
+    network,
+    kinds,
+    readOnly,
+    onApply,
+}: {
+    run: RunRecord;
+    network: Network;
+    kinds: ReadonlyMap<string, PartKind>;
+    readOnly: boolean;
+    onApply: (run: RunRecord) => void;
+}) {
+    const found = (run.details.found ?? []).flatMap((one) => {
+        const part = partById(network, one.part);
+        const setting = part && kinds.get(part.type)?.settings.find((each) => each.key === one.key);
+        if (!part || !setting) {
+            return [];
+        }
+        const shown = (value: number | null) =>
+            value === null
+                ? "never matched"
+                : `${shownText(setting.quantity, value, network.units)} ${unitLabel(setting.quantity, network.units)}`.trim();
+        return [
+            {
+                key: `${one.part}.${one.key}`,
+                name: `${part.name} · ${setting.label}`,
+                value: shown(one.value),
+                was: one.start === null ? null : shown(one.start),
+                usable: one.value !== null,
+            },
+        ];
+    });
+    const errors = (run.details.errors ?? []).map((one) => {
+        const [partId = "", link = ""] = one.key.split(".", 2);
+        const part = partById(network, partId);
+        const quantity = part && kinds.get(part.type)?.links.find((each) => each.key === link)?.quantity;
+        const said = (value: number | null) =>
+            value === null
+                ? "—"
+                : quantity
+                  ? differenceText(quantity, value, network.units)
+                  : String(Number(value.toPrecision(3)));
+        return {
+            name: one.name.replace(" (measured)", ""),
+            rms: said(one.rms),
+            before: one.rms_start === null ? null : said(one.rms_start),
+        };
+    });
+    if (found.length === 0 && errors.length === 0) {
+        return null;
+    }
+    return (
+        <div className="ff-history-found">
+            {found.length > 0 && (
+                <>
+                    <table className="ff-values" aria-label={`What run ${run.number} found`}>
+                        <tbody>
+                            {found.map((one) => (
+                                <tr key={one.key}>
+                                    <td>{one.name}</td>
+                                    <td className="ff-values-value">
+                                        {one.was !== null && <span className="muted">{one.was} → </span>}
+                                        {one.value}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    <button
+                        type="button"
+                        className="button-small"
+                        disabled={readOnly || !found.some((one) => one.usable)}
+                        title="Set what it found, marked Fitted (one undo)"
+                        onClick={() => onApply(run)}
+                    >
+                        Apply
+                    </button>
+                </>
+            )}
+            {errors.length > 0 && (
+                <table className="ff-values" aria-label={`How far run ${run.number} was from the test`}>
+                    <tbody>
+                        <tr>
+                            <th colSpan={2} scope="colgroup">
+                                Off from {run.test_name || "the test"} by (RMS)
+                            </th>
+                        </tr>
+                        {errors.map((one) => (
+                            <tr key={one.name}>
+                                <td>{one.name}</td>
+                                <td className="ff-values-value">
+                                    {one.before !== null && <span className="muted">{one.before} → </span>}
+                                    {one.rms}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </div>
+    );
+}
+
 export function HistoryMenu({
     history,
     shown,
     onShow,
     network,
     kinds,
+    readOnly,
+    onApply,
 }: {
     history: readonly RunRecord[] | null;
     shown: number | null; // the steady run whose values are beside the parts
     onShow: (run: RunRecord) => void;
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
+    readOnly: boolean;
+    onApply: (run: RunRecord) => void; // what it found, set
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
     const [listed, setListed] = useState<number | null>(null); // the steady run whose every value is listed
@@ -220,7 +330,10 @@ export function HistoryMenu({
                             {history.map((run) => (
                                 <li key={run.number} className="ff-history-run">
                                     <div className="ff-history-head">
-                                        <strong>Run {run.number}</strong>
+                                        <strong>
+                                            Run {run.number}
+                                            {run.method === "fit" ? " · fit" : ""}
+                                        </strong>
                                         <span className="muted">
                                             {when(run.ran_at)}
                                             {run.ran_by ? ` · ${run.ran_by.name}` : ""}
@@ -228,6 +341,7 @@ export function HistoryMenu({
                                     </div>
                                     <div className="muted ff-small">
                                         {runWords(run)} · revision {run.revision}
+                                        {run.test_name ? ` · ${run.test_name}` : ""}
                                         {run.overwrites > 0
                                             ? ` · run over ${run.overwrites} time${run.overwrites === 1 ? "" : "s"}`
                                             : ""}
@@ -263,6 +377,13 @@ export function HistoryMenu({
                                             <span className="muted">No Yorg test</span>
                                         )}
                                     </div>
+                                    <RunFound
+                                        run={run}
+                                        network={network}
+                                        kinds={kinds}
+                                        readOnly={readOnly}
+                                        onApply={onApply}
+                                    />
                                 </li>
                             ))}
                         </ol>

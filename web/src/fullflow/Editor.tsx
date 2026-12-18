@@ -10,13 +10,25 @@ import { systemCatalog, type PartKind } from "../systemModels";
 import { fullflow, type NetworkInfo, type RunRecord } from "./api";
 import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
 import { FIND_BOX, FindBox } from "./Find";
-import { yorg } from "./inputs";
+import { LinkChannel } from "./Boundary";
+import { FitDialog, type Fitting, type Knob } from "./Fit";
+import { yorg, type Series, type YorgTestDetail } from "./inputs";
+import { anchorsOf, overConstrainedOf, testUnsetOf } from "./measured";
+import { TestMenu } from "./Tests";
 import { Inspector } from "./Inspector";
 import { Library } from "./Library";
 import {
+    activeTest,
     addNote,
     addPart,
+    addTest,
+    applyFound,
     changeNote,
+    changeTest,
+    pickTest,
+    removeTest,
+    setFollows,
+    setMeasured,
     connect,
     copyItems,
     describe,
@@ -54,7 +66,9 @@ import {
     download,
     keepRun,
     lastOf,
+    measuredPart,
     resultCsv,
+    starterPlots,
     resultOfValues,
     runSeries,
     runsApi,
@@ -75,6 +89,7 @@ import { boxOf, noteBox } from "./shapes";
 
 const SAVE_AFTER = 800; // ms after the last change
 const ASK_EVERY = 400; // ms between asking how a run's going
+const ASK_FIT = 1000; // and a fit's
 const ASK_LIVE = 1000 / 6; // and a transient run's, whose results so far Yorg beside it plots as they come
 const LIVE = -1; // the run going, as Yorg beside the network plots it: a dataset of its own, no test's
 const STILL_EDITING = 60_000; // how often the editor says you're still at it (the server lets it go after 10 minutes)
@@ -234,7 +249,12 @@ export function EditorPage({ id }: { id: number }) {
         run: RunSettings;
         as: RunAs;
         status: Extract<RunStatus, { state: "running" }> | null;
+        measured: Record<string, Series>; // what the picked test config measured, kept with its results
     } | null>(null);
+    const [fitting, setFitting] = useState<(Fitting & { measured: Record<string, Series> }) | null>(null);
+    const [fitOpen, setFitOpen] = useState(false);
+    const [choosingTest, setChoosingTest] = useState<string | null>(null); // the test config whose test is picked
+    const [testDetail, setTestDetail] = useState<YorgTestDetail | null>(null); // the picked config's test
     const [starting, setStarting] = useState(false);
     const [last, setLast] = useState<LastRun | null>(null);
     const [runProblem, setRunProblem] = useState<string | null>(null);
@@ -258,14 +278,44 @@ export function EditorPage({ id }: { id: number }) {
 
     const readOnly = hold.kind !== "yours" || status.kind === "stopped";
     const byType = useMemo(() => new Map((kinds ?? []).map((kind) => [kind.type, kind] as const)), [kinds]);
+    const test = network ? activeTest(network) : undefined;
     const problems = useMemo(
-        () => (network ? problemsOf(network, byType) : new Map<string, string>()),
+        () =>
+            network
+                ? new Map([...overConstrainedOf(network, byType), ...problemsOf(network, byType)])
+                : new Map<string, string>(),
         [network, byType],
     );
+    const testChannels = testDetail && testDetail.id === test?.dataset ? testDetail.channels : null;
     const unset = useMemo(
-        () => (network ? yorgUnsetOf(network, yorgTests) : new Map<string, string>()),
-        [network, yorgTests],
+        () =>
+            network
+                ? new Map([
+                      ...testUnsetOf(
+                          network,
+                          byType,
+                          testChannels ? new Set(testChannels.map((one) => one.name)) : null,
+                      ),
+                      ...yorgUnsetOf(network, yorgTests),
+                  ])
+                : new Map<string, string>(),
+        [network, yorgTests, byType, testChannels],
     );
+    // The picked test config's test, read for its channels (to pick from, and to see one that isn't there).
+    const testDataset = test?.dataset ?? null;
+    useEffect(() => {
+        if (testDataset === null) {
+            return;
+        }
+        let current = true;
+        yorg.test(testDataset).then(
+            (found) => current && setTestDetail(found),
+            () => undefined, // gone: the orange dot says so
+        );
+        return () => {
+            current = false;
+        };
+    }, [testDataset]);
 
     // Its run history, and the tests Yorg has (to see a linked test that's gone), as it opens.
     useEffect(() => {
@@ -722,7 +772,7 @@ export function EditorPage({ id }: { id: number }) {
                             const soFar = liveSoFar.current;
                             soFar.names = status.live.names;
                             soFar.rows = [...soFar.rows, ...status.live.rows];
-                            showSoFar(running.network);
+                            showSoFar(running.network, running.measured);
                         }
                         timer = setTimeout(ask, following ? ASK_LIVE : ASK_EVERY);
                     } else {
@@ -737,7 +787,7 @@ export function EditorPage({ id }: { id: number }) {
                                 at: new Date(),
                                 result: status.result,
                             });
-                            void keep(running.network, status.result, running.as);
+                            void keep(running.network, status.result, running.as, running.measured);
                         } else {
                             setRunProblem(`The run didn't go: ${status.message}`);
                         }
@@ -759,10 +809,61 @@ export function EditorPage({ id }: { id: number }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps -- one loop for each run
     }, [running?.id]);
 
-    /** A run, done, kept: in Yorg as a test (transient), and in the history. */
-    async function keep(ran: Network, result: RunResult, as: RunAs) {
-        if (!info) {
+    // A fit going: asked how it's going every second, until it's done (its best run kept, as a run of its own) or
+    // failed.
+    useEffect(() => {
+        if (!fitting || fitting.result !== null || fitting.failed !== null) {
             return;
+        }
+        let current = true;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const ask = () => {
+            runsApi.status(fitting.id).then(
+                (status) => {
+                    if (!current) {
+                        return;
+                    }
+                    const progress = status.progress ?? null;
+                    if (status.state === "running") {
+                        setFitting((now) => (now?.id === fitting.id ? { ...now, progress } : now));
+                        timer = setTimeout(ask, ASK_FIT);
+                    } else if (status.state === "done") {
+                        setFitting((now) =>
+                            now?.id === fitting.id ? { ...now, progress, result: status.result } : now,
+                        );
+                        setFitOpen(true);
+                        void keep(fitting.network, status.result, "new", fitting.measured).then((kept) => {
+                            if (kept) {
+                                setFitting((now) =>
+                                    now?.id === fitting.id ? { ...now, kept: `Run ${kept.number} · fit` } : now,
+                                );
+                            }
+                        });
+                    } else {
+                        setFitting((now) =>
+                            now?.id === fitting.id ? { ...now, progress, failed: status.message } : now,
+                        );
+                    }
+                },
+                (error: unknown) => {
+                    if (current) {
+                        setFitting((now) => (now?.id === fitting.id ? { ...now, failed: message(error) } : now));
+                    }
+                },
+            );
+        };
+        timer = setTimeout(ask, ASK_FIT);
+        return () => {
+            current = false;
+            clearTimeout(timer);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- one loop for each fit
+    }, [fitting?.id]);
+
+    /** A run, done, kept: in Yorg as a test (transient), and in the history. */
+    async function keep(ran: Network, result: RunResult, as: RunAs, measured: Record<string, Series>) {
+        if (!info) {
+            return null;
         }
         try {
             const kept = await keepRun(
@@ -777,6 +878,7 @@ export function EditorPage({ id }: { id: number }) {
                 byType,
                 result,
                 as,
+                measured,
             );
             setHistory((now) => [kept, ...(now ?? []).filter((one) => one.number !== kept.number)]);
             if (kept.yorg_dataset_id !== null) {
@@ -785,17 +887,19 @@ export function EditorPage({ id }: { id: number }) {
             if (kept.mode === "steady") {
                 setShownRun(kept.number);
             }
+            return kept;
         } catch (error) {
             endLive(null);
             setRunProblem(
                 `It ran, but wasn't kept: ${message(error)}. Export > Export last run as .csv still saves it.`,
             );
+            return null;
         }
     }
 
     /** A transient run starting: Yorg opens beside the network (or stays), plotting it as it goes, over the last run's
      * test, dashed. */
-    function startLive(as: RunAs) {
+    function startLive(as: RunAs, ran: Network) {
         const numbers = (history ?? []).map((one) => one.number);
         const number =
             as === "overwrite"
@@ -815,19 +919,19 @@ export function EditorPage({ id }: { id: number }) {
         if (split.get()?.key === splitKey) {
             split.update(change);
         } else {
-            split.open({ key: splitKey, highlight: [], hidden: [], ...change });
+            split.open({ key: splitKey, highlight: [], hidden: [], starter: starterPlots(ran, byType), ...change });
         }
     }
 
     /** The run going's results so far, to Yorg beside the network. */
-    function showSoFar(ran: Network) {
+    function showSoFar(ran: Network, measured: Record<string, Series>) {
         const now = split.get();
         if (now?.key !== splitKey || !now.live) {
             return;
         }
         const { names, rows } = liveSoFar.current;
         split.update({
-            live: { ...now.live, version: now.live.version + 1, ...liveColumns(ran, byType, names, rows) },
+            live: { ...now.live, version: now.live.version + 1, ...liveColumns(ran, byType, names, rows, measured) },
         });
     }
 
@@ -865,10 +969,11 @@ export function EditorPage({ id }: { id: number }) {
         setStarting(true);
         try {
             const series = await runSeries(network, byType);
-            const started = await runsApi.start(network, series);
-            setRunning({ id: started.id, network, run: network.run, as, status: null });
+            const started = await runsApi.start(network, series, anchorsOf(network, byType));
+            const measured = measuredPart(network, byType, series);
+            setRunning({ id: started.id, network, run: network.run, as, status: null, measured });
             if (network.run.mode === "transient") {
-                startLive(as);
+                startLive(as, network);
             }
         } catch (error) {
             setRunProblem(`The run didn't go: ${message(error)}`);
@@ -882,6 +987,46 @@ export function EditorPage({ id }: { id: number }) {
             void runsApi.stop(running.id).catch(() => undefined);
             setRunning(null);
             endLive(null);
+        }
+    }
+
+    /** A fit starting, of the network as it is now: its knobs turned on the server until it best matches the test. */
+    async function startFit(knobs: Knob[]) {
+        if (!network) {
+            return;
+        }
+        setFitting(null);
+        try {
+            const series = await runSeries(network, byType);
+            const started = await runsApi.fit(network, series, anchorsOf(network, byType), knobs);
+            setFitting({
+                id: started.id,
+                network,
+                knobs,
+                progress: null,
+                result: null,
+                failed: null,
+                kept: null,
+                measured: measuredPart(network, byType, series),
+            });
+        } catch (error) {
+            setFitting({
+                id: "",
+                network,
+                knobs,
+                progress: null,
+                result: null,
+                failed: message(error),
+                kept: null,
+                measured: {},
+            });
+        }
+    }
+
+    function stopFit() {
+        if (fitting && fitting.result === null && fitting.failed === null) {
+            // Stopped, it gives back the best it found so far, as its result.
+            void runsApi.stop(fitting.id).catch(() => undefined);
         }
     }
 
@@ -906,23 +1051,36 @@ export function EditorPage({ id }: { id: number }) {
           : undefined;
     const firstOf = (said: ReadonlyMap<string, string>) => {
         const [partId, why] = [...said.entries()][0] ?? [];
-        return partId ? `${partById(network, partId)?.name ?? partId}: ${why}` : null;
+        return partId === undefined
+            ? null
+            : partId === ""
+              ? (why ?? null)
+              : `${partById(network, partId)?.name ?? partId}: ${why}`;
     };
     const steadyMode = network.run.mode === "steady";
+    // A gauge on each part the picked test config measures: filled where it's anchored.
+    const gauges = new Map<string, "measured" | "anchored">();
+    for (const [key, measured] of Object.entries(test?.measured ?? {})) {
+        const partId = key.split(".", 1)[0]!;
+        if (measured.channel && gauges.get(partId) !== "anchored") {
+            gauges.set(partId, measured.anchor ? "anchored" : "measured");
+        }
+    }
     const blocks: RunBlocks = {
         red:
             problems.size > 0
                 ? `Underdefined. ${firstOf(problems)}${problems.size > 1 ? ` (and ${problems.size - 1} more)` : ""}`
                 : null,
-        orange:
-            unset.size > 0
-                ? `Yorg channel not set: ${[...unset.keys()]
-                      .slice(0, 1)
-                      .map((partId) => partById(network, partId)?.name ?? partId)
-                      .join("")}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
-                : !steadyMode && info.yorg_folder_id === null
-                  ? "Yorg path not set"
-                  : null,
+        orange: unset.has("")
+            ? unset.get("")!
+            : unset.size > 0
+              ? `Yorg channel not set: ${[...unset.keys()]
+                    .slice(0, 1)
+                    .map((partId) => partById(network, partId)?.name ?? partId)
+                    .join("")}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
+              : !steadyMode && info.yorg_folder_id === null
+                ? "Yorg path not set"
+                : null,
     };
     const changedSince = last !== null && last.network !== network;
     const runSaid = running
@@ -979,10 +1137,37 @@ export function EditorPage({ id }: { id: number }) {
                         onRun={(as) => void startRun(as)}
                         onStop={stopRun}
                     />
+                    <button
+                        type="button"
+                        className="ff-menu-button"
+                        aria-haspopup="dialog"
+                        title="Fit knobs to the test config's test"
+                        onClick={() => setFitOpen(true)}
+                    >
+                        {fitting && fitting.result === null && fitting.failed === null
+                            ? `Fitting… ${fitting.progress?.tries ?? 0}`
+                            : "Fit…"}
+                    </button>
                     <PropertiesMenu
                         run={network.run}
                         readOnly={readOnly}
                         onChange={(run) => commit({ ...network, run })}
+                    />
+                    <TestMenu
+                        tests={network.tests}
+                        picked={test}
+                        readOnly={readOnly}
+                        onPick={(picked) => commit(pickTest(network, picked))}
+                        onAdd={() => {
+                            const made = addTest(network);
+                            commit(made.network);
+                            if (!test) {
+                                setChoosingTest(made.id);
+                            }
+                        }}
+                        onRename={(picked, name) => commit(changeTest(network, picked, { name }))}
+                        onChooseTest={setChoosingTest}
+                        onRemove={(picked) => commit(removeTest(network, picked))}
                     />
                     <button
                         type="button"
@@ -999,6 +1184,16 @@ export function EditorPage({ id }: { id: number }) {
                         onShow={(run) => setShownRun(run.number)}
                         network={network}
                         kinds={byType}
+                        readOnly={readOnly}
+                        onApply={(record) => {
+                            const found = (record.details.found ?? []).flatMap((one) =>
+                                one.value === null || !partById(network, one.part)
+                                    ? []
+                                    : [{ part: one.part, key: one.key, value: one.value }],
+                            );
+                            const how = record.method === "fit" ? "fit" : "anchor";
+                            commit(applyFound(network, found, { how, test: record.test_name, at: record.ran_at }));
+                        }}
                     />
                     {runSaid && (
                         <span className="ff-run-said muted" role="status">
@@ -1071,6 +1266,7 @@ export function EditorPage({ id }: { id: number }) {
                                           overlay: null,
                                           highlight: [],
                                           hidden: [],
+                                          starter: starterPlots(network, byType),
                                       })
                         }
                     />
@@ -1083,6 +1279,63 @@ export function EditorPage({ id }: { id: number }) {
                     onSet={async (folder) => {
                         setInfo(await fullflow.change(id, { yorg_folder_id: folder }));
                         setSettingPath(false);
+                    }}
+                />
+            )}
+            {fitOpen && (
+                <FitDialog
+                    network={network}
+                    kinds={byType}
+                    fitting={fitting}
+                    blocked={running ? "A run is going: wait for it, or stop it" : (blocks.red ?? blocks.orange)}
+                    onStart={(knobs) => void startFit(knobs)}
+                    onStop={stopFit}
+                    onApply={(found) => {
+                        commit(
+                            applyFound(network, found, {
+                                how: "fit",
+                                test: activeTest(fitting?.network ?? network)?.name ?? "",
+                                at: new Date().toISOString(),
+                            }),
+                        );
+                        setFitting(null);
+                        setFitOpen(false);
+                    }}
+                    onClose={() => {
+                        setFitOpen(false);
+                        if (fitting && (fitting.result !== null || fitting.failed !== null)) {
+                            setFitting(null);
+                        }
+                    }}
+                />
+            )}
+            {choosingTest !== null && (
+                <LinkChannel
+                    label="Test"
+                    length={network.run.mode === "steady" ? network.run.dt : network.run.length}
+                    forTest={network.tests.find((one) => one.id === choosingTest)?.name ?? "the test config"}
+                    linked={(() => {
+                        const chosen = network.tests.find((one) => one.id === choosingTest);
+                        return chosen && chosen.dataset !== null
+                            ? {
+                                  source: "yorg",
+                                  dataset: chosen.dataset,
+                                  test: chosen.test,
+                                  channel: "",
+                                  start: chosen.start,
+                              }
+                            : null;
+                    })()}
+                    onCancel={() => setChoosingTest(null)}
+                    onLink={(picked) => {
+                        commit(
+                            changeTest(network, choosingTest, {
+                                dataset: picked.dataset,
+                                test: picked.test,
+                                start: picked.start,
+                            }),
+                        );
+                        setChoosingTest(null);
                     }}
                 />
             )}
@@ -1157,6 +1410,7 @@ export function EditorPage({ id }: { id: number }) {
                             }}
                             onMenu={setMenu}
                             results={labels}
+                            gauges={gauges}
                         />
                         {itemsOf(network).length === 0 && (
                             <p className="ff-empty muted">
@@ -1217,6 +1471,16 @@ export function EditorPage({ id }: { id: number }) {
                         onNote={(note, change) => commit(changeNote(network, note, change))}
                         onUnits={(units: NetworkUnits) => commit({ ...network, units })}
                         onNetwork={async (change) => setInfo(await fullflow.change(id, change))}
+                        test={test}
+                        testChannels={testChannels}
+                        onMeasured={(part, link, measured) => commit(setMeasured(network, part, link, measured))}
+                        onFollow={(key, channel) => commit(setFollows(network, key, channel))}
+                        onAddTest={() => {
+                            const made = addTest(network);
+                            commit(made.network);
+                            setChoosingTest(made.id);
+                        }}
+                        onPickTest={() => test && setChoosingTest(test.id)}
                     />
                 </aside>
             </div>

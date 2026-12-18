@@ -14,6 +14,9 @@ import {
     type BoundaryInput,
     type CustomField,
     type End,
+    type Fitted,
+    type Measured,
+    type TestConfig,
     type Network,
     type NetworkUnits,
     type Note,
@@ -21,7 +24,9 @@ import {
     type Values,
 } from "./network";
 import { BoundaryField } from "./Boundary";
-import { followedOf } from "./inputs";
+import { followedOf, type YorgChannel } from "./inputs";
+import { anchorsOf, linkWords, measuredLinksOf } from "./measured";
+import { MeasuredSection } from "./MeasuredBy";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
 
@@ -114,15 +119,31 @@ function SettingField({
     settings,
     units,
     disabled,
+    fitted,
+    anchored,
     onSet,
 }: {
     setting: Setting;
     settings: Values;
     units: NetworkUnits;
     disabled: boolean;
+    fitted?: Fitted; // the fit (or anchor) its value came from
+    anchored?: string; // what it's anchored to in the picked test config, moving in a run
     onSet: (value: number | string | undefined) => void;
 }) {
     const set = setting.key in settings;
+    const tag = anchored ? (
+        <span className="ff-tag ff-tag-anchored" title={`It moves in each run, until ${anchored}`}>
+            Anchored
+        </span>
+    ) : fitted ? (
+        <span
+            className="ff-tag"
+            title={`${fitted.how === "fit" ? "Fitted" : "Found by an anchor"} to ${fitted.test || "a test"}, ${new Date(fitted.at).toLocaleString()}. Changing it clears this.`}
+        >
+            Fitted
+        </span>
+    ) : null;
     const value = settings[setting.key] ?? setting.default;
     const reset = set && (
         <button
@@ -184,6 +205,7 @@ function SettingField({
                 }}
                 onCommit={(typed) => onSet(typedValue(setting.quantity, typed, units)!)}
             />
+            {tag}
             {reset}
         </div>
     );
@@ -343,6 +365,12 @@ export function Inspector({
     onNote,
     onUnits,
     onNetwork,
+    test,
+    testChannels,
+    onMeasured,
+    onFollow,
+    onAddTest,
+    onPickTest,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -364,6 +392,12 @@ export function Inspector({
     onNote: (id: string, change: Partial<Pick<Note, "text" | "w" | "h">>) => void;
     onUnits: (units: NetworkUnits) => void;
     onNetwork: (change: { name?: string; description?: string }) => Promise<void>;
+    test: TestConfig | undefined; // the picked test config
+    testChannels: readonly YorgChannel[] | null; // its test's channels, once read
+    onMeasured: (id: string, link: string, measured: Measured | null) => void;
+    onFollow: (key: string, channel: string) => void;
+    onAddTest: () => void;
+    onPickTest: () => void;
 }) {
     const [problem, setProblem] = useState<string | null>(null);
     const id = selection.size === 1 ? [...selection][0]! : undefined;
@@ -462,6 +496,17 @@ export function Inspector({
     const shown = (kind?.settings ?? []).filter(
         (setting) => !(setting.key in fixed) && !hidden.has(setting.key) && applies(setting.only_when, all),
     );
+    // The knob an anchor on this part moves (an edge's CdA, a line's fittings' K), and what it's anchored to.
+    const anchoredKnobs = new Map<string, string>();
+    for (const anchor of anchorsOf(network, kinds).filter((one) => one.part === only.id && isEdge(only))) {
+        const row = measuredLinksOf(only, kind).find((one) => one.link.key === anchor.link);
+        if (row) {
+            anchoredKnobs.set(
+                only.type === "line" ? "loss_coefficient" : "cda",
+                `its ${linkWords(row)} is what was measured`,
+            );
+        }
+    }
     const wrong = problems.get(only.id);
     const unread = unset.get(only.id);
     const nodeChoices = (end: End) => {
@@ -561,6 +606,18 @@ export function Inspector({
                             units={network.units}
                             length={network.run.length}
                             disabled={readOnly}
+                            test={
+                                test && test.dataset !== null
+                                    ? {
+                                          name: test.name,
+                                          dataset: test.dataset,
+                                          test: test.test,
+                                          start: test.start,
+                                          channel: test.follows[`${only.id}.${one.link.key}`],
+                                      }
+                                    : undefined
+                            }
+                            onFollow={(channel) => onFollow(`${only.id}.${one.link.key}`, channel)}
                             onConstant={(value) => onSetting(only.id, one.setting, value)}
                             onInput={(input, constant) =>
                                 onInput(
@@ -594,11 +651,24 @@ export function Inspector({
                             settings={only.settings}
                             units={network.units}
                             disabled={readOnly}
+                            fitted={only.fitted[setting.key]}
+                            anchored={anchoredKnobs.get(setting.key)}
                             onSet={(value) => onSetting(only.id, setting.key, value)}
                         />
                     ))}
                 </div>
             )}
+            <MeasuredSection
+                part={only}
+                kind={kind}
+                network={network}
+                test={test}
+                channels={testChannels}
+                disabled={readOnly}
+                onMeasured={(link, measured) => onMeasured(only.id, link, measured)}
+                onAddTest={onAddTest}
+                onPickTest={onPickTest}
+            />
             <CommitField
                 label="Description"
                 value={only.description}

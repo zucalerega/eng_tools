@@ -131,5 +131,10 @@ class NetworkRun(Base):
     ran_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # its last run (an overwrite's)
     ran_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     overwrites: Mapped[int] = mapped_column(default=0)  # how many times it was run again over itself
+    method: Mapped[str] = mapped_column(String(20), default="run", server_default="run")  # "run", or a fit's best run
+    test_name: Mapped[str] = mapped_column(String(200), default="", server_default="")  # the test config it ran with
+    # What it found (an anchored knob's settled value, a fit's), to apply, and how far the model was from each channel
+    # it's measured by: {"found": [{part, key, value, start}], "errors": [{name, rms}]}.
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     runner: Mapped[User | None] = relationship(foreign_keys=[ran_by], lazy="selectin")

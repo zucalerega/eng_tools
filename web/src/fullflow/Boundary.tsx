@@ -89,16 +89,27 @@ const TRASH = (
     </svg>
 );
 
+/** The picked test config, as a boundary linked to Yorg reads it: its test, from its start, following a channel. */
+export interface FollowedTest {
+    name: string; // the config's
+    dataset: number;
+    test: string;
+    start: number;
+    channel: string | undefined; // the one it follows in this test, if it isn't the one it was linked to
+}
+
 export function BoundaryField({
     followed,
     settings,
     kind,
-    input,
+    input: kept,
     units,
     length,
     disabled,
+    test,
     onConstant,
     onInput,
+    onFollow,
 }: {
     followed: Followed;
     settings: Values;
@@ -107,9 +118,21 @@ export function BoundaryField({
     units: NetworkUnits;
     length: number; // the run's, from its Properties: how much of a channel it reads
     disabled: boolean;
+    test?: FollowedTest; // with a test config picked, a Yorg channel is read from its test
     onConstant: (value: number | undefined) => void; // its setting (in SI), or back to its default
     onInput: (input: BoundaryInput | null, constant?: number) => void; // constant: its setting, with it let go
+    onFollow?: (channel: string) => void; // the channel it follows in the picked test config
 }) {
+    const input: BoundaryInput | undefined =
+        kept?.source === "yorg" && test
+            ? {
+                  ...kept,
+                  dataset: test.dataset,
+                  test: test.test,
+                  channel: test.channel ?? kept.channel,
+                  start: test.start,
+              }
+            : kept;
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
     const [problem, setProblem] = useState<string | null>(null);
     const [linking, setLinking] = useState(false);
@@ -242,7 +265,12 @@ export function BoundaryField({
                     </span>
                     {arrow}
                 </div>
-                {input.source === "yorg" && (
+                {input.source === "yorg" && test && (
+                    <p className="muted ff-small ff-bound-start">
+                        Starts at {input.start} s in the test, as {test.name} says
+                    </p>
+                )}
+                {input.source === "yorg" && !test && (
                     <label className="ff-bound-start">
                         <span>Starts at</span>
                         <Cell
@@ -363,11 +391,16 @@ export function BoundaryField({
                     label={label}
                     length={length}
                     linked={input?.source === "yorg" ? input : null}
+                    fixed={test}
                     onCancel={() => setLinking(false)}
                     onLink={(linked) => {
                         setLinking(false);
                         setProblem(null);
-                        onInput(linked);
+                        if (kept?.source === "yorg" && test && onFollow) {
+                            onFollow(linked.channel);
+                        } else {
+                            onInput(linked);
+                        }
                     }}
                 />
             )}
@@ -378,17 +411,23 @@ export function BoundaryField({
 const keyOf = (id: number | null | undefined) => (id == null ? null : String(id));
 
 /** Linking a Yorg channel: Yorg's tests in their folders (opened at once), then one of the test's channels, and where
- * in the test the run starts (its first sample, unless it's changed). */
-function LinkChannel({
+ * in the test the run starts (its first sample, unless it's changed). With a test config picked (fixed), the channel
+ * is one of its test's, which starts where it says. Picking a test config's test (forTest), the channel is only one
+ * to view, to pick the start from. */
+export function LinkChannel({
     label,
     length,
     linked,
+    fixed,
+    forTest,
     onCancel,
     onLink,
 }: {
     label: string;
     length: number; // the run's
     linked: Extract<BoundaryInput, { source: "yorg" }> | null;
+    fixed?: { dataset: number; test: string; start: number; name: string };
+    forTest?: string; // the test config's name
     onCancel: () => void;
     onLink: (input: Extract<BoundaryInput, { source: "yorg" }>) => void;
 }) {
@@ -421,6 +460,17 @@ function LinkChannel({
         );
     };
     useEffect(() => {
+        if (fixed) {
+            yorg.test(fixed.dataset).then(
+                (found) => {
+                    setDetail(found);
+                    setStart(String(fixed.start));
+                    setChannel((now) => now || (found.channels[0]?.name ?? ""));
+                },
+                (error: unknown) => setProblem(message(error)),
+            );
+            return;
+        }
         load();
         if (linked) {
             yorg.test(linked.dataset).then(setDetail, () => undefined);
@@ -465,8 +515,8 @@ function LinkChannel({
     };
     return (
         <Dialog
-            title={`Link a Yorg channel to ${label.toLowerCase()}`}
-            confirm="Link"
+            title={forTest ? `The Yorg test ${forTest} is of` : `Link a Yorg channel to ${label.toLowerCase()}`}
+            confirm={forTest ? "Use this test" : "Link"}
             disabled={!ready || viewing !== null}
             wide
             onCancel={onCancel}
@@ -490,7 +540,13 @@ function LinkChannel({
                 />
             )}
             <div className="ff-link" style={viewing ? { display: "none" } : undefined}>
-                <div className="field">
+                {fixed && (
+                    <p className="ff-small">
+                        From <strong>{fixed.test}</strong>, the test {fixed.name} is of, starting at {fixed.start} s in
+                        it, as it says.
+                    </p>
+                )}
+                <div className="field" hidden={fixed !== undefined}>
                     <span>Test</span>
                     <ItemPicker
                         label="Test"
@@ -511,7 +567,7 @@ function LinkChannel({
                     />
                 </div>
                 <label className="field">
-                    <span>Channel</span>
+                    <span>{forTest ? "A channel to view, to pick where the run starts" : "Channel"}</span>
                     <select value={channel} disabled={!detail} onChange={(event) => setChannel(event.target.value)}>
                         {!detail && <option value="">Choose a test first</option>}
                         {detail?.channels
@@ -523,7 +579,7 @@ function LinkChannel({
                             ))}
                     </select>
                 </label>
-                <div className="field">
+                <div className="field" hidden={fixed !== undefined}>
                     <label htmlFor="ff-link-start">The run starts at (s in the test)</label>
                     <span className="ff-link-start">
                         <input
@@ -537,7 +593,14 @@ function LinkChannel({
                         </button>
                     </span>
                 </div>
-                <p className="muted ff-small">
+                {forTest && (
+                    <p className="muted ff-small">
+                        The run&apos;s 0 is this time in the test (its T0 in Yorg, else its first sample, unless you
+                        change it). Every channel the test config reads, of what its parts are measured by and of its
+                        boundary values linked to Yorg, is read from here, for as long as the run.
+                    </p>
+                )}
+                <p className="muted ff-small" hidden={fixed !== undefined || forTest !== undefined}>
                     The run&apos;s 0 is this time in the test (its T0 in Yorg, else its first sample, unless you change
                     it), and it reads as much of the channel as the run&apos;s length in Properties. Its unit comes from
                     the channel&apos;s name (PT-101 (psig)), as Yorg&apos;s runs read it; a valve&apos;s channel is its

@@ -41,13 +41,16 @@ class Setting:
 class Link:
     key: str
     label: str
-    quantity: str  # what the channel measures: pressure, temperature, mass_flow, or command
+    quantity: str  # what the channel measures: pressure, temperature, mass_flow, pressure_drop, or command
     # boundary: the model follows it; start: its value at the run's start starts the model, which it's then compared
     # with; sensor: compared with the model; command: opens and closes a valve
     role: str
     help: str = ""
     only_when: Conditions = ()
     start_when: Conditions | None = None  # a boundary that's a start instead, then: an ullage tank's pressure
+    # A FullFlow network's alone: measured in its own right, where a Piper P&ID has no instrument that reads it (a
+    # junction's temperature, an edge's ΔP), so Piper's Simulation mode leaves it out.
+    network_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -168,6 +171,14 @@ _CHECK = Setting(
     choice_labels=("Yes: no flow back", "No: flows either way"),
 )
 _FLOW = Link("flow", "Flow meter", "mass_flow", "sensor")
+_DROP = Link(
+    "pressure_drop",
+    "ΔP",
+    "pressure_drop",
+    "sensor",
+    "Its inlet's pressure less its outlet's: a ΔP transducer's, or two pressure transducers' difference",
+    network_only=True,
+)
 _MASS_FLOW = Output("mass_flow", "Flow", "mass_flow")
 
 PARTS: tuple[Part, ...] = (
@@ -295,7 +306,17 @@ PARTS: tuple[Part, ...] = (
         "liquid",
         "A point in the liquid lines between parts: a tee, a manifold, where a pressure transducer sits. Its pressure "
         "is whatever makes what flows in flow out.",
-        links=(Link("pressure", "Pressure transducer", "pressure", "sensor"),),
+        links=(
+            Link("pressure", "Pressure transducer", "pressure", "sensor"),
+            Link(
+                "temperature",
+                "Temperature sensor",
+                "temperature",
+                "sensor",
+                "Compared with its liquid's temperature, which is its tank's",
+                network_only=True,
+            ),
+        ),
         outputs=(Output("pressure", "Pressure", "pressure"),),
     ),
     Part(
@@ -408,7 +429,7 @@ PARTS: tuple[Part, ...] = (
                 help="Bends, tees, and fittings, added up",
             ),
         ),
-        links=(_FLOW,),
+        links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW,),
     ),
     Part(
@@ -418,7 +439,7 @@ PARTS: tuple[Part, ...] = (
         "liquid",
         "A valve that opens and closes as a command channel says (or stays at one position), over its opening time.",
         settings=(Setting("cda", "CdA when open", "area", 5e-5, 0.0, 1.0, tunable=True), *_COMMAND),
-        links=(Link("command", "Command", "command", "command"), _FLOW),
+        links=(Link("command", "Command", "command", "command"), _FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Position", "ratio")),
     ),
     Part(
@@ -428,7 +449,7 @@ PARTS: tuple[Part, ...] = (
         "liquid",
         "A fixed restriction: an injector, a metering orifice.",
         settings=(Setting("cda", "CdA", "area", 3e-5, 0.0, 1.0, tunable=True),),
-        links=(_FLOW,),
+        links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW,),
     ),
     Part(
@@ -452,7 +473,7 @@ PARTS: tuple[Part, ...] = (
                 "of the pressure before it: 0.8 to 0.9 for most venturis",
             ),
         ),
-        links=(_FLOW,),
+        links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("cavitating", "Cavitating", "ratio")),
     ),
     Part(
@@ -463,7 +484,7 @@ PARTS: tuple[Part, ...] = (
         "A valve in the gas lines, choked or not: a press valve into a tank, a vent out of one. It opens and closes as "
         "a command channel says (or stays at one position), over its opening time.",
         settings=(Setting("cda", "CdA when open", "area", 1e-5, 0.0, 1.0, tunable=True), _CHECK, *_COMMAND),
-        links=(Link("command", "Command", "command", "command"), _FLOW),
+        links=(Link("command", "Command", "command", "command"), _FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Position", "ratio")),
     ),
     Part(
@@ -473,7 +494,7 @@ PARTS: tuple[Part, ...] = (
         "gas",
         "A fixed restriction in the gas lines, choked or not: a metering orifice, a bleed.",
         settings=(Setting("cda", "CdA", "area", 1e-5, 0.0, 1.0, tunable=True),),
-        links=(_FLOW,),
+        links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW,),
     ),
     Part(
@@ -506,7 +527,7 @@ PARTS: tuple[Part, ...] = (
             ),
             Setting("cda", "CdA fully open", "area", 1e-5, 0.0, 1.0, tunable=True),
         ),
-        links=(_FLOW,),
+        links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
     ),
 )

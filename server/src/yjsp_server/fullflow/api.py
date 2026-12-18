@@ -263,8 +263,19 @@ def post_run(body: runs.NetworkRunIn, user: AdminUser, model_runs: NetworkRuns) 
     values it follows over time (series, by part.link, in SI units from the run's start): 422 `unrunnable` or
     `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going."""
     checked, inputs, settings = runs.model_of(body)
+    job = runs.job_of(checked, settings, body.anchors)
     # Its own kind: a FullFlow run replaces your last FullFlow run still going, never a Yorg run.
-    return {"id": model_runs.start(user.id, runs.job_of(checked, settings), inputs, kind="fullflow").id}
+    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow").id}
+
+
+@router.post("/fits", status_code=201)
+def post_fit(body: runs.NetworkFitIn, user: AdminUser, model_runs: NetworkRuns) -> dict[str, str]:
+    """Start fitting a network's knobs (settings marked tunable, up to 8) to what it's measured by (series of its
+    measured links, but those its anchors hold it to, which hold in each try): it runs again and again, the knobs
+    turned until it matches best, for up to 30 minutes. Ask GET /runs/{id} how it's going (its tries, and the best so
+    far); its result is the best run, with what the fit found ("fit")."""
+    job, inputs = runs.fit_job_of(body)
+    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow-fit").id}
 
 
 @router.get("/runs/{run_id}")

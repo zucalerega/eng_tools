@@ -47,6 +47,9 @@ export interface NetworkDetail extends NetworkInfo {
  */
 export interface RunRecord {
     number: number;
+    method: "run" | "fit"; // a fit's best run, or a run (anchored or not)
+    test_name: string; // the test config it ran with ("" none)
+    details: RunDetails;
     mode: "steady" | "transient";
     length: number;
     dt: number;
@@ -64,8 +67,18 @@ export interface RunRecord {
     overwrites: number; // how many times it was run again over itself
 }
 
+/** What a run found (its anchors' knobs, where they held them; a fit's knobs) and how far it was from each channel
+ * it's measured by (SI), as its history keeps them. */
+export interface RunDetails {
+    found?: { part: string; key: string; value: number | null; start: number | null; how: "anchor" | "fit" }[];
+    errors?: { name: string; key: string; rms: number | null; rms_start: number | null }[];
+}
+
 export type RunRecordIn = Pick<
     RunRecord,
+    | "method"
+    | "test_name"
+    | "details"
     | "mode"
     | "length"
     | "dt"

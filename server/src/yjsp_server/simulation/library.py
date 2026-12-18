@@ -20,7 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from fullflow import FullFlowError, Network, Sequence, State, SteadyState, Transient
+from fullflow import DerivativeError, FullFlowError, Network, Sequence, State, SteadyState, Transient
 from fullplot import Trace
 
 from .components import Anchor, Recorder
@@ -54,6 +54,7 @@ RECORDER = "results"  # the component whose attributes are a run's outputs
 KNOB = "knob:"  # what an anchored knob is recorded under, before its part.key
 ON = "on:"  # and whether its anchor held it
 HELD = 0.9  # an anchor that held its knob for less of its span than this says so
+STARTS = (10, 100)  # a first time step FullFlow can't start in: taken in this many steps, then this many
 COMMANDED = 1e-6  # s: how long a valve's command takes to change
 # FullFlow's transient solver (and its steady sweep): each time step solved to within rtol of its implicit equations.
 # FullFlow chooses the rest itself (its Jacobians, its tolerances, how often it retries a step), since 5.0. A model's
@@ -192,6 +193,22 @@ def _thinned(times: Any, values: Any, dt: float, duration: float, max_points: in
     picked = np.unique(np.append(np.searchsorted(times, grid - hair, side="left"), times.size - 1))
     picked = picked[picked < times.size]
     return {float(times[i]): float(values[i]) for i in picked}
+
+
+def _joined(first: dict[str, Any], then: dict[str, Any]) -> dict[str, Any]:
+    """Two solves' tracked histories, the second going on from the first (its own steps only, if it has the first's
+    too), as one."""
+    joined = {}
+    for name, found in first.items():
+        more = then.get(name, {"time": [], "values": []})
+        times, values = np.asarray(more["time"], dtype=float), np.asarray(more["values"], dtype=float)
+        before = np.asarray(found["time"], dtype=float)
+        after = times > (before[-1] if before.size else -math.inf)
+        joined[name] = {
+            "time": np.concatenate([before, times[after]]),
+            "values": np.concatenate([np.asarray(found["values"], dtype=float), values[after]]),
+        }
+    return joined
 
 
 def _finite(value: float | None) -> float | None:
@@ -451,11 +468,15 @@ class Run:
         named: str,
         measured: str,
         limits: tuple[float | None, float | None],
+        value: State | None = None,
     ) -> None:
         """Anchor a knob (variable, part.key knob, named in words) to a sensor's channel (data[key], measured in words):
         a FullFlow Sensor (components.Anchor) moves it, in each time step from start to end (the test's clock), so the
         model reads what the channel measured; before then the knob is its setting, and after, it holds. The channel is
-        averaged over each time step, which quiets its noise, and read between steps as a straight line."""
+        averaged over each time step, which quiets its noise, and read between steps as a straight line. value: the
+        knob, where what's moved is a scale of it (the knob, its setting times the scale), as script.py writes a small
+        one."""
+        knob_state = variable if value is None else value
         found = self.series(key)
         if found is None:
             raise ModelError(f"{measured} has nothing in the run's window to anchor {named} to")
@@ -485,7 +506,7 @@ class Run:
             end=min(span[1], float(times[-1])) + hair,
             shortest=self.dt / 3,  # a retried step's halves count (a hair short of dt / 2); its quarters don't
         )
-        self.recorder.add(KNOB + knob, variable)
+        self.recorder.add(KNOB + knob, knob_state)
         self.recorder.add(ON + knob, sensor.active)
         part, setting = knob.split(".", 1)
         sensor_part, link = key.split(".", 1)
@@ -496,7 +517,7 @@ class Run:
                 "key": setting,
                 "sensor": sensor_part,
                 "link": link,
-                "start": float(variable.value),  # its setting
+                "start": float(knob_state.value),  # its setting
                 "span": span,
                 "named": named,
                 "measured": measured,
@@ -553,14 +574,13 @@ class Run:
         """Solve the network over the window (FullFlow's Transient, or its steady sweep), and give what Piper shows:
         each output's values at up to max_points times (on the test's clock), the liquids, where the run started
         from, its notes, and, with anchors, each knob's history and what it settled at."""
-        solve = SteadyState(self.net).solve if self.steady else Transient(self.net).solve
         # Only what the recorder reports is kept, at every step FullFlow takes: a run's every component at every step
         # would take more memory than a run may use.
         for name, state in self.recorder.readings.items():
             self.net.track(name, state)
         started = time.monotonic()
         try:
-            solved = solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
+            solved = self._solved()
         except FullFlowError as error:
             raise ModelError(self.explain(error)) from error
         elapsed = time.monotonic() - started
@@ -588,6 +608,39 @@ class Run:
             result["anchored"] = {key: [values.get(t) for t in times] for key, values in knobs.items()}
             result["anchors"] = anchors
         return result
+
+    def _solved(self) -> dict[str, Any]:
+        """FullFlow's solve over the window. A transient's first step is taken once, at the whole time step, to find
+        how fast everything starts to change, and FullFlow doesn't retry it in shorter steps as it does the rest: a
+        start far from settled (a manifold at the atmosphere beside a pressed tank) can't be solved in it. Then the
+        first time step is taken in STARTS shorter ones (or more), and the run goes on from there in its own."""
+        if self.steady:
+            return SteadyState(self.net).solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
+        transient = Transient(self.net)
+        try:
+            return transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
+        except DerivativeError as error:
+            if float(self.net.time.value) != 0.0:
+                raise
+            failed = error
+        first = min(self.dt, self.duration)
+        for parts in STARTS:
+            try:
+                started = transient.solve(dt=first / parts, t_final=first, history="tracked", rtol=self.rtol)
+            except DerivativeError:
+                if float(self.net.time.value) != 0.0:
+                    raise
+                continue
+            self.notes.append(
+                f"The run took its first time step in shorter ones ({first / parts:g} s): it starts far from settled "
+                "(a node's starting pressure or temperature far from its neighbors'). Starting values nearer theirs "
+                "would let it start in its own."
+            )
+            if first >= self.duration:
+                return started
+            rest = transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
+            return {"tracked": _joined(started["tracked"], rest["tracked"])}
+        raise failed
 
     def work_out(self, result: dict[str, Any], formulas: dict[str, Callable[[dict[str, np.ndarray]], Any]]) -> None:
         """Add to a run's result what's worked out from what it reported (formulas: each of an output's values, from

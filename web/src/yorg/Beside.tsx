@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer } from "react";
-import { split, type YorgSplit } from "../split";
+import { split, type SplitPlot, type YorgSplit } from "../split";
 import { dataset as loadDataset, showLive, useLoaded } from "./data";
 import { forDataset, newLayout, readLayout, reduce, type Action, type Layout, type SeriesSpec } from "./layout";
 import { Workspace, type SeriesLook } from "./Workspace";
@@ -12,8 +12,39 @@ import { Workspace, type SeriesLook } from "./Workspace";
 
 const LAYOUT_KEY = "yorg.beside.";
 const OVERLAY = "~beside"; // a series id's ending: the overlaid run's copy of a series, drawn dashed
+const MEASURED = / \(measured\)$/; // a channel's name's ending: what a test measured, drawn dashed
 
-function storedLayout(key: string, dataset: number): Layout {
+/** The plots the other side starts with: each with its channels, what was measured in the color of what it's named
+ * for. */
+function starterLayout(dataset: number, plots: readonly SplitPlot[]): Layout {
+    let layout = newLayout(dataset);
+    for (const [index, plot] of plots.filter((one) => one.channels.length > 0).entries()) {
+        if (index > 0) {
+            layout = reduce(layout, { type: "addPanel" });
+        }
+        const panel = layout.panels.at(-1)!;
+        layout = reduce(layout, { type: "changePanel", panel: panel.id, change: { title: plot.title } });
+        for (const channel of plot.channels) {
+            layout = reduce(layout, { type: "addSeries", panel: panel.id, dataset, channel });
+        }
+    }
+    const colors = new Map(
+        layout.panels.flatMap((panel) => panel.series.map((one) => [one.channel, one.color] as const)),
+    );
+    return {
+        ...layout,
+        panels: layout.panels.map((panel) => ({
+            ...panel,
+            series: panel.series.map((one) =>
+                MEASURED.test(one.channel)
+                    ? { ...one, color: colors.get(one.channel.replace(MEASURED, "")) ?? one.color }
+                    : one,
+            ),
+        })),
+    };
+}
+
+function storedLayout(key: string, dataset: number, starter: readonly SplitPlot[] | undefined): Layout {
     try {
         const stored = window.localStorage.getItem(LAYOUT_KEY + key);
         if (stored) {
@@ -22,7 +53,7 @@ function storedLayout(key: string, dataset: number): Layout {
     } catch {
         // storage blocked, or something unreadable in it: start afresh
     }
-    return newLayout(dataset);
+    return starter && starter.length > 0 ? starterLayout(dataset, starter) : newLayout(dataset);
 }
 
 /** The layout for another run: its channels, by name, in place of the last run's, in the same window. */
@@ -42,7 +73,7 @@ export function YorgBeside({ state }: { state: YorgSplit }) {
         (now: Layout, action: Action | { type: "run"; dataset: number }) =>
             action.type === "run" ? onRun(now, action.dataset) : reduce(now, action),
         null,
-        () => storedLayout(state.key, state.dataset),
+        () => storedLayout(state.key, state.dataset, state.starter),
     );
     useEffect(() => dispatch({ type: "run", dataset: state.dataset }), [state.dataset]);
     useEffect(() => {
@@ -91,7 +122,9 @@ export function YorgBeside({ state }: { state: YorgSplit }) {
         const all = shown.panels.flatMap((panel) => panel.series);
         return {
             bold: new Set(all.filter((one) => picked.has(one.channel)).map((one) => one.id)),
-            dashed: new Set(all.filter((one) => one.id.endsWith(OVERLAY)).map((one) => one.id)),
+            dashed: new Set(
+                all.filter((one) => one.id.endsWith(OVERLAY) || MEASURED.test(one.channel)).map((one) => one.id),
+            ),
             onPick: (id) => split.pick(all.find((one) => one.id === id)?.channel ?? null),
         };
     }, [shown, state.highlight]);

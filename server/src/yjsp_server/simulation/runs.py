@@ -53,7 +53,7 @@ RUNNER = ("-m", "yjsp_server.simulation.runner")  # what a run's Python runs, gi
 class Run:
     id: str
     user_id: int
-    kind: str  # run, fit, or anchor (a run with anchored knobs)
+    kind: str  # run, fit, or anchor (a run with anchored knobs); an app's own, as "fullflow" and "fullflow-fit"
     folder: Path
     process: subprocess.Popen
     started: float
@@ -84,7 +84,7 @@ class Runs:
     ) -> Run:
         """Start a run (or a fit) of job (see runner.py), with inputs: each linked channel's times and values, by
         part.link."""
-        limit = FIT_LIMIT if kind in ("fit", "anchor") else TIME_LIMIT
+        limit = FIT_LIMIT if method(kind) in ("fit", "anchor") else TIME_LIMIT
         with self._lock:
             self._sweep()
             for run in list(self._runs.values()):
@@ -133,7 +133,7 @@ class Runs:
             elapsed = (run.finished or now) - run.started
             progress = _load(run.folder / "progress.json") or {}
             status = {"elapsed": elapsed, "duration": run.duration}
-            if run.kind in ("fit", "anchor"):
+            if method(run.kind) in ("fit", "anchor"):
                 status["progress"] = progress
             if run.finished is None:
                 if since is not None:
@@ -236,9 +236,14 @@ class Runs:
                 del self._runs[run_id]
 
 
+def method(kind: str) -> str:
+    """What a run of a kind does, whichever app's it is: a fit, an anchored run, or a run ("fullflow-fit": a fit)."""
+    return kind.rpartition("-")[2]
+
+
 def named(kind: str) -> str:
     """What a run of a kind is called when it says what happened to it."""
-    return {"fit": "fit", "anchor": "anchored run"}.get(kind, "run")
+    return {"fit": "fit", "anchor": "anchored run"}.get(method(kind), "run")
 
 
 def _live(path: Path, since: int) -> dict[str, Any]:

@@ -28,6 +28,14 @@ export interface YorgSplit {
     highlight: string[]; // channels picked out, by name (the rest drawn faint)
     hidden: string[]; // channels taken off the plots, by name (a part deleted on the left)
     live?: SplitLive | null; // the run going, plotted as dataset live.id
+    starter?: SplitPlot[]; // the plots to start with, when there are none kept for the left side yet
+}
+
+/** A plot the left side starts its plots with: its title, and its channels, by name. A channel named "… (measured)"
+ * is what a test measured, drawn dashed, in the color of the channel it's named for. */
+export interface SplitPlot {
+    title: string;
+    channels: string[];
 }
 
 type Listener = () => void;

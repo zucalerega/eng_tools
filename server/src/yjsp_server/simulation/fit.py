@@ -110,6 +110,14 @@ def fit(job: dict[str, Any], inputs: dict[str, Series], report: Callable[[dict[s
         for one in job["fit"]["compared"]
         if (found := _compared(one["output"], inputs[one["input"]], job["start"], job["end"])) is not None
     ]
+    if float(job["end"]) - float(job["start"]) <= float(job["dt"]) * (1 + 1e-9):
+        # A window of one time step (a FullFlow network's steady run: one operating point) is solved only at its end,
+        # its start being where the solve starts from: each channel is compared there, as it reads then.
+        end = float(job["end"])
+        compared = [
+            _Compared(one.output, np.array([end]), np.array([float(np.interp(end, one.times, one.values))]), one.scale)
+            for one in compared
+        ]
     if not compared:
         raise ModelError("None of the channels the model is compared with has samples in the run's window")
     trial = copy.deepcopy(job)

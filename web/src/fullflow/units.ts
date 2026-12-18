@@ -68,3 +68,11 @@ export function typedValue(quantity: Quantity, typed: string, units: NetworkUnit
     const number = parseNumber(typed);
     return number === null ? null : Number(fromShown(quantity, number, units).toPrecision(12));
 }
+
+/** A difference of two values (an error, a spread) as it's read, with its unit: a pressure's without gauge or absolute,
+ * a temperature's without its zero. */
+export function differenceText(quantity: Quantity, si: number, units: NetworkUnits): string {
+    const of = quantity === "pressure" || quantity === "pressure_abs" ? "pressure_drop" : quantity;
+    const value = toShown(of, si, units) - toShown(of, 0, units);
+    return `${formatNumber(Number(value.toPrecision(3)))} ${unitLabel(of, units)}`.trim();
+}

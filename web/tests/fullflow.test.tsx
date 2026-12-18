@@ -134,7 +134,7 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     // The library: a block for each domain and place.
     const library = within(screen.getByRole("group", { name: "Parts" }));
     expect(library.getAllByRole("button")).toHaveLength(12);
-    expect(library.getByRole("button", { name: "Thermal boundary node" })).toBeTruthy();
+    expect(library.getByRole("button", { name: "Thermosolid boundary node" })).toBeTruthy();
     expect(await screen.findByRole("status")).toBeTruthy();
 
     // Selected (as a click on the canvas does): its type, its ends, and its settings, in the network's units.
@@ -142,7 +142,7 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     expect(vent.querySelector(".ff-problem")).toBeTruthy(); // not connected at its outlet
     await userEvent.pointer({ keys: "[MouseLeft]", target: vent.querySelector("circle")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
-    expect(inspector.getByRole("heading", { name: "Fluid edge" })).toBeTruthy();
+    expect(inspector.getByRole("heading", { name: "Thermofluid edge" })).toBeTruthy();
     expect(inspector.getByText("Not connected at its outlet")).toBeTruthy();
     const type = inspector.getByRole("combobox", { name: "Type" }) as HTMLSelectElement;
     expect(type.selectedOptions[0]!.textContent).toBe("Line");
@@ -186,7 +186,7 @@ test("a block put on the network has its type picked in the inspector, which dec
     const made = await team.network(team.chief, "Feed system", FEED);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     await screen.findByRole("img", { name: "LOX tank, Tank" });
-    await userEvent.click(screen.getByRole("button", { name: "Fluid boundary node" }));
+    await userEvent.click(screen.getByRole("button", { name: "Thermofluid boundary node" }));
     const added = await screen.findByRole("img", { name: "Node 1, no type yet" });
     expect(added.querySelector(".ff-problem")).toBeTruthy();
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
@@ -268,7 +268,7 @@ test("someone else's network being edited is only looked at", async () => {
     await team.editNetwork(ada, made.id);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     expect(await screen.findByText(/Ada is editing this network/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Fluid edge" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Thermofluid edge" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
 });
 

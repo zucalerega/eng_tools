@@ -1002,7 +1002,7 @@ function readsOf(
     }
     const set = withDefaults(kind, node.settings);
     const choices = kind.links
-        .filter((one) => one.quantity === measured && applies(one.only_when, set))
+        .filter((one) => !one.network_only && one.quantity === measured && applies(one.only_when, set))
         .map((one) => one.key);
     if (measured === "pressure") {
         return choices.includes("pressure") ? "pressure" : null;
@@ -1027,7 +1027,9 @@ export function readChoices(built: Built, catalog: Catalog, partId: string): Lin
         return [];
     }
     const set = withDefaults(kind, node.settings);
-    return kind.links.filter((one) => one.quantity === "temperature" && applies(one.only_when, set));
+    return kind.links.filter(
+        (one) => !one.network_only && one.quantity === "temperature" && applies(one.only_when, set),
+    );
 }
 
 /** A name for a point between parts: the instrument on it, else the side of a part it's at ("MV-1 outlet"). */
@@ -1062,10 +1064,11 @@ export function shownSettings(kind: PartKind, settings: SimValues): Setting[] {
     return kind.settings.filter((setting) => applies(setting.only_when, all));
 }
 
-/** The links that matter for a part as it's set up (a wall's temperature only with a wall). */
+/** The links that matter for a part as it's set up (a wall's temperature only with a wall): a P&ID's, not those a
+ * FullFlow network's alone (a junction's temperature, an edge's ΔP), which no instrument on a P&ID makes. */
 export function shownLinks(kind: PartKind, settings: SimValues): Link[] {
     const all = withDefaults(kind, settings);
-    return kind.links.filter((link) => applies(link.only_when, all));
+    return kind.links.filter((link) => !link.network_only && applies(link.only_when, all));
 }
 
 /** What a link does for a part set up as settings: an ullage tank's pressure starts the model, a fixed tank's is

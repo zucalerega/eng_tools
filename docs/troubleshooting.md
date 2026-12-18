@@ -1091,7 +1091,28 @@ a number. A few codes come up in more than one place.
   failed: the Yorg folder may be gone (set the Yorg path again), or the server was unreachable. Export >
   Export last run as .csv still saves its results.
 - **... has no channel ...**, when a run starts: a boundary value is linked to a channel its Yorg test
-  no longer has (or the test was deleted). Link it again, from the field's arrow.
+  no longer has (or the test was deleted). Link it again, from the field's arrow. With a test config
+  picked, the channel is read from that config's test: pick one it has in the part's Measured by rows,
+  or link the boundary again (it then follows that channel in this test config).
+- **Anchor ...'s flow or its ΔP, not both**, **...'s ΔP is held by the pressures at both its ends**,
+  **Every flow through ... is anchored, but what flows in has to flow out**, **Anchor ...'s pressure
+  too: a gas's temperature can only be held with its pressure**, **...'s anchor ends before it starts,
+  or outside the run** (`unrunnable`): the anchors hold the model tighter than it can be, and the part
+  they'd hold has a red dot saying so. An edge's flow and its ΔP move the same CdA; a ΔP between two
+  nodes whose pressures are held (boundaries, or anchored) can't be moved by any CdA, so anchor its
+  flow; a junction can't have every flow through it anchored (anchor one fewer, or its pressure); and a
+  gas's temperature is held only with its pressure. Take an anchor off, or anchor what it says.
+- **Pick the channel ... is measured by in ...**, **... has no channel ...: pick another**, **Pick the
+  Yorg test ... is of** (orange dots): the picked test config is missing what a run needs from it. Pick
+  the channel in the part's Measured by rows, or the test in the header's Test menu.
+- **Nothing measured is left to fit to** (`unrunnable`), from Fit: a fit compares the model with what the
+  test config measured but isn't anchored. Measure a part by a channel and leave it unanchored. **... is
+  anchored, so it can't be fitted too**: an anchor already moves that knob in each run; take the anchor off
+  to fit it.
+- **The run took its first time step in shorter ones**, a note on a run: a node started far from its
+  neighbors (a manifold at the atmosphere beside a pressed tank), so the run's first step couldn't be
+  solved in one, and was taken in 10 (or 100) shorter ones. The run is fine; a starting pressure or
+  temperature nearer its neighbors' lets it start in its own.
 
 ### Deals
 

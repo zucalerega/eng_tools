@@ -191,6 +191,9 @@ class _Writer:
             if part["links"].get(link.key) and applies(link.only_when, part["settings"])
         }
         self.sources = {edge["source"] for edge in self.edges.values()}  # nodes something flows from
+        # The values held to what was measured (a FullFlow network's pins), by (part, link): a node's pressure (and a
+        # gas's temperature, with it) follows its channel, as a boundary's does, instead of being solved for.
+        self.pinned = {(pin["part"], pin["link"]) for pin in job.get("pins", [])}
         self.lines: list[str] = []
         self.pressure: dict[str, str] = {}  # every node's, by id (a tank under an ullage: its gas's)
         self.liquid_pressure: dict[str, str] = {}  # every liquid node's liquid's (a tank under an ullage: its liquid's)
@@ -203,6 +206,8 @@ class _Writer:
         self.flow: dict[str, str] = {}  # every edge's
         self.outputs: dict[str, str] = {}  # the other outputs, by part.output
         self.knobs: dict[str, str] = {}  # every tunable setting made a State, by part.key
+        self.anchored = {f"{one['part']}.{one['key']}" for one in job.get("anchors", [])}
+        self.scales: dict[str, str] = {}  # an anchored knob's scale, which its anchor moves, by part.key
         self.held: dict[str, str] = {}  # each tank's liquid kept through the run: its Volume
         self.heat: dict[str, str] = {}  # the heat into each walled gas (a tank's ullage, a vessel's gas), W
         self.probes: dict[str, str] = {}
@@ -262,15 +267,22 @@ class _Writer:
 
     def knob(self, part: dict[str, Any], key: str) -> str:
         """A tunable setting, as a State of its own that an anchor (or you) can move. Without bounds: see
-        library.Run.anchor."""
+        library.Run.anchor. An anchored one that isn't 0 is its setting times a scale, which the anchor moves: FullFlow
+        settles each step until its equations are met to within rtol, as it scales them, and a knob as small as a CdA
+        (1e-5 m²) beside pressures in the millions would be settled only to a fraction of a percent."""
         setting = next(one for one in BY_TYPE[part["type"]].settings if one.key == key)
         unit = UNITS.get(setting.quantity)
-        name = self.assign(
-            f"{self.base[part['id']]}_{key}",
-            f"State({_number(part['settings'][key])})",
-            f"knob: {setting.label}{f' ({unit})' if unit else ''}",
-        )
-        self.knobs[f"{part['id']}.{key}"] = name
+        knob, start = f"{part['id']}.{key}", float(part["settings"][key])
+        note = f"knob: {setting.label}{f' ({unit})' if unit else ''}"
+        if knob in self.anchored and start != 0.0:
+            scale = self.assign(f"{self.base[part['id']]}_{key}_scale", "State(1.0)", "what the anchor moves")
+            name = self.assign(
+                f"{self.base[part['id']]}_{key}", _derived(_number(start), f"{_number(start)} * {scale}.value"), note
+            )
+            self.scales[knob] = scale
+        else:
+            name = self.assign(f"{self.base[part['id']]}_{key}", f"State({_number(start)})", note)
+        self.knobs[knob] = name
         return name
 
     def linked(self, part: dict[str, Any], key: str) -> str | None:
@@ -410,6 +422,14 @@ class _Writer:
             temperature = self.assign(f"{base}_temperature", self.solved(start), self.solving(node, "temperature"))
             self._gas(node, pressure, temperature)
             self.outputs[f"{node_id}.temperature"] = temperature
+        elif self._pins(node, "pressure"):
+            self.comment(
+                f"{node['name']}: a junction whose pressure is held to what was measured, as a boundary's is: what "
+                "flows in needn't flow out"
+            )
+            pressure = self.following(node, "pressure", 101325.0, f"{base}_pressure")
+            self.pressure[node_id] = self.liquid_pressure[node_id] = pressure
+            self._liquid(node, pressure)
         else:
             self.comment(f"{node['name']}: a junction, whose pressure makes what flows in flow out")
             pressure = self.assign(
@@ -424,9 +444,11 @@ class _Writer:
         tank_id, settings = tank["id"], tank["settings"]
         base = self.base[tank_id]
         ullage = settings["mode"] == "ullage"
-        stores = ullage and not self.steady  # its liquid and its ullage's gas are kept through the run
+        stores = self._stores(tank)  # its liquid and its ullage's gas are kept through the run
         if stores:
             what = "with a gas ullage"
+        elif ullage and not self.steady:
+            what = "with a gas ullage, whose pressure is held to what was measured"
         elif ullage:
             what = "with a gas ullage, which holds its pressure in a steady run"
         else:
@@ -509,8 +531,18 @@ class _Writer:
         self.pressure[node_id], self.temperature[node_id], self.gas[node_id] = pressure, temperature, lookup
 
     def _holds(self, node: dict[str, Any]) -> bool:
-        """Whether a gas junction holds the pressure its transducer measured: in a steady run, where it has one."""
-        return self.steady and self.linked(node, "pressure") is not None
+        """Whether a gas junction holds the pressure its transducer measured: in a steady run, where it has one, or
+        where it's pinned to it."""
+        return (self.steady and self.linked(node, "pressure") is not None) or self._pins(node, "pressure")
+
+    def _pins(self, node: dict[str, Any], link: str) -> bool:
+        """Whether a node's value (its pressure) is held to what its channel measured: a FullFlow network's pin."""
+        return (node["id"], link) in self.pinned and self.linked(node, link) is not None
+
+    def _stores(self, tank: dict[str, Any]) -> bool:
+        """Whether a tank keeps its liquid and its ullage's gas through the run: one with an ullage, over time, that
+        isn't pinned to the pressure measured."""
+        return tank["settings"]["mode"] == "ullage" and not self.steady and not self._pins(tank, "pressure")
 
     def _gives_gas(self, node_id: str) -> bool:
         """Whether gas can flow out of a node into the lines: from it, or back through a line with no check valve."""
@@ -740,7 +772,7 @@ class _Writer:
                 liquid_in[edge["target"]].append(self.flow[edge_id])
         for node_id, node in self.nodes.items():
             settings = node["settings"]
-            if node["type"] == "junction":
+            if node["type"] == "junction" and not self._pins(node, "pressure"):
                 self.emit("")
                 self.comment(f"{node['name']}: what flows in flows out")
                 junction = _call(
@@ -770,7 +802,7 @@ class _Writer:
                 if heat:
                     self.heat[node_id] = heat
                 self._gas_volume(node, _number(settings["volume"]), name=self.base[node_id], heat=heat)
-            elif node["type"] == "tank" and settings["mode"] == "ullage" and not self.steady:
+            elif node["type"] == "tank" and self._stores(node):
                 self.emit("")
                 self._tank_storage(node, liquid_in[node_id], liquid_out[node_id])
 
@@ -910,7 +942,11 @@ class _Writer:
         return self.assign(name, volume_call, own=name == self.base[node_id])
 
     def _guess_junctions(self) -> None:
-        junctions = [node_id for node_id, node in self.nodes.items() if node["type"] == "junction"]
+        junctions = [
+            node_id
+            for node_id, node in self.nodes.items()
+            if node["type"] == "junction" and not self._pins(node, "pressure")
+        ]
         if not junctions:
             return
         known = [f"{node_id!r}: {name}" for node_id, name in self.pressure.items() if node_id not in junctions]
@@ -1088,6 +1124,16 @@ class _Writer:
         if variable is None:
             raise Unrunnable(f"{named} doesn't change anything in this model, so it can't be anchored")
         reading = self.probes.get(f"{anchor['sensor']}.{output_of(link)}")
+        if reading is None and link.key == "pressure_drop" and anchor["sensor"] in self.edges:
+            # Its ΔP, which a run otherwise works out after it's solved: as a State here, for FullFlow to match.
+            edge = self.edges[anchor["sensor"]]
+            ends = self.pressure if BY_TYPE[edge["type"]].phase == "gas" else self.liquid_pressure
+            upstream, downstream = ends[edge["source"]], ends[edge["target"]]
+            reading = self.assign(
+                f"{self.base[anchor['sensor']]}_pressure_drop",
+                _derived(f"{upstream}.value - {downstream}.value", f"{upstream}.value - {downstream}.value"),
+                "Pa: its inlet's pressure less its outlet's",
+            )
         if reading is None:
             raise Unrunnable(f"{measured} has nothing in the run's window to anchor {named} to")
         limits = tuple(_number(one) if one is not None else "None" for one in (setting.minimum, setting.maximum))
@@ -1099,7 +1145,7 @@ class _Writer:
         self.emit(
             _call(
                 "run.anchor",
-                variable,
+                self.scales.get(knob, variable),
                 reading,
                 key=repr(f"{anchor['sensor']}.{anchor['link']}"),
                 start=_number(anchor["start"]),
@@ -1108,5 +1154,6 @@ class _Writer:
                 named=repr(named),
                 measured=repr(measured),
                 limits=f"({limits[0]}, {limits[1]})",
+                **({"value": variable} if knob in self.scales else {}),
             ).render()
         )

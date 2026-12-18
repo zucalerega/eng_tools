@@ -345,6 +345,31 @@ class RevisionDetailOut(RevisionOut):
 MAX_VALUES = 100_000  # a steady run's outputs and details: every part's, of the most parts a network has
 
 
+class FoundIn(BaseModel):
+    """A knob's value a run found (an anchor's, where it held its sensor; a fit's), and where it started, in SI."""
+
+    part: str = Field(max_length=64)
+    key: str = Field(max_length=40)
+    value: float | None
+    start: float | None = None
+    how: Literal["anchor", "fit"] = "anchor"
+
+
+class ErrorIn(BaseModel):
+    """How far a run was from a channel it's measured by (name: as its Yorg test has it; key: the part.link measured):
+    the root mean square of the difference, in SI; a fit's, where it started too."""
+
+    name: str = Field(max_length=300)
+    key: str = Field(default="", max_length=120)
+    rms: float | None
+    rms_start: float | None = None
+
+
+class RunDetailsIn(BaseModel):
+    found: list[FoundIn] = Field(default_factory=list, max_length=400)
+    errors: list[ErrorIn] = Field(default_factory=list, max_length=400)
+
+
 class RunRecordIn(BaseModel):
     """A run, done, for the network's history: how it ran, the revision it ran, and its results (a transient run's Yorg
     test, by its id and name; a steady run's last values, by part.output, in SI). overwrite: over the latest run of its
@@ -364,6 +389,9 @@ class RunRecordIn(BaseModel):
     steps: int = Field(default=0, ge=0)
     elapsed: float = Field(default=0.0, ge=0)
     overwrite: bool = False
+    method: Literal["run", "fit"] = "run"
+    test_name: str = Field(default="", max_length=200)
+    details: RunDetailsIn = Field(default_factory=lambda: RunDetailsIn())
 
 
 class RunRecordOut(BaseModel):
@@ -383,6 +411,9 @@ class RunRecordOut(BaseModel):
     ran_at: datetime
     ran_by: UserRef | None
     overwrites: int
+    method: str
+    test_name: str
+    details: dict[str, Any]
 
     @classmethod
     def of(cls, run: NetworkRun) -> "RunRecordOut":
@@ -403,4 +434,7 @@ class RunRecordOut(BaseModel):
             ran_at=run.ran_at,
             ran_by=_ref(run.runner),
             overwrites=run.overwrites,
+            method=run.method,
+            test_name=run.test_name,
+            details=run.details or {},
         )

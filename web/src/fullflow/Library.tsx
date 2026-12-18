@@ -72,7 +72,8 @@ export function Library({
                 <span />
                 {DOMAINS.map((domain) => (
                     <span key={domain} className="ff-library-head">
-                        {DOMAIN_LABELS[domain]}
+                        {/* Thermofluid and Thermosolid break after Thermo, to fit their columns. */}
+                        {DOMAIN_LABELS[domain].replace(/^Thermo/, "Thermo\u00ad")}
                     </span>
                 ))}
                 {PLACES.map((place) => (

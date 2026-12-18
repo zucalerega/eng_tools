@@ -1,6 +1,7 @@
 import { Bytes, request, requestBytes } from "../api";
 import { applies, type Link, type PartKind, type Quantity } from "../systemModels";
 import {
+    activeTest,
     isEdge,
     MOST_ROWS,
     partsOf,
@@ -180,11 +181,23 @@ const PRESSURE: Record<string, number> = {
     inhg: 3386.39,
 };
 
+const MASS_FLOW: Record<string, number> = {
+    "kg/s": 1,
+    "g/s": 1e-3,
+    "kg/min": 1 / 60,
+    "lb/s": 0.45359237,
+    "lbm/s": 0.45359237,
+    "lbs/s": 0.45359237,
+    "lb/min": 0.45359237 / 60,
+    "lbm/min": 0.45359237 / 60,
+};
+
 const unitKey = (unit: string) => unit.toLowerCase().replace(/[\s°º]|deg/g, "");
 
 /**
  * A channel's values in SI, from its unit (PT-1 (psig): psig), as Yorg's runs read them: psig, psia, barg, bara (plain
- * psi and bar, and a channel with no unit, as the network's pressures are shown); K, C, F, R; a command as it is.
+ * psi and bar, and a channel with no unit, as the network's pressures are shown); K, C, F, R; kg/s, g/s, lbm/s, lbm/min
+ * (a flow with no unit, as the network shows flows); a command as it is.
  */
 export function channelToSI(quantity: Quantity, unit: string, value: number, units: NetworkUnits): number {
     let key = unitKey(unit);
@@ -212,6 +225,10 @@ export function channelToSI(quantity: Quantity, unit: string, value: number, uni
             default:
                 return fromShown(quantity, value, units);
         }
+    }
+    if (quantity === "mass_flow") {
+        const scale = MASS_FLOW[key];
+        return scale === undefined ? fromShown(quantity, value, units) : value * scale;
     }
     return value;
 }
@@ -285,9 +302,31 @@ export function inputName(input: BoundaryInput): string {
     }
 }
 
+/** Where a boundary value linked to Yorg reads its channel: in the picked test config's test, from its start (the
+ * channel it follows there, or the one it was linked to, by name), or, with no config (or none of its test picked), as
+ * it was linked. */
+export function followedIn(
+    network: Network,
+    key: string,
+    input: Extract<BoundaryInput, { source: "yorg" }>,
+): Extract<BoundaryInput, { source: "yorg" }> {
+    const test = activeTest(network);
+    if (!test || test.dataset === null) {
+        return input;
+    }
+    return {
+        ...input,
+        dataset: test.dataset,
+        test: test.test,
+        channel: test.follows[key] ?? input.channel,
+        start: test.start,
+    };
+}
+
 /**
  * A network's values over time, as a run's series by part.link: tables and CSV files as they're kept, Yorg channels
- * read from their tests (each test read once), over the run. A channel that isn't in its test any more says so.
+ * read from their tests (each test read once; the picked test config's, when there is one), over the run. A channel
+ * that isn't in its test any more says so.
  */
 export async function seriesOf(
     network: Network,
@@ -300,11 +339,12 @@ export async function seriesOf(
     for (const part of partsOf(network)) {
         const kind = kinds.get(part.type);
         for (const followed of followedOf(part, kind)) {
-            const input = part.inputs[followed.link.key];
-            if (!input || !kind) {
+            const key = `${part.id}.${followed.link.key}`;
+            const kept = part.inputs[followed.link.key];
+            if (!kept || !kind) {
                 continue;
             }
-            const key = `${part.id}.${followed.link.key}`;
+            const input = kept.source === "yorg" ? followedIn(network, key, kept) : kept;
             const command = followed.link.role === "command";
             if (input.source !== "yorg") {
                 if (input.rows.length < 2 && input.source === "table") {

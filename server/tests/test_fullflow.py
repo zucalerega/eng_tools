@@ -524,3 +524,250 @@ def test_a_transient_runs_results_so_far_are_read_as_it_goes(tmp_path, monkeypat
     with path.open("a") as file:
         file.write("[10.01, 1.0, null]\n[10.04, 4.0, nu")  # a step from before a checkpoint, and one being written
     assert runs._live(path, 1) == {"names": read["names"], "rows": [[10.02, 2.0, None]], "count": 2}
+
+
+def test_a_run_starts_where_its_nodes_start_far_apart(team):
+    """A press manifold starting at the atmosphere beside a tank's 4 MPa ullage, which a line drains: FullFlow's first
+    time step, which it takes once to find how fast everything starts to change and doesn't retry shorter, can't
+    settle a start that far off, so the run takes its first time step in shorter ones, and says so."""
+    chief = team.member("chief@x.test", admin=True)
+    network = drawn(
+        node("copv", "source", "COPV", settings={"pressure": 20e6}, role="boundary"),
+        node("manifold", "gas_junction", "Press manifold", settings={"pressure": ATMOSPHERE}),
+        node("tank", "tank", "Water tank", settings={"fluid": "Water", "mode": "ullage", "pressure": 4e6}),
+        node("out", "outlet", "Chamber", settings={"pressure": 2e6}, role="boundary"),
+        edges=(
+            edge("orifice", "copv", "manifold", "gas_orifice", "Press orifice"),
+            edge("press", "manifold", "tank", "gas_orifice", "Press line"),
+            edge("feed", "tank", "out", "line", "Feed line"),
+        ),
+        run={"mode": "transient", "length": 0.1, "dt": 0.01},
+    )
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    result = finished(team, chief, response.json()["id"])
+    assert result["times"][0] == pytest.approx(0.0) and result["times"][-1] == pytest.approx(0.1)
+    assert all(later > earlier for earlier, later in zip(result["times"], result["times"][1:], strict=False))
+    assert result["series"]["feed.mass_flow"][-1] > 0
+    assert any("first time step in shorter ones" in note for note in result["notes"]), result["notes"]
+
+
+# --- measured by a test, anchored, fitted ---------------------------------------------------------------------------
+
+
+def through(**run) -> dict:
+    """Water from a tank at 300 psig through a main valve to a feed manifold, then an injector to the atmosphere."""
+    return drawn(
+        node("tank", "tank", "Water tank", settings={"fluid": "Water", "pressure": 300 * PSI + ATMOSPHERE}),
+        node("feed", "junction", "Feed manifold"),
+        node("out", "outlet", "Atmosphere", role="boundary"),
+        edges=(
+            edge("mov", "tank", "feed", "valve", "Main valve", settings={"cda": 6e-5}),
+            edge("inj", "feed", "out", "orifice", "Injector", settings={"cda": 3e-5}),
+        ),
+        run=run or {"mode": "steady", "dt": 0.01},
+    )
+
+
+def constant(value: float, name: str = "Hot fire 3: FM-1", length: float = 1.0) -> dict:
+    return {"name": name, "t": [0.0, length], "v": [value, value]}
+
+
+def ran(team, who, network: dict, series: dict, anchors: list | None = None, path: str = "runs", **more) -> dict:
+    body = {"network": network, "series": series, "anchors": anchors or [], **more}
+    response = team.client.post(f"{API}/{path}", json=body, headers=who)
+    assert response.status_code == 201, response.text
+    return finished(team, who, response.json()["id"])
+
+
+def refused(team, who, network: dict, series: dict, anchors: list, said: str) -> None:
+    body = {"network": network, "series": series, "anchors": anchors}
+    response = team.client.post(f"{API}/runs", json=body, headers=who)
+    assert response.status_code == 422, response.text
+    assert response.json()["error"] == "unrunnable"
+    assert said in response.json()["message"], response.json()["message"]
+
+
+def test_an_edge_anchored_to_its_measured_flow_finds_its_cda(team):
+    """The injector's flow, measured, holds the model to it: FullFlow moves the injector's CdA in each step until its
+    flow is what was measured. Measured but not anchored, the feed manifold's pressure is only compared."""
+    chief = team.member("chief@x.test", admin=True)
+    plain = ran(team, chief, through(), {})
+    flow = plain["series"]["inj.mass_flow"][-1]
+    series = {"inj.flow": constant(0.8 * flow), "feed.pressure": constant(200 * PSI + ATMOSPHERE, "PT-2")}
+    result = ran(team, chief, through(), series, [{"part": "inj", "link": "flow"}])
+    assert result["series"]["inj.mass_flow"][-1] == pytest.approx(0.8 * flow, rel=1e-3)
+    (found,) = result["anchors"]
+    assert (found["part"], found["key"], found["sensor"], found["link"]) == ("inj", "cda", "inj", "flow")
+    assert found["value"] < 3e-5 and found["start"] == pytest.approx(3e-5)
+    assert result["anchored"]["inj.cda"][-1] == pytest.approx(found["value"], rel=1e-6)
+
+
+def test_an_edge_anchored_to_its_measured_pressure_drop_finds_its_cda(team):
+    """A ΔP (a ΔP transducer's, or two pressure transducers' difference, as the web app sends it) holds an edge's ΔP:
+    the main valve's CdA moves until the drop across it is what was measured."""
+    chief = team.member("chief@x.test", admin=True)
+    drop = 40 * PSI
+    result = ran(
+        team,
+        chief,
+        through(),
+        {"mov.pressure_drop": constant(drop, "DP-1")},
+        [{"part": "mov", "link": "pressure_drop"}],
+    )
+    tank, feed = result["series"]["tank.pressure"][-1], result["series"]["feed.pressure"][-1]
+    assert tank - feed == pytest.approx(drop, rel=1e-3)
+    assert result["series"]["mov.pressure_drop"][-1] == pytest.approx(drop, rel=1e-3)
+    assert result["anchors"][0]["key"] == "cda"
+
+
+def test_a_lines_anchor_moves_its_fittings_k(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = through()
+    network["edges"][0] = edge("mov", "tank", "feed", "line", "Feed line", settings={"diameter": 0.0127, "length": 1.0})
+    plain = ran(team, chief, network, {})
+    flow = plain["series"]["mov.mass_flow"][-1]
+    result = ran(team, chief, network, {"mov.flow": constant(0.7 * flow)}, [{"part": "mov", "link": "flow"}])
+    assert result["anchors"][0]["key"] == "loss_coefficient"
+    assert result["anchors"][0]["value"] > 0
+    assert result["series"]["mov.mass_flow"][-1] == pytest.approx(0.7 * flow, rel=1e-3)
+
+
+def test_a_node_anchored_to_its_measured_pressure_is_pinned_to_it(team):
+    """The feed manifold's pressure, anchored, is held to what was measured, as a boundary's is: the valve and the
+    injector each flow as that pressure says, and what flows in no longer has to flow out."""
+    chief = team.member("chief@x.test", admin=True)
+    held = 120 * PSI + ATMOSPHERE
+    network = through(mode="transient", length=0.2, dt=0.02)
+    series = {"feed.pressure": {"name": "PT-2", "t": [0.0, 0.2], "v": [held, held + 20 * PSI]}}
+    text = script_text(team, chief, network, series) if False else None
+    response = team.client.post(
+        f"{API}/script",
+        json={"network": network, "series": series, "anchors": [{"part": "feed", "link": "pressure"}]},
+        headers=chief,
+    )
+    assert response.status_code == 200, response.text
+    assert "held to what was measured" in response.json()["script"]
+    del text
+    result = ran(team, chief, network, series, [{"part": "feed", "link": "pressure"}])
+    pressures = result["series"]["feed.pressure"]
+    assert pressures[0] == pytest.approx(held, rel=1e-6) and pressures[-1] == pytest.approx(held + 20 * PSI, rel=1e-3)
+    assert result["series"]["mov.mass_flow"][-1] != pytest.approx(result["series"]["inj.mass_flow"][-1], rel=1e-2)
+
+
+@pytest.mark.parametrize(
+    ("series", "anchors", "said"),
+    [
+        ({}, [{"part": "inj", "link": "flow"}], "Pick the channel Injector's flow meter is measured by"),
+        (
+            {"inj.flow": constant(1.0), "inj.pressure_drop": constant(1e5)},
+            [{"part": "inj", "link": "flow"}, {"part": "inj", "link": "pressure_drop"}],
+            "Anchor Injector's flow or its ΔP, not both",
+        ),
+        (
+            {"inj.flow": constant(1.0), "mov.flow": constant(1.0)},
+            [{"part": "inj", "link": "flow"}, {"part": "mov", "link": "flow"}],
+            "Every flow through Feed manifold is anchored",
+        ),
+        (
+            {"feed.temperature": constant(300.0, "TC-1")},
+            [{"part": "feed", "link": "temperature"}],
+            "Feed manifold's temperature can't be held",
+        ),
+        (
+            {"inj.flow": constant(1.0)},
+            [{"part": "inj", "link": "flow", "start": 0.5, "end": 0.2}],
+            "ends before it starts",
+        ),
+    ],
+)
+def test_anchors_that_cant_hold_are_refused(team, series, anchors, said):
+    chief = team.member("chief@x.test", admin=True)
+    refused(team, chief, through(mode="transient", length=1.0, dt=0.05), series, anchors, said)
+
+
+def test_a_drop_held_at_both_ends_and_a_gas_temperature_alone_are_refused(team):
+    chief = team.member("chief@x.test", admin=True)
+    refused(
+        team,
+        chief,
+        drain(mode="steady", dt=0.01),
+        {"inj.pressure_drop": constant(1e5)},
+        [{"part": "inj", "link": "pressure_drop"}],
+        "Injector's ΔP is held by the pressures at both its ends",
+    )
+    network = drawn(
+        node("copv", "source", "COPV", settings={"pressure": 20e6}, role="boundary"),
+        node("manifold", "gas_junction", "Press manifold", settings={"pressure": 4e6}),
+        node("out", "outlet", "Outside", role="boundary"),
+        edges=(
+            edge("in", "copv", "manifold", "gas_orifice", "Bleed in"),
+            edge("v", "manifold", "out", "gas_orifice", "Vent"),
+        ),
+        run={"mode": "transient", "length": 0.1, "dt": 0.01},
+    )
+    refused(
+        team,
+        chief,
+        network,
+        {"manifold.temperature": constant(280.0, "TC-1")},
+        [{"part": "manifold", "link": "temperature"}],
+        "Anchor Press manifold's pressure too",
+    )
+
+
+def test_a_fit_turns_knobs_until_the_network_matches_what_was_measured(team):
+    """The injector's CdA, fitted to its measured flow (a steady run, each try one operating point): the fit finds the
+    CdA that flows it, and its best run is the result."""
+    chief = team.member("chief@x.test", admin=True)
+    truth = through()
+    truth["edges"][1]["settings"] = {"cda": 2e-5}
+    flow = ran(team, chief, truth, {})["series"]["inj.mass_flow"][-1]
+    result = ran(
+        team, chief, through(), {"inj.flow": constant(flow)}, path="fits", knobs=[{"part": "inj", "key": "cda"}]
+    )
+    (knob,) = result["fit"]["knobs"]
+    assert (knob["part"], knob["key"], knob["start"]) == ("inj", "cda", pytest.approx(3e-5))
+    assert knob["value"] == pytest.approx(2e-5, rel=0.02)
+    assert result["fit"]["compared"][0]["output"] == "inj.mass_flow"
+    assert result["series"]["inj.mass_flow"][-1] == pytest.approx(flow, rel=0.02)
+
+
+def test_a_fit_needs_something_measured_it_isnt_anchored_to(team):
+    chief = team.member("chief@x.test", admin=True)
+    body = {
+        "network": through(),
+        "series": {"inj.flow": constant(1.0)},
+        "anchors": [{"part": "inj", "link": "flow"}],
+        "knobs": [{"part": "mov", "key": "cda"}],
+    }
+    response = team.client.post(f"{API}/fits", json=body, headers=chief)
+    assert response.status_code == 422, response.text
+    assert response.json()["message"].startswith("Nothing measured is left to fit to")
+    body["knobs"] = [{"part": "inj", "key": "cda"}]
+    response = team.client.post(f"{API}/fits", json=body, headers=chief)
+    assert response.json()["message"] == "Injector's CdA is anchored, so it can't be fitted too"
+
+
+def test_a_runs_history_keeps_its_test_and_what_it_found(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = make(team, chief)
+    body = {
+        "mode": "steady",
+        "length": 0.01,
+        "dt": 0.01,
+        "rtol": 1e-6,
+        "revision": 1,
+        "values": {"inj.mass_flow": 1.2},
+        "method": "fit",
+        "test_name": "Hot fire 3",
+        "details": {
+            "found": [{"part": "inj", "key": "cda", "value": 2e-5, "start": 3e-5, "how": "fit"}],
+            "errors": [{"name": "Injector · Mass flow", "rms": 0.01}],
+        },
+    }
+    response = team.client.post(f"{API}/networks/{network['id']}/history", json=body, headers=chief)
+    assert response.status_code == 201, response.text
+    (kept,) = team.client.get(f"{API}/networks/{network['id']}/history", headers=chief).json()
+    assert (kept["method"], kept["test_name"]) == ("fit", "Hot fire 3")
+    assert kept["details"]["found"][0]["value"] == 2e-5 and kept["details"]["errors"][0]["rms"] == 0.01

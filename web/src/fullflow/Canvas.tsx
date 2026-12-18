@@ -90,6 +90,7 @@ export function Canvas({
     onDropNote,
     onMenu,
     results,
+    gauges,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -107,6 +108,7 @@ export function Canvas({
     onDropNote: (kind: NoteKind, at: Point) => void;
     onMenu: (menu: CanvasMenu) => void;
     results?: ReadonlyMap<string, string[]>; // a steady run's values beside each part, by its id
+    gauges?: ReadonlyMap<string, "measured" | "anchored">; // the parts the picked test config measures
 }) {
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
@@ -557,6 +559,21 @@ export function Canvas({
                                     {line}
                                 </text>
                             ))}
+                            {gauges?.has(part.id) && (
+                                <g
+                                    className={`ff-gauge ff-gauge-${gauges.get(part.id)}`}
+                                    transform={`translate(${part.x - half * 0.8} ${part.y - half * 0.8})`}
+                                    aria-hidden="true"
+                                >
+                                    <title>
+                                        {gauges.get(part.id) === "anchored"
+                                            ? "Anchored to a test's channel"
+                                            : "Measured by a test's channel"}
+                                    </title>
+                                    <path d="M-4 1.5a4 4 0 1 1 8 0z" />
+                                    <line x1={0} y1={1.5} x2={2.2} y2={-1.6} />
+                                </g>
+                            )}
                             {problem && (
                                 <circle
                                     className="ff-problem"

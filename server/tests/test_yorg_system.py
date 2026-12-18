@@ -443,8 +443,11 @@ def test_an_anchored_runs_script_anchors_its_knobs(team):
     }
     text = script_of(team, chief, body)
     assert (
-        "run.anchor(\n    injector_cda,\n    injector.mass_flow,\n    key='inj.flow',\n    start=0.5,\n    end=1.0,"
+        "run.anchor(\n    injector_cda_scale,\n    injector.mass_flow,\n    key='inj.flow',\n    start=0.5,\n    end=1.0,"
     ) in text
+    # The anchor moves a scale of the CdA, which FullFlow settles as closely as it does pressures, and records the CdA.
+    assert "injector_cda = State(3e-05).derive_from(lambda: 3e-05 * injector_cda_scale.value)" in text
+    assert "    value=injector_cda,\n)" in text
     # Its anchors are checked as an anchored run's are, and a knob that's not in the model as it runs says so.
     twice = {**body, "anchors": body["anchors"] * 2}
     response = team.client.post("/api/yorg/models/script", json=twice, headers=chief)

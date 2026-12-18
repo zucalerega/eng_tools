@@ -1,9 +1,11 @@
 import { request } from "../api";
-import { fullflow, type RunRecord } from "./api";
+import { fullflow, type RunDetails, type RunRecord } from "./api";
 import { formatNumber } from "../diagram/units";
 import type { Output, PartKind, Quantity } from "../systemModels";
 import { seriesOf, yorg, type Series } from "./inputs";
-import { isEdge, partsOf, type Network } from "./network";
+import { comparedOutput, errorsOf, measuredName, measuredOf, measuredSeries, outputOf } from "./measured";
+import type { SplitPlot } from "../split";
+import { activeTest, isEdge, partById, partsOf, type Network } from "./network";
 import { toShown, unitLabel } from "./units";
 
 // Running a network on the server (server: fullflow/runs.py): its fluid parts, as its Properties say, with its values
@@ -18,6 +20,51 @@ export interface RunResult {
     notes: string[];
     steps: number;
     elapsed: number;
+    anchored?: Record<string, (number | null)[]>; // each anchored knob's value (part.key), at its times
+    anchors?: AnchorFound[];
+    fit?: FitFound;
+}
+
+/** What an anchor found: its knob (part.key) where it held it, the median over its span (null: it never matched), and
+ * the 10th and 90th percentiles; share, of its span where it held it. */
+export interface AnchorFound {
+    part: string;
+    key: string;
+    sensor: string;
+    link: string;
+    start: number;
+    value: number | null;
+    low: number | null;
+    high: number | null;
+    share: number;
+}
+
+/** What a fit found: each knob where it started and where it ended, and how far the model was from each channel it's
+ * compared with (output, by part.output, SI), before and after. */
+export interface FitFound {
+    knobs: { part: string; key: string; start: number; value: number }[];
+    compared: { output: string; rms_start: number | null; rms: number | null }[];
+    cost_start: number;
+    cost: number;
+    tries: number;
+    stopped: boolean;
+}
+
+/** A fit's progress: its tries so far, and the best it's found (each knob's value, in the order asked). */
+export interface FitProgress {
+    tries?: number;
+    cost_start?: number;
+    cost?: number;
+    values?: number[] | null;
+    elapsed?: number;
+}
+
+/** An anchor as a run's sent: a measured link (part.link) held over a span (s in the run; null: its start, its end). */
+export interface AnchorIn {
+    part: string;
+    link: string;
+    start: number | null;
+    end: number | null;
 }
 
 /** A transient run's results so far (asked for with since): its outputs (part.output) and its steps from since on, each
@@ -29,26 +76,56 @@ export interface RunLive {
 }
 
 export type RunStatus =
-    | { state: "running"; elapsed: number; done: number; duration: number; live?: RunLive }
-    | { state: "done"; elapsed: number; duration: number; result: RunResult }
-    | { state: "failed"; elapsed: number; duration: number; message: string };
+    | { state: "running"; elapsed: number; done: number; duration: number; live?: RunLive; progress?: FitProgress }
+    | { state: "done"; elapsed: number; duration: number; result: RunResult; progress?: FitProgress }
+    | { state: "failed"; elapsed: number; duration: number; message: string; progress?: FitProgress };
 
 const BASE = "/api/fullflow";
 
 export const runsApi = {
-    start: (network: Network, series: Record<string, Series>) =>
-        request<{ id: string }>("POST", `${BASE}/runs`, { network, series }),
+    start: (network: Network, series: Record<string, Series>, anchors: AnchorIn[] = []) =>
+        request<{ id: string }>("POST", `${BASE}/runs`, { network, series, anchors }),
+    /** A fit of knobs (part.key, settings marked tunable) to what the network's measured by, its anchors held. */
+    fit: (
+        network: Network,
+        series: Record<string, Series>,
+        anchors: AnchorIn[],
+        knobs: { part: string; key: string }[],
+    ) => request<{ id: string }>("POST", `${BASE}/fits`, { network, series, anchors, knobs }),
     status: (id: string, since?: number) =>
         request<RunStatus>("GET", `${BASE}/runs/${id}${since === undefined ? "" : `?since=${since}`}`),
     stop: (id: string) => request<void>("DELETE", `${BASE}/runs/${id}`),
-    script: (network: Network, series: Record<string, Series>) =>
-        request<{ script: string }>("POST", `${BASE}/script`, { network, series }),
+    script: (network: Network, series: Record<string, Series>, anchors: AnchorIn[] = []) =>
+        request<{ script: string }>("POST", `${BASE}/script`, { network, series, anchors }),
 };
 
-/** The series a run's sent: every value over time, Yorg's channels read from their tests; or, for its script, a channel
- * as one point (reading no test). */
-export const runSeries = (network: Network, kinds: ReadonlyMap<string, PartKind>, channels = true) =>
-    seriesOf(network, kinds, channels);
+/** The series a run's sent: every value over time, and what the picked test config measured, Yorg's channels read from
+ * their tests; or, for its script, a channel as one point (reading no test). */
+export async function runSeries(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    channels = true,
+): Promise<Record<string, Series>> {
+    const followed = await seriesOf(network, kinds, channels);
+    if (!channels) {
+        const measured = measuredOf(network, kinds).map((one) => [
+            one.key,
+            { name: one.measured.channel, t: [0], v: [0] },
+        ]);
+        return { ...Object.fromEntries(measured), ...followed };
+    }
+    return { ...(await measuredSeries(network, kinds)), ...followed };
+}
+
+/** The measured series of a run's series (those that aren't what it follows), by part.link. */
+export function measuredPart(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    series: Record<string, Series>,
+): Record<string, Series> {
+    const keys = new Set(measuredOf(network, kinds).map((one) => one.key));
+    return Object.fromEntries(Object.entries(series).filter(([key]) => keys.has(key)));
+}
 
 /** What a part's outputs are, in the order they're shown: a node's pressure and temperature, an edge's mass flow. */
 function shownOutputs(kind: PartKind, edge: boolean): { key: string; quantity: Quantity; short: string }[] {
@@ -101,6 +178,7 @@ export function liveColumns(
     kinds: ReadonlyMap<string, PartKind>,
     names: readonly string[],
     rows: readonly (number | null)[][],
+    measured: Record<string, Series> = {},
 ): { times: number[]; columns: { name: string; unit: string; values: (number | null)[] }[] } {
     const parts = new Map(partsOf(network).map((part) => [part.id, part]));
     const columns = names.flatMap((name, index) => {
@@ -121,7 +199,73 @@ export function liveColumns(
             },
         ];
     });
-    return { times: rows.map((row) => row[0] ?? 0), columns };
+    const times = rows.map((row) => row[0] ?? 0);
+    // What the test measured, beside them, as the run's test will have it.
+    for (const [key, series] of Object.entries(measured)) {
+        const [partId = "", linkKey = ""] = key.split(".", 2);
+        const part = parts.get(partId);
+        const kind = part && kinds.get(part.type);
+        const link = kind?.links.find((one) => one.key === linkKey);
+        const output = link && comparedOutput(kind, link);
+        if (part && link && output) {
+            columns.push({
+                name: measuredName(part, kind, link),
+                unit: unitLabel(output.quantity, network.units),
+                values: times.map((t) => {
+                    const value = within(series.t, series.v, t);
+                    return value === null ? null : toShown(output.quantity, value, network.units);
+                }),
+            });
+        }
+    }
+    return { times, columns };
+}
+
+/** The plots Yorg beside the network starts with: its nodes' pressures, and its edges' flows, with what the picked
+ * test config measured of each (drawn dashed); and its ΔPs and temperatures, where they're measured. */
+export function starterPlots(network: Network, kinds: ReadonlyMap<string, PartKind>): SplitPlot[] {
+    const measured = measuredOf(network, kinds);
+    const plots: Record<"pressure" | "flow" | "drop" | "temperature", string[]> = {
+        pressure: [],
+        flow: [],
+        drop: [],
+        temperature: [],
+    };
+    for (const part of partsOf(network)) {
+        const kind = kinds.get(part.type);
+        if (!kind || part.domain !== "fluid") {
+            continue;
+        }
+        const output = (key: string) => outputsOf(kind).find((one) => one.key === key);
+        const add = (plot: keyof typeof plots, key: string) => {
+            const found = output(key);
+            if (found) {
+                plots[plot].push(channelName(part, found));
+            }
+            for (const one of measured.filter((each) => each.part.id === part.id && outputOf(each.link.link) === key)) {
+                plots[plot].push(measuredName(part, kind, one.link.link));
+            }
+        };
+        if (isEdge(part)) {
+            add("flow", "mass_flow");
+            if (measured.some((one) => one.part.id === part.id && one.link.link.key === "pressure_drop")) {
+                add("drop", "pressure_drop");
+            }
+        } else {
+            add("pressure", "pressure");
+            for (const key of ["temperature", "gas_temperature"]) {
+                if (measured.some((one) => one.part.id === part.id && outputOf(one.link.link) === key)) {
+                    add("temperature", key);
+                }
+            }
+        }
+    }
+    return [
+        { title: "Pressures", channels: plots.pressure },
+        { title: "Flows", channels: plots.flow },
+        { title: "ΔP", channels: plots.drop },
+        { title: "Temperatures", channels: plots.temperature },
+    ].filter((one) => one.channels.length > 0);
 }
 
 /** Everything a run reports of a part: its outputs, then what else a FullFlow network's run works out (its details). */
@@ -144,20 +288,77 @@ export function channelsOf(network: Network, kinds: ReadonlyMap<string, PartKind
     return channels;
 }
 
-/** A run's result as a CSV file: its time (s), then each part's outputs, named and in the network's units. */
-export function resultCsv(network: Network, kinds: ReadonlyMap<string, PartKind>, result: RunResult): string {
+/** What a run's CSV file has besides its outputs: what it was measured by (by part.link, SI, at their own times),
+ * written as "Injector · Mass flow (measured)", ramped onto the run's times. */
+export interface RunExtras {
+    measured: Record<string, Series>;
+}
+
+/** A value of samples at t, ramped between them; null outside them. */
+function within(t: readonly number[], v: readonly number[], when: number): number | null {
+    if (t.length === 0 || when < t[0]! - 1e-9 || when > t.at(-1)! + 1e-9) {
+        return null;
+    }
+    let index = 1;
+    while (index < t.length && t[index]! < when) {
+        index++;
+    }
+    if (index >= t.length) {
+        return v.at(-1)!;
+    }
+    const share = (when - t[index - 1]!) / (t[index]! - t[index - 1]! || 1);
+    return v[index - 1]! + Math.min(1, Math.max(0, share)) * (v[index]! - v[index - 1]!);
+}
+
+/** A run's result as a CSV file: its time (s), then each part's outputs, named and in the network's units; then each
+ * anchored knob's value ("Injector · CdA (anchored)"), and what the run was measured by. */
+export function resultCsv(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    result: RunResult,
+    extras: RunExtras = { measured: {} },
+): string {
     const columns: { title: string; values: (number | null)[]; quantity: Quantity }[] = [];
+    const titled = (name: string, quantity: Quantity) => {
+        const unit = unitLabel(quantity, network.units);
+        return `${name}${unit ? ` (${unit})` : ""}`;
+    };
     for (const part of partsOf(network)) {
         for (const output of outputsOf(kinds.get(part.type))) {
             const values = result.series[`${part.id}.${output.key}`];
             if (values) {
-                const unit = unitLabel(output.quantity, network.units);
                 columns.push({
-                    title: `${channelName(part, output)}${unit ? ` (${unit})` : ""}`,
+                    title: titled(channelName(part, output), output.quantity),
                     values,
                     quantity: output.quantity,
                 });
             }
+        }
+    }
+    for (const [knob, values] of Object.entries(result.anchored ?? {})) {
+        const [partId = "", key = ""] = knob.split(".", 2);
+        const part = partById(network, partId);
+        const setting = part && kinds.get(part.type)?.settings.find((one) => one.key === key);
+        if (part && setting) {
+            columns.push({
+                title: titled(`${part.name} · ${setting.label} (anchored)`, setting.quantity),
+                values,
+                quantity: setting.quantity,
+            });
+        }
+    }
+    for (const [key, series] of Object.entries(extras.measured)) {
+        const [partId = "", linkKey = ""] = key.split(".", 2);
+        const part = partById(network, partId);
+        const kind = part && kinds.get(part.type);
+        const link = kind?.links.find((one) => one.key === linkKey);
+        const output = link && comparedOutput(kind, link);
+        if (part && link && output) {
+            columns.push({
+                title: titled(measuredName(part, kind, link), output.quantity),
+                values: result.times.map((t) => within(series.t, series.v, t)),
+                quantity: output.quantity,
+            });
         }
     }
     const lines = [["Time (s)", ...columns.map((one) => one.title)].map(quoted).join(",")];
@@ -207,11 +408,46 @@ export const resultOfValues = (values: Record<string, number | null>): RunResult
     elapsed: 0,
 });
 
+/** What a run found and how far it was from what it was measured by, as its history keeps them. */
+export function detailsOf(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    result: RunResult,
+    measured: Record<string, Series>,
+): RunDetails {
+    const found: NonNullable<RunDetails["found"]> = [
+        ...(result.anchors ?? []).map((one) => ({
+            part: one.part,
+            key: one.key,
+            value: one.value,
+            start: one.start,
+            how: "anchor" as const,
+        })),
+        ...(result.fit?.knobs ?? []).map((one) => ({ ...one, how: "fit" as const })),
+    ];
+    const before = new Map((result.fit?.compared ?? []).map((one) => [one.output, one.rms_start]));
+    const errors = Object.entries(errorsOf(measured, result, network, kinds)).map(([key, rms]) => {
+        const [partId = "", linkKey = ""] = key.split(".", 2);
+        const part = partById(network, partId);
+        const kind = part && kinds.get(part.type);
+        const link = kind?.links.find((one) => one.key === linkKey);
+        const output = link && comparedOutput(kind, link);
+        return {
+            name: part && link ? measuredName(part, kind, link) : key,
+            key,
+            rms,
+            rms_start: (output && before.get(`${partId}.${output.key}`)) ?? null,
+        };
+    });
+    return { found, errors };
+}
+
 /**
  * A run, done, kept: a steady run's values in the network's history; a transient run's results written to its Yorg
- * folder as a test, named for the network and the run ("Feed system run 3"), then the run in the history. Over the
- * last run, the test it wrote is replaced: a new one, with its name, and the old one deleted in Yorg (where it can be
- * restored from), as Yorg keeps a test's file as it was uploaded.
+ * folder as a test, named for the network and the run ("Feed system run 3"; a fit's best run, "Feed system run 4 ·
+ * fit"), with what it was measured by and its anchored knobs, then the run in the history, with what it found. Over
+ * the last run, the test it wrote is replaced: a new one, with its name, and the old one deleted in Yorg (where it can
+ * be restored from), as Yorg keeps a test's file as it was uploaded.
  */
 export async function keepRun(
     {
@@ -225,11 +461,20 @@ export async function keepRun(
     kinds: ReadonlyMap<string, PartKind>,
     result: RunResult,
     as: RunAs,
+    measured: Record<string, Series> = {},
 ): Promise<RunRecord> {
     const { mode, length, dt, rtol } = network.run;
+    const method = result.fit ? "fit" : "run";
     const over = as === "overwrite" ? lastOf(history, mode) : null;
     const kept = { mode, length, dt, rtol, revision, notes: result.notes.slice(0, 50), steps: result.steps };
-    const base = { ...kept, elapsed: result.elapsed, overwrite: as === "overwrite" };
+    const base = {
+        ...kept,
+        method,
+        test_name: Object.keys(measured).length > 0 ? (activeTest(network)?.name ?? "") : "",
+        details: detailsOf(network, kinds, result, measured),
+        elapsed: result.elapsed,
+        overwrite: as === "overwrite",
+    } as const;
     if (mode === "steady") {
         return fullflow.record(id, { ...base, values: lastValues(result), yorg_dataset_id: null, yorg_name: "" });
     }
@@ -237,8 +482,8 @@ export async function keepRun(
         throw new Error("Set the Yorg folder its runs go to first: Export > Set Yorg path");
     }
     const next = Math.max(0, ...history.map((one) => one.number)) + 1;
-    const testName = over?.yorg_name || `${name} run ${over?.number ?? next}`;
-    const test = await yorg.upload(resultCsv(network, kinds, result), testName.slice(0, 200), folder);
+    const testName = over?.yorg_name || `${name} run ${over?.number ?? next}${method === "fit" ? " · fit" : ""}`;
+    const test = await yorg.upload(resultCsv(network, kinds, result, { measured }), testName.slice(0, 200), folder);
     const record = await fullflow.record(id, { ...base, values: {}, yorg_dataset_id: test.id, yorg_name: test.name });
     if (over?.yorg_dataset_id != null && over.yorg_dataset_id !== test.id) {
         await yorg.remove([over.yorg_dataset_id]).catch(() => undefined); // gone already, or not yours: it stays

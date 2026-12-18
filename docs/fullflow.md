@@ -18,7 +18,7 @@ that keeps its parts' Piper links but not its Yorg folder. A network opens in th
 boundary node, a box in a box) and edges are circles two thirds as wide, each with its type's
 glyph once it has one. A part's domain is in its outline: fluid plain, thermal three times as
 thick, electrical with shaded corners, and a custom boundary node one thick box. The **library**
-on the right is a grid of blocks, a column for each domain (Fluid, Thermal, Electric, Custom) and
+on the right is a grid of blocks, a column for each domain (Thermofluid, Thermosolid, Electric, Custom) and
 a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
 (a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
 part of the network. Below it, with a space between, the **inspector**: a part's name, then its
@@ -111,6 +111,60 @@ values), a channel's read through Yorg's API and put in SI from its unit, as Yor
 channels (psig, psia, barg, bara, K, C, F, R; plain psi, bar, and none, as the network shows
 pressures; a valve's as its command).
 
+**Against a test** (roadmap 4, first version): a network keeps a **test config** for each test of
+its system (`tests`, the picked one's id `test`), to compare one system's tests in one file: its
+Yorg test (`dataset`, `test`), where in it the run starts (`start`, s in the test's clock), what each
+part's measured by (`measured`, by `part.link`: a `channel`, a ΔP's `less` channel when it's two
+pressures' difference, `anchor`, and `from`/`to` in the run, null for its start and end), and the
+channel each boundary value linked to Yorg follows in that test (`follows`, by `part.link`; one not
+named follows the channel it was linked to, by name, as a test's channels usually are). The header's
+**Test** menu adds one (a copy of the picked one's channels), picks its test (the Link a Yorg
+channel dialog, its channel only to view), renames, deletes, or picks None. A boundary linked to Yorg
+reads its test config's test, from its start. The inspector's **Measured by** rows (`measured.ts`,
+`MeasuredBy.tsx`) are the catalog's links a test is compared with, as the part's set up (a junction's
+pressure and temperature, an ullage tank's pressure, ullage and wall temperatures, and its liquid's,
+which its liquid follows; a gas junction's; an outlet's manifold; each edge's flow and ΔP, the last
+two FullFlow's alone, `network_only`, so Piper leaves them out). A measured part has a small gauge at
+its top left, filled when anchored. The web app reads each channel through Yorg's API over the run, in
+SI (flows in kg/s, g/s, lbm/s, lbm/min; a ΔP's channel without a gauge offset; two pressures' as the
+first less the second, at the first's times), and sends it with the run as a series of its link, with
+`anchors` (`[{part, link, start, end}]`). The server (`fullflow/runs.py`, `anchored`) moves an
+anchored edge's knob (its CdA; a line's fittings' K, as a line has no CdA) with FullFlow's Sensors
+(`library.Run.anchor`, as Piper's anchors), each a `State(1.0)` scale of the knob's start so FullFlow's
+residual scaling matches the sensor to 1e-8, not the 0.4% a tiny CdA settled at (Piper's anchored
+scripts write it so too); and pins an anchored node (`pins`): its pressure (and a gas's temperature,
+with its pressure) followed as a boundary's is, with no storage of its own, so what flows in needn't
+flow out. It refuses what holds the model too tight (`_check_constraints`), as the red dot says first:
+an edge's flow and ΔP both anchored, a ΔP between two held pressures, a junction (any node that
+balances, steady) whose every flow is anchored, a gas's temperature without its pressure, a span
+outside the run. Each run's Yorg test has what was measured, ramped onto its times, as "Part ·
+Quantity (measured)", and each anchored knob as "Part · Setting (anchored)"; Yorg draws a channel
+named "(measured)" dashed, in its model channel's color. The history keeps a run's test config
+(`test_name`), what it found (`details.found`: an anchor's knob, the median where it held it, and
+where it started) and how far it was from each channel (`details.errors`, RMS, SI, worked out by the
+web app; a steady run's at its end), shown under History with **Apply**. Yorg beside a network starts
+(`split.ts`'s `starter`, when no layout's kept for it) with Pressures (every node's, and what's
+measured) and Flows (every edge's), and ΔP and Temperatures where those are measured.
+
+**Fit…** (beside Run; `Fit.tsx`): up to 8 knobs ticked (the catalog's `tunable` settings, as each
+part's set up, less those an anchor moves), `POST /fits` with the run's series and anchors, which hold
+in each try. The server's fit (`simulation/fit.py`, Piper's) turns them until the model best matches
+each measured, unanchored channel (least squares, each try a run, up to 30 minutes, `FIT_LIMIT`); a
+window of one time step (a steady run) is compared at its end. Its progress (tries, best so far) shows
+while it goes; Close keeps it going, with the network as it was. Done (or stopped, with the best it
+found), it shows each knob's start and what it found and each channel's RMS before and after; its best
+run is kept as a run of its own (`method` `fit`, "Run 4 · fit", its Yorg test "... run 4 · fit");
+**Apply** sets them all in one change (`applyFound`, one undo), and says which were changed since it
+started. A setting a fit or an anchor found carries `fitted` (`{how, test, at}`), shown as **Fitted**
+(hover: which test config, when) until it's changed by hand. Each try is a whole run, one after
+another on one core (finite differences need a run per knob for each step), so a fit's time is FullFlow's
+per-run time times the tries: a faster core speeds it, more cores wouldn't until tries run side by side.
+
+A transient run's first time step that FullFlow can't solve (its rate probe fails at t=0, as a node
+starting far from its neighbors, a manifold at the atmosphere beside a pressed tank, makes it) is taken
+in 10, then 100, shorter steps (`library.Run._solved`, `STARTS`), then the run goes on in its own, with
+a note saying so.
+
 The server reads FullFlow's version without importing it (`GET /api/fullflow/about`): only a
 run's own process imports FullFlow ([yorg.md](yorg.md), System models).
 
@@ -121,13 +175,18 @@ run's own process imports FullFlow ([yorg.md](yorg.md), System models).
  "nodes": [{"id": "p1", "domain": "fluid", "role": "interior", "type": "tank", "name": "LOX tank",
             "x": 0, "y": 0, "rotation": 0, "flip": false, "settings": {"fluid": "Oxygen", "mode": "ullage"},
             "links": {}, "fields": [], "description": "",
-            "inputs": {"temperature": {"source": "table", "rows": [[0, 90], [2, 95]]}}}],
+            "inputs": {"temperature": {"source": "table", "rows": [[0, 90], [2, 95]]}},
+            "fitted": {"heat_transfer": {"how": "fit", "test": "Cold flow 3", "at": "2026-12-18T03:00:00Z"}}}],
  "edges": [{"id": "p2", "domain": "fluid", "type": "valve", "name": "LOX MOV", "x": 150, "y": 0, ...,
             "source": {"node": "p1", "port": "e"}, "target": null}],
  "notes": [{"id": "p3", "kind": "text", "x": 0, "y": -80, "w": 120, "h": 24, "text": "Feed system",
             "rotation": 0, "flip": false}],
  "units": {"setup": {"pressure": "psi", ...}, "gauge": true, "ambient": 101325},
- "run": {"mode": "transient", "length": 1, "dt": 0.01, "rtol": 1e-6}}
+ "run": {"mode": "transient", "length": 1, "dt": 0.01, "rtol": 1e-6},
+ "tests": [{"id": "t1", "name": "Cold flow 3", "dataset": 12, "test": "CF3", "start": 3.0,
+            "measured": {"p2.flow": {"channel": "FM-1", "less": "", "anchor": true, "from": null, "to": null}},
+            "follows": {}}],
+ "test": "t1"}
 ```
 
 Close to a Yorg system model's shape (nodes, edges with a `source` and a `target`, settings in
@@ -156,9 +215,10 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `GET /networks/{id}/revisions`, `/revisions/{n}`; `PATCH`, `POST .../restore` | History, named and restored as Piper's. |
 | `POST /networks/move`, `/delete`, `/restore` | Several at once. |
 | `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
-| `POST /runs` | Run a network as sent (`network`, as its Properties say), with its values over time (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. |
+| `POST /runs` | Run a network as sent (`network`, as its Properties say), with its values over time and what it's measured by (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start), and `anchors` (`[{part, link, start, end}]`): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. Its result has `anchors` (what each found) and `anchored` (each knob's value at its times). |
+| `POST /fits` | Fit `knobs` (`[{part, key}]`, 1 to 8 tunable settings) to what's measured and not anchored, the rest as `POST /runs`: `{id}`. Its status has `progress` (`tries`, `cost_start`, `cost`, `values`); its result is the best run, with `fit` (each knob's `start` and `value`, each compared output's `rms_start` and `rms`, `tries`, `stopped`). |
 | `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. `?since=N`: a transient run's steps so far from N on (`live`: names, rows, count). |
-| `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `ran_at`, `ran_by`, `overwrites`. |
+| `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `method` (`run` or `fit`), `test_name` (its test config), `details` (`found`: `[{part, key, value, start, how}]`; `errors`: `[{name, key, rms, rms_start}]`), `ran_at`, `ran_by`, `overwrites`. |
 | `POST /networks/{id}/history` | A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
 | `DELETE /networks/{id}/history/{number}` | A run out of its history (its Yorg test stays in Yorg). |
 | `POST /script` | The FullFlow script that run runs, as the server writes it. |
@@ -234,10 +294,16 @@ From Luke's drawings (December 2026):
    values as constants, tables, CSV files, or Yorg channels; a steady run's values beside each
    part; a run's results as a CSV file; the script docked under the canvas. Transient results
    aren't plotted in FullFlow: they're for Yorg (split-screen with it, later).
-4. **Against a test:** linked channels, compared, fitted, and anchored, as Piper's Simulation
-   mode does now.
+4. **Against a test** (first version done): test configs, each part's Measured by channels, anchors
+   with From/To, the red dot for anchors that hold the model too tight, measured and anchored channels
+   in each run's Yorg test, History's findings with Apply, Fit… with Fitted marks, and Yorg's starting
+   plots.
 5. **More of FullFlow:** pumps and turbines with their maps, heat transfer and walls, a thrust
-   chamber and nozzle, relief valves, actuators, and controllers.
+   chamber and nozzle, relief valves, actuators, and controllers. The fluid domain is
+   **thermofluids** (what flows carries heat), and the thermal one **thermosolids** (Luke, December
+   2026): only thermal resistors and the connections between them. An edge between a thermofluid node
+   and a thermosolid one is convective, and a thermosolid boundary connects only to thermosolid
+   interior nodes.
 6. **Piper:** Piper beside FullFlow, its parts dragged in and linked; a Piper diagram's model
    opened as a network; Piper's Simulation mode on FullFlow's API.
 7. **Studies:** sweeps, Monte Carlo, linearization, runs side by side.

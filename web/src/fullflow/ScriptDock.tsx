@@ -3,6 +3,7 @@ import { classHighlighter, highlightCode, tagHighlighter, tags } from "@lezer/hi
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { PartKind } from "../systemModels";
 import type { Network } from "./network";
+import { anchorsOf } from "./measured";
 import { download, runSeries, runsApi } from "./runs";
 
 // The script dock, at the bottom of the editor (the header's Script button opens and closes it): the FullFlow script a
@@ -59,7 +60,7 @@ export function ScriptDock({
         let current = true;
         const timer = setTimeout(() => {
             runSeries(network, kinds, false)
-                .then((series) => runsApi.script(network, series))
+                .then((series) => runsApi.script(network, series, anchorsOf(network, kinds)))
                 .then(
                     (found) => {
                         if (current) {

@@ -521,10 +521,13 @@
 }
 
 .ff-library-head {
+    align-self: end;
     font-size: 0.72rem;
     font-weight: 600;
+    line-height: 1.15;
     text-align: center;
     color: var(--muted);
+    hyphens: manual;
 }
 
 .ff-library-row {
@@ -1274,4 +1277,148 @@
     color: var(--text);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+}
+
+/* --- a test: what each part's measured by, its anchors, and fits ---------------------------------------------------- */
+
+/* A gauge at a measured part's top left, quiet: outlined where it's only compared, filled where it's anchored. */
+.ff-gauge path {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.1;
+}
+
+.ff-gauge line {
+    stroke: var(--muted);
+    stroke-width: 1.1;
+    stroke-linecap: round;
+}
+
+.ff-gauge-anchored path {
+    fill: var(--muted);
+}
+
+.ff-gauge-anchored line {
+    stroke: var(--surface);
+}
+
+.ff-measured-row {
+    margin-bottom: 0.45rem;
+}
+
+.ff-measured-row .ff-field {
+    margin-bottom: 0.25rem;
+}
+
+.ff-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    cursor: pointer;
+}
+
+.ff-measured-anchor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.7rem;
+    margin: 0.15rem 0 0.2rem;
+    font-size: 0.85rem;
+}
+
+.ff-measured-span {
+    display: inline-flex;
+    gap: 0.5rem;
+}
+
+.ff-measured-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.ff-measured-time input {
+    width: 4rem;
+    padding: 0.15rem 0.3rem;
+}
+
+/* A setting a fit found (or an anchor moves): a small tag beside it, explained on hover. */
+.ff-tag {
+    align-self: flex-end;
+    margin-bottom: 0.75rem;
+    padding: 0.05rem 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.7rem;
+    color: var(--muted);
+    white-space: nowrap;
+    cursor: help;
+}
+
+.ff-tag-anchored {
+    border-style: dashed;
+}
+
+/* The Test menu: the network's test configs. */
+.ff-tests {
+    left: 0;
+    right: auto;
+    width: 27rem;
+    padding: 0.6rem 0.7rem;
+}
+
+.ff-tests-list {
+    list-style: none;
+    margin: 0 0 0.6rem;
+    padding: 0;
+    display: grid;
+    gap: 0.45rem;
+}
+
+.ff-tests-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+}
+
+.ff-tests-actions {
+    display: inline-flex;
+    gap: 0.25rem;
+}
+
+.ff-history-found {
+    margin-top: 0.3rem;
+}
+
+.ff-fit-knobs {
+    list-style: none;
+    margin: 0.5rem 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.3rem 1rem;
+    max-height: 18rem;
+    overflow-y: auto;
+    font-size: 0.9rem;
+}
+
+.ff-fit-table {
+    width: 100%;
+    margin: 0.5rem 0;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+}
+
+.ff-fit-table th {
+    text-align: left;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+    padding: 0.2rem 0.4rem 0.2rem 0;
+}
+
+.ff-fit-table td {
+    padding: 0.2rem 0.4rem 0.2rem 0;
 }

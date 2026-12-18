@@ -64,6 +64,7 @@ export interface Link {
     help: string;
     only_when: Conditions;
     start_when: Conditions | null; // a boundary that's a start instead, then (an ullage tank's pressure)
+    network_only: boolean; // a FullFlow network's alone (a junction's temperature, an edge's ΔP): Piper leaves it out
 }
 
 export interface Output {

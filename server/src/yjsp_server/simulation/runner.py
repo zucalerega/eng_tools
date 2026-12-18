@@ -20,7 +20,7 @@ import numpy as np
 
 from .fit import fit, tune
 from .network import MAX_POINTS, ModelError, run
-from .runs import named
+from .runs import method, named
 
 LIVE_RATE = 6  # live.jsonl's writes a second at most: a plot following the run is drawn as often
 
@@ -103,9 +103,9 @@ def main(folder: Path) -> None:
             )
             for key in job["inputs"]
         }
-        if job.get("kind") == "fit":
+        if method(job.get("kind", "run")) == "fit":
             result = fit(job, inputs, report)
-        elif job.get("kind") == "anchor":
+        elif method(job.get("kind", "run")) == "anchor":
             result = tune(job, inputs, _Progress(progress), report)
         elif job.get("solver") == "steady":
             result = run(job, inputs, _Progress(progress))

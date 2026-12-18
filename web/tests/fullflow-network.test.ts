@@ -1,12 +1,22 @@
 import { expect, test } from "vitest";
+import type { PartKind } from "../src/systemModels";
+import { anchorsOf, errorsOf, overConstrainedOf, testUnsetOf } from "../src/fullflow/measured";
 import {
+    activeTest,
     addPart,
+    addTest,
+    applyFound,
+    changeTest,
     connect,
     copyItems,
     emptyNetwork,
     pasteItems,
     problemsOf,
+    readNetwork,
     removeItems,
+    removeTest,
+    setMeasured,
+    setSetting,
     wire,
     type Network,
     type NetworkEdge,
@@ -72,4 +82,214 @@ test("a node picked in the inspector is connected at its point nearest the edge"
     const network = three();
     expect(nearestAttach(edge(network), network.nodes[1]!)).toEqual({ node: "p2", port: "w" });
     expect(nearestAttach(edge(network), network.nodes[0]!)).toEqual({ node: "p1", port: "e" });
+});
+
+// --- test configs: what a test measured, anchors, and what holds the model too tight ------------------------------
+
+/** A tank, a junction, and an outlet, with a valve and an orifice between them, as the catalog's parts. */
+function feed(): Network {
+    const part = { rotation: 0 as const, flip: false, links: {}, fields: [], description: "", inputs: {}, fitted: {} };
+    return {
+        ...emptyNetwork(),
+        nodes: [
+            {
+                ...part,
+                id: "tank",
+                domain: "fluid",
+                role: "boundary",
+                type: "tank",
+                name: "Tank",
+                x: 0,
+                y: 0,
+                settings: { mode: "fixed" },
+            },
+            {
+                ...part,
+                id: "feed",
+                domain: "fluid",
+                role: "interior",
+                type: "junction",
+                name: "Feed",
+                x: 200,
+                y: 0,
+                settings: {},
+            },
+            {
+                ...part,
+                id: "out",
+                domain: "fluid",
+                role: "boundary",
+                type: "outlet",
+                name: "Out",
+                x: 400,
+                y: 0,
+                settings: {},
+            },
+        ],
+        edges: [
+            {
+                ...part,
+                id: "mov",
+                domain: "fluid",
+                type: "valve",
+                name: "MOV",
+                x: 100,
+                y: 0,
+                settings: {},
+                source: { node: "tank", port: "e" },
+                target: { node: "feed", port: "w" },
+            },
+            {
+                ...part,
+                id: "inj",
+                domain: "fluid",
+                type: "orifice",
+                name: "Injector",
+                x: 300,
+                y: 0,
+                settings: {},
+                source: { node: "feed", port: "e" },
+                target: { node: "out", port: "w" },
+            },
+        ],
+    };
+}
+
+const link = (key: string, quantity: string, role: string) => ({
+    key,
+    label: key,
+    quantity,
+    role,
+    help: "",
+    only_when: [],
+    start_when: null,
+    network_only: false,
+});
+const setting = (key: string) => ({
+    key,
+    label: key,
+    quantity: "area",
+    default: 1e-5,
+    minimum: 0,
+    maximum: null,
+    choices: [],
+    choice_labels: [],
+    tunable: true,
+    only_when: [],
+    help: "",
+});
+const EDGE = [link("flow", "mass_flow", "sensor"), link("pressure_drop", "pressure_drop", "sensor")];
+const CATALOG = new Map(
+    [
+        { type: "tank", links: [link("pressure", "pressure", "boundary")], settings: [] },
+        { type: "junction", links: [link("pressure", "pressure", "sensor")], settings: [] },
+        {
+            type: "outlet",
+            links: [link("pressure", "pressure", "boundary"), link("manifold", "pressure", "sensor")],
+            settings: [],
+        },
+        { type: "valve", links: [link("command", "command", "command"), ...EDGE], settings: [setting("cda")] },
+        { type: "orifice", links: EDGE, settings: [setting("cda")] },
+    ].map((one) => [one.type, { ...one, label: one.type, kind: "node", help: "", outputs: [], details: [] }]),
+) as unknown as ReadonlyMap<string, PartKind>;
+
+const measured = (channel: string, anchor = false) => ({ channel, less: "", anchor, from: null, to: null });
+
+test("a new test config is picked, and copies the picked one's channels; taken out, the one before is picked", () => {
+    let network = feed();
+    const first = addTest(network);
+    network = changeTest(first.network, first.id, { dataset: 4, test: "Cold flow 3", start: 3 });
+    network = setMeasured(network, "inj", "flow", measured("FM-1"));
+    const second = addTest(network);
+    expect(second.network.test).toBe(second.id);
+    expect(activeTest(second.network)).toMatchObject({
+        name: "Test 2",
+        dataset: 4,
+        measured: { "inj.flow": measured("FM-1") },
+    });
+    // Each config's channels are its own.
+    network = setMeasured(second.network, "inj", "flow", measured("FM-2"));
+    expect(network.tests[0]!.measured["inj.flow"]!.channel).toBe("FM-1");
+    network = removeTest(network, second.id);
+    expect(network.test).toBe(first.id);
+    // A part taken out takes its measurements with it.
+    expect(activeTest(removeItems(network, new Set(["inj"])))!.measured).toEqual({});
+});
+
+test("anchoring an edge's flow lets its ΔP go, as both move its CdA", () => {
+    let network = addTest(feed()).network;
+    network = setMeasured(network, "inj", "pressure_drop", measured("DP-1", true));
+    network = setMeasured(network, "inj", "flow", measured("FM-1", true));
+    expect(activeTest(network)!.measured["inj.pressure_drop"]!.anchor).toBe(false);
+    expect(anchorsOf(network, CATALOG)).toEqual([{ part: "inj", link: "flow", start: null, end: null }]);
+});
+
+test("anchors that hold the model too tight are a red dot on the part they'd hold", () => {
+    let network = addTest(feed()).network;
+    network = setMeasured(network, "inj", "flow", measured("FM-1", true));
+    expect(overConstrainedOf(network, CATALOG).size).toBe(0);
+    // Every flow through the feed manifold anchored: what flows in has to flow out.
+    network = setMeasured(network, "mov", "flow", measured("FM-2", true));
+    expect(overConstrainedOf(network, CATALOG).get("feed")).toMatch(/^Every flow through it is anchored/);
+    // Its pressure anchored instead holds it, so it can.
+    expect(overConstrainedOf(setMeasured(network, "feed", "pressure", measured("PT-2", true)), CATALOG).size).toBe(0);
+    // A ΔP between two held pressures: no CdA moves it.
+    network = setMeasured(addTest(feed()).network, "feed", "pressure", measured("PT-2", true));
+    network = setMeasured(network, "mov", "pressure_drop", measured("DP-1", true));
+    expect(overConstrainedOf(network, CATALOG).get("mov")).toMatch(/held by the pressures at both its ends/);
+});
+
+test("a measured link with no channel, or one its test doesn't have, is an orange dot", () => {
+    let network = addTest(feed()).network;
+    network = setMeasured(network, "inj", "flow", measured(""));
+    expect(testUnsetOf(network, CATALOG, null).get("inj")).toBe("Pick the channel its flow is measured by in Test 1");
+    expect(testUnsetOf(network, CATALOG, null).get("")).toBe("Pick the Yorg test Test 1 is of");
+    network = changeTest(setMeasured(network, "inj", "flow", measured("FM-9")), network.test, {
+        dataset: 1,
+        test: "Cold flow 3",
+    });
+    expect(testUnsetOf(network, CATALOG, new Set(["FM-1"])).get("inj")).toBe(
+        "Cold flow 3 has no channel FM-9: pick another",
+    );
+});
+
+test("what a fit found is applied in one change, marked fitted, until it's changed by hand", () => {
+    let network = applyFound(
+        feed(),
+        [
+            { part: "inj", key: "cda", value: 2e-5 },
+            { part: "mov", key: "cda", value: 6e-5 },
+        ],
+        {
+            how: "fit",
+            test: "Test 1",
+            at: "2026-12-18T03:00:00Z",
+        },
+    );
+    expect(network.edges.map((one) => [one.settings.cda, one.fitted.cda?.test])).toEqual([
+        [6e-5, "Test 1"],
+        [2e-5, "Test 1"],
+    ]);
+    network = setSetting(network, "inj", "cda", 2.5e-5);
+    expect(network.edges.find((one) => one.id === "inj")!.fitted).toEqual({});
+    // Kept with the network, and read back.
+    const read = readNetwork(JSON.parse(JSON.stringify(network)));
+    expect(read.edges.find((one) => one.id === "mov")!.fitted.cda).toEqual({
+        how: "fit",
+        test: "Test 1",
+        at: "2026-12-18T03:00:00Z",
+    });
+});
+
+test("a run's error against what was measured is its root mean square, at the measured times within the run", () => {
+    let network = addTest(feed()).network;
+    network = setMeasured(network, "inj", "flow", measured("FM-1"));
+    const errors = errorsOf(
+        { "inj.flow": { name: "FM-1", t: [0, 0.5, 1, 5], v: [1, 1, 1, 9] } },
+        { times: [0, 1], series: { "inj.mass_flow": [1, 3] } },
+        network,
+        CATALOG,
+    );
+    // At 0, 0.5, and 1 (5 is past the run): off by 0, 1, and 2.
+    expect(errors["inj.flow"]).toBeCloseTo(Math.sqrt(5 / 3), 12);
 });

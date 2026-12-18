@@ -755,20 +755,20 @@ admins.
   **Deleted networks**, where whoever made one, or an admin, restores it). **Duplicate** makes a
   copy that keeps its links to Piper but not the Yorg folder its runs' results go to.
 - **The editor:** everything is drawn in black. Nodes are boxes (a boundary node, a box in a box)
-  and edges are circles; a thermal part's outline is thick, and an electrical one's box has shaded
-  corners. Drag a block from the library on the right (a column for each domain: Fluid, Thermal,
-  Electric, Custom; a row for interior node, boundary node, and edge) onto the canvas, or click it,
-  then pick its **type** in the inspector below (a valve, a tank, ...), which decides its settings;
-  a custom part has fields of your own (a name, a value, and a unit each) instead. **Text** and
-  **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one onto an
-  edge to connect them, or from an edge's free end onto a node (an edge's first connection is its
-  inlet, and the arrow shows the flow). To disconnect one, pick Not connected in the inspector. A
-  red dot marks a part with no type yet, or an edge that isn't connected at both ends. Click a part
-  to set its name (no two can share one, as FullFlow needs), its settings, in the network's units,
-  and its description; with nothing selected, set the network's name, description, and units.
-  Drag to select several; Space or the middle button drags the view, the wheel scrolls, and Ctrl
-  or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all). Find a
-  part by its name in the header's box (Ctrl+F). Right-click for Cut, Copy, Paste, Duplicate,
+  and edges are circles; a thermosolid part's outline is thick, and an electrical one's box has
+  shaded corners. Drag a block from the library on the right (a column for each domain: Thermofluid,
+  Thermosolid, Electric, Custom; a row for interior node, boundary node, and edge) onto the canvas,
+  or click it, then pick its **type** in the inspector below (a valve, a tank, ...), which decides
+  its settings; a custom part has fields of your own (a name, a value, and a unit each) instead.
+  **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
+  onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
+  is its inlet, and the arrow shows the flow). To disconnect one, pick Not connected in the
+  inspector. A red dot marks a part with no type yet, or an edge that isn't connected at both ends.
+  Click a part to set its name (no two can share one, as FullFlow needs), its settings, in the
+  network's units, and its description; with nothing selected, set the network's name, description,
+  and units. Drag to select several; Space or the middle button drags the view, the wheel scrolls,
+  and Ctrl or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all).
+  Find a part by its name in the header's box (Ctrl+F). Right-click for Cut, Copy, Paste, Duplicate,
   Rotate, Flip, Bring to front, Send to back, Zoom to, Fit all, Select all, and Delete.
 - **Boundary values:** a boundary node's pressure and temperature, and a valve's position, are in
   the inspector's Boundary values (Command, for a valve): type a constant, or click the arrow at its
@@ -806,7 +806,29 @@ admins.
   mass fractions, fill, flows by mass and volume, pressure drops, effective CdAs, a line's velocity
   and Reynolds number. A steady run's every value is under **History > All values**.
   **Script** shows, under the canvas, the FullFlow code a run runs, with **Copy** and **Download**;
-  it changes as the network does.
+  it changes as the network does. Yorg beside a network starts with a plot of its pressures and one
+  of its flows (and of ΔPs and temperatures, where they're measured); what's measured is dashed, in
+  the color of what it's compared with.
+- **Against a test:** the header's **Test** menu keeps a test config for each test of the system, to
+  compare several in one network: **Add a test config** (a copy of the picked one's channels), pick its
+  Yorg test and where in it the run starts (**Pick test…**, **Change test…**), **Rename**, **Delete**, or
+  None. The one picked is what runs and fits read. In the inspector, a part's **Measured by** rows pick
+  the channel each of its sensors read in that test: a junction's pressure (and temperature), a tank's
+  pressure and temperatures, an edge's flow meter or ΔP (a ΔP transducer's channel, or tick **From two
+  pressure transducers** for its inlet's less its outlet's). A measured part has a small gauge at its top
+  left. **Anchor** holds the model to what was measured, **From** and **To** seconds in the run (blank:
+  all of it): an edge's CdA (a line's fittings' K) moves in each time step until its flow or ΔP matches;
+  a node's pressure (and a gas's temperature, with its pressure) is held to it. An anchored part's gauge is
+  filled, and its CdA says Anchored. Anchors that hold the model too tight are a red dot (a junction with
+  every flow anchored, a ΔP held at both ends, a gas's temperature without its pressure). Each run writes
+  what was measured beside its own channels ("Injector · Mass flow (measured)") and each anchored knob
+  ("Injector · CdA (anchored)"), and **History** shows the test config, what each anchor found (**Apply**
+  sets it), and how far the run was from each channel (RMS). **Fit…**, beside Run, turns up to 8 knobs
+  you tick until the model best matches what's measured and not anchored, run after run, as Properties
+  say (up to 30 minutes; you can keep editing, and **Stop** keeps the best so far): it shows each knob's
+  start and what it found, and how far the model was from each channel before and after. **Apply** sets
+  them all at once (one undo), and its best run is kept as a run of its own ("Run 4 · fit"). A setting a
+  fit or an anchor found is marked **Fitted** (hover for which test config, and when) until you change it.
 - Every change is saved a moment later, and kept in the network's history. One person edits a
   network at a time: anyone else sees it, and an admin can take it over.
 

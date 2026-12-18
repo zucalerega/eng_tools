@@ -71,6 +71,9 @@ def record(db: Session, user: User, network_id: int, body: RunRecordIn) -> Netwo
     run.notes = list(body.notes)
     run.steps = body.steps
     run.elapsed = body.elapsed
+    run.method = body.method
+    run.test_name = body.test_name
+    run.details = body.details.model_dump()
     run.ran_at = utcnow()
     run.runner = user
     db.commit()

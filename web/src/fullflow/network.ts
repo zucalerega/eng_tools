@@ -22,9 +22,11 @@ export type End = "source" | "target";
 export type NoteKind = "text" | "rect" | "ellipse" | "triangle" | "line" | "arrow" | "double";
 
 export const DOMAINS: Domain[] = ["fluid", "thermal", "electrical", "custom"];
+// Fluids are thermofluids (what flows carries heat with it), and thermal parts thermosolids: walls and their
+// resistances, which take heat from a fluid by convection where they meet it.
 export const DOMAIN_LABELS: Record<Domain, string> = {
-    fluid: "Fluid",
-    thermal: "Thermal",
+    fluid: "Thermofluid",
+    thermal: "Thermosolid",
     electrical: "Electric",
     custom: "Custom",
 };
@@ -64,6 +66,44 @@ export interface RunSettings {
 
 export const DEFAULT_RUN: RunSettings = { mode: "transient", length: 1, dt: 0.01, rtol: 1e-6 };
 
+/**
+ * What a part is measured by in a test: one of its channels (a ΔP's can be two pressure channels' difference instead:
+ * its inlet's, `channel`, less its outlet's, `less`), and whether the model's held to it, anchored, from and to
+ * (seconds in the run; null: from its start, to its end). An anchored edge's CdA (a line's fittings' K) moves until its
+ * flow or ΔP is what was measured; an anchored node's pressure (or temperature) is held to it.
+ */
+export interface Measured {
+    channel: string;
+    less: string; // "" unless a ΔP is two pressures' difference
+    anchor: boolean;
+    from: number | null;
+    to: number | null;
+}
+
+/**
+ * A test of the system the network models, and how the network's compared with it (its test config): the Yorg test,
+ * where in it the run starts (s in the test's clock), what each part's measured by (by part id.link), and the channel
+ * each boundary value linked to Yorg follows in this test (by part id.link; one not named follows the channel it was
+ * linked to, by name). A network keeps a config for each test, to compare one system's tests in one file; the one
+ * picked is what runs, fits, and the inspector use.
+ */
+export interface TestConfig {
+    id: string;
+    name: string;
+    dataset: number | null; // its Yorg test, once picked
+    test: string; // that test's name
+    start: number;
+    measured: Record<string, Measured>;
+    follows: Record<string, string>;
+}
+
+/** A setting a fit (or an anchor) found, applied: in which test config, and when (ISO). A change by hand clears it. */
+export interface Fitted {
+    how: "fit" | "anchor";
+    test: string;
+    at: string;
+}
+
 /** A custom part's field: what it's called, its value, and its unit, as typed. */
 export interface CustomField {
     name: string;
@@ -85,6 +125,7 @@ interface PartBase {
     fields: CustomField[]; // a custom part's
     description: string;
     inputs: Record<string, BoundaryInput>; // a link's key (pressure, command): its value over time
+    fitted: Record<string, Fitted>; // a setting's key: the fit (or anchor) its value came from
 }
 
 export interface NetworkNode extends PartBase {
@@ -131,6 +172,8 @@ export interface Network {
     notes: Note[];
     units: NetworkUnits;
     run: RunSettings;
+    tests: TestConfig[];
+    test: string; // the test config picked, by its id ("" with none)
 }
 
 export const ATMOSPHERE = 101325;
@@ -143,6 +186,8 @@ export const emptyNetwork = (): Network => ({
     notes: [],
     units: STANDARD_UNITS,
     run: DEFAULT_RUN,
+    tests: [],
+    test: "",
 });
 
 // --- the types a part can be ------------------------------------------------------------------------------------
@@ -273,6 +318,41 @@ function readRun(value: unknown): RunSettings {
     };
 }
 
+function strings(value: unknown): Record<string, string> {
+    return Object.fromEntries(
+        Object.entries(isRecord(value) ? value : {}).filter(
+            (entry): entry is [string, string] => typeof entry[1] === "string",
+        ),
+    );
+}
+
+const timeOrNull = (value: unknown): number | null =>
+    typeof value === "number" && Number.isFinite(value) ? value : null;
+
+function readTest(value: Record<string, unknown>, index: number): TestConfig {
+    const measured: Record<string, Measured> = {};
+    for (const [key, one] of Object.entries(isRecord(value.measured) ? value.measured : {})) {
+        if (isRecord(one)) {
+            measured[key] = {
+                channel: text(one.channel),
+                less: text(one.less),
+                anchor: one.anchor === true,
+                from: timeOrNull(one.from),
+                to: timeOrNull(one.to),
+            };
+        }
+    }
+    return {
+        id: text(value.id) || `t${index + 1}`,
+        name: text(value.name) || `Test ${index + 1}`,
+        dataset: typeof value.dataset === "number" ? value.dataset : null,
+        test: text(value.test),
+        start: finite(value.start),
+        measured,
+        follows: strings(value.follows),
+    };
+}
+
 function readPart(value: Record<string, unknown>): PartBase {
     const links: Record<string, string> = {};
     if (isRecord(value.links)) {
@@ -305,6 +385,18 @@ function readPart(value: Record<string, unknown>): PartBase {
             Object.entries(isRecord(value.inputs) ? value.inputs : {})
                 .map(([key, one]) => [key, readInput(one)] as const)
                 .filter((entry): entry is [string, BoundaryInput] => entry[1] !== null),
+        ),
+        fitted: Object.fromEntries(
+            Object.entries(isRecord(value.fitted) ? value.fitted : {}).flatMap(([key, one]) =>
+                isRecord(one) && typeof one.at === "string"
+                    ? [
+                          [
+                              key,
+                              { how: one.how === "anchor" ? "anchor" : "fit", test: text(one.test), at: one.at },
+                          ] as const,
+                      ]
+                    : [],
+            ),
         ),
     };
 }
@@ -352,7 +444,16 @@ export function readNetwork(raw: unknown): Network {
             ambient: typeof units.ambient === "number" && units.ambient > 0 ? units.ambient : ATMOSPHERE,
         },
         run: readRun(found.run),
+        ...readTests(found),
     };
+}
+
+function readTests(found: Record<string, unknown>): Pick<Network, "tests" | "test"> {
+    const tests = (Array.isArray(found.tests) ? found.tests.filter(isRecord) : []).map(readTest);
+    const ids = new Set<string>();
+    const unique = tests.filter((one) => !ids.has(one.id) && Boolean(ids.add(one.id)));
+    const test = text(found.test);
+    return { tests: unique, test: unique.some((one) => one.id === test) ? test : (unique[0]?.id ?? "") };
 }
 
 // --- finding -------------------------------------------------------------------------------------------------------
@@ -431,6 +532,7 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
         fields: [],
         description: "",
         inputs: {},
+        fitted: {},
     };
     if (block.place === "edge") {
         return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
@@ -578,7 +680,7 @@ export const rename = (network: Network, id: string, name: string): Network =>
 export function setType(network: Network, id: string, choice: TypeChoice | null, kind: PartKind | undefined): Network {
     return changeItems(network, new Set([id]), (part) => {
         if (choice === null) {
-            return { ...part, type: "", settings: {}, inputs: {} };
+            return { ...part, type: "", settings: {}, inputs: {}, fitted: {} };
         }
         const keys = new Set((kind?.settings ?? []).map((one) => one.key));
         const same = part.type === choice.type;
@@ -589,11 +691,12 @@ export function setType(network: Network, id: string, choice: TypeChoice | null,
             type: choice.type,
             settings: { ...settings, ...choice.fixed },
             inputs: same ? part.inputs : {},
+            fitted: same ? part.fitted : {},
         };
     });
 }
 
-/** A part's setting set (in SI), or put back to its default (undefined). */
+/** A part's setting set (in SI), or put back to its default (undefined): set by hand, it's no longer what a fit found. */
 export function setSetting(network: Network, id: string, key: string, value: number | string | undefined): Network {
     return changeItems(network, new Set([id]), (part) => {
         const settings = { ...part.settings };
@@ -602,7 +705,24 @@ export function setSetting(network: Network, id: string, key: string, value: num
         } else {
             settings[key] = value;
         }
-        return { ...part, settings };
+        const { [key]: _gone, ...fitted } = part.fitted;
+        return { ...part, settings, fitted };
+    });
+}
+
+/** Settings a fit or an anchor found (SI), applied together (one change, to undo at once), each marked as found. */
+export function applyFound(
+    network: Network,
+    found: readonly { part: string; key: string; value: number }[],
+    fitted: Fitted,
+): Network {
+    return changeItems(network, new Set(found.map((one) => one.part)), (part) => {
+        const mine = found.filter((one) => one.part === part.id);
+        return {
+            ...part,
+            settings: { ...part.settings, ...Object.fromEntries(mine.map((one) => [one.key, one.value])) },
+            fitted: { ...part.fitted, ...Object.fromEntries(mine.map((one) => [one.key, fitted])) },
+        };
     });
 }
 
@@ -621,7 +741,7 @@ export function setInput(network: Network, id: string, key: string, input: Bound
 
 /** A part's settings back at their defaults, but for those its type choice holds. */
 export const resetSettings = (network: Network, id: string, fixed: Values): Network =>
-    changeItems(network, new Set([id]), (part) => ({ ...part, settings: { ...fixed } }));
+    changeItems(network, new Set([id]), (part) => ({ ...part, settings: { ...fixed }, fitted: {} }));
 
 /** A part's description, or a custom part's fields. */
 export const describe = (network: Network, id: string, description: string): Network =>
@@ -642,8 +762,11 @@ export const changeNote = (network: Network, id: string, change: Partial<Pick<No
 /** Parts and notes taken out: an edge that went to a node taken out isn't connected there any more. */
 export function removeItems(network: Network, ids: ReadonlySet<string>): Network {
     const gone = (end: Attach | null) => (end !== null && ids.has(end.node) ? null : end);
+    const kept = <T>(keyed: Record<string, T>) =>
+        Object.fromEntries(Object.entries(keyed).filter(([key]) => !ids.has(key.split(".", 1)[0]!)));
     return {
         ...network,
+        tests: network.tests.map((test) => ({ ...test, measured: kept(test.measured), follows: kept(test.follows) })),
         nodes: network.nodes.filter((one) => !ids.has(one.id)),
         edges: network.edges
             .filter((one) => !ids.has(one.id))
@@ -754,6 +877,101 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
     return { network: removeItems(pasted.network, temporary), ids: pasted.ids };
 }
 
+// --- test configs --------------------------------------------------------------------------------------------------
+
+/** The test config picked, if there is one. */
+export const activeTest = (network: Network): TestConfig | undefined =>
+    network.tests.find((one) => one.id === network.test);
+
+/** A new test config, picked: a copy of the one picked (what each part's measured by, and follows), for another test
+ * of the same system, whose channels are most often named the same; or an empty one. */
+export function addTest(network: Network): { network: Network; id: string } {
+    const taken = new Set(network.tests.map((one) => one.id));
+    let number = network.tests.length + 1;
+    while (taken.has(`t${number}`)) {
+        number++;
+    }
+    const id = `t${number}`;
+    const names = new Set(network.tests.map((one) => one.name));
+    let name = `Test ${network.tests.length + 1}`;
+    for (let more = network.tests.length + 2; names.has(name); more++) {
+        name = `Test ${more}`;
+    }
+    const from = activeTest(network);
+    const test: TestConfig = {
+        id,
+        name,
+        dataset: from?.dataset ?? null,
+        test: from?.test ?? "",
+        start: from?.start ?? 0,
+        measured: structuredClone(from?.measured ?? {}),
+        follows: { ...(from?.follows ?? {}) },
+    };
+    return { network: { ...network, tests: [...network.tests, test], test: id }, id };
+}
+
+/** Which test config is picked ("": none). */
+export const pickTest = (network: Network, id: string): Network => ({ ...network, test: id });
+
+/** A test config renamed, or given its Yorg test and where in it the run starts. */
+export const changeTest = (
+    network: Network,
+    id: string,
+    change: Partial<Pick<TestConfig, "name" | "dataset" | "test" | "start">>,
+): Network => ({ ...network, tests: network.tests.map((one) => (one.id === id ? { ...one, ...change } : one)) });
+
+/** A test config taken out: the one before it is picked, if it was. */
+export function removeTest(network: Network, id: string): Network {
+    const at = network.tests.findIndex((one) => one.id === id);
+    const tests = network.tests.filter((one) => one.id !== id);
+    const test = network.test === id ? (tests[Math.max(0, at - 1)]?.id ?? "") : network.test;
+    return { ...network, tests, test };
+}
+
+/** What a part's link is measured by in the picked test config, or not (null). Anchoring an edge's flow lets its ΔP
+ * go, and its ΔP its flow: both move the same CdA. */
+export function setMeasured(network: Network, partId: string, link: string, measured: Measured | null): Network {
+    const test = activeTest(network);
+    if (!test) {
+        return network;
+    }
+    const key = `${partId}.${link}`;
+    const next = { ...test.measured };
+    if (measured === null) {
+        delete next[key];
+    } else {
+        next[key] = measured;
+        const part = partById(network, partId);
+        if (measured.anchor && part && isEdge(part)) {
+            for (const other of ["flow", "pressure_drop"].filter((one) => one !== link)) {
+                const was = next[`${partId}.${other}`];
+                if (was?.anchor) {
+                    next[`${partId}.${other}`] = { ...was, anchor: false };
+                }
+            }
+        }
+    }
+    return {
+        ...network,
+        tests: network.tests.map((one) => (one.id === test.id ? { ...one, measured: next } : one)),
+    };
+}
+
+/** The channel a boundary value linked to Yorg follows in the picked test config (null: the one it was linked to). */
+export function setFollows(network: Network, key: string, channel: string | null): Network {
+    const test = activeTest(network);
+    if (!test) {
+        return network;
+    }
+    const follows = { ...test.follows };
+    if (channel === null) {
+        delete follows[key];
+    } else {
+        follows[key] = channel;
+    }
+    return { ...network, tests: network.tests.map((one) => (one.id === test.id ? { ...one, follows } : one)) };
+}
+
 /** What keeps a network from being run, part by part: a fluid part with no type yet, an edge that isn't connected at
  * both ends. Shown as a red dot on each (and what it says, on hover and in the inspector). */
 /** What's wrong with a part's settings for a run, if anything: one that has no value (none set, and no default), or is
@@ -790,12 +1008,21 @@ function settingProblem(part: Part, kind: PartKind): string | null {
  */
 export function yorgUnsetOf(network: Network, tests: ReadonlySet<number> | null): Map<string, string> {
     const unset = new Map<string, string>();
+    const test = activeTest(network);
+    const inTest = test !== undefined && test.dataset !== null; // its channel is read from the test config's test
+    if (inTest && tests !== null && !tests.has(test.dataset!)) {
+        unset.set("", `${test.test || test.name} isn't in Yorg anymore: pick another test for ${test.name}`);
+    }
     for (const part of partsOf(network)) {
         for (const [key, input] of Object.entries(part.inputs)) {
             if (input.source !== "yorg") {
                 continue;
             }
-            if (!input.dataset || !input.channel) {
+            if (inTest) {
+                if (!input.channel && !test.follows[`${part.id}.${key}`]) {
+                    unset.set(part.id, `Pick the Yorg channel its ${key} follows`);
+                }
+            } else if (!input.dataset || !input.channel) {
                 unset.set(part.id, `Pick the Yorg channel its ${key} follows`);
             } else if (tests !== null && !tests.has(input.dataset)) {
                 unset.set(part.id, `Its ${key} follows ${input.test}, which isn't in Yorg anymore: link another test`);

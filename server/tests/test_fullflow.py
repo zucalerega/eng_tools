@@ -1,6 +1,7 @@
 """FullFlow, the app: admins' while it's built. Its networks, in folders, saved one version at a time, with their
 history, who's editing one, and copies."""
 
+import math
 from datetime import timedelta
 from importlib import metadata
 
@@ -445,3 +446,81 @@ def test_a_pressurized_tank_runs_over_time(team):
     result = finished(team, chief, response.json()["id"])
     assert result["times"][-1] == pytest.approx(0.2)
     assert result["series"]["inj.mass_flow"][-1] > 0
+
+
+def test_a_networks_run_reports_what_else_each_part_does(team):
+    """Beside what FullFlow solves, a network's run works out the rest for its channels: what each node holds, what
+    goes through each edge, and a tank's liquid and ullage gas (FullFlow 5 holds one phase at each node)."""
+    chief = team.member("chief@x.test", admin=True)
+    network = drawn(
+        node("copv", "source", "COPV", settings={"pressure": 31e6}, role="boundary"),
+        node("manifold", "gas_junction", "Press manifold"),
+        node(
+            "tank",
+            "tank",
+            "Water tank",
+            settings={"fluid": "Water", "mode": "ullage", "pressure": 4e6, "volume": 0.05, "liquid_volume": 0.03},
+        ),
+        node("feed", "junction", "Feed manifold"),
+        node("manifold2", "junction", "Injector manifold"),
+        node("out", "outlet", "Chamber", settings={"pressure": 2.4e6}, role="boundary"),
+        edges=(
+            edge("reg", "copv", "manifold", "regulator", "Regulator"),
+            edge("press", "manifold", "tank", "gas_valve", "Press valve"),
+            edge("mov", "tank", "feed", "valve", "Main valve", settings={"cda": 1.2e-4}),
+            edge("feedline", "feed", "manifold2", "line", "Feed line", settings={"diameter": 0.0127, "length": 1.0}),
+            edge("inj", "manifold2", "out", "orifice", "Injector", settings={"cda": 1.25e-4}),
+        ),
+        run={"mode": "transient", "length": 0.1, "dt": 0.01},
+    )
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    series = {key: values[-1] for key, values in finished(team, chief, response.json()["id"])["series"].items()}
+    # The tank: its liquid's mass and its gas's, as shares of what it holds; how full it is.
+    liquid, gas = series["tank.liquid_mass"], series["tank.gas_mass"]
+    assert liquid == pytest.approx(series["tank.liquid_volume"] * series["tank.density"])
+    assert gas == pytest.approx((0.05 - series["tank.liquid_volume"]) * series["tank.gas_density"])
+    assert series["tank.liquid_fraction"] + series["tank.gas_fraction"] == pytest.approx(1.0)
+    assert series["tank.liquid_fraction"] == pytest.approx(liquid / (liquid + gas))
+    assert series["tank.fill"] == pytest.approx(series["tank.liquid_volume"] / 0.05)
+    assert series["tank.ullage_volume"] == pytest.approx(0.05 - series["tank.liquid_volume"])
+    assert 990 < series["tank.density"] < 1000 and series["tank.liquid_temperature"] == pytest.approx(293.15)
+    assert series["tank.margin"] == pytest.approx(series["tank.pressure"] - series["tank.vapor_pressure"], rel=1e-6)
+    # A junction's liquid, at its pressure; the gas at the supply and the manifold.
+    assert series["feed.margin"] == pytest.approx(series["feed.pressure"] - series["feed.vapor_pressure"])
+    assert series["copv.density"] > 100 and series["manifold.gas_mass"] > 0
+    # Through each edge: its pressures, and its flow by volume; an orifice's CdA as its flow says it is.
+    assert series["inj.pressure_drop"] == pytest.approx(series["manifold2.pressure"] - series["out.manifold"])
+    assert series["inj.volume_flow"] == pytest.approx(series["inj.mass_flow"] / series["manifold2.density"])
+    assert series["inj.effective_cda"] == pytest.approx(1.25e-4, rel=1e-3)
+    area = math.pi * 0.0127**2 / 4
+    assert series["feedline.velocity"] == pytest.approx(series["feedline.mass_flow"] / (series["feed.density"] * area))
+    assert series["feedline.reynolds"] > 1e4
+    assert series["reg.inlet_pressure"] == pytest.approx(31e6)
+    assert not [key for key in series if key.split(".", 1)[1].startswith("_")]  # reported only to work out the rest
+
+
+def test_a_transient_runs_results_so_far_are_read_as_it_goes(tmp_path, monkeypatch):
+    """The runner writes what a transient run reports as it goes (each step's values once the next step starts,
+    thinned to the points a result keeps), and a status asks for the steps since those it has: a line still being
+    written waits, and steps from before a checkpoint the run went back to aren't read twice."""
+    from yjsp_server.simulation import runner, runs
+
+    class Reading:
+        def __init__(self, value):
+            self.value = value
+
+    monkeypatch.setattr(runner, "LIVE_RATE", 1e9)  # written at every step, here
+    path = tmp_path / "live.jsonl"
+    live = runner._Live(path, start=10.0, every=0.02)
+    pressure, flow, knob = Reading(0.0), Reading(float("nan")), Reading(1.0)
+    for t, iterations in [(0.0, 3), (0.01, 2), (0.02, 4), (0.03, 1), (0.04, 2)]:
+        for _ in range(iterations):  # FullFlow's iterations of a step, its states still the last step's at the first
+            live(t, {"tank.pressure": pressure, "inj.mass_flow": flow, "inj.cda:knob": knob})
+        pressure.value = t * 100  # solved
+    read = runs._live(path, 0)
+    assert read["names"] == ["tank.pressure", "inj.mass_flow"]
+    assert read["rows"] == [[10.0, 0.0, None], [10.02, 2.0, None]]  # 0.04's comes as the next step starts
+    with path.open("a") as file:
+        file.write("[10.01, 1.0, null]\n[10.04, 4.0, nu")  # a step from before a checkpoint, and one being written
+    assert runs._live(path, 1) == {"names": read["names"], "rows": [[10.02, 2.0, None]], "count": 2}

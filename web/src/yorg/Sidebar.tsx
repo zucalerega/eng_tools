@@ -27,18 +27,30 @@ const dragPick = (event: DragEvent, pick: Pick) => {
     event.dataTransfer.effectAllowed = "copy";
 };
 
-/** Channels in groups by what they start with (PT, TC, LC...), when there are enough to need it. */
+/** What a channel named "Part · Quantity" is of (a FullFlow run's channels are): its part, or null. */
+const partOf = (name: string): string | null => {
+    const at = name.indexOf(" · ");
+    return at > 0 ? name.slice(0, at) : null;
+};
+
+/** Channels in groups by what they start with (PT, TC, LC...), or by their part ("LOX tank · Pressure"), when there
+ * are enough to need it. */
 function groups(channels: Channel[]): [string, Channel[]][] {
     if (channels.length <= 12) {
         return [["", channels]];
     }
     const found = new Map<string, Channel[]>();
+    const parts = new Set<string>();
     for (const channel of channels) {
+        const part = partOf(channel.name);
         const prefix = /^[A-Za-z]+/.exec(channel.name)?.[0].toUpperCase() ?? "";
-        const group = prefix.length > 0 && prefix.length <= 6 ? prefix : "Other";
+        const group = part ?? (prefix.length > 0 && prefix.length <= 6 ? prefix : "Other");
+        if (part !== null) {
+            parts.add(part);
+        }
         found.set(group, [...(found.get(group) ?? []), channel]);
     }
-    const singles = [...found].filter(([, list]) => list.length === 1);
+    const singles = [...found].filter(([group, list]) => list.length === 1 && !parts.has(group));
     if (singles.length > 0) {
         found.set("Other", [...(found.get("Other") ?? []), ...singles.flatMap(([, list]) => list)]);
         singles.forEach(([group]) => group !== "Other" && found.delete(group));
@@ -382,7 +394,11 @@ function ChannelList({
                                             style={{ background: color ?? "transparent" }}
                                             aria-hidden="true"
                                         />
-                                        <span className="yorg-channel-name">{channel.name}</span>
+                                        <span className="yorg-channel-name">
+                                            {group && partOf(channel.name) === group
+                                                ? channel.name.slice(group.length + 3) // its part's the group
+                                                : channel.name}
+                                        </span>
                                         <span className="yorg-channel-unit">
                                             {channel.kind === "state" ? "state" : channel.unit}
                                         </span>

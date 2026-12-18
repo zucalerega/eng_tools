@@ -67,7 +67,26 @@ run plotted, the one beside it, the channels picked out and those taken away). A
 network's runs sits above Yorg's buttons: a click plots that run (the plots stay as they are), a
 shift-click draws another beside it, dashed. Selecting a part draws its traces bold; clicking a
 trace selects its part; a part deleted takes its traces off the plots (the test keeps them). The
-layout beside a network is its own (`yorg.beside.<network>` in the browser). Export's FullFlow
+layout beside a network is its own (`yorg.beside.<network>` in the browser), and beside another app
+Yorg's channel list sits under the plots (a divider to drag; standalone Yorg is as it was). A
+transient run opens Yorg beside the network as it starts, plotting it as it goes ("Run 4 ·
+running", over the last run's test, dashed): the runner writes each step's outputs to `live.jsonl`
+in its folder (at most 6 times a second, thinned to the points a result keeps), the editor asks
+`GET /runs/{id}?since=N` for the steps it hasn't, six times a second, and hands them to Yorg as a
+dataset of its own (`split.ts`'s `live`, `yorg/data.ts`'s `showLive`); once the run's kept, Yorg
+plots its test. What's worked out after the solve (below) comes with the test, not live.
+
+**Channels:** every run writes each part's outputs and the rest of what it does (the catalog's
+`details`), named "Part · Quantity" (Yorg groups a test's channels by part): nodes' pressure,
+temperature, density, enthalpy, vapor pressure and margin above it (a liquid's); a tank's liquid
+and ullage gas masses and their mass fractions, fill (%), ullage volume and density, and heat into
+the ullage; edges' mass and volume flow, inlet and outlet pressure, pressure drop, effective CdA (a
+liquid's), and a line's velocity and Reynolds number. FullFlow 5 holds one phase at each node, so
+there's no two-phase quality yet. Fluid properties and what's worked out from them are worked out
+after the solve (`run.work_out`, `properties` in `simulation/library.py`, from ThermoProp at the
+reported pressures and temperatures): reported as FullFlow's States, they'd be evaluated in each of
+its iterations, three times slower. A steady run shows P, T and ṁ beside the parts; History's **All
+values** lists every one. Export's FullFlow
 script and Copy diagram image are grayed out until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
 as the server writes it, colored as an editor colors Python, with Copy and Download, written again
 a moment after each change.
@@ -138,7 +157,7 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `POST /networks/move`, `/delete`, `/restore` | Several at once. |
 | `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
 | `POST /runs` | Run a network as sent (`network`, as its Properties say), with its values over time (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. |
-| `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. |
+| `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. `?since=N`: a transient run's steps so far from N on (`live`: names, rows, count). |
 | `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `ran_at`, `ran_by`, `overwrites`. |
 | `POST /networks/{id}/history` | A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
 | `DELETE /networks/{id}/history/{number}` | A run out of its history (its Yorg test stays in Yorg). |

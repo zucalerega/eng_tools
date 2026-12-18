@@ -7,6 +7,7 @@ or error.json. runs.py starts it in that folder, held to limits on what it may u
 """
 
 import json
+import math
 import os
 import sys
 import tempfile
@@ -18,8 +19,10 @@ from typing import Any
 import numpy as np
 
 from .fit import fit, tune
-from .network import ModelError, run
+from .network import MAX_POINTS, ModelError, run
 from .runs import named
+
+LIVE_RATE = 6  # live.jsonl's writes a second at most: a plot following the run is drawn as often
 
 
 def _save(path: Path, value: dict) -> None:
@@ -44,6 +47,47 @@ class _Progress:
             _save(Path(self.path), {"t": t})
 
 
+class _Live:
+    """A transient run's results so far, for a plot that follows it: what it reports, at up to MAX_POINTS of its steps,
+    as lines of live.jsonl (the first, the outputs' names; then a line for each step: its time on the test's clock,
+    and each output's value, null for none), written at most LIVE_RATE times a second. FullFlow evaluates the recorder
+    many times in a step: a step's values are taken as the next step starts, when they're solved. Its path is kept as
+    text, as _Progress's is."""
+
+    def __init__(self, path: Path, start: float, every: float):
+        self.path, self.start, self.every = str(path), start, every
+        self.names: list[str] | None = None
+        self.lines: list[str] = []
+        self.last, self.next, self.wrote = -math.inf, -math.inf, 0.0
+
+    def __call__(self, t: float, readings: dict[str, Any]) -> None:
+        if t <= self.last:  # the same step again, or a hard one retried in halves
+            return
+        if math.isfinite(self.last) and self.last >= self.next:
+            if self.names is None:  # its outputs: not an anchor's knob, nor what's reported only to work out the rest
+                self.names = [
+                    name for name in readings if ":" not in name and not name.split(".", 1)[-1].startswith("_")
+                ]
+                self.lines.append(json.dumps({"names": self.names}))
+            row = [self.start + self.last, *(_finite(readings[name]) for name in self.names)]
+            self.lines.append(json.dumps(row))
+            self.next = self.last + self.every * (1 - 1e-6)
+        self.last = t
+        now = time.monotonic()
+        if self.lines and now - self.wrote >= 1 / LIVE_RATE:
+            with open(self.path, "a", encoding="utf-8") as file:
+                file.write("".join(line + "\n" for line in self.lines))
+            self.lines, self.wrote = [], now
+
+
+def _finite(state: Any) -> float | None:
+    try:
+        value = float(state.value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
 def main(folder: Path) -> None:
     job = json.loads((folder / "job.json").read_text(encoding="utf-8"))
     progress = folder / "progress.json"
@@ -63,8 +107,13 @@ def main(folder: Path) -> None:
             result = fit(job, inputs, report)
         elif job.get("kind") == "anchor":
             result = tune(job, inputs, _Progress(progress), report)
-        else:
+        elif job.get("solver") == "steady":
             result = run(job, inputs, _Progress(progress))
+        else:
+            duration = float(job["end"]) - float(job["start"])
+            every = float(job["dt"]) * max(1, math.ceil(duration / MAX_POINTS / float(job["dt"]) - 1e-9))
+            live = _Live(folder / "live.jsonl", float(job["start"]), every)
+            result = run(job, inputs, _Progress(progress), live=live)
     except ModelError as error:
         _save(folder / "error.json", {"message": str(error)})
         return

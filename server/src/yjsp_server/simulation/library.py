@@ -35,9 +35,13 @@ __all__ = [
     "above",
     "cavitating",
     "eased",
+    "effective_cda",
     "enthalpy_in",
     "entering",
     "leaving",
+    "properties",
+    "reynolds",
+    "share",
 ]
 
 ATMOSPHERE = 101325.0  # Pa
@@ -58,6 +62,9 @@ SOLVER = {"rtol": 1e-6}
 
 # Told the run's time as it goes, by whoever runs the script (the server's runner, to say how far a run has got).
 progress: Callable[[float], None] | None = None
+# Told the run's time and what it reports (by part.output: their States) as it goes, for a plot that follows a
+# transient run (the server's runner).
+live: Callable[[float, dict[str, Any]], None] | None = None
 
 Series = tuple[np.ndarray, np.ndarray]
 
@@ -124,6 +131,54 @@ def cavitating(upstream: Any, downstream: Any, vapor: Any, recovery: Any) -> flo
     return 1.0 if p1 > p2 and p2 <= pv + recovery.value * (p1 - pv) else 0.0
 
 
+# What else a FullFlow network's run reports (catalog.DETAILS), worked out after it's solved from what it reported (as
+# arrays: NaN where a value is missing, or where it has none, which the result leaves out).
+
+
+def properties(
+    kind: Any, fluid: str, pressure: np.ndarray, temperature: np.ndarray, name: str, above_boiling: bool = False
+) -> np.ndarray:
+    """A fluid's property (name: ThermoProp's, density, enthalpy...) at each pressure and temperature, from ThermoProp
+    (kind: its class); above_boiling: read just above where a liquid would boil, if it's below, as a junction's liquid
+    is in the run (see above). NaN where ThermoProp hasn't it."""
+    found = np.full(len(pressure), np.nan)
+    cache: dict[tuple[float, float], float] = {}
+    for index, (p, t) in enumerate(zip(pressure, temperature, strict=True)):
+        if not (math.isfinite(p) and math.isfinite(t)):
+            continue
+        if (p, t) not in cache:
+            try:
+                state = kind(fluid, pressure=float(p), temperature=float(t))
+                if above_boiling:
+                    boiling = state.saturation_pressure
+                    if boiling is not None and math.isfinite(boiling) and p < boiling * BOILING:
+                        state = kind(fluid, pressure=float(boiling * BOILING), temperature=float(t))
+                value = getattr(state, name)
+                cache[(p, t)] = math.nan if value is None else float(value)
+            except Exception:  # out of ThermoProp's range there, or above a liquid's critical point
+                cache[(p, t)] = math.nan
+        found[index] = cache[(p, t)]
+    return found
+
+
+def share(part: np.ndarray, whole: np.ndarray) -> np.ndarray:
+    """A part of a whole, 0 to 1 (none of nothing)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(whole > 0.0, part / whole, np.nan)
+
+
+def effective_cda(flow: np.ndarray, density: np.ndarray, drop: np.ndarray) -> np.ndarray:
+    """The CdA that would pass a liquid's flow at its pressure drop, ṁ / √(2ρΔP), m² (none with no drop)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(np.abs(drop) > 0.0, np.abs(flow) / np.sqrt(2.0 * density * np.abs(drop)), np.nan)
+
+
+def reynolds(flow: np.ndarray, diameter: float, viscosity: np.ndarray) -> np.ndarray:
+    """A round line's Reynolds number, 4ṁ / (πDμ)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return 4.0 * np.abs(flow) / (math.pi * diameter * viscosity)
+
+
 def _thinned(times: Any, values: Any, dt: float, duration: float, max_points: int) -> dict[float, float]:
     """A tracked value at up to max_points of the steps FullFlow took: at the first step on or after each time on a
     grid of whole time steps (FullFlow also takes shorter steps, landing on a valve's command or retrying a hard one,
@@ -137,6 +192,11 @@ def _thinned(times: Any, values: Any, dt: float, duration: float, max_points: in
     picked = np.unique(np.append(np.searchsorted(times, grid - hair, side="left"), times.size - 1))
     picked = picked[picked < times.size]
     return {float(times[i]): float(values[i]) for i in picked}
+
+
+def _finite(value: float | None) -> float | None:
+    """A result's value, or None where it has none (NaN, which JSON can't carry)."""
+    return value if value is not None and math.isfinite(value) else None
 
 
 def _start(state: Any) -> float:
@@ -177,6 +237,8 @@ class Run:
         self.anchors: list[dict[str, Any]] = []
         self.recorder = Recorder(RECORDER, self.net)
         self.recorder.on_progress(progress)
+        if not steady:
+            self.recorder.on_live(live)
 
     # --- a test's data -------------------------------------------------------------------------------------------
 
@@ -515,7 +577,7 @@ class Run:
         ]
         result: dict[str, Any] = {
             "times": [self.start + t for t in times],
-            "series": {name: [values.get(t) for t in times] for name, values in series.items()},
+            "series": {name: [_finite(values.get(t)) for t in times] for name, values in series.items()},
             "liquids": self.liquids,
             "initial": self.initial,
             "notes": self.notes + self._dry(series),
@@ -526,6 +588,22 @@ class Run:
             result["anchored"] = {key: [values.get(t) for t in times] for key, values in knobs.items()}
             result["anchors"] = anchors
         return result
+
+    def work_out(self, result: dict[str, Any], formulas: dict[str, Callable[[dict[str, np.ndarray]], Any]]) -> None:
+        """Add to a run's result what's worked out from what it reported (formulas: each of an output's values, from
+        s, every output's as an array); and leave out what was reported only for them (an output starting "_")."""
+        series = result["series"]
+        arrays = {name: np.array(values, dtype=float) for name, values in series.items()}
+        for name, formula in formulas.items():
+            try:
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    values = np.broadcast_to(np.asarray(formula(arrays), dtype=float), (len(result["times"]),))
+            except KeyError:  # what it's worked out from wasn't reported
+                continue
+            arrays[name] = values
+            series[name] = [_finite(float(value)) for value in values]
+        for name in [name for name in series if name.split(".", 1)[-1].startswith("_")]:
+            del series[name]
 
     # --- saying what happened -------------------------------------------------------------------------------------
 

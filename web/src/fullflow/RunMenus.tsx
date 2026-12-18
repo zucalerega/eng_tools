@@ -4,7 +4,10 @@ import { Dialog, usePopover } from "../components";
 import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import type { RunRecord } from "./api";
 import { yorg, type YorgFolder, type YorgTest } from "./inputs";
-import type { RunAs } from "./runs";
+import { channelName, outputsOf, type RunAs } from "./runs";
+import type { PartKind } from "../systemModels";
+import { partsOf, type Network } from "./network";
+import { shownText, unitLabel } from "./units";
 
 // The header's run menus. Run opens a dropdown: "Overwrite last run file" (over the last run of its mode) or "Run in
 // new Yorg file" (steady: "New file", as a steady run is kept in the network, never in Yorg). Its options are grayed
@@ -126,16 +129,75 @@ export const runWords = (run: Pick<RunRecord, "mode" | "length" | "dt" | "rtol">
 
 /** The header's History: the network's runs, the last first, each with how it ran and where its results are (a steady
  * run's are shown beside the parts with Show; a transient run's Yorg test opens in Yorg). */
+/** Every value a steady run kept, part by part, in the network's units: its outputs (P, T, ṁ beside the parts) and the
+ * rest a run works out. */
+function SteadyValues({
+    run,
+    network,
+    kinds,
+}: {
+    run: RunRecord;
+    network: Network;
+    kinds: ReadonlyMap<string, PartKind>;
+}) {
+    const parts = partsOf(network).flatMap((part) => {
+        const rows = outputsOf(kinds.get(part.type)).flatMap((output) => {
+            const value = run.values[`${part.id}.${output.key}`];
+            if (typeof value !== "number") {
+                return [];
+            }
+            const unit = unitLabel(output.quantity, network.units);
+            return [
+                {
+                    label: channelName(part, output).slice(part.name.length + 3),
+                    value: shownText(output.quantity, value, network.units),
+                    unit,
+                },
+            ];
+        });
+        return rows.length > 0 ? [{ id: part.id, name: part.name, rows }] : [];
+    });
+    if (parts.length === 0) {
+        return <p className="muted ff-small">No values kept for the parts there are now.</p>;
+    }
+    return (
+        <table className="ff-values" aria-label={`Run ${run.number}'s values`}>
+            {parts.map((part) => (
+                <tbody key={part.id}>
+                    <tr>
+                        <th colSpan={2} scope="colgroup">
+                            {part.name}
+                        </th>
+                    </tr>
+                    {part.rows.map((row) => (
+                        <tr key={row.label}>
+                            <td>{row.label}</td>
+                            <td className="ff-values-value">
+                                {row.value} {row.unit}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            ))}
+        </table>
+    );
+}
+
 export function HistoryMenu({
     history,
     shown,
     onShow,
+    network,
+    kinds,
 }: {
     history: readonly RunRecord[] | null;
     shown: number | null; // the steady run whose values are beside the parts
     onShow: (run: RunRecord) => void;
+    network: Network;
+    kinds: ReadonlyMap<string, PartKind>;
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
+    const [listed, setListed] = useState<number | null>(null); // the steady run whose every value is listed
     return (
         <div className="popover" ref={within}>
             <button
@@ -172,14 +234,29 @@ export function HistoryMenu({
                                     </div>
                                     <div className="ff-history-where">
                                         {run.mode === "steady" ? (
-                                            <button
-                                                type="button"
-                                                className="button-small"
-                                                aria-pressed={shown === run.number}
-                                                onClick={() => onShow(run)}
-                                            >
-                                                {shown === run.number ? "Shown beside the parts" : "Show its values"}
-                                            </button>
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    className="button-small"
+                                                    aria-pressed={shown === run.number}
+                                                    onClick={() => onShow(run)}
+                                                >
+                                                    {shown === run.number
+                                                        ? "Shown beside the parts"
+                                                        : "Show its values"}
+                                                </button>{" "}
+                                                <button
+                                                    type="button"
+                                                    className="button-small"
+                                                    aria-expanded={listed === run.number}
+                                                    onClick={() => setListed(listed === run.number ? null : run.number)}
+                                                >
+                                                    All values
+                                                </button>
+                                                {listed === run.number && (
+                                                    <SteadyValues run={run} network={network} kinds={kinds} />
+                                                )}
+                                            </>
                                         ) : run.yorg_dataset_id !== null ? (
                                             <Link to={`/yorg/datasets/${run.yorg_dataset_id}`}>{run.yorg_name}</Link>
                                         ) : (

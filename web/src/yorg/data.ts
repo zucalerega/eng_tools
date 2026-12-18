@@ -136,7 +136,8 @@ function array(dataset: DatasetDetail, file: string): Promise<Float64Array> {
 }
 
 export function dataset(id: number): Loaded<DatasetDetail> {
-    return datasetStore.get(String(id), () => yorg.dataset(id));
+    // A negative id is another app's results as they come (showLive), never one of Yorg's: loading until they do.
+    return datasetStore.get(String(id), () => (id < 0 ? new Promise<DatasetDetail>(() => {}) : yorg.dataset(id)));
 }
 
 /** A channel's samples, from its dataset's latest read. */
@@ -145,6 +146,82 @@ export function samples(detail: DatasetDetail, channel: Channel): Loaded<Samples
         const [times, values] = await Promise.all([array(detail, channel.time), array(detail, channel.values)]);
         return new Samples(times, values);
     });
+}
+
+/** Another app's results as they come (a FullFlow run going), as a dataset that isn't in Yorg: id (negative, so no
+ * test's), its channels' values given (each at times, null for none) rather than read. version: which of its updates
+ * this is, so each is drawn afresh. */
+export interface LiveData {
+    id: number;
+    name: string;
+    version: number;
+    times: number[];
+    columns: { name: string; unit: string; values: (number | null)[] }[];
+}
+
+let liveKeys: string[] = []; // the last update's samples, forgotten with the next
+
+export function showLive(live: LiveData): void {
+    const dataVersion = `live-${live.version}`;
+    const times = Float64Array.from(live.times);
+    const [tMin, tMax] = live.times.length > 0 ? [live.times[0]!, live.times[live.times.length - 1]!] : [null, null];
+    const channels: Channel[] = live.columns.map((column, index) => {
+        const known = column.values.filter((value): value is number => typeof value === "number");
+        return {
+            name: column.name,
+            unit: column.unit,
+            kind: "number",
+            labels: [],
+            decimals: null,
+            count: known.length,
+            min: known.length > 0 ? Math.min(...known) : null,
+            max: known.length > 0 ? Math.max(...known) : null,
+            mean: null,
+            t_min: tMin,
+            t_max: tMax,
+            column: index + 2,
+            time: "live-time",
+            values: `live-${index}`,
+        };
+    });
+    const now = new Date().toISOString();
+    const detail: DatasetDetail = {
+        id: live.id,
+        folder_id: null,
+        name: live.name,
+        description: "",
+        filename: "",
+        size: 0,
+        status: "ready",
+        error: null,
+        rows: live.times.length,
+        channel_count: channels.length,
+        time_kind: "relative",
+        start_epoch: null,
+        t_min: tMin,
+        t_max: tMax,
+        sample_rate: null,
+        created_at: now,
+        created_by: null,
+        updated_at: now,
+        deleted_at: null,
+        deleted_by: null,
+        can_change: false,
+        data_version: dataVersion,
+        channels,
+        events: [],
+        warnings: [],
+        read_options: {},
+        read_info: {},
+    };
+    const keys = live.columns.map((_, index) => `${live.id}/${dataVersion}/live-${index}`);
+    live.columns.forEach((column, index) => {
+        const values = Float64Array.from(column.values, (value) => (typeof value === "number" ? value : NaN));
+        sampleStore.put(keys[index]!, new Samples(times, values));
+    });
+    datasetStore.put(String(live.id), detail);
+    liveKeys.filter((key) => !keys.includes(key)).forEach((key) => sampleStore.forget(key));
+    liveKeys = keys;
 }
 
 /** What a store has once it's in (asking for it with get, which loads it the first time), for code that waits. */

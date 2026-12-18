@@ -342,7 +342,7 @@ class RevisionDetailOut(RevisionOut):
         return cls(**RevisionOut.fields(revision), network=network)
 
 
-MAX_VALUES = 20_000  # a steady run's outputs: every part's, of the most parts a network has
+MAX_VALUES = 100_000  # a steady run's outputs and details: every part's, of the most parts a network has
 
 
 class RunRecordIn(BaseModel):

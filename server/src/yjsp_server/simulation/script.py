@@ -203,6 +203,8 @@ class _Writer:
         self.flow: dict[str, str] = {}  # every edge's
         self.outputs: dict[str, str] = {}  # the other outputs, by part.output
         self.knobs: dict[str, str] = {}  # every tunable setting made a State, by part.key
+        self.held: dict[str, str] = {}  # each tank's liquid kept through the run: its Volume
+        self.heat: dict[str, str] = {}  # the heat into each walled gas (a tank's ullage, a vessel's gas), W
         self.probes: dict[str, str] = {}
 
     # --- writing ---------------------------------------------------------------------------------------------------
@@ -216,12 +218,24 @@ class _Writer:
             self._edge(edge)
         self._storage()
         self._guess_junctions()
+        if self.job.get("origin") == "fullflow":
+            self._details()
         self._record()
         for anchor in self.job.get("anchors", []):
             self._anchor(anchor)
         self.emit("")
         self.comment("Solve it: the result is what Piper shows (the outputs at each time, and what the run says)")
         self.emit(f"result = run.solve({'' if self.max_points == POINTS else f'max_points={self.max_points}'})")
+        if getattr(self, "worked_out", None):
+            self.emit("")
+            self.comment(
+                "What else each part does, for FullFlow's channels: worked out from what the run reported (s, each "
+                "output's values as an array), after it's solved"
+            )
+            self.emit("run.work_out(result, {")
+            for key, code in self.worked_out.items():
+                self.emit(f"    {key!r}: lambda s: {code},")
+            self.emit("})")
         return "\n".join(self.lines) + "\n"
 
     def emit(self, line: str = "") -> None:
@@ -753,6 +767,8 @@ class _Writer:
                     )
                 )
                 heat = self._wall(node) if walled else None
+                if heat:
+                    self.heat[node_id] = heat
                 self._gas_volume(node, _number(settings["volume"]), name=self.base[node_id], heat=heat)
             elif node["type"] == "tank" and settings["mode"] == "ullage" and not self.steady:
                 self.emit("")
@@ -779,7 +795,10 @@ class _Writer:
             mass_flow_out=_total(liquid_out),
         )
         held = self.assign(f"{base}_liquid_node", held)
+        self.held[tank_id] = held
         heat = self._wall(tank) if walled else None
+        if heat:
+            self.heat[tank_id] = heat
         collapse = self.knob(tank, "collapse_factor")
         self.comment("The ullage is what the liquid leaves of the tank")
         ullage = self._gas_volume(
@@ -921,6 +940,128 @@ class _Writer:
                 **extra,
             ).render()
         )
+
+    # --- what else a FullFlow network's run reports (catalog.DETAILS) -----------------------------------------------
+
+    def _details(self) -> None:
+        """What else each part does, for its channels in Yorg: what FullFlow has already (a liquid's density, a gas's
+        enthalpy) is reported with the rest (self.outputs); what's worked out from those is worked out after the
+        solve, from what's reported (self.worked_out), as State expressions here would be evaluated in every one of
+        FullFlow's iterations and slow the run several times over."""
+        self.worked_out: dict[str, str] = {}  # by part.output: a NumPy expression of the series reported, s[...]
+        for node in self.nodes.values():
+            self._node_details(node)
+        for edge in self.edges.values():
+            self._edge_details(edge)
+
+    def _at(self, node_id: str) -> str:
+        """The output that's a node's pressure where lines meet it: an outlet's injector manifold's."""
+        return f"{node_id}.manifold" if self.nodes[node_id]["type"] == "outlet" else f"{node_id}.pressure"
+
+    def _liquid_of(self, tank: str) -> str | None:
+        """A tank's liquid as ThermoProp has it, as code (its class and name), or None for a Custom one."""
+        fluid = self.nodes[tank]["settings"]["fluid"]
+        if fluid == "Custom":
+            return None
+        kind, name = _thermoprop(fluid)
+        return f"{kind}, {name!r}"
+
+    def _gas_of(self, node_id: str) -> str:
+        """A gas node's gas as ThermoProp has it, as code (its class and name)."""
+        settings = self.nodes[node_id]["settings"]
+        gas = self.gas_of.get(node_id, settings.get("gas", "Nitrogen"))
+        real = self.gas_model_of.get(node_id, settings.get("gas_model", "real")) == "real"
+        return f"{'Fluid' if real else 'IdealGas'}, {gas!r}"
+
+    def _node_details(self, node: dict[str, Any]) -> None:
+        """A node's: its fluid's properties, at its pressure and temperature, from ThermoProp after the solve (library.
+        properties); FullFlow's own Lookups of them, reported, would be evaluated in each of its iterations."""
+        node_id, kind, settings = node["id"], node["type"], node["settings"]
+        out, later = self.outputs, self.worked_out
+        key = f"{node_id}."
+
+        def s_(name: str) -> str:
+            return f"s[{key + name!r}]"
+
+        if kind in ("tank", "junction"):
+            tank = node_id if kind == "tank" else self.liquid_of[node_id]
+            liquid = self._liquid_of(tank)
+            temperature = "liquid_temperature" if kind == "tank" else "temperature"
+            if liquid is None:  # Custom: its density and vapor pressure, as given
+                later[key + temperature] = (
+                    f"{_number(self.nodes[tank]['settings']['temperature'])} + 0 * {s_('pressure')}"
+                )
+                out[key + "density"], out[key + "vapor_pressure"] = self.density[tank], self.vapor[tank]
+            else:
+                if kind == "tank":
+                    out[key + temperature] = self.liquid_temperature[tank]
+                else:
+                    later[key + temperature] = f"s[{tank + '.liquid_temperature'!r}]"
+                # A junction's liquid is read just above where it would boil, as FullFlow's Lookup reads it there.
+                at = f"{liquid}, {s_('pressure')}, {s_(temperature)}"
+                boils = ", above_boiling=True" if kind == "junction" else ""
+                later[key + "density"] = f"properties({at}, 'density'{boils})"
+                later[key + "enthalpy"] = f"properties({at}, 'enthalpy'{boils})"
+                later[key + "vapor_pressure"] = f"properties({at}, 'saturation_pressure')"
+            later[key + "margin"] = f"{s_('pressure')} - {s_('vapor_pressure')}"
+        if kind == "tank" and node_id in self.gas:
+            gas_temperature = key + "gas_temperature"
+            if gas_temperature not in out:  # one that holds its pressure: its ullage's temperature, reported for this
+                gas_temperature = key + "_gas_temperature"
+                out[gas_temperature] = self.temperature[node_id]
+            at = f"{self._gas_of(node_id)}, {s_('pressure')}, s[{gas_temperature!r}]"
+            later[key + "gas_density"] = f"properties({at}, 'density')"
+            if node_id in self.held:
+                total = _number(settings["volume"])
+                volume = s_("liquid_volume")
+                liquid_mass = later[key + "liquid_mass"] = f"{volume} * {s_('density')}"
+                gas_mass = later[key + "gas_mass"] = f"({total} - {volume}) * {s_('gas_density')}"
+                later[key + "liquid_fraction"] = f"share({liquid_mass}, {liquid_mass} + {gas_mass})"
+                later[key + "gas_fraction"] = f"share({gas_mass}, {liquid_mass} + {gas_mass})"
+                later[key + "fill"] = f"{volume} / {total}"
+                later[key + "ullage_volume"] = f"{total} - {volume}"
+        elif kind in ("source", "gas_junction"):
+            if kind == "source":
+                out[key + "temperature"] = self.temperature[node_id]
+            at = f"{self._gas_of(node_id)}, {s_('pressure')}, {s_('temperature')}"
+            later[key + "density"] = f"properties({at}, 'density')"
+            later[key + "enthalpy"] = f"properties({at}, 'enthalpy')"
+            if kind == "gas_junction":
+                later[key + "gas_mass"] = f"{s_('density')} * {_number(settings['volume'])}"
+        if node_id in self.heat:  # into the gas: what convection takes out of it, less
+            out[key + "_heat_out"] = self.heat[node_id].removeprefix("-")
+            later[key + "heat"] = f"-{s_('_heat_out')}"
+
+    def _edge_details(self, edge: dict[str, Any]) -> None:
+        edge_id, kind, settings = edge["id"], edge["type"], edge["settings"]
+        source, target = edge["source"], edge["target"]
+        later = self.worked_out
+        key = f"{edge_id}."
+        flow, upstream, downstream = f"s[{key + 'mass_flow'!r}]", f"s[{self._at(source)!r}]", f"s[{self._at(target)!r}]"
+        later[key + "inlet_pressure"], later[key + "outlet_pressure"] = upstream, downstream
+        later[key + "pressure_drop"] = f"{upstream} - {downstream}"
+        source_kind = self.nodes[source]["type"]
+        if source_kind == "outlet":  # flowing back out of an outlet: nothing's reported of what's there
+            return
+        if BY_TYPE[kind].phase == "gas":
+            density = f"{source}.gas_density" if source_kind == "tank" else f"{source}.density"
+            later[key + "volume_flow"] = f"{flow} / s[{density!r}]"
+            return
+        density = f"s[{source + '.density'!r}]"
+        later[key + "volume_flow"] = f"{flow} / {density}"
+        later[key + "effective_cda"] = f"effective_cda({flow}, {density}, {upstream} - {downstream})"
+        if kind == "line":
+            diameter = float(settings["diameter"])
+            later[key + "velocity"] = f"{flow} / ({density} * {_number(math.pi * diameter * diameter / 4.0)})"
+            tank = source if source_kind == "tank" else self.liquid_of.get(source)
+            liquid = self._liquid_of(tank) if tank else None
+            if liquid is not None:
+                temperature = f"{tank}.liquid_temperature"
+                viscosity = (
+                    f"properties({liquid}, s[{self._at(source)!r}], s[{temperature!r}], 'dynamic_viscosity'"
+                    f"{', above_boiling=True' if source_kind == 'junction' else ''})"
+                )
+                later[key + "reynolds"] = f"reynolds({flow}, {_number(diameter)}, {viscosity})"
 
     def _record(self) -> None:
         self.probes = {

@@ -1615,3 +1615,40 @@
 .yorg-beside .yorg-tools {
     flex-wrap: wrap;
 }
+
+.yorg-beside {
+    height: 100%;
+}
+
+/* Beside another app, the channel list sits under the plots (a divider between to drag), its groups in columns. */
+.yorg-workspace.yorg-below {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 5px var(--yorg-below, 240px);
+    height: 100%;
+}
+
+.yorg-below-divider {
+    cursor: row-resize;
+    background: var(--border);
+    touch-action: none;
+}
+
+.yorg-below-divider:hover,
+.yorg-below-divider:focus-visible {
+    background: var(--border-strong);
+}
+
+.yorg-below .yorg-sidebar {
+    border-right: none;
+    columns: 15rem;
+    column-gap: 1.5rem;
+}
+
+.yorg-below .yorg-filter {
+    column-span: all;
+}
+
+.yorg-below .yorg-group,
+.yorg-below .yorg-channels li {
+    break-inside: avoid;
+}

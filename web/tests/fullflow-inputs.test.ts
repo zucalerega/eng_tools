@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { channelToSI, followedOf, readCsv, seriesOf, windowOf } from "../src/fullflow/inputs";
+import { channelName, liveColumns, resultCsv } from "../src/fullflow/runs";
 import {
     addPart,
     emptyNetwork,
@@ -39,7 +40,8 @@ const KINDS = new Map<string, PartKind>([
             type: "outlet",
             settings: [setting("pressure", "pressure", ATMOSPHERE)],
             links: [link("pressure", "pressure", "boundary")],
-            outputs: [],
+            outputs: [{ key: "pressure", label: "Pressure", quantity: "pressure" }],
+            details: [{ key: "density", label: "Density", quantity: "density" }],
         } as unknown as PartKind,
     ],
     [
@@ -209,4 +211,38 @@ test("a setting out of its limits makes a part underdefined, and a Yorg channel 
     expect(yorgUnsetOf(network, null).size).toBe(0); // Yorg's tests not read yet
     expect(yorgUnsetOf(network, new Set([7])).size).toBe(0);
     expect(yorgUnsetOf(network, new Set([8])).get("p1")).toMatch(/follows Cold flow, which isn't in Yorg anymore/);
+});
+
+test("a run's channels are each part's outputs and details, named by part, as written and as they come", () => {
+    let network: Network = emptyNetwork();
+    network = addPart(network, { domain: "fluid", place: "boundary" }, { x: 0, y: 0 }).network; // p1
+    network = setType(network, "p1", { type: "outlet", label: "Outlet", fixed: {} }, KINDS.get("outlet"));
+    network = { ...network, nodes: network.nodes.map((node) => ({ ...node, name: "Chamber" })) };
+    expect(channelName({ name: "Chamber" }, { key: "mass_flow", label: "Flow" })).toBe("Chamber · Mass flow");
+    const result = {
+        times: [0, 1],
+        series: { "p1.pressure": [ATMOSPHERE, ATMOSPHERE + 100 * PSI], "p1.density": [1000, null] },
+        notes: [],
+        steps: 2,
+        elapsed: 0,
+    };
+    expect(resultCsv(network, KINDS, result).split("\n").slice(0, 3)).toEqual([
+        "Time (s),Chamber · Pressure (psig),Chamber · Density (lbm/ft³)",
+        "0,0,62.42796058",
+        "1,100,",
+    ]);
+    // As a run goes: the outputs it reports, by part.output (a knob's left out), each step's time and their values.
+    const live = liveColumns(
+        network,
+        KINDS,
+        ["p1.pressure", "p1.knob"],
+        [
+            [0, ATMOSPHERE, 1],
+            [0.5, null, 1],
+        ],
+    );
+    expect(live).toEqual({
+        times: [0, 0.5],
+        columns: [{ name: "Chamber · Pressure", unit: "psig", values: [0, null] }],
+    });
 });

@@ -1,7 +1,7 @@
 import { request } from "../api";
 import { fullflow, type RunRecord } from "./api";
 import { formatNumber } from "../diagram/units";
-import type { PartKind, Quantity } from "../systemModels";
+import type { Output, PartKind, Quantity } from "../systemModels";
 import { seriesOf, yorg, type Series } from "./inputs";
 import { isEdge, partsOf, type Network } from "./network";
 import { toShown, unitLabel } from "./units";
@@ -20,8 +20,16 @@ export interface RunResult {
     elapsed: number;
 }
 
+/** A transient run's results so far (asked for with since): its outputs (part.output) and its steps from since on, each
+ * its time and their values (SI); count, its steps so far. */
+export interface RunLive {
+    names: string[];
+    rows: (number | null)[][];
+    count: number;
+}
+
 export type RunStatus =
-    | { state: "running"; elapsed: number; done: number; duration: number }
+    | { state: "running"; elapsed: number; done: number; duration: number; live?: RunLive }
     | { state: "done"; elapsed: number; duration: number; result: RunResult }
     | { state: "failed"; elapsed: number; duration: number; message: string };
 
@@ -30,7 +38,8 @@ const BASE = "/api/fullflow";
 export const runsApi = {
     start: (network: Network, series: Record<string, Series>) =>
         request<{ id: string }>("POST", `${BASE}/runs`, { network, series }),
-    status: (id: string) => request<RunStatus>("GET", `${BASE}/runs/${id}`),
+    status: (id: string, since?: number) =>
+        request<RunStatus>("GET", `${BASE}/runs/${id}${since === undefined ? "" : `?since=${since}`}`),
     stop: (id: string) => request<void>("DELETE", `${BASE}/runs/${id}`),
     script: (network: Network, series: Record<string, Series>) =>
         request<{ script: string }>("POST", `${BASE}/script`, { network, series }),
@@ -85,15 +94,50 @@ export function steadyLabels(
 
 const quoted = (text: string) => (/[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
 
-/** The name of a part's output as a column of a run's CSV file, and so as a channel in Yorg: "LOX tank pressure". */
-export const channelName = (part: { name: string }, output: { label: string }): string =>
-    `${part.name} ${output.label.toLowerCase()}`;
+/** A run going, as it's come so far (its outputs, and its steps: each its time and their values, SI), as channels for
+ * a plot that follows it: named and in units as its Yorg test's will be. */
+export function liveColumns(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    names: readonly string[],
+    rows: readonly (number | null)[][],
+): { times: number[]; columns: { name: string; unit: string; values: (number | null)[] }[] } {
+    const parts = new Map(partsOf(network).map((part) => [part.id, part]));
+    const columns = names.flatMap((name, index) => {
+        const [partId = "", key = ""] = name.split(".", 2);
+        const part = parts.get(partId);
+        const output = part ? outputsOf(kinds.get(part.type)).find((one) => one.key === key) : undefined;
+        if (!part || !output) {
+            return [];
+        }
+        return [
+            {
+                name: channelName(part, output),
+                unit: unitLabel(output.quantity, network.units),
+                values: rows.map((row) => {
+                    const value = row[index + 1];
+                    return typeof value === "number" ? toShown(output.quantity, value, network.units) : null;
+                }),
+            },
+        ];
+    });
+    return { times: rows.map((row) => row[0] ?? 0), columns };
+}
+
+/** Everything a run reports of a part: its outputs, then what else a FullFlow network's run works out (its details). */
+export const outputsOf = (kind: PartKind | undefined): Output[] =>
+    kind ? [...kind.outputs, ...(kind.details ?? [])] : [];
+
+/** The name of a part's output as a column of a run's CSV file, and so as a channel in Yorg: "LOX tank · Pressure",
+ * which Yorg groups by part. An edge's flow is its mass flow, beside its volume flow. */
+export const channelName = (part: { name: string }, output: { key: string; label: string }): string =>
+    `${part.name} · ${output.key === "mass_flow" ? "Mass flow" : output.label}`;
 
 /** Each channel a run of the network writes, by name, and the part it's of (its id). */
 export function channelsOf(network: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
     const channels = new Map<string, string>();
     for (const part of partsOf(network)) {
-        for (const output of kinds.get(part.type)?.outputs ?? []) {
+        for (const output of outputsOf(kinds.get(part.type))) {
             channels.set(channelName(part, output), part.id);
         }
     }
@@ -104,8 +148,7 @@ export function channelsOf(network: Network, kinds: ReadonlyMap<string, PartKind
 export function resultCsv(network: Network, kinds: ReadonlyMap<string, PartKind>, result: RunResult): string {
     const columns: { title: string; values: (number | null)[]; quantity: Quantity }[] = [];
     for (const part of partsOf(network)) {
-        const kind = kinds.get(part.type);
-        for (const output of kind?.outputs ?? []) {
+        for (const output of outputsOf(kinds.get(part.type))) {
             const values = result.series[`${part.id}.${output.key}`];
             if (values) {
                 const unit = unitLabel(output.quantity, network.units);

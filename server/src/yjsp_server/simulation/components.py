@@ -62,6 +62,7 @@ class Recorder(Component):
     def __init__(self, name, network):
         self._readings = {}
         self._progress = None
+        self._live = None
         self.setup()
 
     def add(self, key, state) -> None:
@@ -70,6 +71,10 @@ class Recorder(Component):
     def on_progress(self, progress) -> None:
         self._progress = progress
 
+    def on_live(self, live) -> None:
+        """Told the run's time and its readings as it goes, for a plot that follows it (the runner's live.jsonl)."""
+        self._live = live
+
     @property
     def readings(self):
         return dict(self._readings)
@@ -77,3 +82,5 @@ class Recorder(Component):
     def evaluate_states(self):
         if self._progress is not None:
             self._progress(float(self.network.time.value))
+        if self._live is not None:
+            self._live(float(self.network.time.value), self._readings)

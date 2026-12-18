@@ -122,10 +122,10 @@ class Runs:
                 self._watchdog.start()
             return run
 
-    def status(self, run_id: str, user_id: int) -> dict[str, Any]:
+    def status(self, run_id: str, user_id: int, since: int | None = None) -> dict[str, Any]:
         """How a run is going: running (with how far it has got), done (with its results), or failed (and why). A
         fit's progress (its tries, and the best it has found) comes with it, stopped or not, as does an anchored
-        run's, which may fit."""
+        run's, which may fit. since: a transient run's results so far come too, from that step on (live)."""
         with self._lock:
             run = self._find(run_id, user_id)
             now = self.clock()
@@ -136,6 +136,8 @@ class Runs:
             if run.kind in ("fit", "anchor"):
                 status["progress"] = progress
             if run.finished is None:
+                if since is not None:
+                    status["live"] = _live(run.folder / "live.jsonl", since)
                 return {**status, "state": "running", "done": progress.get("t", 0.0)}
             result = _load(run.folder / "result.json")
             if result is not None:
@@ -237,6 +239,28 @@ class Runs:
 def named(kind: str) -> str:
     """What a run of a kind is called when it says what happened to it."""
     return {"fit": "fit", "anchor": "anchored run"}.get(kind, "run")
+
+
+def _live(path: Path, since: int) -> dict[str, Any]:
+    """A transient run's results so far (the runner's live.jsonl): its outputs' names, and its steps from since on, each
+    its time and the outputs' values; count, how many steps there are. A line still being written is left for later,
+    and a step that isn't after the one before it (the run took back to a checkpoint) left out."""
+    names: list[str] = []
+    rows: list[list[float | None]] = []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {"names": names, "rows": rows, "count": 0}
+    for line in text.split("\n")[:-1]:
+        try:
+            read = json.loads(line)
+        except ValueError:
+            break
+        if isinstance(read, dict):
+            names = read.get("names", [])
+        elif not rows or read[0] > rows[-1][0]:
+            rows.append(read)
+    return {"names": names, "rows": rows[max(since, 0) :], "count": len(rows)}
 
 
 def _end(process: subprocess.Popen) -> None:

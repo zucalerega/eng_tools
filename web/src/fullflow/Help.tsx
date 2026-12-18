@@ -77,7 +77,11 @@ export function HelpPage() {
                         network (drag the divider; Close at its top right). The row above Yorg&apos;s buttons picks the
                         run plotted; shift-click another to draw it beside, dashed. Selecting a part draws its traces
                         bold, clicking a trace selects its part, and a part deleted leaves the plots (the test keeps
-                        it).
+                        it). A run over time opens Yorg as it starts and plots it as it goes, over the last run
+                        (dashed). Each run writes every part&apos;s outputs and more as channels, &quot;Part ·
+                        Quantity&quot;: densities, enthalpies, vapor pressure margins, a tank&apos;s liquid and gas
+                        masses and mass fractions, flows by volume, pressure drops, effective CdAs. A steady run&apos;s
+                        every value is under History &gt; All values.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
@@ -88,7 +92,7 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>Every output of every part as a Yorg channel, and parts held to a test in Yorg (anchors).</li>
+                    <li>Parts held to a test in Yorg (anchors), and fitting a network to a test.</li>
                     <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

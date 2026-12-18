@@ -799,6 +799,12 @@ admins.
   network's runs: click one to plot it (the plots stay), shift-click another to draw it beside,
   dashed. Selecting a part draws its traces bold, clicking a trace selects its part, and deleting a
   part takes its traces off the plots (the test keeps them). Script's dock stays under FullFlow.
+  Beside FullFlow, Yorg's channels are listed under its plots. A transient run opens Yorg as it
+  starts and plots it as it goes, over the last run (dashed), then its test once it's kept.
+  Each run writes every part's outputs and more, as channels named "Part · Quantity": pressures,
+  temperatures, densities, enthalpies, vapor pressure margins, a tank's liquid and gas masses and
+  mass fractions, fill, flows by mass and volume, pressure drops, effective CdAs, a line's velocity
+  and Reynolds number. A steady run's every value is under **History > All values**.
   **Script** shows, under the canvas, the FullFlow code a run runs, with **Copy** and **Download**;
   it changes as the network does.
 - Every change is saved a moment later, and kept in the network's history. One person edits a

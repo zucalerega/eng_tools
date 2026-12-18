@@ -50,6 +50,7 @@ import { folderUrl } from "./Networks";
 import { PropertiesMenu } from "./Properties";
 import {
     channelsOf,
+    liveColumns,
     download,
     keepRun,
     lastOf,
@@ -74,6 +75,8 @@ import { boxOf, noteBox } from "./shapes";
 
 const SAVE_AFTER = 800; // ms after the last change
 const ASK_EVERY = 400; // ms between asking how a run's going
+const ASK_LIVE = 1000 / 6; // and a transient run's, whose results so far Yorg beside it plots as they come
+const LIVE = -1; // the run going, as Yorg beside the network plots it: a dataset of its own, no test's
 const STILL_EDITING = 60_000; // how often the editor says you're still at it (the server lets it go after 10 minutes)
 const MOST_UNDO = 200;
 const DUPLICATE_BY: Point = { x: 40, y: 40 };
@@ -293,6 +296,10 @@ export function EditorPage({ id }: { id: number }) {
             ),
         [history],
     );
+    // A transient run going: its pill in Yorg's row, and its results so far.
+    const [liveRun, setLiveRun] = useState<SplitRun | null>(null);
+    const liveSoFar = useRef<{ names: string[]; rows: (number | null)[][] }>({ names: [], rows: [] });
+    const besideRuns = useMemo(() => (liveRun ? [liveRun, ...yorgRuns] : yorgRuns), [liveRun, yorgRuns]);
     // The plotted run's network, as its revision has it: which part each of its channels is of, by the names they had.
     const plottedRevision = history?.find((run) => run.yorg_dataset_id === beside?.dataset)?.revision ?? null;
     useEffect(() => {
@@ -320,11 +327,11 @@ export function EditorPage({ id }: { id: number }) {
         }
         const present = new Set(partsOf(network).map((part) => part.id));
         split.update({
-            runs: yorgRuns,
+            runs: besideRuns,
             highlight: [...channels.all].filter(([, part]) => selection.has(part)).map(([name]) => name),
             hidden: [...channels.then].filter(([, part]) => !present.has(part)).map(([name]) => name),
         });
-    }, [beside, network, selection, yorgRuns, channels]);
+    }, [beside, network, selection, besideRuns, channels]);
     // A click on a channel in Yorg selects the part it's of (on nothing: none).
     const channelsNow = useRef(channels);
     channelsNow.current = channels;
@@ -702,17 +709,27 @@ export function EditorPage({ id }: { id: number }) {
         }
         let current = true;
         let timer: ReturnType<typeof setTimeout> | undefined;
+        const following = running.run.mode === "transient";
         const ask = () => {
-            runsApi.status(running.id).then(
+            runsApi.status(running.id, following ? liveSoFar.current.rows.length : undefined).then(
                 (status) => {
                     if (!current) {
                         return;
                     }
                     if (status.state === "running") {
                         setRunning((now) => (now?.id === running.id ? { ...now, status } : now));
-                        timer = setTimeout(ask, ASK_EVERY);
+                        if (status.live && status.live.rows.length > 0) {
+                            const soFar = liveSoFar.current;
+                            soFar.names = status.live.names;
+                            soFar.rows = [...soFar.rows, ...status.live.rows];
+                            showSoFar(running.network);
+                        }
+                        timer = setTimeout(ask, following ? ASK_LIVE : ASK_EVERY);
                     } else {
                         setRunning(null);
+                        if (status.state !== "done") {
+                            endLive(null);
+                        }
                         if (status.state === "done") {
                             setLast({
                                 network: running.network,
@@ -734,7 +751,7 @@ export function EditorPage({ id }: { id: number }) {
                 },
             );
         };
-        timer = setTimeout(ask, ASK_EVERY);
+        timer = setTimeout(ask, following ? ASK_LIVE : ASK_EVERY);
         return () => {
             current = false;
             clearTimeout(timer);
@@ -762,16 +779,81 @@ export function EditorPage({ id }: { id: number }) {
                 as,
             );
             setHistory((now) => [kept, ...(now ?? []).filter((one) => one.number !== kept.number)]);
-            if (kept.yorg_dataset_id !== null && split.get()?.key === splitKey) {
-                split.update({ dataset: kept.yorg_dataset_id }); // Yorg beside it plots the run just made
+            if (kept.yorg_dataset_id !== null) {
+                endLive(kept.yorg_dataset_id, as === "overwrite"); // Yorg beside it plots the run just made, its test now
             }
             if (kept.mode === "steady") {
                 setShownRun(kept.number);
             }
         } catch (error) {
+            endLive(null);
             setRunProblem(
                 `It ran, but wasn't kept: ${message(error)}. Export > Export last run as .csv still saves it.`,
             );
+        }
+    }
+
+    /** A transient run starting: Yorg opens beside the network (or stays), plotting it as it goes, over the last run's
+     * test, dashed. */
+    function startLive(as: RunAs) {
+        const numbers = (history ?? []).map((one) => one.number);
+        const number =
+            as === "overwrite"
+                ? (lastOf(history ?? [], "transient")?.number ?? Math.max(0, ...numbers) + 1)
+                : Math.max(0, ...numbers) + 1;
+        const run = { label: `Run ${number} · running`, dataset: LIVE };
+        liveSoFar.current = { names: [], rows: [] };
+        setLiveRun(run);
+        const live = {
+            id: LIVE,
+            name: `${info?.name ?? "Network"} run ${number}, running`,
+            version: 0,
+            times: [],
+            columns: [],
+        };
+        const change = { runs: [run, ...yorgRuns], dataset: LIVE, overlay: yorgRuns[0]?.dataset ?? null, live };
+        if (split.get()?.key === splitKey) {
+            split.update(change);
+        } else {
+            split.open({ key: splitKey, highlight: [], hidden: [], ...change });
+        }
+    }
+
+    /** The run going's results so far, to Yorg beside the network. */
+    function showSoFar(ran: Network) {
+        const now = split.get();
+        if (now?.key !== splitKey || !now.live) {
+            return;
+        }
+        const { names, rows } = liveSoFar.current;
+        split.update({
+            live: { ...now.live, version: now.live.version + 1, ...liveColumns(ran, byType, names, rows) },
+        });
+    }
+
+    /** The run going, ended: Yorg beside the network plots its test (kept), or the last run (none: it closes). Run
+     * over the last run's test, that test (dashed beside it) is gone. */
+    function endLive(kept: number | null, overwrote = false) {
+        setLiveRun(null);
+        const now = split.get();
+        if (now?.key !== splitKey || now.live === undefined || now.live === null) {
+            if (kept !== null && now?.key === splitKey) {
+                split.update({ dataset: kept });
+            }
+            return;
+        }
+        const plotted = kept ?? yorgRuns[0]?.dataset ?? null;
+        if (plotted === null) {
+            split.close();
+        } else {
+            split.update({
+                runs: yorgRuns.some((one) => one.dataset === plotted)
+                    ? yorgRuns
+                    : [{ label: liveRun?.label.replace(" · running", "") ?? "Run", dataset: plotted }, ...yorgRuns],
+                dataset: plotted,
+                overlay: overwrote || now.overlay === plotted ? null : now.overlay,
+                live: null,
+            });
         }
     }
 
@@ -785,6 +867,9 @@ export function EditorPage({ id }: { id: number }) {
             const series = await runSeries(network, byType);
             const started = await runsApi.start(network, series);
             setRunning({ id: started.id, network, run: network.run, as, status: null });
+            if (network.run.mode === "transient") {
+                startLive(as);
+            }
         } catch (error) {
             setRunProblem(`The run didn't go: ${message(error)}`);
         } finally {
@@ -796,6 +881,7 @@ export function EditorPage({ id }: { id: number }) {
         if (running) {
             void runsApi.stop(running.id).catch(() => undefined);
             setRunning(null);
+            endLive(null);
         }
     }
 
@@ -830,9 +916,12 @@ export function EditorPage({ id }: { id: number }) {
                 : null,
         orange:
             unset.size > 0
-                ? `Yorg not set. ${firstOf(unset)}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
+                ? `Yorg channel not set: ${[...unset.keys()]
+                      .slice(0, 1)
+                      .map((partId) => partById(network, partId)?.name ?? partId)
+                      .join("")}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
                 : !steadyMode && info.yorg_folder_id === null
-                  ? "Yorg not set: pick the folder its runs go to in Export > Set Yorg path"
+                  ? "Yorg path not set"
                   : null,
     };
     const changedSince = last !== null && last.network !== network;
@@ -908,6 +997,8 @@ export function EditorPage({ id }: { id: number }) {
                         history={history}
                         shown={shownRecord?.number ?? null}
                         onShow={(run) => setShownRun(run.number)}
+                        network={network}
+                        kinds={byType}
                     />
                     {runSaid && (
                         <span className="ff-run-said muted" role="status">

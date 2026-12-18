@@ -8,6 +8,7 @@ import {
     type DragEvent,
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
+    type CSSProperties,
     type ReactNode,
 } from "react";
 import { MenuButton, Notice, placeMenuAt, usePopover } from "../components";
@@ -504,6 +505,10 @@ export interface SeriesLook {
     onPick: (series: string | null) => void;
 }
 
+const BELOW_KEY = "yorg.below.height"; // the channel list's height, under the plots
+const BELOW_DEFAULT = 240;
+const BELOW_MIN = 96;
+
 export function Workspace({
     layout,
     dispatch,
@@ -515,6 +520,7 @@ export function Workspace({
     onRemoveExtra,
     look,
     above,
+    channelsBelow = false,
 }: {
     layout: Layout;
     dispatch: (action: Action) => void;
@@ -526,8 +532,16 @@ export function Workspace({
     onRemoveExtra?: (id: string) => void;
     look?: SeriesLook;
     above?: ReactNode; // a row over the workspace's own buttons (FullFlow's runs)
+    channelsBelow?: boolean; // the channel list under the plots, not beside them (Yorg beside another app)
 }) {
     const demo = useDemo(); // the demo: plots to look at, not datasets to make
+    // Below the plots, the channel list is as tall as it was last dragged to.
+    const [below, setBelow] = useState(() => Number(localStorage.getItem(BELOW_KEY)) || BELOW_DEFAULT);
+    const resizeBelow = (height: number) => {
+        const kept = Math.round(Math.min(Math.max(height, BELOW_MIN), window.innerHeight * 0.7));
+        setBelow(kept);
+        localStorage.setItem(BELOW_KEY, String(kept));
+    };
     const version = useLoaded();
     const colors = usePlotColors();
     const root = useRef<HTMLDivElement>(null);
@@ -947,18 +961,26 @@ export function Workspace({
     const everyResolved = [...resolved.values()].flat();
     const nothingPlotted = everyResolved.length === 0;
 
+    const sidebar = (
+        <Sidebar
+            layout={layout}
+            dispatch={dispatch}
+            activePanel={activePanel}
+            plotted={everyResolved}
+            view={view}
+            time={time}
+            placeFor={placeFor}
+            onEditMask={(mask) => setMaskEditing({ mask })}
+        />
+    );
+
     return (
-        <div className={`yorg-workspace ${dock ? "yorg-docked" : ""}`} ref={root}>
-            <Sidebar
-                layout={layout}
-                dispatch={dispatch}
-                activePanel={activePanel}
-                plotted={everyResolved}
-                view={view}
-                time={time}
-                placeFor={placeFor}
-                onEditMask={(mask) => setMaskEditing({ mask })}
-            />
+        <div
+            className={`yorg-workspace ${dock ? "yorg-docked" : ""} ${channelsBelow ? "yorg-below" : ""}`}
+            ref={root}
+            style={channelsBelow ? ({ "--yorg-below": `${below}px` } as CSSProperties) : undefined}
+        >
+            {!channelsBelow && sidebar}
             <section className="yorg-main" aria-label="Plots" ref={main}>
                 {above}
                 <div className="yorg-toolbar">
@@ -1144,6 +1166,36 @@ export function Workspace({
                     </p>
                 )}
             </section>
+            {channelsBelow && (
+                <>
+                    <div
+                        className="yorg-below-divider"
+                        role="separator"
+                        aria-orientation="horizontal"
+                        aria-label="Drag to resize the channels"
+                        aria-valuenow={below}
+                        tabIndex={0}
+                        onPointerDown={(event) => {
+                            event.currentTarget.setPointerCapture?.(event.pointerId);
+                            const from = { y: event.clientY, height: below };
+                            const move = (moved: PointerEvent) => resizeBelow(from.height + from.y - moved.clientY);
+                            const up = () => {
+                                window.removeEventListener("pointermove", move);
+                                window.removeEventListener("pointerup", up);
+                            };
+                            window.addEventListener("pointermove", move);
+                            window.addEventListener("pointerup", up);
+                        }}
+                        onKeyDown={(event) => {
+                            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                                event.preventDefault();
+                                resizeBelow(below + (event.key === "ArrowUp" ? 24 : -24));
+                            }
+                        }}
+                    />
+                    {sidebar}
+                </>
+            )}
             {dock}
             {menu && (
                 <PlotMenu

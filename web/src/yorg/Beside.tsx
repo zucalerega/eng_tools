@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useReducer } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer } from "react";
 import { split, type YorgSplit } from "../split";
-import { dataset as loadDataset, useLoaded } from "./data";
+import { dataset as loadDataset, showLive, useLoaded } from "./data";
 import { forDataset, newLayout, readLayout, reduce, type Action, type Layout, type SeriesSpec } from "./layout";
 import { Workspace, type SeriesLook } from "./Workspace";
 
@@ -31,6 +31,13 @@ const onRun = (layout: Layout, dataset: number): Layout =>
 
 export function YorgBeside({ state }: { state: YorgSplit }) {
     useLoaded();
+    // The other side's run going: a dataset of its own, its values as they come.
+    const live = state.live ?? null;
+    useLayoutEffect(() => {
+        if (live) {
+            showLive(live);
+        }
+    }, [live]);
     const [layout, dispatch] = useReducer(
         (now: Layout, action: Action | { type: "run"; dataset: number }) =>
             action.type === "run" ? onRun(now, action.dataset) : reduce(now, action),
@@ -105,6 +112,7 @@ export function YorgBeside({ state }: { state: YorgSplit }) {
                 layout={shown}
                 dispatch={change}
                 look={look}
+                channelsBelow
                 above={
                     <div className="yorg-beside-runs" role="toolbar" aria-label="Runs">
                         {state.runs.map((run) => {

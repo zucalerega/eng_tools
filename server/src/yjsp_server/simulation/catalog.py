@@ -3,7 +3,7 @@ test's data, and what a run reports for it. The web app draws its P&ID and forms
 simulation from the same list, so the two can't drift apart.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 PSI = 6894.757
@@ -67,6 +67,8 @@ class Part:
     settings: tuple[Setting, ...] = ()
     links: tuple[Link, ...] = ()
     outputs: tuple[Output, ...] = ()
+    # What else a FullFlow network's run reports of it (DETAILS): worked out from what's solved, for its channels.
+    details: tuple[Output, ...] = ()
 
 
 def in_words(label: str) -> str:
@@ -508,6 +510,61 @@ PARTS: tuple[Part, ...] = (
         outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
     ),
 )
+
+# What else a FullFlow network's run reports of each part, besides its outputs: worked out from what FullFlow solves
+# (script.py, for a job from FullFlow). FullFlow 5 holds one phase at each node, so a liquid's margin above its vapor
+# pressure is how near it is to flashing, and a tank's mass fractions are its liquid's and its ullage gas's.
+# Quantities beyond Setting's: enthalpy (J/kg), volume_flow (m³/s), velocity (m/s), power (W), and percent (a share,
+# 0 to 1, shown as %).
+_LIQUID_HERE = (
+    Output("density", "Density", "density"),
+    Output("enthalpy", "Enthalpy", "enthalpy"),
+    Output("vapor_pressure", "Vapor pressure", "pressure_abs"),
+    Output("margin", "Margin above vapor pressure", "pressure_drop"),
+)
+_GAS_HERE = (
+    Output("density", "Density", "density"),
+    Output("enthalpy", "Enthalpy", "enthalpy"),
+)
+_THROUGH = (
+    Output("inlet_pressure", "Inlet pressure", "pressure"),
+    Output("outlet_pressure", "Outlet pressure", "pressure"),
+    Output("pressure_drop", "Pressure drop", "pressure_drop"),
+    Output("volume_flow", "Volume flow", "volume_flow"),
+)
+_LIQUID_THROUGH = (*_THROUGH, Output("effective_cda", "Effective CdA", "area"))
+DETAILS: dict[str, tuple[Output, ...]] = {
+    "tank": (
+        Output("liquid_temperature", "Liquid temperature", "temperature"),
+        Output("density", "Liquid density", "density"),
+        Output("enthalpy", "Liquid enthalpy", "enthalpy"),
+        Output("vapor_pressure", "Vapor pressure", "pressure_abs"),
+        Output("margin", "Margin above vapor pressure", "pressure_drop"),
+        Output("liquid_mass", "Liquid mass", "mass"),
+        Output("gas_mass", "Ullage gas mass", "mass"),
+        Output("liquid_fraction", "Liquid mass fraction", "ratio"),
+        Output("gas_fraction", "Gas mass fraction", "ratio"),
+        Output("fill", "Fill", "percent"),
+        Output("ullage_volume", "Ullage volume", "volume"),
+        Output("gas_density", "Ullage density", "density"),
+        Output("heat", "Heat into the ullage", "power"),
+    ),
+    "source": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE),
+    "junction": (Output("temperature", "Temperature", "temperature"), *_LIQUID_HERE),
+    "gas_junction": (*_GAS_HERE, Output("gas_mass", "Gas mass", "mass"), Output("heat", "Heat into the gas", "power")),
+    "line": (
+        *_LIQUID_THROUGH,
+        Output("velocity", "Velocity", "velocity"),
+        Output("reynolds", "Reynolds number", "number"),
+    ),
+    "valve": _LIQUID_THROUGH,
+    "orifice": _LIQUID_THROUGH,
+    "venturi": _LIQUID_THROUGH,
+    "gas_valve": _THROUGH,
+    "gas_orifice": _THROUGH,
+    "regulator": _THROUGH,
+}
+PARTS = tuple(replace(part, details=DETAILS.get(part.type, ())) for part in PARTS)
 
 BY_TYPE = {part.type: part for part in PARTS}
 

@@ -534,7 +534,7 @@ test("a transient run is written to its Yorg folder as a test, new or over the l
     await userEvent.click(run());
     let menu = within(screen.getByRole("menu", { name: "Run" }));
     expect((menu.getByRole("menuitem", { name: "Run in new Yorg file" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(menu.getByText(/Yorg not set: pick the folder its runs go to/)).toBeTruthy();
+    expect(menu.getByText("Yorg path not set")).toBeTruthy();
     await userEvent.click(run());
 
     // Export > Set Yorg path: a Yorg folder.
@@ -610,19 +610,33 @@ test("Open Yorg puts the network's runs beside it, picks one or two to plot, and
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
     expect((screen.getByRole("menuitem", { name: "Open Yorg" }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    // A run over time opens Yorg beside the network, following it as it goes (over the last run, dashed), then at its
+    // test once it's kept.
     for (const number of [1, 2]) {
         await userEvent.click(screen.getByRole("button", { name: "Run" }));
         await userEvent.click(screen.getByRole("menuitem", { name: "Run in new Yorg file" }));
+        await waitFor(() => expect(split.get()?.live).toBeTruthy());
+        expect(split.get()?.runs[0]?.label).toBe(`Run ${number} · running`);
+        expect(split.get()?.dataset).toBe(split.get()?.live?.id);
+        expect(split.get()?.overlay ?? null).toBe(number === 1 ? null : split.get()?.runs[1]?.dataset);
         await waitFor(async () => expect(await team.fullflowHistory(team.chief, made.id)).toHaveLength(number), {
             timeout: 60000,
         });
+        await waitFor(() => expect(split.get()?.live ?? null).toBeNull());
     }
+    let yorg = within(await screen.findByRole("region", { name: "Yorg" }));
+    let row = within(yorg.getByRole("toolbar", { name: "Runs" }));
+    await waitFor(() => expect(row.getByRole("button", { name: "Run 2" }).getAttribute("aria-pressed")).toBe("true"));
+    expect(await yorg.findByText(/and Run 1, dashed/)).toBeTruthy();
+    expect(row.queryByRole("button", { name: /running/ })).toBeNull();
 
-    // Yorg, beside the network, at its last run.
-    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    // Closed, and opened again: at its last run.
+    await userEvent.click(yorg.getByRole("button", { name: "Close Yorg" }));
+    const header = within(document.querySelector<HTMLElement>(".ff-toolbar")!);
+    await userEvent.click(header.getByRole("button", { name: "Export" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Open Yorg" }));
-    const yorg = within(await screen.findByRole("region", { name: "Yorg" }));
-    const row = within(yorg.getByRole("toolbar", { name: "Runs" }));
+    yorg = within(await screen.findByRole("region", { name: "Yorg" }));
+    row = within(yorg.getByRole("toolbar", { name: "Runs" }));
     expect(row.getByRole("button", { name: "Run 2" }).getAttribute("aria-pressed")).toBe("true");
     expect(await yorg.findByRole("heading", { name: `${made.name} run 2` })).toBeTruthy();
     // Another run; and, shift-clicked, one beside it, dashed.
@@ -638,17 +652,17 @@ test("Open Yorg puts the network's runs beside it, picks one or two to plot, and
         keys: "[MouseLeft]",
         target: screen.getByRole("img", { name: "Injector, Orifice" }).querySelector("circle")!,
     });
-    await waitFor(() => expect(split.get()?.highlight).toEqual(["Injector flow"]));
+    await waitFor(() => expect(split.get()?.highlight).toContain("Injector · Mass flow"));
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(split.get()?.highlight).toEqual([]));
     const name = () => (screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value;
     expect(name()).not.toBe("Injector");
-    act(() => split.pick("Injector flow"));
+    act(() => split.pick("Injector · Mass flow"));
     await waitFor(() => expect(name()).toBe("Injector"));
-    await waitFor(() => expect(split.get()?.highlight).toEqual(["Injector flow"]));
+    await waitFor(() => expect(split.get()?.highlight).toContain("Injector · Mass flow"));
     // A part deleted: its channels off Yorg's plots.
     await userEvent.keyboard("{Delete}");
-    await waitFor(() => expect(split.get()?.hidden).toEqual(["Injector flow"]));
+    await waitFor(() => expect(split.get()?.hidden).toContain("Injector · Mass flow"));
 
     await userEvent.click(yorg.getByRole("button", { name: "Close Yorg" }));
     expect(screen.queryByRole("region", { name: "Yorg" })).toBeNull();

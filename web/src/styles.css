@@ -3211,6 +3211,15 @@ input[type="checkbox"] {
     min-width: 0;
 }
 
+/* Two apps side by side: the window's height under the top bar, each pane scrolling (or not) on its own. */
+.split-frame:has(.split-right) {
+    height: calc(100dvh - 3.5rem);
+}
+
+.split-frame:has(.split-right) > .split-pane {
+    min-height: 0;
+}
+
 .split-pane {
     min-width: 0;
     overflow: hidden;

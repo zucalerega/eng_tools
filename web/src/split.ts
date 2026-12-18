@@ -10,6 +10,16 @@ export interface SplitRun {
     dataset: number;
 }
 
+/** The left side's run going, as it comes, for the right to plot as it goes: its channels' values so far, at times (in
+ * their units, null for none), as a dataset of its own (id: negative, no test's). version: which update this is. */
+export interface SplitLive {
+    id: number;
+    name: string;
+    version: number;
+    times: number[];
+    columns: { name: string; unit: string; values: (number | null)[] }[];
+}
+
 export interface YorgSplit {
     key: string; // whose plots these are ("fullflow-12"): the layout's kept for it, from run to run
     runs: SplitRun[]; // the last first
@@ -17,6 +27,7 @@ export interface YorgSplit {
     overlay: number | null; // another run beside it, dashed
     highlight: string[]; // channels picked out, by name (the rest drawn faint)
     hidden: string[]; // channels taken off the plots, by name (a part deleted on the left)
+    live?: SplitLive | null; // the run going, plotted as dataset live.id
 }
 
 type Listener = () => void;
@@ -48,6 +59,7 @@ export const split = {
             next.overlay === state.overlay &&
             same(next.highlight, state.highlight) &&
             same(next.hidden, state.hidden) &&
+            (next.live?.version ?? null) === (state.live?.version ?? null) &&
             same(
                 next.runs.map((one) => `${one.dataset}:${one.label}`),
                 state.runs.map((one) => `${one.dataset}:${one.label}`),

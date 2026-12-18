@@ -268,9 +268,10 @@ def post_run(body: runs.NetworkRunIn, user: AdminUser, model_runs: NetworkRuns) 
 
 
 @router.get("/runs/{run_id}")
-def get_run(run_id: str, user: AdminUser, model_runs: NetworkRuns) -> dict:
-    """How a run is going, and its result (each output's values, by part.output, at its times) when it's done."""
-    return model_runs.status(run_id, user.id)
+def get_run(run_id: str, user: AdminUser, model_runs: NetworkRuns, since: int | None = None) -> dict:
+    """How a run is going, and its result (each output's values, by part.output, at its times) when it's done; since:
+    a transient run's results so far, from that step on, for a plot that follows it."""
+    return model_runs.status(run_id, user.id, since)
 
 
 @router.delete("/runs/{run_id}", status_code=204)

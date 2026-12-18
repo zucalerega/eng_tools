@@ -152,7 +152,7 @@ import sys
 from pathlib import Path
 import numpy as np
 from yjsp_server.simulation import runner
-runner.run = lambda job, inputs, progress: {"bytes": np.empty(2**30).nbytes}
+runner.run = lambda job, inputs, progress, **_: {"bytes": np.empty(2**30).nbytes}
 runner.main(Path(sys.argv[1]))
 """
 

@@ -24,6 +24,7 @@ def run(
     inputs: dict[str, Series],
     progress: Callable[[float], None],
     max_points: int = MAX_POINTS,
+    live: Callable[[float, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Simulate job's model from job["start"] to job["end"], with time steps of job["dt"] (steady, if job["solver"]
     says so), anchoring job["anchors"]; inputs are the linked channels' samples (SI units, on the dataset's clock) by
@@ -32,16 +33,21 @@ def run(
         text = script(job, max_points)
     except Unrunnable as error:
         raise ModelError(str(error)) from error
-    return execute(text, inputs, progress)
+    return execute(text, inputs, progress, live)
 
 
-def execute(text: str, inputs: dict[str, Series], progress: Callable[[float], None] | None = None) -> dict[str, Any]:
+def execute(
+    text: str,
+    inputs: dict[str, Series],
+    progress: Callable[[float], None] | None = None,
+    live: Callable[[float, dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
     """Run a model's script (one script.py wrote: never one from a request) with a test's channels as its data, and
-    give its result."""
+    give its result; live, if given, is told what it reports as it goes."""
     namespace: dict[str, Any] = {"__name__": "__main__", "data": inputs}
-    library.progress = progress
+    library.progress, library.live = progress, live
     try:
         exec(compile(text, "model.py", "exec"), namespace)
     finally:
-        library.progress = None
+        library.progress = library.live = None
     return namespace["result"]

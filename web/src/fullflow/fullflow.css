@@ -1249,3 +1249,29 @@
     margin-top: 0.3rem;
     font-size: 0.85rem;
 }
+
+/* A steady run's every value, part by part. */
+.ff-values {
+    width: 100%;
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+
+.ff-values th {
+    padding: 0.4rem 0 0.1rem;
+    text-align: left;
+    font-weight: 600;
+}
+
+.ff-values td {
+    padding: 0.1rem 0;
+    color: var(--muted);
+}
+
+.ff-values .ff-values-value {
+    text-align: right;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}

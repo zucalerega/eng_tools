@@ -10,6 +10,21 @@ function unitIn(quantity: Quantity, units: NetworkUnits): { label: string; scale
     if (quantity === "time") {
         return { label: "s", scale: 1, offset: 0 };
     }
+    if (quantity === "percent") {
+        return { label: "%", scale: 100, offset: 0 };
+    }
+    // Enthalpy and velocity have no unit of their own in a setup: U.S. units with its specific heat's (BTU) and its
+    // length's (in, ft), else SI's.
+    if (quantity === "enthalpy") {
+        return unitOf("specificHeat", units.setup).label.startsWith("BTU")
+            ? { label: "BTU/lbm", scale: 1 / 2326, offset: 0 }
+            : { label: "kJ/kg", scale: 1e-3, offset: 0 };
+    }
+    if (quantity === "velocity") {
+        return ["in", "ft"].includes(unitOf("length", units.setup).label)
+            ? { label: "ft/s", scale: 1 / 0.3048, offset: 0 }
+            : { label: "m/s", scale: 1, offset: 0 };
+    }
     const dimension = QUANTITY_DIMENSIONS[quantity];
     if (!dimension) {
         return null;

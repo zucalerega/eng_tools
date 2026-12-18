@@ -24,7 +24,14 @@ export type Quantity =
     | "number"
     | "choice"
     | "mass_flow"
-    | "command";
+    | "command"
+    // What else a FullFlow network's run reports (its details): a gas's or liquid's enthalpy (J/kg), a flow by volume
+    // (m³/s), a velocity (m/s), heat (W), and a share shown as % (kept 0 to 1).
+    | "enthalpy"
+    | "volume_flow"
+    | "velocity"
+    | "power"
+    | "percent";
 
 /** When a setting or link matters: (setting, value) pairs that must all hold (none: always). */
 export type Conditions = [string, string][];
@@ -74,6 +81,7 @@ export interface PartKind {
     settings: Setting[];
     links: Link[];
     outputs: Output[];
+    details?: Output[]; // what else a FullFlow network's run reports of it
 }
 
 export interface Catalog {
@@ -104,4 +112,6 @@ export const QUANTITY_DIMENSIONS: Partial<Record<Quantity, Dimension>> = {
     specific_heat: "specificHeat",
     conductance: "conductance",
     mass_flow: "massFlow",
+    volume_flow: "flow",
+    power: "power",
 };

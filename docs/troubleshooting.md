@@ -1085,6 +1085,18 @@ a number. A few codes come up in more than one place.
 - **The simulation didn't settle**, in a steady run: a steady run looks for the one point the network
   holds at, and a tank with an ullage being filled or drained may have none. Run it transient, or make the
   tank a boundary node (a tank at a fixed pressure) for a steady run.
+- **FullFlow already has a ... called ...**, **There's already a user-defined ... called ...**
+  (`library_name_taken`): Properties > User-defined keeps one entry of each name for each kind (gas,
+  liquid, material), and none named as one of FullFlow's own. Pick FullFlow's in the Fluids or Materials
+  tab, or name yours another way. **Its gamma ...**, **Its specific heat: its temperatures have to go up,
+  row by row**, and the like (`invalid_library_entry`): a property can't be what was typed; it says which,
+  and why. **Only admins delete user-defined entries** (`library_admins_delete`): anyone who uses FullFlow
+  adds and changes them; ask an admin to delete one.
+- **Pick what ... holds**, **...'s concentration adds up to ...**, **... holds a mix of gases**, **...
+  holds two liquids**, **... holds a fluid that's gone**, **..., a user-defined gas: FullFlow doesn't run
+  those yet** (`unrunnable`): a fluid node runs as what it holds. Give it at least one fluid, with
+  fractions that add up to 1. For now a node runs with one liquid and one gas at most (a tank with an
+  ullage), and user-defined gases are kept but not run; a fluid someone deleted needs picking again.
 - **This network has no ... run to overwrite yet** (`no_last_run`): Overwrite last run file runs over the
   network's last run of the same mode (steady or transient), and it has none. Run it in a new file.
 - **It ran, but wasn't kept**: the run finished, but writing it to Yorg (or to the network's history)

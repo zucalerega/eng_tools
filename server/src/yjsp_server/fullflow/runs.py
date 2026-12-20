@@ -25,6 +25,7 @@ from ..simulation.jobs import window_job
 from ..simulation.script import Unrunnable as ScriptUnrunnable
 from ..simulation.script import script
 from ..simulation.spec import DisplayIn, EdgeIn, PartIn, Runnable, SystemModelIn, runnable
+from . import library
 from .schemas import check_network
 
 MAX_DURATION = 600.0  # simulated seconds in one run, as Yorg's
@@ -105,9 +106,118 @@ def _fluid(part: dict[str, Any]) -> bool:
     return part.get("domain", "fluid") == "fluid"
 
 
-def model_of(body: NetworkRunIn) -> tuple[Runnable, dict[str, tuple[array, array]], RunSettingsIn]:
+# --- what a node holds ------------------------------------------------------------------------------------------
+# A fluid node has no type to pick: it holds fluids (its concentration: each a fluid and its fraction, by mass or by
+# volume), and the web app runs it as the catalog's part that holds them (web/src/fullflow/network.ts, settle): inside
+# the network, a tank with an ullage (a liquid and a gas: the liquid at the bottom), a gas junction (a gas), or a
+# junction (a liquid, which doesn't compress, so its volume doesn't change the run); at its boundary, an outlet (where
+# flow only leaves to), a gas supply (a gas), or a tank at a fixed pressure (a liquid). What it holds is filled in here,
+# as the catalog's part takes it: a user-defined liquid as FullFlow's Custom one, and a tank's liquid at the start from
+# its fractions.
+
+
+def _held_fluid(ref: Any, team: dict[str, dict[str, Any]], name: str) -> tuple[str, str, dict[str, Any]]:
+    """A fluid a node holds, by reference: whether it's a liquid or a gas, what it's called, and the settings it gives
+    the part it's in."""
+    kind, _, what = str(ref).partition(":")
+    if kind == "liquid" and what in catalog.LIQUIDS and what != "Custom":
+        return "liquid", what, {"fluid": what}
+    if kind == "gas" and what in catalog.GASES:
+        return "gas", what, {"gas": what}
+    entry = team.get(str(ref)) if kind == "user" else None
+    if entry is None:
+        raise Unrunnable(f"{name} holds a fluid that's gone (someone deleted it): pick another in its concentration")
+    if entry["kind"] == "liquid":
+        settings = {"fluid": "Custom", **{key: entry["properties"][key] for key in ("density", "vapor_pressure")}}
+        return "liquid", entry["name"], settings
+    if entry["kind"] == "gas":
+        raise Unrunnable(f"{name} holds {entry['name']}, a user-defined gas: FullFlow doesn't run those yet")
+    raise Unrunnable(f"{name} holds {entry['name']}, which is a material, not a fluid")
+
+
+def made_of(part: dict[str, Any], team: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """A fluid node with what it holds filled into its settings, as the catalog's part it runs as takes it; a node
+    typed by hand (in a network from before nodes held fluids) as it is."""
+    mix = part.get("mix")
+    if not isinstance(mix, dict):
+        return part
+    name, rows = part["name"], mix.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise Unrunnable(f"Pick what {name} holds: add a fluid to its concentration")
+    liquids: list[tuple[str, dict[str, Any], float]] = []
+    gases: list[tuple[str, dict[str, Any], float]] = []
+    for row in rows:
+        fraction = row.get("x") if isinstance(row, dict) else None
+        if not isinstance(row, dict) or not row.get("fluid"):
+            raise Unrunnable(f"Pick each fluid in {name}'s concentration")
+        if not isinstance(fraction, int | float) or isinstance(fraction, bool) or not 0 <= fraction <= 1:
+            raise Unrunnable(f"Give each fluid in {name}'s concentration a fraction from 0 to 1")
+        phase, called, gives = _held_fluid(row["fluid"], team, name)
+        (liquids if phase == "liquid" else gases).append((called, gives, float(fraction)))
+    total = sum(one[2] for one in [*liquids, *gases])
+    if abs(total - 1.0) > 1e-6:
+        raise Unrunnable(f"{name}'s concentration adds up to {total:g}: make its fractions add up to 1")
+    if len(liquids) > 1:
+        raise Unrunnable(f"{name} holds two liquids: FullFlow runs one liquid in a node, for now")
+    if len(gases) > 1:
+        raise Unrunnable(f"{name} holds a mix of gases: FullFlow runs one gas in a node, for now")
+    settings = dict(part.get("settings", {}))
+    kind = part.get("type")
+    if kind == "tank":
+        if not liquids:
+            raise Unrunnable(f"{name} holds no liquid, so it can't be a tank")
+        settings.update(liquids[0][1])
+        if settings.get("mode") == "ullage":
+            if not gases:
+                raise Unrunnable(f"{name} holds no gas, so it has no ullage")
+            settings.update(gases[0][1])
+            settings["gas_temperature"] = settings.get("temperature", 293.15)  # one temperature for all it holds
+            settings["liquid_volume"] = _liquid_volume(name, settings, liquids[0], gases[0], mix.get("basis"))
+    elif kind == "source":
+        if not gases:
+            raise Unrunnable(f"{name} holds no gas, so it can't supply one")
+        settings.update(gases[0][1])
+    # Every fluid node has a volume, a pressure, and a temperature; the part it runs as reads those it has (a junction's
+    # liquid doesn't compress, and an outlet takes what flows in at whatever temperature it comes).
+    known = catalog.BY_TYPE.get(str(kind))
+    if known is not None:
+        settings = {key: value for key, value in settings.items() if any(one.key == key for one in known.settings)}
+    return {**part, "settings": settings}
+
+
+def _liquid_volume(
+    name: str,
+    settings: dict[str, Any],
+    liquid: tuple[str, dict[str, Any], float],
+    gas: tuple[str, dict[str, Any], float],
+    basis: Any,
+) -> float:
+    """How much of a tank's volume its liquid fills at the start (m³), from its fractions: by volume, as they are; by
+    mass, through each one's density at the tank's pressure and temperature."""
+    now = catalog.settings_of("tank", settings)
+    volume, x_liquid, x_gas = float(now["volume"]), liquid[2], gas[2]
+    if basis != "mass":
+        return volume * x_liquid / (x_liquid + x_gas)
+    pressure, temperature = float(now["pressure"]), float(now["temperature"])
+    try:
+        rho_liquid = (
+            float(now["density"])
+            if now["fluid"] == "Custom"
+            else library.liquid_density(now["fluid"], pressure, temperature)
+        )
+        rho_gas = library.gas_density(now["gas"], now.get("gas_model", "real") == "real", pressure, temperature)
+    except Exception as error:  # ThermoProp's, past its range: say which node, and what it said
+        raise Unrunnable(f"{name}'s fluids have no density at its pressure and temperature: {error}") from None
+    liquid_part, gas_part = x_liquid / rho_liquid, x_gas / rho_gas
+    return volume * liquid_part / (liquid_part + gas_part)
+
+
+def model_of(
+    body: NetworkRunIn, team: dict[str, dict[str, Any]] | None = None
+) -> tuple[Runnable, dict[str, tuple[array, array]], RunSettingsIn]:
     """A network as a checked system model of its fluid parts (the rest are drawn, not run), the series it follows by
-    part.link, and how it runs; or Unrunnable (or BadModel, from the model's checks) says what keeps it from running."""
+    part.link, and how it runs; or Unrunnable (or BadModel, from the model's checks) says what keeps it from running.
+    team: the team's gases, liquids, and materials, by reference (library.team_entries), which its nodes may hold."""
     network = body.network
     check_network(network)
     settings = settings_of(network)
@@ -138,7 +248,7 @@ def model_of(body: NetworkRunIn) -> tuple[Runnable, dict[str, tuple[array, array
                         f"{part['name']}'s {said} is connected to {names.get(attach['node'], attach['node'])}, which "
                         "isn't a fluid node"
                     )
-        parts.append(part)
+        parts.append(made_of(part, team or {}) if kind.kind == "node" else part)
     known = {part["id"]: part for part in parts}
     inputs: dict[str, tuple[array, array]] = {}
     for key, series in body.series.items():
@@ -320,10 +430,12 @@ def compared_of(checked: Runnable, job: dict[str, Any]) -> list[dict[str, str]]:
     return compared
 
 
-def fit_job_of(body: NetworkFitIn) -> tuple[dict[str, Any], dict[str, tuple[array, array]]]:
+def fit_job_of(
+    body: NetworkFitIn, team: dict[str, dict[str, Any]] | None = None
+) -> tuple[dict[str, Any], dict[str, tuple[array, array]]]:
     """A fit's job: the network's run, its anchors held in each try, and the knobs to turn until it best matches what
     was measured (but what the anchors hold it to)."""
-    checked, inputs, settings = model_of(body)
+    checked, inputs, settings = model_of(body, team)
     job = job_of(checked, settings, body.anchors)
     parts = {**checked.nodes, **checked.edges}
     knobs: list[dict[str, str]] = []
@@ -349,9 +461,9 @@ def fit_job_of(body: NetworkFitIn) -> tuple[dict[str, Any], dict[str, tuple[arra
     return job, inputs
 
 
-def script_of(body: NetworkRunIn) -> str:
+def script_of(body: NetworkRunIn, team: dict[str, dict[str, Any]] | None = None) -> str:
     """The FullFlow script a run of the network runs, as the server runs it."""
-    checked, _, settings = model_of(body)
+    checked, _, settings = model_of(body, team)
     try:
         return script(job_of(checked, settings, body.anchors))
     except ScriptUnrunnable as error:

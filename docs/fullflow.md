@@ -21,13 +21,50 @@ thick, electrical with shaded corners, and a custom boundary node one thick box.
 on the right is a grid of blocks, a column for each domain (Fluid, Solid, Electric, Custom) and
 a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
 (a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
-part of the network. Below it, with a space between, the **inspector**: a part's name, then its
-**type**, picked from its domain's and place's (fluid interior: junction, gas junction, tank with
-an ullage; fluid boundary: gas supply, outlet, tank at a fixed pressure; fluid edge: Yorg's 7 edge
-parts; thermal and electrical have none yet), which decides its settings from the catalog, in the
-network's units (a tank's mode is its place's, not shown); an edge's From (inlet), To (outlet), and
-Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
-the bottom. With nothing selected: the network's name, description, and units (`diagram/UnitMenu.tsx`,
+part of the network. Below it, with a space between, the **inspector**: a part's name, then, for an
+edge, its **type** (a fluid edge: Yorg's 7 edge parts; thermal and electrical have none yet), which
+decides its settings from the catalog, in the network's units; an edge's From (inlet), To (outlet),
+and Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
+the bottom.
+
+**A fluid node has no type** (Luke's M3 notes): it has a volume (interior only), a pressure, and a
+temperature, which a new node starts without (red until they're typed: no catalog defaults), and
+what it holds, its **Fluid concentration** (`mix`: `{basis: "mass" | "volume", rows: [{fluid, x}]}`,
+`FluidNode.tsx`), rows of a fluid (from the network's `fluids`, Properties > Fluids, liquids and gases
+in groups) and its fraction (0 to 1, adding up to 1), with a gold Mass | Volume switch (`Switch.tsx`,
+Steady | Transient's too). It runs as the catalog's part that holds what it holds (`network.ts`
+`runsAs`; `settle` sets its `type` after every change, and as a network's read, keeping its
+settings, values over time, and fits where the new part has them): interior, a liquid and a gas make
+a tank with an ullage, a gas alone a gas junction, a liquid alone a junction (massless: a liquid
+doesn't compress, so its volume doesn't change the run); boundary, a node that flow only goes into
+is an outlet, else a liquid makes a tank at a fixed pressure and a gas a gas supply. The server fills
+what it holds into the part's settings at run time (`fullflow/runs.py` `made_of`): the liquid and
+gas, a user-defined liquid as the catalog's Custom (its density and vapor pressure), a tank's
+ullage temperature as its one temperature, and its liquid at the start from its fractions (by volume
+as they are; by mass through each one's density at its pressure and temperature, from ThermoProp);
+the node's settings the part doesn't read are let go. For now a node runs with one liquid and one gas
+at most (FullFlow's script writes one gas per node; ThermoProp's IdealGas takes mixtures, which is
+the way to ideal gas mixes), and a user-defined gas is kept but not run (it would need its own gas
+model in the script); the red dot and the server (`unrunnable`) both say so. A network from before
+nodes held fluids is read (`readNetwork`'s `converted`) with each node's concentration from its
+settings (a tank's liquid and gas, by the volume each filled; a supply's gas) or from upstream (a
+junction's liquid, a gas junction's gas), a Custom liquid left to pick, and the fluids found added to
+the network's; volumes, pressures, and temperatures it didn't have are left for the user to type.
+
+**Fluids and materials** (`fluids.ts`): FullFlow's own (ThermoProp's liquids and gases, as the
+catalog lists them, and its 18 materials) and the team's, kept on the server (`fullflow/library.py`,
+table `fullflow_library`), each by reference: `liquid:Water`, `gas:Helium`, `material:Inconel 718`,
+`user:<id>`. Properties > **Fluids** and **Materials** pick the ones a network uses (`fluids`,
+`materials`), the team's tagged [custom]; a node's lists offer only those, and a fluid that isn't
+picked makes a node underdefined. **User-defined** (`/fullflow/library`, `UserDefined.tsx`, between
+Networks and Help): a column each for gases (gamma, molecular weight in kg/kmol), liquids (density,
+vapor pressure), edges (none yet), and materials (density, ultimate and yield strengths, and Cp and
+K, each a value or rows of temperature and value, typed or from a CSV file), all SI. Add + saves one
+once each value is typed; a name opens its properties, with Edit; admins delete one (red ×); View
+database shows FullFlow's own (a material's at 25 °C). Names are unique per kind, and none may be
+FullFlow's own (`library_name_taken`); a property past its limits is `invalid_library_entry`. The
+server imports ThermoProp (not FullFlow) for the database and for densities, only when it's first
+asked for. With nothing selected: the network's name, description, and units (`diagram/UnitMenu.tsx`,
 Piper's unit menu, a unit for each dimension; Properties > Units shows the same choices laid out).
 Pressures are absolute only (psia, bara); `units` keeps only `setup`. Each node has 8 points (n, ne, e, se, s, sw, w, nw), and an edge its free ends (1 or
 2), shown on hover: a wire dragged from a node's point to an edge (or from an edge's free end to a
@@ -38,8 +75,8 @@ nodes' domain, or solid between a fluid node and a solid one) halfway between th
 to the second; one from an edge to an edge isn't drawn. A click on a wire selects it (its key,
 `p3:source`, in the selection), and Delete, the right-click menu's only item for it, or the
 inspector's Delete the connection, lets that end go; the edge stays. Node boxes are drawn empty;
-an edge's circle has its type's glyph. A fluid part with no type, or an edge not connected at both ends, has a red
-dot (it's kept, but can't run). The header has Piper's zoom (− 100% +) and a find box (Ctrl+F: a
+an edge's circle has its type's glyph. A fluid edge with no type, a fluid node missing what it holds or one of its
+values, or an edge not connected at both ends, has a red dot (it's kept, but can't run). The header has Piper's zoom (− 100% +) and a find box (Ctrl+F: a
 part by its name or type, which the view goes to). Right-click is Piper's menu: Cut, Copy, Paste,
 Duplicate; Rotate (R), Flip (F), Bring to front (]), Send to back ([); Zoom to, Fit all, Select
 all; and Delete, in red. Every change is saved a moment later, as the next version; the editor
@@ -47,8 +84,8 @@ holds the network while it's open (`locked`, as Piper's editing lock).
 
 **Runs** (roadmap 3, first version): the header's **Properties**, beside Run, has tabs: Solver
 (a gold Steady | Transient switch, the run's length and time step, both grayed for a steady run,
-and the solver residual), Models (each domain's assumptions: examples, unchecked, for now), and
-Units. Solver sets: a switch between steady (one operating point) and transient, the run's length
+and the solver residual), Models (each domain's assumptions: examples, unchecked, for now), Fluids
+and Materials (what the network uses), and Units. Solver sets: a switch between steady (one operating point) and transient, the run's length
 and time step, and the solver residual (FullFlow has one solver, backward Euler with Newton's method at
 each step; this is the most scaled residual it accepts at each step, typed in from 1e-10 to 0.1,
 1e-6 by default). **Run**, the header's first button (blue, as Piper's Edit), opens a dropdown:
@@ -191,7 +228,9 @@ run's own process imports FullFlow ([yorg.md](yorg.md), System models).
 ```json
 {"format": 1,
  "nodes": [{"id": "p1", "domain": "fluid", "role": "interior", "type": "tank", "name": "LOX tank",
-            "x": 0, "y": 0, "rotation": 0, "flip": false, "settings": {"fluid": "Oxygen", "mode": "ullage"},
+            "x": 0, "y": 0, "rotation": 0, "flip": false,
+            "settings": {"mode": "ullage", "volume": 0.02, "pressure": 2e6, "temperature": 90},
+            "mix": {"basis": "volume", "rows": [{"fluid": "liquid:Oxygen", "x": 0.75}, {"fluid": "gas:Nitrogen", "x": 0.25}]},
             "links": {}, "fields": [], "description": "",
             "inputs": {"temperature": {"source": "table", "rows": [[0, 90], [2, 95]]}},
             "fitted": {"heat_transfer": {"how": "fit", "test": "Cold flow 3", "at": "2026-12-18T03:00:00Z"}}}],
@@ -199,7 +238,8 @@ run's own process imports FullFlow ([yorg.md](yorg.md), System models).
             "source": {"node": "p1", "port": "e"}, "target": null}],
  "notes": [{"id": "p3", "kind": "text", "x": 0, "y": -80, "w": 120, "h": 24, "text": "Feed system",
             "rotation": 0, "flip": false}],
- "units": {"setup": {"pressure": "psi", ...}, "gauge": true, "ambient": 101325},
+ "units": {"setup": {"pressure": "psi", ...}},
+ "fluids": ["liquid:Oxygen", "gas:Nitrogen"], "materials": [],
  "run": {"mode": "transient", "length": 1, "dt": 0.01, "rtol": 1e-6},
  "tests": [{"id": "t1", "name": "Cold flow 3", "dataset": 12, "test": "CF3", "start": 3.0,
             "measured": {"p2.flow": {"channel": "FM-1", "less": "", "anchor": true, "from": null, "to": null}},
@@ -240,6 +280,8 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `POST /networks/{id}/history` | A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
 | `DELETE /networks/{id}/history/{number}` | A run out of its history (its Yorg test stays in Yorg). |
 | `POST /script` | The FullFlow script that run runs, as the server writes it. |
+| `GET /library` | FullFlow's own gases, liquids, and materials (`database`, from ThermoProp), the team's (`entries`), and `can_delete` (admins). |
+| `POST /library`; `PATCH`, `DELETE /library/{id}` | A user-defined gas, liquid, or material (`kind`, `name`, `properties`, SI): 409 `library_name_taken`, 422 `invalid_library_entry`; deleting is admins' (403 `library_admins_delete`). |
 
 The Yorg folder is kept by its id, which the web app finds through Yorg's API; FullFlow doesn't
 read Yorg's tables.

@@ -35,7 +35,7 @@ test("FullFlow is a fifth app for admins: on the site's own page and in the swit
     const apps = within(switcher);
     expect(apps.getByRole("link", { name: "FullFlow" }).getAttribute("aria-current")).toBe("page");
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
-    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Networks", "Help"]);
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Networks", "User-defined", "Help"]);
 
     await userEvent.click(nav.getByRole("link", { name: "Help" }));
     expect(await screen.findByRole("heading", { name: "What's coming" })).toBeTruthy();
@@ -70,7 +70,14 @@ const FEED = {
             name: "LOX tank",
             x: 0,
             y: 0,
-            settings: { fluid: "Oxygen", mode: "ullage" },
+            settings: { mode: "ullage", volume: 0.02, pressure: 2e6, temperature: 90 },
+            mix: {
+                basis: "volume",
+                rows: [
+                    { fluid: "liquid:Oxygen", x: 0.75 },
+                    { fluid: "gas:Nitrogen", x: 0.25 },
+                ],
+            },
         },
         {
             ...part,
@@ -81,7 +88,8 @@ const FEED = {
             name: "Chamber",
             x: 300,
             y: 0,
-            settings: {},
+            settings: { pressure: 101325, temperature: 293.15 },
+            mix: { basis: "mass", rows: [{ fluid: "liquid:Oxygen", x: 1 }] },
         },
     ],
     edges: [
@@ -111,6 +119,7 @@ const FEED = {
         },
     ],
     notes: [],
+    fluids: ["liquid:Oxygen", "gas:Nitrogen"],
 };
 
 test("networks are listed in their folders, and a duplicate opens in the editor", async () => {
@@ -220,7 +229,7 @@ test("a wire is clicked to select it, and deleted, and its right-click menu is o
     expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["DeleteDel"]);
 });
 
-test("a block put on the network has its type picked in the inspector, which decides its settings", async () => {
+test("a fluid node has no type to pick: it runs as what it holds, once that and its values are given", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Feed system", FEED);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
@@ -229,23 +238,41 @@ test("a block put on the network has its type picked in the inspector, which dec
     const added = await screen.findByRole("img", { name: "Node 1, no type yet" });
     expect(added.querySelector(".ff-problem")).toBeTruthy();
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
-    expect(inspector.getByText("Pick its type")).toBeTruthy();
-    const type = inspector.getByRole("combobox", { name: "Type" }) as HTMLSelectElement;
-    // A boundary node's choices: those at the network's edge.
-    expect([...type.options].map((option) => option.textContent)).toEqual([
-        "Pick a type",
-        "Gas supply",
-        "Outlet",
-        "Tank, at a fixed pressure",
-    ]);
-    await userEvent.selectOptions(type, "Tank, at a fixed pressure");
+    expect(inspector.getByText("Pick what it holds: add a fluid to its concentration")).toBeTruthy();
+    expect(inspector.queryByRole("combobox", { name: "Type" })).toBeNull();
+    // Its pressure and temperature start empty: no values it wasn't given.
+    expect((inspector.getByRole("textbox", { name: "Pressure (psia)" }) as HTMLInputElement).value).toBe("");
+
+    // What it holds: the network's fluids (Properties > Fluids), liquids and gases apart.
+    await userEvent.click(inspector.getByRole("button", { name: "Add a fluid" }));
+    const fluid = inspector.getByRole("combobox", { name: "Fluid 1" }) as HTMLSelectElement;
+    await waitFor(() =>
+        expect([...fluid.querySelectorAll("optgroup")].map((group) => group.label)).toEqual(["Liquids", "Gases"]),
+    );
+    expect([...fluid.options].map((option) => option.textContent)).toEqual(["Pick a fluid", "Oxygen", "Nitrogen"]);
+    await userEvent.selectOptions(fluid, "Oxygen");
+    expect((inspector.getByRole("textbox", { name: "Fluid 1's fraction" }) as HTMLInputElement).value).toBe("1");
     expect(await screen.findByRole("img", { name: "Node 1, Tank" })).toBeTruthy();
-    expect(inspector.queryByRole("combobox", { name: "Pressurized by" })).toBeNull(); // its place decides it
-    expect(inspector.getByRole("textbox", { name: "Description" })).toBeTruthy();
+    expect(inspector.getByText("Runs as a tank, at a fixed pressure")).toBeTruthy();
+    expect(inspector.getByText("Set its pressure")).toBeTruthy();
+    await userEvent.type(inspector.getByRole("textbox", { name: "Pressure (psia)" }), "300{Enter}");
+    expect(inspector.getByText("Set its temperature")).toBeTruthy();
+    await userEvent.type(inspector.getByRole("textbox", { name: "Temperature (K)" }), "90{Enter}");
+    await waitFor(() => expect(added.querySelector(".ff-problem")).toBeNull());
+    // By mass or by volume.
+    const basis = inspector.getByRole("switch", { name: "By volume" });
+    expect(basis.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(basis);
     await waitFor(async () => {
         const saved = await team.fullflowNetwork(team.chief, made.id);
         const node = (saved.network as typeof FEED).nodes.find((one) => one.name === "Node 1")!;
-        expect(node).toMatchObject({ domain: "fluid", role: "boundary", type: "tank", settings: { mode: "fixed" } });
+        expect(node).toMatchObject({
+            domain: "fluid",
+            role: "boundary",
+            type: "tank",
+            settings: { mode: "fixed", pressure: Number((300 * PSI).toPrecision(12)), temperature: 90 },
+            mix: { basis: "volume", rows: [{ fluid: "liquid:Oxygen", x: 1 }] },
+        });
     });
 
     // A custom part has fields of its own instead.
@@ -326,7 +353,8 @@ const DRAIN = {
             name: "Water tank",
             x: 0,
             y: 0,
-            settings: { fluid: "Water", mode: "fixed", pressure: 101325 + 300 * PSI },
+            settings: { mode: "fixed", pressure: 101325 + 300 * PSI, temperature: 293.15 },
+            mix: { basis: "mass", rows: [{ fluid: "liquid:Water", x: 1 }] },
         },
         {
             ...part,
@@ -337,7 +365,8 @@ const DRAIN = {
             name: "Atmosphere",
             x: 300,
             y: 0,
-            settings: {},
+            settings: { pressure: 101325, temperature: 293.15 },
+            mix: { basis: "mass", rows: [{ fluid: "liquid:Water", x: 1 }] },
         },
     ],
     edges: [
@@ -355,6 +384,7 @@ const DRAIN = {
         },
     ],
     notes: [],
+    fluids: ["liquid:Water"],
 };
 
 type Saved = { nodes: { id: string; inputs?: Record<string, unknown>; settings: Record<string, unknown> }[] };
@@ -403,7 +433,7 @@ test("a boundary value is a constant, or rows over time added with +, and a row 
         const saved = (await team.fullflowNetwork(team.chief, made.id)).network as Saved;
         const node = saved.nodes.find((one) => one.id === "p2")!;
         expect(node.inputs).toEqual({});
-        expect(node.settings).toEqual({ pressure: 101325 });
+        expect(node.settings).toEqual({ pressure: 101325, temperature: 293.15 });
     });
 });
 
@@ -479,7 +509,13 @@ test("Properties run it steady, its values are shown beside each part, and its s
     expect(transient.getAttribute("aria-checked")).toBe("false");
     expect((properties.getByRole("textbox", { name: "Length (s)" }) as HTMLInputElement).disabled).toBe(true);
     expect((properties.getByRole("textbox", { name: "Time step (s)" }) as HTMLInputElement).disabled).toBe(true);
-    expect(properties.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Solver", "Models", "Units"]);
+    expect(properties.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "Solver",
+        "Models",
+        "Fluids",
+        "Materials",
+        "Units",
+    ]);
     // The solver residual, typed in: one out of its limits is refused.
     const residual = properties.getByRole("textbox", { name: "Solver residual" }) as HTMLInputElement;
     expect(residual.value).toBe("1e-6");
@@ -736,3 +772,101 @@ test("Open Yorg puts the network's runs beside it, picks one or two to plot, and
     await userEvent.click(yorg.getByRole("button", { name: "Close Yorg" }));
     expect(screen.queryByRole("region", { name: "Yorg" })).toBeNull();
 }, 120000);
+
+test("User-defined keeps the team's own gases, liquids, and materials, which a network then picks to use", async () => {
+    const team = await Team.create();
+    const jet = `Jet-A ${team.folder}`;
+    renderApp(team.chief, "/fullflow/library");
+    expect(await screen.findByRole("heading", { name: "User-defined" })).toBeTruthy();
+    const column = (name: string) => within(screen.getByRole("region", { name }));
+    // Edges take none yet.
+    expect((column("Edges").getByRole("button", { name: "Add +" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // A liquid: saved once each of its values is typed, then shown, with Edit.
+    await userEvent.click(column("Liquids").getByRole("button", { name: "Add +" }));
+    let dialog = within(screen.getByRole("dialog", { name: "A new liquid" }));
+    const save = dialog.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), jet);
+    await userEvent.type(dialog.getByRole("textbox", { name: "Density (kg/m³)" }), "804");
+    expect(save.disabled).toBe(true);
+    await userEvent.type(dialog.getByRole("textbox", { name: "Vapor pressure (Pa)" }), "1200");
+    await userEvent.click(save);
+    dialog = within(await screen.findByRole("dialog", { name: jet }));
+    expect(dialog.getByText("804")).toBeTruthy();
+    await userEvent.click(dialog.getByRole("button", { name: "Edit" }));
+    const density = screen.getByRole("textbox", { name: "Density (kg/m³)" });
+    await userEvent.clear(density);
+    await userEvent.type(density, "810");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    dialog = within(await screen.findByRole("dialog", { name: jet }));
+    expect(dialog.getByText("810")).toBeTruthy();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+
+    // A material's conductivity over temperature: + adds a row, and a temperature column beside it.
+    const steel = `Steel ${team.folder}`;
+    await userEvent.click(column("Materials").getByRole("button", { name: "Add +" }));
+    dialog = within(screen.getByRole("dialog", { name: "A new material" }));
+    await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), steel);
+    for (const [label, value] of [
+        ["Density (kg/m³)", "7900"],
+        ["Ultimate strength (Pa)", "5e8"],
+        ["Yield strength (Pa)", "2e8"],
+        ["Cp", "500"],
+        ["K", "16"],
+    ]) {
+        await userEvent.type(dialog.getByRole("textbox", { name: label }), value!);
+    }
+    await userEvent.click(dialog.getByRole("button", { name: "Add a row to K" }));
+    await userEvent.type(dialog.getByRole("textbox", { name: "K: row 1's temperature (K)" }), "300");
+    await userEvent.type(dialog.getByRole("textbox", { name: "K: row 2's temperature (K)" }), "600");
+    await userEvent.type(dialog.getByRole("textbox", { name: "K: row 2's value" }), "20");
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    dialog = within(await screen.findByRole("dialog", { name: steel }));
+    expect(dialog.getByText("300 K: 16, 600 K: 20")).toBeTruthy();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+
+    // FullFlow's own, to read.
+    await userEvent.click(column("Gases").getByRole("button", { name: "View database" }));
+    dialog = within(screen.getByRole("dialog", { name: "FullFlow's gases" }));
+    expect(dialog.getByRole("cell", { name: "Helium" })).toBeTruthy();
+    await userEvent.click(dialog.getByRole("button", { name: "Close" }));
+
+    // An admin deletes one, for the whole team.
+    const argon = `Argon ${team.folder}`;
+    await userEvent.click(column("Gases").getByRole("button", { name: "Add +" }));
+    dialog = within(screen.getByRole("dialog", { name: "A new gas" }));
+    await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), argon);
+    await userEvent.type(dialog.getByRole("textbox", { name: "Gamma" }), "1.67");
+    await userEvent.type(dialog.getByRole("textbox", { name: "Molecular weight (kg/kmol)" }), "39.9");
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await userEvent.click(
+        within(await screen.findByRole("dialog", { name: argon })).getByRole("button", { name: "Close" }),
+    );
+    await userEvent.click(column("Gases").getByRole("button", { name: `Delete ${argon}` }));
+    await userEvent.click(
+        within(screen.getByRole("dialog", { name: `Delete ${argon}?` })).getByRole("button", { name: "Delete" }),
+    );
+    await waitFor(() => expect(column("Gases").queryByRole("button", { name: argon })).toBeNull());
+
+    // A network picks it in Properties > Fluids, tagged as the team's; its nodes' lists then offer it.
+    const made = await team.network(team.chief, "Feed system", FEED);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "LOX tank, Tank" });
+    await userEvent.click(screen.getByRole("button", { name: "Properties" }));
+    const properties = within(screen.getByRole("dialog", { name: "Properties" }));
+    await userEvent.click(properties.getByRole("tab", { name: "Fluids" }));
+    const custom = await properties.findByRole("checkbox", { name: `${jet} [custom]` });
+    expect((properties.getByRole("checkbox", { name: "Oxygen" }) as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(custom);
+    await userEvent.click(properties.getByRole("tab", { name: "Materials" }));
+    await userEvent.click(properties.getByRole("checkbox", { name: `${steel} [custom]` }));
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as {
+            fluids: string[];
+            materials: string[];
+        };
+        expect(saved.fluids).toHaveLength(3);
+        expect(saved.fluids.at(-1)).toMatch(/^user:\d+$/);
+        expect(saved.materials).toHaveLength(1);
+    });
+});

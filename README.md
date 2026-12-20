@@ -761,8 +761,19 @@ admins.
   shaded corners. Node boxes are empty; an edge's circle shows its type. Drag a block from the library
   on the right (a column for each domain: Fluid, Solid, Electric, Custom; a row for interior node,
   boundary node, and edge) onto the canvas,
-  or click it, then pick its **type** in the inspector below (a valve, a tank, ...), which decides
-  its settings; a custom part has fields of your own (a name, a value, and a unit each) instead.
+  or click it. An edge's **type** (a valve, an orifice, ...) is picked in the inspector below, and
+  decides its settings. A fluid node has no type: give it a **volume** (inside the network), a
+  **pressure** (absolute), and a **temperature**, which a new node starts without, and what it
+  holds, its **Fluid concentration**: **+** adds a row, a fluid (from those the network uses,
+  Properties > Fluids) and its fraction, from 0 to 1, adding up to 1; the switch beside the title
+  says whether they're by mass or by volume. It runs as what it holds, as the inspector says: inside
+  the network, a liquid and a gas make a tank (the liquid at the bottom, the gas its ullage), a gas
+  alone a gas junction, a liquid alone a junction (a liquid doesn't compress, so its volume doesn't
+  change the run); at the boundary, a node flow only goes into is an outlet, else a liquid makes a
+  tank at a fixed pressure and a gas a gas supply. For now a node runs with one liquid and one gas at
+  most, and user-defined gases are kept but not run. A network from before nodes held fluids is read
+  with what each node held filled in (a junction's from upstream); give each the values it's missing.
+  A custom part has fields of your own (a name, a value, and a unit each) instead.
   **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
   onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
   is its inlet, and the arrow shows the flow); drag from one onto another node to put a new edge,
@@ -789,8 +800,9 @@ admins.
 - **Running it:** **Properties**, beside Run, has tabs: **Solver** switches between steady (one
   operating point) and transient, and sets the run's length and time step (grayed for a steady run)
   and solver residual (the most residual the solver accepts at each step: 1e-6 by default; smaller is
-  closer and slower); **Models** will hold each domain's assumptions (examples for now); **Units** is
-  the unit menu, laid out. **Run**, the blue button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
+  closer and slower); **Models** will hold each domain's assumptions (examples for now); **Fluids**
+  and **Materials** pick the ones the network uses, from FullFlow's and the team's (tagged
+  [custom]): a node's lists offer only these; **Units** is the unit menu, laid out. **Run**, the blue button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
   file** (**New file** for a steady run). A transient run's results go to the network's Yorg folder
   (**Export > Set Yorg path**) as a test, "Feed system run 3"; overwriting replaces that test (the
   old one goes to Yorg's deleted datasets). A steady run stays in the network: its values are shown
@@ -818,6 +830,12 @@ admins.
   the color of what it's compared with.
 - **Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
   Carlo.
+- **User-defined** (beside Networks): the team's own gases (gamma and molecular weight), liquids
+  (density and vapor pressure), and materials (density, ultimate and yield strengths, and Cp and K,
+  each a value or, with **+**, rows of temperature and value, or a CSV file's from the arrow), every
+  value in SI. **Add +** under a column adds one, saved once each value is typed; click a name for its
+  properties, and **Edit** changes it for the whole team. Admins delete one with its red ×. **View
+  database** shows FullFlow's own. Edges take none yet.
 - **Against a test:** **Studies > Tests** keeps a test config for each test of the system, to
   compare several in one network: **Add a test config** (a copy of the picked one's channels), pick its
   Yorg test and where in it the run starts (**Pick test…**, **Change test…**), **Rename**, **Delete**, or

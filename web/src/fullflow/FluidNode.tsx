@@ -1,0 +1,276 @@
+import { useEffect, useState } from "react";
+import type { Quantity } from "../systemModels";
+import { labelOf, type FluidInfo } from "./fluids";
+import type { Mix, NetworkUnits, Values } from "./network";
+import { Switch } from "./Switch";
+import { shownText, typedValue, unitLabel } from "./units";
+
+// A fluid node's own fields in the inspector: its volume (inside the network), pressure, and temperature, which a new
+// node starts without (red until they're typed), and what it holds (its concentration): rows of a fluid, from those
+// the network uses (Properties > Fluids), and its fraction, by mass or by volume.
+
+const NODE_VALUES: { key: string; label: string; quantity: Quantity; help: string }[] = [
+    {
+        key: "volume",
+        label: "Volume",
+        quantity: "volume",
+        help: "What it holds fits in: a tank's, a vessel's, the tubing's. A liquid alone doesn't compress, so it doesn't change the run",
+    },
+    { key: "pressure", label: "Pressure", quantity: "pressure", help: "At the start (absolute)" },
+    { key: "temperature", label: "Temperature", quantity: "temperature", help: "At the start, of all it holds" },
+];
+
+/** A number in the network's units, empty until it's typed, set when it's left or Enter is pressed. */
+function ValueBox({
+    label,
+    quantity,
+    value,
+    units,
+    help,
+    disabled,
+    onSet,
+}: {
+    label: string;
+    quantity: Quantity;
+    value: number | undefined;
+    units: NetworkUnits;
+    help: string;
+    disabled: boolean;
+    onSet: (value: number) => void;
+}) {
+    const text = value === undefined ? "" : shownText(quantity, value, units);
+    const [typed, setTyped] = useState(text);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        setTyped(text);
+        setProblem(null);
+    }, [text]);
+    const unit = unitLabel(quantity, units);
+    const commit = () => {
+        if (typed === text) {
+            return;
+        }
+        const read = typedValue(quantity, typed, units);
+        if (read === null || read <= 0) {
+            setProblem(read === null ? "That isn't a number" : "More than 0");
+            return;
+        }
+        setProblem(null);
+        onSet(read);
+    };
+    return (
+        <label className="field ff-field" title={help}>
+            <span>{label}</span>
+            <span className="ff-input">
+                <input
+                    aria-label={unit ? `${label} (${unit})` : label}
+                    value={typed}
+                    disabled={disabled}
+                    aria-invalid={problem !== null || value === undefined}
+                    onChange={(event) => setTyped(event.target.value)}
+                    onBlur={commit}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                            event.currentTarget.blur();
+                        } else if (event.key === "Escape") {
+                            setTyped(text);
+                            setProblem(null);
+                        }
+                    }}
+                />
+                {unit && <span className="ff-unit">{unit}</span>}
+            </span>
+            {problem && <span className="ff-field-problem">{problem}</span>}
+        </label>
+    );
+}
+
+/** A fluid node's volume, pressure, and temperature, but those shown elsewhere (a boundary's values it follows). */
+export function NodeValues({
+    settings,
+    interior,
+    skip,
+    units,
+    disabled,
+    onSet,
+}: {
+    settings: Values;
+    interior: boolean; // a boundary node has no volume
+    skip: ReadonlySet<string>; // shown as boundary values instead
+    units: NetworkUnits;
+    disabled: boolean;
+    onSet: (key: string, value: number) => void;
+}) {
+    const shown = NODE_VALUES.filter((one) => (interior || one.key !== "volume") && !skip.has(one.key));
+    return (
+        <>
+            {shown.map((one) => (
+                <ValueBox
+                    key={one.key}
+                    label={one.label}
+                    quantity={one.quantity}
+                    value={typeof settings[one.key] === "number" ? (settings[one.key] as number) : undefined}
+                    units={units}
+                    help={one.help}
+                    disabled={disabled}
+                    onSet={(value) => onSet(one.key, value)}
+                />
+            ))}
+        </>
+    );
+}
+
+/** A fraction from 0 to 1, typed in. */
+function FractionBox({
+    label,
+    value,
+    disabled,
+    onSet,
+}: {
+    label: string;
+    value: number | null;
+    disabled: boolean;
+    onSet: (value: number | null) => void;
+}) {
+    const text = value === null ? "" : String(value);
+    const [typed, setTyped] = useState(text);
+    useEffect(() => setTyped(text), [text]);
+    const read = Number(typed);
+    const wrong = typed.trim() !== "" && (!Number.isFinite(read) || read < 0 || read > 1);
+    return (
+        <input
+            className="ff-mix-x"
+            aria-label={label}
+            placeholder="0–1"
+            value={typed}
+            disabled={disabled}
+            aria-invalid={wrong || value === null}
+            title={wrong ? "A fraction from 0 to 1" : undefined}
+            onChange={(event) => setTyped(event.target.value)}
+            onBlur={() => {
+                if (typed === text || wrong) {
+                    return;
+                }
+                onSet(typed.trim() === "" ? null : read);
+            }}
+            onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                    event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                    setTyped(text);
+                }
+            }}
+        />
+    );
+}
+
+/** What a fluid node holds: a switch between fractions by mass and by volume, and a row for each fluid, picked from
+ * those the network uses, with its fraction. A liquid and a gas make a tank (the liquid at the bottom). */
+export function Concentration({
+    mix,
+    picked,
+    fluids,
+    disabled,
+    onChange,
+}: {
+    mix: Mix;
+    picked: readonly string[]; // the network's fluids (Properties > Fluids)
+    fluids: ReadonlyMap<string, FluidInfo>;
+    disabled: boolean;
+    onChange: (mix: Mix) => void;
+}) {
+    const byVolume = mix.basis === "volume";
+    const offered = (phase: "liquid" | "gas") =>
+        picked.flatMap((ref) => {
+            const info = fluids.get(ref);
+            return info && info.phase === phase ? [info] : [];
+        });
+    const setRow = (index: number, change: Partial<Mix["rows"][number]>) =>
+        onChange({ ...mix, rows: mix.rows.map((one, at) => (at === index ? { ...one, ...change } : one)) });
+    return (
+        <div className="ff-settings ff-mix">
+            <div className="ff-mix-head">
+                <h3 title="What it holds: each fluid's fraction, adding up to 1. A liquid and a gas make a tank: the liquid at the bottom, the gas its ullage">
+                    Fluid concentration
+                </h3>
+                <span className="ff-mix-basis">
+                    <Switch
+                        on={byVolume}
+                        off="Mass"
+                        onLabel="Volume"
+                        label="By volume"
+                        disabled={disabled}
+                        onChange={() => onChange({ ...mix, basis: byVolume ? "mass" : "volume" })}
+                    />
+                </span>
+            </div>
+            {mix.rows.map((row, index) => {
+                const known = fluids.get(row.fluid);
+                const unpicked = row.fluid !== "" && !picked.includes(row.fluid);
+                return (
+                    <div key={index} className="ff-mix-row">
+                        <select
+                            aria-label={`Fluid ${index + 1}`}
+                            value={row.fluid}
+                            disabled={disabled}
+                            aria-invalid={row.fluid === "" || unpicked}
+                            onChange={(event) => setRow(index, { fluid: event.target.value })}
+                        >
+                            <option value="">
+                                {picked.length === 0 ? "Pick fluids in Properties" : "Pick a fluid"}
+                            </option>
+                            {unpicked && (
+                                <option value={row.fluid}>{known ? labelOf(known) : row.fluid} (not picked)</option>
+                            )}
+                            {(["liquid", "gas"] as const).map((phase) => {
+                                const some = offered(phase);
+                                return (
+                                    some.length > 0 && (
+                                        <optgroup key={phase} label={phase === "liquid" ? "Liquids" : "Gases"}>
+                                            {some.map((info) => (
+                                                <option key={info.ref} value={info.ref}>
+                                                    {labelOf(info)}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )
+                                );
+                            })}
+                        </select>
+                        <FractionBox
+                            label={`Fluid ${index + 1}'s fraction`}
+                            value={row.x}
+                            disabled={disabled}
+                            onSet={(x) => setRow(index, { x })}
+                        />
+                        <button
+                            type="button"
+                            className="ff-reset"
+                            disabled={disabled}
+                            aria-label={`Take out fluid ${index + 1}`}
+                            title="Take this fluid out"
+                            onClick={() => onChange({ ...mix, rows: mix.rows.filter((_, at) => at !== index) })}
+                        >
+                            ×
+                        </button>
+                    </div>
+                );
+            })}
+            <button
+                type="button"
+                className="ff-mix-add"
+                disabled={disabled}
+                aria-label="Add a fluid"
+                title="Add a fluid"
+                onClick={() =>
+                    onChange({
+                        ...mix,
+                        rows: [...mix.rows, { fluid: "", x: mix.rows.length === 0 ? 1 : null }],
+                    })
+                }
+            >
+                +
+            </button>
+        </div>
+    );
+}

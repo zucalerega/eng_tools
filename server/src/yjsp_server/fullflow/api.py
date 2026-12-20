@@ -12,13 +12,17 @@ from ..api.deps import DB, ActiveUser
 from ..errors import Forbidden
 from ..models import User
 from ..simulation.runs import Runs
-from . import folders, history, networks, runs
+from . import folders, history, library, networks, runs
 from .models import Network
 from .schemas import (
     DuplicateIn,
     FolderChangeIn,
     FolderIn,
     FolderOut,
+    LibraryEntryChangeIn,
+    LibraryEntryIn,
+    LibraryEntryOut,
+    LibraryOut,
     LockIn,
     MoveIn,
     NetworkChangeIn,
@@ -258,23 +262,23 @@ NetworkRuns = Annotated[Runs, Depends(get_runs)]
 
 
 @router.post("/runs", status_code=201)
-def post_run(body: runs.NetworkRunIn, user: AdminUser, model_runs: NetworkRuns) -> dict[str, str]:
+def post_run(body: runs.NetworkRunIn, user: AdminUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
     """Start running a network as it's drawn (its fluid parts), as its Properties say (network.run), with the boundary
     values it follows over time (series, by part.link, in SI units from the run's start): 422 `unrunnable` or
     `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going."""
-    checked, inputs, settings = runs.model_of(body)
+    checked, inputs, settings = runs.model_of(body, library.team_entries(db))
     job = runs.job_of(checked, settings, body.anchors)
     # Its own kind: a FullFlow run replaces your last FullFlow run still going, never a Yorg run.
     return {"id": model_runs.start(user.id, job, inputs, kind="fullflow").id}
 
 
 @router.post("/fits", status_code=201)
-def post_fit(body: runs.NetworkFitIn, user: AdminUser, model_runs: NetworkRuns) -> dict[str, str]:
+def post_fit(body: runs.NetworkFitIn, user: AdminUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
     """Start fitting a network's knobs (settings marked tunable, up to 8) to what it's measured by (series of its
     measured links, but those its anchors hold it to, which hold in each try): it runs again and again, the knobs
     turned until it matches best, for up to 30 minutes. Ask GET /runs/{id} how it's going (its tries, and the best so
     far); its result is the best run, with what the fit found ("fit")."""
-    job, inputs = runs.fit_job_of(body)
+    job, inputs = runs.fit_job_of(body, library.team_entries(db))
     return {"id": model_runs.start(user.id, job, inputs, kind="fullflow-fit").id}
 
 
@@ -293,6 +297,40 @@ def delete_run(run_id: str, user: AdminUser, model_runs: NetworkRuns) -> Respons
 
 
 @router.post("/script")
-def post_script(body: runs.NetworkRunIn, user: AdminUser) -> dict[str, str]:
+def post_script(body: runs.NetworkRunIn, user: AdminUser, db: DB) -> dict[str, str]:
     """The FullFlow script a run of the network runs, as the server runs it (the series it follows are its data)."""
-    return {"script": runs.script_of(body)}
+    return {"script": runs.script_of(body, library.team_entries(db))}
+
+
+# --- user-defined gases, liquids, and materials ------------------------------------------------------------------
+
+
+@router.get("/library")
+def get_library(user: AdminUser, db: DB) -> LibraryOut:
+    """FullFlow's own gases, liquids, and materials (its database, read only) and the team's (Properties >
+    User-defined)."""
+    return LibraryOut(
+        database=library.database(),
+        entries=[LibraryEntryOut.of(one) for one in library.entries(db)],
+        can_delete=user.is_admin,
+    )
+
+
+@router.post("/library", status_code=201)
+def post_library(body: LibraryEntryIn, user: AdminUser, db: DB) -> LibraryEntryOut:
+    """A user-defined gas, liquid, or material: 409 `library_name_taken` if FullFlow or the team has one called that
+    already, 422 `invalid_library_entry` if a property can't be what was sent."""
+    return LibraryEntryOut.of(library.add(db, user, body.kind, body.name, body.properties))
+
+
+@router.patch("/library/{entry_id}")
+def patch_library(entry_id: int, body: LibraryEntryChangeIn, user: AdminUser, db: DB) -> LibraryEntryOut:
+    """A user-defined entry's new name or properties (anyone who may use FullFlow)."""
+    return LibraryEntryOut.of(library.change(db, user, entry_id, body.name, body.properties))
+
+
+@router.delete("/library/{entry_id}", status_code=204)
+def delete_library(entry_id: int, user: AdminUser, db: DB) -> Response:
+    """A user-defined entry, gone for good (admins: 403 `library_admins_delete` otherwise)."""
+    library.remove(db, user, entry_id)
+    return Response(status_code=204)

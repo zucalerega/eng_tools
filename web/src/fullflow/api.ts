@@ -102,6 +102,46 @@ export interface NetworkFolder {
     created_by: UserRef | null;
 }
 
+/** A material property: a constant, or rows of temperature (K) and value, as typed or from a CSV file. */
+export interface Curve {
+    value: number | null;
+    rows: [number, number][];
+    file: string;
+}
+
+/** A user-defined gas, liquid, or material (Properties > User-defined), its properties in SI: a gas's gamma and molar
+ * mass (kg/kmol); a liquid's density and vapor pressure; a material's density, strengths, and specific heat and
+ * conductivity. */
+export interface LibraryEntry {
+    id: number;
+    kind: "gas" | "liquid" | "material";
+    name: string;
+    properties: Record<string, number | Curve>;
+    created_at: string;
+    created_by: UserRef | null;
+    updated_at: string;
+    updated_by: UserRef | null;
+}
+
+/** FullFlow's own (its database, read only: a material's at room temperature, null where it has none) and the
+ * team's. */
+export interface Library {
+    database: {
+        gases: { name: string; gamma: number; molar_mass: number }[];
+        liquids: { name: string; label: string }[];
+        materials: {
+            name: string;
+            density: number | null;
+            ultimate_strength: number | null;
+            yield_strength: number | null;
+            specific_heat: number | null;
+            conductivity: number | null;
+        }[];
+    };
+    entries: LibraryEntry[];
+    can_delete: boolean;
+}
+
 const BASE = "/api/fullflow";
 const one = (id: number) => `${BASE}/networks/${id}`;
 
@@ -147,4 +187,11 @@ export const fullflow = {
     changeFolder: (id: number, body: { name?: string; parent_id?: number | null }) =>
         request<NetworkFolder>("PATCH", `${BASE}/folders/${id}`, body),
     removeFolder: (id: number) => request<void>("DELETE", `${BASE}/folders/${id}`),
+
+    library: () => request<Library>("GET", `${BASE}/library`),
+    addEntry: (body: { kind: LibraryEntry["kind"]; name: string; properties: LibraryEntry["properties"] }) =>
+        request<LibraryEntry>("POST", `${BASE}/library`, body),
+    changeEntry: (id: number, body: { name?: string; properties?: LibraryEntry["properties"] }) =>
+        request<LibraryEntry>("PATCH", `${BASE}/library/${id}`, body),
+    removeEntry: (id: number) => request<void>("DELETE", `${BASE}/library/${id}`),
 };

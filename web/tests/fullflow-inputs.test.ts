@@ -188,6 +188,8 @@ test("a setting out of its limits makes a part underdefined, and a Yorg channel 
     ]);
     let network: Network = emptyNetwork();
     network = addPart(network, { domain: "fluid", place: "boundary" }, { x: 0, y: 0 }).network; // p1
+    // Typed by hand, as a node was before nodes held fluids: its catalog settings are what's checked.
+    network = { ...network, nodes: network.nodes.map((one) => ({ ...one, mix: null })) };
     network = setType(network, "p1", { type: "outlet", label: "Outlet", fixed: {} }, limited.get("outlet"));
     expect(problemsOf(network, limited).get("p1")).toBeUndefined();
     const below = { ...network, nodes: network.nodes.map((one) => ({ ...one, settings: { pressure: -5 } })) };

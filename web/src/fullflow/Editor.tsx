@@ -7,7 +7,8 @@ import { Link } from "../router";
 import { useSession } from "../session";
 import { split, useSplit, type SplitRun } from "../split";
 import { systemCatalog, type PartKind } from "../systemModels";
-import { fullflow, type NetworkInfo, type RunRecord } from "./api";
+import { fullflow, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
+import { fluidsOf, materialsOf } from "./fluids";
 import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
 import { FIND_BOX, FindBox } from "./Find";
 import { LinkChannel } from "./Boundary";
@@ -50,7 +51,10 @@ import {
     rotateItems,
     setFields,
     setInput,
+    setMix,
+    setPicked,
     setSetting,
+    settle,
     setType,
     wire,
     yorgUnsetOf,
@@ -235,6 +239,7 @@ export function EditorPage({ id }: { id: number }) {
     const [info, setInfo] = useState<NetworkInfo | null>(null);
     const [network, setNetwork] = useState<Network | null>(null);
     const [kinds, setKinds] = useState<PartKind[] | null>(null);
+    const [library, setLibrary] = useState<FluidLibrary | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [hold, setHold] = useState<Hold>({ kind: "loading" });
     const [status, setStatus] = useState<Status>({ kind: "saved" });
@@ -280,13 +285,15 @@ export function EditorPage({ id }: { id: number }) {
 
     const readOnly = hold.kind !== "yours" || status.kind === "stopped";
     const byType = useMemo(() => new Map((kinds ?? []).map((kind) => [kind.type, kind] as const)), [kinds]);
+    const fluids = useMemo(() => fluidsOf(library), [library]);
+    const materials = useMemo(() => materialsOf(library), [library]);
     const test = network ? activeTest(network) : undefined;
     const problems = useMemo(
         () =>
             network
-                ? new Map([...overConstrainedOf(network, byType), ...problemsOf(network, byType)])
+                ? new Map([...overConstrainedOf(network, byType), ...problemsOf(network, byType, fluids)])
                 : new Map<string, string>(),
-        [network, byType],
+        [network, byType, fluids],
     );
     const testChannels = testDetail && testDetail.id === test?.dataset ? testDetail.channels : null;
     const unset = useMemo(
@@ -465,7 +472,15 @@ export function EditorPage({ id }: { id: number }) {
                 }
                 setKinds(catalog.parts);
                 setInfo(detail);
-                setNetwork(readNetwork(detail.network));
+                // A fluid node's type follows what it holds: settled as it's read (a network from before nodes held
+                // fluids, too), and saved with the next change.
+                setNetwork(
+                    settle(
+                        readNetwork(detail.network),
+                        new Map(),
+                        new Map(catalog.parts.map((one) => [one.type, one])),
+                    ),
+                );
                 version.current = detail.version;
                 if (detail.deleted_at) {
                     setHold({ kind: "deleted" });
@@ -482,6 +497,28 @@ export function EditorPage({ id }: { id: number }) {
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- opened once for its id
     }, [id]);
+
+    // FullFlow's and the team's fluids and materials, for what nodes hold and Properties offers.
+    useEffect(() => {
+        fullflow.library().then(setLibrary, () => setLibrary(null));
+    }, []);
+
+    // Once the team's fluids are known, a node holding one runs as what it holds too (saved, if it changed).
+    useEffect(() => {
+        if (!network || fluids.size === 0) {
+            return;
+        }
+        const next = settle(network, fluids, byType);
+        if (next !== network) {
+            setNetwork(next);
+            if (!readOnly) {
+                unsaved.current = next;
+                setStatus({ kind: "waiting" });
+                schedule();
+            }
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- when the library's read, not with every change
+    }, [fluids]);
 
     async function take(force: boolean) {
         try {
@@ -593,10 +630,11 @@ export function EditorPage({ id }: { id: number }) {
 
     /** A change to the network: kept to undo, shown, and saved a moment later. */
     const commit = useCallback(
-        (next: Network, chosen?: Iterable<string>) => {
-            if (!network || readOnly || next === network) {
+        (changed: Network, chosen?: Iterable<string>) => {
+            if (!network || readOnly || changed === network) {
                 return;
             }
+            const next = settle(changed, fluids, byType); // a fluid node runs as what it holds
             setUndo((list) => [...list.slice(-(MOST_UNDO - 1)), network]);
             setRedo([]);
             setNetwork(next);
@@ -608,7 +646,7 @@ export function EditorPage({ id }: { id: number }) {
             schedule();
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps -- schedule reads refs
-        [network, readOnly],
+        [network, readOnly, fluids, byType],
     );
 
     function step(back: boolean) {
@@ -1195,6 +1233,11 @@ export function EditorPage({ id }: { id: number }) {
                         readOnly={readOnly}
                         onChange={(run) => commit({ ...network, run })}
                         onUnits={(units) => commit({ ...network, units })}
+                        fluids={fluids}
+                        materials={materials}
+                        pickedFluids={network.fluids}
+                        pickedMaterials={network.materials}
+                        onPick={(which, refs) => commit(setPicked(network, which, refs))}
                     />
                     <StudiesMenu
                         fitting={
@@ -1493,6 +1536,8 @@ export function EditorPage({ id }: { id: number }) {
                     <Inspector
                         network={network}
                         kinds={byType}
+                        fluids={fluids}
+                        onMix={(part, mix) => commit(setMix(network, part, mix))}
                         problems={problems}
                         unset={unset}
                         selection={selection}

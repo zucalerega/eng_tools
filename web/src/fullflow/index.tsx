@@ -12,6 +12,7 @@ const NetworksPage = lazy(() => import("./Networks").then((module) => ({ default
 const DeletedPage = lazy(() => import("./Networks").then((module) => ({ default: module.DeletedPage })));
 const EditorPage = lazy(() => import("./Editor").then((module) => ({ default: module.EditorPage })));
 const HelpPage = lazy(() => import("./Help").then((module) => ({ default: module.HelpPage })));
+const LibraryPage = lazy(() => import("./UserDefined").then((module) => ({ default: module.LibraryPage })));
 
 export const FULLFLOW = "FullFlow";
 
@@ -45,7 +46,7 @@ export const FULLFLOW_ICON =
 
 /** Which of FullFlow's sections a path is in, for the top bar. */
 export const fullflowSection = (pathname: string): string =>
-    pathname.startsWith("/fullflow/help") ? "help" : "networks";
+    pathname.startsWith("/fullflow/help") ? "help" : pathname.startsWith("/fullflow/library") ? "library" : "networks";
 
 export function FullflowPage({ pathname }: { pathname: string }) {
     const { me } = useSession();
@@ -78,6 +79,8 @@ function fullflowPage(path: string) {
             return <DeletedPage />;
         case "/fullflow/help":
             return <HelpPage />;
+        case "/fullflow/library":
+            return <LibraryPage />;
     }
     const folder = /^\/fullflow\/folders\/(\d+)$/.exec(path);
     if (folder) {

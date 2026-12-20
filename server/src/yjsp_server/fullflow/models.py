@@ -138,3 +138,25 @@ class NetworkRun(Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     runner: Mapped[User | None] = relationship(foreign_keys=[ran_by], lazy="selectin")
+
+
+class LibraryEntry(Base):
+    """A gas, liquid, or material the team defined (Properties > User-defined), beside FullFlow's own: its name and its
+    properties, in SI (library.py says which each kind has). Anyone who may use FullFlow adds and changes one; admins
+    delete one. Networks name it by its id, so renaming one renames it in every network."""
+
+    __tablename__ = "fullflow_library"
+    __table_args__ = (UniqueConstraint("kind", "name_key", name="uq_fullflow_library_kind_name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))  # "gas", "liquid", or "material"
+    name: Mapped[str] = mapped_column(String(100))
+    name_key: Mapped[str] = mapped_column(String(100))  # lowercased: two of a kind can't differ only in case
+    properties: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+    creator: Mapped[User | None] = relationship(foreign_keys=[created_by], lazy="selectin")
+    editor: Mapped[User | None] = relationship(foreign_keys=[updated_by], lazy="selectin")

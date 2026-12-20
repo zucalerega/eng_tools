@@ -771,3 +771,221 @@ def test_a_runs_history_keeps_its_test_and_what_it_found(team):
     (kept,) = team.client.get(f"{API}/networks/{network['id']}/history", headers=chief).json()
     assert (kept["method"], kept["test_name"]) == ("fit", "Hot fire 3")
     assert kept["details"]["found"][0]["value"] == 2e-5 and kept["details"]["errors"][0]["rms"] == 0.01
+
+
+# --- gases, liquids, and materials: FullFlow's and the team's, and what a node holds ----------------------------
+
+WATER_N2 = {"basis": "volume", "rows": [{"fluid": "liquid:Water", "x": 0.75}, {"fluid": "gas:Nitrogen", "x": 0.25}]}
+
+
+def library(team, who) -> dict:
+    response = team.client.get(f"{API}/library", headers=who)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def add(team, who, kind: str, name: str, properties: dict):
+    return team.client.post(f"{API}/library", json={"kind": kind, "name": name, "properties": properties}, headers=who)
+
+
+def added(team, who, kind: str, name: str, properties: dict) -> dict:
+    response = add(team, who, kind, name, properties)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+STEEL = {
+    "density": 7900,
+    "ultimate_strength": 5.0e8,
+    "yield_strength": 2.1e8,
+    "specific_heat": {"value": 500},
+    "conductivity": {"rows": [[300, 16], [600, 20]], "file": "k.csv"},
+}
+
+
+def test_fullflows_database_lists_its_gases_liquids_and_materials(team):
+    chief = team.member("chief@x.test", admin=True)
+    found = library(team, chief)
+    gases = {gas["name"]: gas for gas in found["database"]["gases"]}
+    assert gases["Helium"]["gamma"] == pytest.approx(5 / 3, rel=1e-3)
+    assert gases["Nitrogen"]["molar_mass"] == pytest.approx(28.01, rel=1e-3)  # kg/kmol
+    assert "RP-1" in [liquid["label"] for liquid in found["database"]["liquids"]]
+    assert "Custom" not in [liquid["name"] for liquid in found["database"]["liquids"]]
+    inconel = next(one for one in found["database"]["materials"] if one["name"] == "Inconel 718")
+    assert inconel["density"] == pytest.approx(8190, rel=0.01)
+    assert found["entries"] == [] and found["can_delete"] is True
+
+
+def test_the_teams_entries_are_added_changed_and_deleted(team):
+    chief = team.member("chief@x.test", admin=True)
+    kero = added(team, chief, "liquid", "Jet-A", {"density": 800, "vapor_pressure": 1000})
+    added(team, chief, "gas", "Argon mix", {"gamma": 1.6, "molar_mass": 38})
+    steel = added(team, chief, "material", "A36 steel", STEEL)
+    assert steel["properties"]["conductivity"] == {"value": None, "rows": [[300, 16], [600, 20]], "file": "k.csv"}
+    assert [(one["kind"], one["name"]) for one in library(team, chief)["entries"]] == [
+        ("gas", "Argon mix"),
+        ("liquid", "Jet-A"),
+        ("material", "A36 steel"),
+    ]
+    changed = team.client.patch(
+        f"{API}/library/{kero['id']}",
+        json={"name": "Jet A", "properties": {"density": 810, "vapor_pressure": 900}},
+        headers=chief,
+    )
+    assert changed.status_code == 200, changed.text
+    assert (changed.json()["name"], changed.json()["properties"]["density"]) == ("Jet A", 810)
+    assert team.client.delete(f"{API}/library/{kero['id']}", headers=chief).status_code == 204
+    gone = team.client.patch(f"{API}/library/{kero['id']}", json={"name": "Again"}, headers=chief)
+    assert gone.status_code == 404
+
+
+def test_only_admins_reach_the_library(team):
+    bob = team.member("bob@x.test")
+    for method in ("get", "post"):
+        response = team.client.request(method, f"{API}/library", json={}, headers=bob)
+        assert (response.status_code, response.json()["error"]) == (403, "fullflow_admins_only")
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "properties", "code", "said"),
+    [
+        ("gas", "Helium", {"gamma": 1.6, "molar_mass": 4}, "library_name_taken", "FullFlow already has a gas"),
+        ("liquid", "rp-1", {"density": 800, "vapor_pressure": 0}, "library_name_taken", "FullFlow already has"),
+        ("material", "inconel 718", STEEL, "library_name_taken", "FullFlow already has a material"),
+        ("gas", "Heavy", {"gamma": 0.9, "molar_mass": 4}, "invalid_library_entry", "Its gamma"),
+        ("liquid", "Mud", {"density": 800}, "invalid_library_entry", "Its vapor pressure"),
+        (
+            "material",
+            "Odd",
+            {**STEEL, "specific_heat": {"rows": [[600, 1], [300, 2]]}},
+            "invalid_library_entry",
+            "Its specific heat: its temperatures have to go up",
+        ),
+        (
+            "material",
+            "Odd",
+            {**STEEL, "conductivity": {}},
+            "invalid_library_entry",
+            "Its conductivity: give a value, or rows",
+        ),
+    ],
+)
+def test_what_an_entry_cant_be_is_said(team, kind, name, properties, code, said):
+    chief = team.member("chief@x.test", admin=True)
+    response = add(team, chief, kind, name, properties)
+    assert response.json()["error"] == code, response.text
+    assert said in response.json()["message"]
+
+
+def test_two_of_a_kind_cant_share_a_name(team):
+    chief = team.member("chief@x.test", admin=True)
+    added(team, chief, "liquid", "Jet-A", {"density": 800, "vapor_pressure": 1000})
+    response = add(team, chief, "liquid", "jet-a", {"density": 800, "vapor_pressure": 1000})
+    assert (response.status_code, response.json()["error"]) == (409, "library_name_taken")
+    assert add(team, chief, "gas", "Jet-A", {"gamma": 1.4, "molar_mass": 29}).status_code == 201
+
+
+# --- what a node holds, as a run takes it -------------------------------------------------------------------------
+
+
+def tank(mix: dict, **settings) -> dict:
+    """A tank of what it holds, at 300 psia, draining through an injector to the atmosphere."""
+    return drawn(
+        node(
+            "tank",
+            "tank",
+            "Tank",
+            mix=mix,
+            settings={"mode": "ullage", "volume": 0.02, "pressure": 300 * PSI, "temperature": 293.15, **settings},
+        ),
+        node(
+            "out",
+            "outlet",
+            "Atmosphere",
+            role="boundary",
+            mix={"basis": "mass", "rows": [{"fluid": "gas:Air", "x": 1}]},
+        ),
+        edges=(edge("inj", "tank", "out", "orifice", "Injector", settings={"cda": 3e-5}),),
+        run={"mode": "transient", "length": 0.05, "dt": 0.01},
+    )
+
+
+def test_a_tanks_fractions_by_volume_fill_its_liquid_at_the_start(team):
+    chief = team.member("chief@x.test", admin=True)
+    script = script_text(team, chief, tank(WATER_N2))
+    assert "0.015" in script  # 3/4 of its 0.02 m³
+    assert "'Water'" in script and "'Nitrogen'" in script
+
+
+def test_a_tanks_fractions_by_mass_go_through_each_ones_density(team):
+    chief = team.member("chief@x.test", admin=True)
+    by_mass = {"basis": "mass", "rows": [{"fluid": "liquid:Water", "x": 0.99}, {"fluid": "gas:Nitrogen", "x": 0.01}]}
+    script = script_text(team, chief, tank(by_mass))
+    # 0.99 kg of water (998 kg/m³) to 0.01 kg of nitrogen at 300 psia, 20 °C (~23.9 kg/m³): the water fills ~70%.
+    rho_gas = 300 * PSI * 0.0280134 / (8.314462 * 293.15)
+    expected = 0.02 * (0.99 / 998.2) / (0.99 / 998.2 + 0.01 / rho_gas)
+    assert f"{expected:.3f}"[:5] in script
+
+
+def test_a_user_defined_liquid_runs_as_fullflows_custom_one(team):
+    chief = team.member("chief@x.test", admin=True)
+    jet = added(team, chief, "liquid", "Jet-A", {"density": 804.5, "vapor_pressure": 1234.0})
+    mix = {"basis": "volume", "rows": [{"fluid": f"user:{jet['id']}", "x": 0.5}, {"fluid": "gas:Helium", "x": 0.5}]}
+    script = script_text(team, chief, tank(mix))
+    assert "804.5" in script and "1234" in script and "'Helium'" in script
+
+
+@pytest.mark.parametrize(
+    ("rows", "said"),
+    [
+        ([], "Pick what Tank holds"),
+        ([{"fluid": "", "x": 1}], "Pick each fluid in Tank's concentration"),
+        ([{"fluid": "liquid:Water", "x": None}], "Give each fluid in Tank's concentration a fraction"),
+        ([{"fluid": "liquid:Water", "x": 0.5}, {"fluid": "gas:Nitrogen", "x": 0.4}], "adds up to 0.9"),
+        (
+            [
+                {"fluid": "liquid:Water", "x": 0.5},
+                {"fluid": "gas:Nitrogen", "x": 0.25},
+                {"fluid": "gas:Helium", "x": 0.25},
+            ],
+            "Tank holds a mix of gases",
+        ),
+        ([{"fluid": "liquid:Water", "x": 0.5}, {"fluid": "liquid:Ethanol", "x": 0.5}], "Tank holds two liquids"),
+        ([{"fluid": "user:999", "x": 1}], "Tank holds a fluid that's gone"),
+        ([{"fluid": "liquid:Water", "x": 1}], "Tank holds no gas, so it has no ullage"),
+    ],
+)
+def test_what_a_node_cant_hold_is_said(team, rows, said):
+    chief = team.member("chief@x.test", admin=True)
+    response = start(team, chief, tank({"basis": "volume", "rows": rows}))
+    assert (response.status_code, response.json()["error"]) == (422, "unrunnable"), response.text
+    assert said in response.json()["message"]
+
+
+def test_a_user_defined_gas_isnt_run_yet(team):
+    chief = team.member("chief@x.test", admin=True)
+    argon = added(team, chief, "gas", "Argon mix", {"gamma": 1.6, "molar_mass": 38})
+    mix = {"basis": "volume", "rows": [{"fluid": "liquid:Water", "x": 0.5}, {"fluid": f"user:{argon['id']}", "x": 0.5}]}
+    response = start(team, chief, tank(mix))
+    assert "Argon mix, a user-defined gas: FullFlow doesn't run those yet" in response.json()["message"]
+
+
+def test_every_fluid_node_keeps_a_volume_pressure_and_temperature_its_part_reads_as_it_can(team):
+    """A junction's liquid doesn't compress, and an outlet takes flow at whatever temperature it comes: the settings
+    every fluid node has that the part it runs as doesn't read are let go, not refused."""
+    chief = team.member("chief@x.test", admin=True)
+    water = {"basis": "mass", "rows": [{"fluid": "liquid:Water", "x": 1}]}
+    held = {"volume": 0.001, "pressure": 300 * PSI, "temperature": 293.15}
+    network = drawn(
+        node("tank", "tank", "Water tank", role="boundary", mix=water, settings={"mode": "fixed", **held}),
+        node("feed", "junction", "Feed", mix=water, settings=held),
+        node("out", "outlet", "Atmosphere", role="boundary", mix=water, settings={**held, "pressure": ATMOSPHERE}),
+        edges=(
+            edge("mov", "tank", "feed", "valve", "MOV", settings={"cda": 1e-4}),
+            edge("inj", "feed", "out", "orifice", "Injector", settings={"cda": 3e-5}),
+        ),
+        run={"mode": "steady", "dt": 0.01},
+    )
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    assert finished(team, chief, response.json()["id"])["series"]["inj.mass_flow"][-1] > 0

@@ -26,7 +26,8 @@ const DRAIN = {
             name: "Water tank",
             x: 0,
             y: 0,
-            settings: { fluid: "Water", mode: "fixed", pressure: 101325 + 300 * PSI },
+            settings: { mode: "fixed", pressure: 101325 + 300 * PSI, temperature: 293.15 },
+            mix: { basis: "mass", rows: [{ fluid: "liquid:Water", x: 1 }] },
         },
         {
             ...part,
@@ -37,7 +38,8 @@ const DRAIN = {
             name: "Atmosphere",
             x: 300,
             y: 0,
-            settings: {},
+            settings: { pressure: 101325, temperature: 293.15 },
+            mix: { basis: "mass", rows: [{ fluid: "liquid:Water", x: 1 }] },
         },
     ],
     edges: [
@@ -55,6 +57,7 @@ const DRAIN = {
         },
     ],
     notes: [],
+    fluids: ["liquid:Water"],
     run: { mode: "steady", length: 1, dt: 0.01, rtol: 1e-6 },
 };
 // What a CdA of 2e-5 m² flows at 300 psi: CdA · √(2ρΔP), in kg/s.

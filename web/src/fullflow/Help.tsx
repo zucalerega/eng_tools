@@ -33,16 +33,30 @@ export function HelpPage() {
                         <strong>The editor:</strong> nodes are boxes (a boundary node, a box in a box) and edges are
                         circles, all in black; a solid part&apos;s outline is thick; node boxes are empty, and an
                         edge&apos;s circle shows its type, and an electrical one&apos;s box has shaded corners. Drag a
-                        block from the library on the right onto the canvas (or click it), then pick its type in the
-                        inspector, which decides its settings; a custom part has fields of your own instead. Text and
+                        block from the library on the right onto the canvas (or click it). An edge&apos;s type, picked
+                        in the inspector, decides its settings; a custom part has fields of your own instead. Text and
                         Shape put notes on the drawing.
+                    </li>
+                    <li>
+                        <strong>A fluid node</strong> has no type: give it a volume (inside the network), a pressure, a
+                        temperature, and what it holds (Fluid concentration: + adds a fluid, from those Properties &gt;
+                        Fluids picks, and its fraction; the switch says by mass or by volume). It runs as what it holds:
+                        a liquid and a gas make a tank (the liquid at the bottom), a gas a gas junction, a liquid a
+                        junction; at the boundary, a liquid makes a tank at a fixed pressure, a gas a gas supply, and a
+                        node flow only goes into an outlet. One liquid and one gas at most, for now.
+                    </li>
+                    <li>
+                        <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases, liquids, and
+                        materials (all in SI): Add + under a column, click a name for its properties and Edit, and View
+                        database for FullFlow&apos;s own. Admins delete one with its red ×. A network picks the ones it
+                        uses in Properties &gt; Fluids and Materials, where the team&apos;s are tagged [custom].
                     </li>
                     <li>
                         Hover over a node for its 8 points: drag from one onto an edge to connect them, or from an
                         edge&apos;s free end onto a node (an edge&apos;s first connection is its inlet, and the arrow
                         shows the flow), or onto another node to put a new edge between them. Click a wire, then Delete
-                        (or right-click &gt; Delete), to disconnect it. A red dot marks a part with no type yet, or an
-                        edge that isn&apos;t connected at both ends.
+                        (or right-click &gt; Delete), to disconnect it. A red dot marks an edge with no type yet or not
+                        connected at both ends, or a node missing what it holds or one of its values.
                     </li>
                     <li>
                         Click a part to name it (no two share a name, as FullFlow needs), set it up in the
@@ -67,14 +81,14 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and
-                        time step, and the solver residual: 1e-6 by default; smaller is closer and slower), Models, and
-                        Units. Run, the blue button first in the header, runs the network&apos;s fluid parts on the
-                        server, over the last run or in a new file. A transient run goes to the network&apos;s Yorg
-                        folder (Export &gt; Set Yorg path) as a test; a steady run stays in the network, its pressures,
-                        temperatures, and mass flows shown beside each part. History lists every run; its red × deletes
-                        one, and its Yorg test, once you say so. A red dot means a part keeps it from running; an orange
-                        one, Yorg isn&apos;t set; Run shows them too. Export saves the last run as a CSV file, and
-                        Script shows the FullFlow code a run runs, to copy or download.
+                        time step, and the solver residual: 1e-6 by default; smaller is closer and slower), Models,
+                        Fluids, Materials, and Units. Run, the blue button first in the header, runs the network&apos;s
+                        fluid parts on the server, over the last run or in a new file. A transient run goes to the
+                        network&apos;s Yorg folder (Export &gt; Set Yorg path) as a test; a steady run stays in the
+                        network, its pressures, temperatures, and mass flows shown beside each part. History lists every
+                        run; its red × deletes one, and its Yorg test, once you say so. A red dot means a part keeps it
+                        from running; an orange one, Yorg isn&apos;t set; Run shows them too. Export saves the last run
+                        as a CSV file, and Script shows the FullFlow code a run runs, to copy or download.
                     </li>
                     <li>
                         <strong>Yorg beside it:</strong> Export &gt; Open Yorg opens the last run in Yorg, beside the

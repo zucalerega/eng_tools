@@ -110,6 +110,7 @@ export function BoundaryField({
     onConstant,
     onInput,
     onFollow,
+    blank = false,
 }: {
     followed: Followed;
     settings: Values;
@@ -122,6 +123,7 @@ export function BoundaryField({
     onConstant: (value: number | undefined) => void; // its setting (in SI), or back to its default
     onInput: (input: BoundaryInput | null, constant?: number) => void; // constant: its setting, with it let go
     onFollow?: (channel: string) => void; // the channel it follows in the picked test config
+    blank?: boolean; // shown empty while it's not set (a fluid node's: no default, red until it's typed)
 }) {
     const input: BoundaryInput | undefined =
         kept?.source === "yorg" && test
@@ -158,6 +160,7 @@ export function BoundaryField({
         Number.isFinite(Number(typed)) && typed.trim() !== "" ? null : "Not a time";
     const rows: [number, number][] = input?.source === "table" ? input.rows : [[0, constant]];
     const table = input?.source === "table" && rows.length > 1;
+    const empty = blank && !input && settings[followed.setting] === undefined;
 
     const setRows = (next: [number, number][]) => {
         setProblem(null);
@@ -310,7 +313,7 @@ export function BoundaryField({
                                 label={
                                     table ? `${label}: row ${index + 1}'s value` : `${label} (${unit || "constant"})`
                                 }
-                                value={shownText(quantity, row[1], units)}
+                                value={empty ? "" : shownText(quantity, row[1], units)}
                                 disabled={disabled}
                                 problemOf={valueProblem}
                                 onCommit={(typed) => setRow(index, [row[0], typedValue(quantity, typed, units)!])}
@@ -352,18 +355,6 @@ export function BoundaryField({
             <div className="ff-bound-label">
                 <span>{label}</span>
                 {followed.link.role === "command" && <span className="muted ff-bound-hint">0 closed · 1 open</span>}
-                {!input && settings[followed.setting] !== undefined && (
-                    <button
-                        type="button"
-                        className="ff-bound-reset"
-                        disabled={disabled}
-                        title="Back to its default"
-                        aria-label={`${label} back to its default`}
-                        onClick={() => onConstant(undefined)}
-                    >
-                        ↺
-                    </button>
-                )}
             </div>
             {body}
             {problem && <span className="ff-field-problem">{problem}</span>}

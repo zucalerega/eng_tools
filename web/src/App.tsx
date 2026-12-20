@@ -227,6 +227,7 @@ export function App() {
                         admin && (
                             <>
                                 {nav("/fullflow", "networks", "Networks")}
+                                {nav("/fullflow/library", "library", "User-defined")}
                                 {nav("/fullflow/help", "help", "Help")}
                             </>
                         )

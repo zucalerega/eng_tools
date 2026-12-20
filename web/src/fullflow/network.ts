@@ -1,13 +1,18 @@
 import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
 import { snapToGrid, type Point, type Rotation } from "../diagram/geometry";
 import { applies, type PartKind } from "../systemModels";
+import { phaseOf, type FluidInfo, type Phase } from "./fluids";
 
 // A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where what flows is (an interior node, a
-// box: a junction, a tank with an ullage; a boundary node, a double box: a gas supply, an outlet, a tank at a fixed
-// pressure), its edges, what it flows through from one node to another (circles: lines, valves, orifices), and notes
-// drawn beside them (text and shapes), which aren't part of the model. A part is in a domain (fluid, thermal,
-// electrical, or custom) and has a type, picked once it's placed, from Yorg's catalog of system models' parts
-// (systemModels.ts) for a fluid one; its settings are in SI. A custom part has fields of its own instead.
+// box; a boundary node, a double box), its edges, what it flows through from one node to another (circles: lines,
+// valves, orifices), and notes drawn beside them (text and shapes), which aren't part of the model. A part is in a
+// domain (fluid, thermal, electrical, or custom); its settings are in SI. A fluid edge has a type, picked once it's
+// placed, from Yorg's catalog of system models' parts (systemModels.ts). A fluid node has none to pick: it has a
+// volume, a pressure, and a temperature, and holds fluids (its concentration: each fluid, picked from those the
+// network uses, and its fraction, by mass or by volume), and it runs as the catalog's part that holds them (settle):
+// inside the network, a tank with an ullage (a liquid and a gas, the liquid at the bottom), a gas junction (a gas), or
+// a junction (a liquid); at its boundary, an outlet (where flow only leaves to), a gas supply (a gas), or a tank at a
+// fixed pressure (a liquid). A custom part has fields of its own instead.
 //
 // Each node has 8 points to connect at (n, ne, e, se, s, sw, w, nw); an edge is connected to two nodes, by wires from
 // their points to its middle. Its first connection is its inlet (source), and its second its outlet (target). A wire
@@ -107,6 +112,23 @@ export interface Fitted {
     before?: number | string | null;
 }
 
+/** What a fluid node holds: each fluid (by reference, fluids.ts; "" until it's picked) and its fraction (null until
+ * it's typed), by mass or by volume. */
+export interface MixRow {
+    fluid: string;
+    x: number | null;
+}
+
+export interface Mix {
+    basis: "mass" | "volume";
+    rows: MixRow[];
+}
+
+export const EMPTY_MIX: Mix = { basis: "mass", rows: [] };
+// The settings every fluid node has, whatever it runs as (a junction's liquid doesn't compress, so its volume doesn't
+// change the run; an outlet takes what flows in at whatever temperature it comes).
+export const NODE_SETTINGS = ["volume", "pressure", "temperature"] as const;
+
 /** A custom part's field: what it's called, its value, and its unit, as typed. */
 export interface CustomField {
     name: string;
@@ -129,6 +151,7 @@ interface PartBase {
     description: string;
     inputs: Record<string, BoundaryInput>; // a link's key (pressure, command): its value over time
     fitted: Record<string, Fitted>; // a setting's key: the fit (or anchor) its value came from
+    mix: Mix | null; // what a fluid node holds; null for every other part
 }
 
 export interface NetworkNode extends PartBase {
@@ -175,6 +198,8 @@ export interface Network {
     run: RunSettings;
     tests: TestConfig[];
     test: string; // the test config picked, by its id ("" with none)
+    fluids: string[]; // the fluids it uses, by reference (Properties > Fluids): what its nodes' lists offer
+    materials: string[]; // and the materials (Properties > Materials)
 }
 
 export const ATMOSPHERE = 101325; // Pa: what a gauge channel (psig, barg, or plain psi or bar) reads above
@@ -189,6 +214,8 @@ export const emptyNetwork = (): Network => ({
     run: DEFAULT_RUN,
     tests: [],
     test: "",
+    fluids: [],
+    materials: [],
 });
 
 // --- the types a part can be ------------------------------------------------------------------------------------
@@ -223,13 +250,13 @@ const FLUID: Record<Role | "edge", TypeChoice[]> = {
     ],
 };
 
-/** What a part can be: a fluid one, the catalog's parts that go where it is (those the catalog has); the other domains
- * have none yet. */
+/** What a part can be: a fluid edge, the catalog's edges (those the catalog has); a fluid node is what it holds
+ * (settle), and the other domains have none yet. */
 export function typeChoices(part: Part, kinds: ReadonlyMap<string, PartKind>): TypeChoice[] {
-    if (part.domain !== "fluid") {
+    if (part.domain !== "fluid" || !isEdge(part)) {
         return [];
     }
-    return FLUID[isEdge(part) ? "edge" : part.role].filter((choice) => kinds.has(choice.type));
+    return FLUID.edge.filter((choice) => kinds.has(choice.type));
 }
 
 /** The choice a part is now, if it's one. */
@@ -354,6 +381,20 @@ function readTest(value: Record<string, unknown>, index: number): TestConfig {
     };
 }
 
+function readMix(value: unknown): Mix | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    const rows = Array.isArray(value.rows) ? value.rows.filter(isRecord) : [];
+    return {
+        basis: value.basis === "volume" ? "volume" : "mass",
+        rows: rows.slice(0, 50).map((one) => ({
+            fluid: text(one.fluid),
+            x: typeof one.x === "number" && Number.isFinite(one.x) ? one.x : null,
+        })),
+    };
+}
+
 function readPart(value: Record<string, unknown>): PartBase {
     const links: Record<string, string> = {};
     if (isRecord(value.links)) {
@@ -408,6 +449,7 @@ function readPart(value: Record<string, unknown>): PartBase {
                     : [],
             ),
         ),
+        mix: readMix(value.mix),
     };
 }
 
@@ -426,7 +468,9 @@ export function readNetwork(raw: unknown): Network {
     const found = isRecord(raw) ? raw : {};
     const listed = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
     const units = isRecord(found.units) ? found.units : {};
-    return {
+    const refs = (value: unknown) =>
+        Array.isArray(value) ? [...new Set(value.filter((one): one is string => typeof one === "string"))] : [];
+    return converted({
         format: 1,
         nodes: listed(found.nodes).map((one) => ({
             ...readPart(one),
@@ -451,7 +495,85 @@ export function readNetwork(raw: unknown): Network {
         units: { setup: readSetup(units.setup) ?? STANDARD_SETUP },
         run: readRun(found.run),
         ...readTests(found),
+        fluids: refs(found.fluids),
+        materials: refs(found.materials),
+    });
+}
+
+// --- networks from before nodes held fluids --------------------------------------------------------------------
+
+/** What an old fluid node held, as it was typed: a tank its liquid (and its ullage's gas, by the volume each filled), a
+ * gas supply its gas; a junction, gas junction, or outlet held what comes to it, from upstream. */
+function heldBefore(node: NetworkNode): Mix | null {
+    const s = node.settings;
+    const liquid = s.fluid === undefined ? "liquid:Water" : s.fluid === "Custom" ? "" : `liquid:${String(s.fluid)}`;
+    const gas = `gas:${String(s.gas ?? "Nitrogen")}`;
+    if (node.type === "tank" && s.mode === "ullage") {
+        const volume = typeof s.volume === "number" ? s.volume : 0.02;
+        const filled = typeof s.liquid_volume === "number" ? s.liquid_volume : 0.015;
+        const x = volume > 0 ? Math.min(1, Math.max(0, filled / volume)) : 1;
+        return {
+            basis: "volume",
+            rows: [
+                { fluid: liquid, x },
+                { fluid: gas, x: 1 - x },
+            ],
+        };
+    }
+    if (node.type === "tank") {
+        return { basis: "volume", rows: [{ fluid: liquid, x: 1 }] };
+    }
+    if (node.type === "source") {
+        return { basis: "volume", rows: [{ fluid: gas, x: 1 }] };
+    }
+    return null;
+}
+
+/** A network from before nodes held fluids, with what each fluid node held put in its concentration: a tank's and a
+ * supply's from their settings, the rest from the node upstream of them that held something (a gas junction's gas, a
+ * junction's liquid); one that can't be told is left for its fluid to be picked. The fluids found are the network's. */
+function converted(network: Network): Network {
+    const old = network.nodes.filter((one) => one.domain === "fluid" && one.mix === null && one.type);
+    const held = new Map<string, Mix | null>(old.map((one) => [one.id, heldBefore(one)]));
+    const upstream = (id: string, want: Phase | null, seen: Set<string>): string => {
+        for (const edge of network.edges) {
+            const from = edge.source?.node;
+            if (edge.target?.node !== id || !from || seen.has(from)) {
+                continue;
+            }
+            seen.add(from);
+            const rows = held.get(from)?.rows ?? [];
+            const match = rows.find((row) => row.fluid && (want === null || row.fluid.startsWith(`${want}:`)));
+            const found = match?.fluid ?? upstream(from, want, seen);
+            if (found) {
+                return found;
+            }
+        }
+        return "";
     };
+    for (const node of old) {
+        if (held.get(node.id) === null) {
+            const want: Phase | null =
+                node.type === "junction" ? "liquid" : node.type === "gas_junction" ? "gas" : null;
+            held.set(node.id, {
+                basis: "volume",
+                rows: [{ fluid: upstream(node.id, want, new Set([node.id])), x: 1 }],
+            });
+        }
+    }
+    const nodes = network.nodes.map((one) => {
+        const mix = held.get(one.id);
+        if (!mix) {
+            return one.domain === "fluid" && one.mix === null ? { ...one, mix: EMPTY_MIX } : one;
+        }
+        const settings = { ...one.settings };
+        if (one.type === "tank" && one.settings.mode === "ullage" && settings.temperature === undefined) {
+            settings.temperature = one.settings.gas_temperature ?? 293.15;
+        }
+        return { ...one, mix, settings };
+    });
+    const used = nodes.flatMap((one) => (one.mix?.rows ?? []).map((row) => row.fluid).filter(Boolean));
+    return { ...network, nodes, fluids: [...new Set([...network.fluids, ...used])] };
 }
 
 function readTests(found: Record<string, unknown>): Pick<Network, "tests" | "test"> {
@@ -539,6 +661,7 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
         description: "",
         inputs: {},
         fitted: {},
+        mix: block.domain === "fluid" && block.place !== "edge" ? EMPTY_MIX : null,
     };
     if (block.place === "edge") {
         return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
@@ -735,6 +858,79 @@ export function setType(network: Network, id: string, choice: TypeChoice | null,
         };
     });
 }
+
+/** What a fluid node runs as, from what it holds and where it is: the catalog's part and the setup it holds (a tank's
+ * mode), or none ("") while what it holds can't be told (a fluid not picked yet, or not known: a user-defined one
+ * before the library's read). At the boundary, a node flow only goes into is an outlet. */
+export function runsAs(network: Network, node: NetworkNode, fluids: ReadonlyMap<string, FluidInfo>): TypeChoice | null {
+    const phases = (node.mix?.rows ?? []).map((row) => (row.fluid ? phaseOf(row.fluid, fluids) : undefined));
+    if (phases.length === 0 || phases.some((one) => one === undefined)) {
+        return null;
+    }
+    const liquid = phases.includes("liquid");
+    const gas = phases.includes("gas");
+    if (node.role === "interior") {
+        return liquid && gas
+            ? { type: "tank", label: "Tank, with an ullage", fixed: { mode: "ullage" } }
+            : gas
+              ? { type: "gas_junction", label: "Gas junction", fixed: {} }
+              : { type: "junction", label: "Junction", fixed: {} };
+    }
+    const into = network.edges.some((edge) => edge.target?.node === node.id);
+    const outOf = network.edges.some((edge) => edge.source?.node === node.id);
+    if (into && !outOf) {
+        return { type: "outlet", label: "Outlet", fixed: {} };
+    }
+    return liquid
+        ? { type: "tank", label: "Tank, at a fixed pressure", fixed: { mode: "fixed" } }
+        : { type: "source", label: "Gas supply", fixed: {} };
+}
+
+/** A network with each fluid node's type what it runs as (runsAs): its settings, values over time, and fits kept
+ * where the part it now runs as has them, and the node's own (volume, pressure, temperature) always. The editor
+ * settles every change, so a node's type follows what it holds and how it's connected. */
+export function settle(
+    network: Network,
+    fluids: ReadonlyMap<string, FluidInfo>,
+    kinds: ReadonlyMap<string, PartKind>,
+): Network {
+    let changed = false;
+    const nodes = network.nodes.map((node) => {
+        if (node.domain !== "fluid" || node.mix === null) {
+            return node;
+        }
+        const choice = runsAs(network, node, fluids);
+        const type = choice?.type ?? "";
+        const fixed = choice?.fixed ?? {};
+        if (type === node.type && Object.entries(fixed).every(([key, value]) => node.settings[key] === value)) {
+            return node;
+        }
+        changed = true;
+        const kind = kinds.get(type);
+        const keys = new Set<string>([...NODE_SETTINGS, ...(kind?.settings ?? []).map((one) => one.key)]);
+        const links = new Set((kind?.links ?? []).map((one) => one.key));
+        const keep = <T>(from: Record<string, T>, allowed: ReadonlySet<string>) =>
+            Object.fromEntries(Object.entries(from).filter(([key]) => allowed.has(key)));
+        return {
+            ...node,
+            type,
+            settings: { ...keep(node.settings, keys), ...fixed },
+            inputs: keep(node.inputs, links),
+            fitted: keep(node.fitted, keys),
+        };
+    });
+    return changed ? { ...network, nodes } : network;
+}
+
+/** What a fluid node holds, changed. */
+export const setMix = (network: Network, id: string, mix: Mix): Network =>
+    changeItems(network, new Set([id]), (part) => ({ ...part, mix }));
+
+/** The fluids (or materials) a network uses, picked in its Properties. */
+export const setPicked = (network: Network, which: "fluids" | "materials", refs: string[]): Network => ({
+    ...network,
+    [which]: [...new Set(refs)],
+});
 
 /** A part's setting set (in SI), or put back to its default (undefined): set by hand, it's no longer what a fit found. */
 export function setSetting(network: Network, id: string, key: string, value: number | string | undefined): Network {
@@ -1087,11 +1283,74 @@ export function yorgUnsetOf(network: Network, tests: ReadonlySet<number> | null)
     return unset;
 }
 
-export function problemsOf(network: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
+/** What keeps a fluid node from running, if anything: what it holds (each fluid picked, from those the network uses,
+ * with a fraction, adding up to 1; one liquid and one gas at most, for now, and no user-defined gas yet), and its
+ * volume (inside the network), pressure, and temperature, which a new node starts without (a boundary's may follow a
+ * value over time instead). */
+function nodeProblem(network: Network, node: NetworkNode, fluids: ReadonlyMap<string, FluidInfo>): string | null {
+    const rows = node.mix?.rows ?? [];
+    if (rows.length === 0) {
+        return "Pick what it holds: add a fluid to its concentration";
+    }
+    const picked = new Set(network.fluids);
+    for (const row of rows) {
+        if (!row.fluid) {
+            return "Pick each fluid it holds";
+        }
+        if (!picked.has(row.fluid)) {
+            const name = fluids.get(row.fluid)?.name ?? row.fluid.replace(/^\w+:/, "");
+            return `${name} isn't one of the network's fluids: pick it in Properties > Fluids`;
+        }
+        if (row.fluid.startsWith("user:") && !fluids.has(row.fluid) && fluids.size > 0) {
+            return "It holds a fluid that's gone (someone deleted it): pick another";
+        }
+        if (row.x === null || row.x < 0 || row.x > 1) {
+            return "Give each fluid it holds a fraction from 0 to 1";
+        }
+    }
+    const total = rows.reduce((sum, row) => sum + (row.x ?? 0), 0);
+    if (Math.abs(total - 1) > 1e-6) {
+        return `Its fractions add up to ${Number(total.toFixed(6))}, not 1`;
+    }
+    const phases = rows.map((row) => phaseOf(row.fluid, fluids));
+    if (phases.filter((one) => one === "liquid").length > 1) {
+        return "It holds two liquids: FullFlow runs one liquid in a node, for now";
+    }
+    if (phases.filter((one) => one === "gas").length > 1) {
+        return "It holds a mix of gases: FullFlow runs one gas in a node, for now";
+    }
+    const customGas = rows.find((row) => row.fluid.startsWith("user:") && fluids.get(row.fluid)?.phase === "gas");
+    if (customGas) {
+        return `${fluids.get(customGas.fluid)!.name} is a user-defined gas: FullFlow doesn't run those yet`;
+    }
+    for (const key of NODE_SETTINGS) {
+        if (key === "volume" && node.role === "boundary") {
+            continue;
+        }
+        const value = node.settings[key];
+        if (node.inputs[key] === undefined && (typeof value !== "number" || !Number.isFinite(value))) {
+            return `Set its ${key}`;
+        }
+        if (typeof value === "number" && value <= 0 && node.inputs[key] === undefined) {
+            return `Its ${key} has to be more than 0`;
+        }
+    }
+    return null;
+}
+
+export function problemsOf(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    fluids: ReadonlyMap<string, FluidInfo> = new Map(),
+): Map<string, string> {
     const problems = new Map<string, string>();
     for (const part of partsOf(network)) {
         const kind = kinds.get(part.type);
-        if (part.domain === "fluid" && !part.type) {
+        const nodeWrong =
+            part.domain === "fluid" && !isEdge(part) && part.mix ? nodeProblem(network, part, fluids) : null;
+        if (nodeWrong) {
+            problems.set(part.id, nodeWrong);
+        } else if (part.domain === "fluid" && !part.type) {
             problems.set(part.id, "Pick its type");
         } else if (part.domain === "fluid" && !kind) {
             problems.set(part.id, `FullFlow has no part called ${part.type}`);

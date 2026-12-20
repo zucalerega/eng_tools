@@ -8,6 +8,7 @@ import {
     noteById,
     partById,
     placeOf,
+    runsAs,
     SHAPE_LABELS,
     typeChoices,
     wireOf,
@@ -15,6 +16,7 @@ import {
     type BoundaryInput,
     type CustomField,
     type End,
+    type Mix,
     type Fitted,
     type Measured,
     type TestConfig,
@@ -25,17 +27,38 @@ import {
     type Values,
 } from "./network";
 import { BoundaryField } from "./Boundary";
+import type { FluidInfo } from "./fluids";
+import { Concentration, NodeValues } from "./FluidNode";
 import { followedOf, type YorgChannel } from "./inputs";
 import { anchorsOf, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
 
-// The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then its
-// type, picked from those of its domain and place, which decides its settings: an edge's nodes, and its settings from
-// Yorg's catalog, in the network's units, those that matter for it as it's set up (an ullage's only with an ullage);
-// one that's changed shows it, and goes back to its default. A custom part has fields of its own instead. Its
-// description is at the bottom. A note: its text, or its size. Nothing: the network's name, description, and units.
+// The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then, for an
+// edge, its type, picked from those of its domain, which decides its settings: its nodes, and its settings from Yorg's
+// catalog, in the network's units, those that matter for it as it's set up. A fluid node has no type to pick: its
+// volume, pressure, and temperature, and what it holds (FluidNode.tsx), decide what it runs as, whose other settings
+// follow. A fitted value shows it, and goes back to what it was before the fit. A custom part has fields of its own
+// instead. Its description is at the bottom. A note: its text, or its size. Nothing: the network's name, description,
+// and units.
+
+// A fluid node's own values, as it names them, whatever the part it runs as calls them ("Liquid temperature").
+const HELD_LABELS: Record<string, string> = { pressure: "Pressure", temperature: "Temperature" };
+
+// A fluid node's settings that what it holds, and its own fields, set: not shown with the rest.
+const HELD = new Set([
+    "fluid",
+    "gas",
+    "density",
+    "vapor_pressure",
+    "liquid_volume",
+    "gas_temperature",
+    "mode",
+    "volume",
+    "pressure",
+    "temperature",
+]);
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -359,6 +382,8 @@ function NotePanel({
 export function Inspector({
     network,
     kinds,
+    fluids,
+    onMix,
     problems,
     unset,
     selection,
@@ -386,6 +411,8 @@ export function Inspector({
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
+    fluids: ReadonlyMap<string, FluidInfo>; // every fluid FullFlow and the team have
+    onMix: (id: string, mix: Mix) => void;
     problems: ReadonlyMap<string, string>;
     unset: ReadonlyMap<string, string>; // what keeps a part from reading Yorg
     selection: ReadonlySet<string>;
@@ -508,9 +535,15 @@ export function Inspector({
     };
     const followed = followedOf(only, kind);
     const hidden = new Set(followed.map((one) => one.setting));
+    const holds = only.domain === "fluid" && !isEdge(only) && only.mix !== null ? only.mix : null;
     const shown = (kind?.settings ?? []).filter(
-        (setting) => !(setting.key in fixed) && !hidden.has(setting.key) && applies(setting.only_when, all),
+        (setting) =>
+            !(setting.key in fixed) &&
+            !hidden.has(setting.key) &&
+            !(holds && HELD.has(setting.key)) &&
+            applies(setting.only_when, all),
     );
+    const runs = holds && !isEdge(only) ? runsAs(network, only, fluids) : null;
     // The knob an anchor on this part moves (an edge's CdA, a line's fittings' K), and what it's anchored to.
     const anchoredKnobs = new Map<string, string>();
     for (const anchor of anchorsOf(network, kinds).filter((one) => one.part === only.id && isEdge(only))) {
@@ -567,7 +600,12 @@ export function Inspector({
                 problemOf={(typed) => nameProblem(network, only.id, typed)}
                 onCommit={(typed) => onRename(only.id, typed)}
             />
-            {only.domain !== "custom" && (
+            {holds && (
+                <p className="muted ff-small ff-runs-as" title={kind?.help || undefined}>
+                    {runs ? `Runs as a ${runs.label[0]!.toLowerCase()}${runs.label.slice(1)}` : "Runs as what it holds"}
+                </p>
+            )}
+            {only.domain !== "custom" && !holds && (
                 <label className="field ff-field" title={kind?.help || undefined}>
                     <span>Type</span>
                     <select
@@ -613,7 +651,7 @@ export function Inspector({
                     {followed.map((one) => (
                         <BoundaryField
                             key={one.link.key}
-                            followed={one}
+                            followed={holds ? { ...one, label: HELD_LABELS[one.setting] ?? one.label } : one}
                             settings={only.settings}
                             kind={kind}
                             input={only.inputs[one.link.key]}
@@ -631,6 +669,7 @@ export function Inspector({
                                       }
                                     : undefined
                             }
+                            blank={holds !== null}
                             onFollow={(channel) => onFollow(`${only.id}.${one.link.key}`, channel)}
                             onConstant={(value) => onSetting(only.id, one.setting, value)}
                             onInput={(input, constant) =>
@@ -644,6 +683,27 @@ export function Inspector({
                         />
                     ))}
                 </div>
+            )}
+            {holds && !isEdge(only) && (
+                <>
+                    <div className="ff-settings">
+                        <NodeValues
+                            settings={only.settings}
+                            interior={only.role === "interior"}
+                            skip={hidden}
+                            units={network.units}
+                            disabled={readOnly}
+                            onSet={(key, value) => onSetting(only.id, key, value)}
+                        />
+                    </div>
+                    <Concentration
+                        mix={holds}
+                        picked={network.fluids}
+                        fluids={fluids}
+                        disabled={readOnly}
+                        onChange={(mix) => onMix(only.id, mix)}
+                    />
+                </>
             )}
             {shown.length > 0 && (
                 <div className="ff-settings">

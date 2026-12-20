@@ -9,7 +9,7 @@ from pydantic_core import ErrorDetails
 from ..api.schemas import UserRef
 from ..errors import ApiError
 from ..models import User
-from .models import Network, NetworkFolder, NetworkRevision, NetworkRun
+from .models import LibraryEntry, Network, NetworkFolder, NetworkRevision, NetworkRun
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 # A folder's name: no slashes, as its path is its folders' names with slashes between.
@@ -438,3 +438,56 @@ class RunRecordOut(BaseModel):
             test_name=run.test_name,
             details=run.details or {},
         )
+
+
+# --- user-defined gases, liquids, and materials (library.py) -------------------------------------------------------
+
+EntryName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class LibraryEntryIn(BaseModel):
+    """A user-defined gas, liquid, or material: its name, and its properties in SI (library.py says which)."""
+
+    kind: Literal["gas", "liquid", "material"]
+    name: EntryName
+    properties: dict[str, Any]
+
+
+class LibraryEntryChangeIn(BaseModel):
+    """A new name, or new properties (all of them, in SI). Leave out what doesn't change."""
+
+    name: EntryName | None = None
+    properties: dict[str, Any] | None = None
+
+
+class LibraryEntryOut(BaseModel):
+    id: int
+    kind: str
+    name: str
+    properties: dict[str, Any]
+    created_at: datetime
+    created_by: UserRef | None
+    updated_at: datetime
+    updated_by: UserRef | None
+
+    @classmethod
+    def of(cls, entry: LibraryEntry) -> "LibraryEntryOut":
+        return cls(
+            id=entry.id,
+            kind=entry.kind,
+            name=entry.name,
+            properties=entry.properties,
+            created_at=entry.created_at,
+            created_by=_ref(entry.creator),
+            updated_at=entry.updated_at,
+            updated_by=_ref(entry.editor),
+        )
+
+
+class LibraryOut(BaseModel):
+    """FullFlow's own gases, liquids, and materials (its database: a material's properties at room temperature), and
+    the team's, and whether you may delete the team's (admins)."""
+
+    database: dict[str, list[dict[str, Any]]]
+    entries: list[LibraryEntryOut]
+    can_delete: bool

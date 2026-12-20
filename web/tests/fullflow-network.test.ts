@@ -16,8 +16,11 @@ import {
     removeItems,
     removeTest,
     revertFit,
+    reverse,
     setMeasured,
+    setMix,
     setSetting,
+    settle,
     wire,
     wireKey,
     wireOf,
@@ -98,7 +101,16 @@ test("a node picked in the inspector is connected at its point nearest the edge"
 
 /** A tank, a junction, and an outlet, with a valve and an orifice between them, as the catalog's parts. */
 function feed(): Network {
-    const part = { rotation: 0 as const, flip: false, links: {}, fields: [], description: "", inputs: {}, fitted: {} };
+    const part = {
+        rotation: 0 as const,
+        flip: false,
+        links: {},
+        fields: [],
+        description: "",
+        inputs: {},
+        fitted: {},
+        mix: null,
+    };
     return {
         ...emptyNetwork(),
         nodes: [
@@ -317,4 +329,149 @@ test("a run's error against what was measured is its root mean square, at the me
     );
     // At 0, 0.5, and 1 (5 is past the run): off by 0, 1, and 2.
     expect(errors["inj.flow"]).toBeCloseTo(Math.sqrt(5 / 3), 12);
+});
+
+// --- what a fluid node holds ---------------------------------------------------------------------------------------
+
+const FLUIDS = new Map([
+    ["user:3", { ref: "user:3", name: "Jet-A", phase: "liquid" as const, custom: true }],
+    ["user:4", { ref: "user:4", name: "Argon mix", phase: "gas" as const, custom: true }],
+]);
+const NODE_KINDS = new Map(
+    ["tank", "junction", "gas_junction", "source", "outlet"].map((type) => [
+        type,
+        { type, links: [link("pressure", "pressure", "boundary")], settings: [] } as unknown as PartKind,
+    ]),
+);
+
+/** A boundary node, an interior node, and an edge from the first to the second, the nodes holding what's given. */
+function holding(inside: string[], boundary: string[] = ["liquid:Water"]): Network {
+    let network = three();
+    network = wire(network, { part: "p2", port: "w" }, { part: "p3", end: null });
+    network = wire(network, { part: "p3", end: null }, { part: "p1", port: "e" });
+    const mix = (refs: string[]) => ({
+        basis: "volume" as const,
+        rows: refs.map((fluid) => ({ fluid, x: 1 / refs.length })),
+    });
+    network = setMix(network, "p1", mix(inside));
+    network = setMix(network, "p2", mix(boundary));
+    return { ...network, fluids: [...new Set([...inside, ...boundary])] };
+}
+
+const typeOf = (network: Network, id: string) => {
+    const node = network.nodes.find((one) => one.id === id)!;
+    return node.settings.mode ? `${node.type} (${node.settings.mode})` : node.type;
+};
+
+test("a fluid node runs as what it holds, where it is", () => {
+    const settled = (inside: string[], boundary?: string[]) => settle(holding(inside, boundary), FLUIDS, NODE_KINDS);
+    expect(typeOf(settled(["liquid:Water", "gas:Nitrogen"]), "p1")).toBe("tank (ullage)");
+    expect(typeOf(settled(["gas:Helium"]), "p1")).toBe("gas_junction");
+    expect(typeOf(settled(["user:3"]), "p1")).toBe("junction");
+    expect(typeOf(settled(["liquid:Water"]), "p2")).toBe("tank (fixed)");
+    expect(typeOf(settled(["gas:Helium"], ["gas:Nitrogen"]), "p2")).toBe("source");
+    // A boundary flow only goes into is an outlet, whatever it holds.
+    const network = reverse(holding(["liquid:Water"], ["liquid:Water"]), "p3");
+    expect(typeOf(settle(network, FLUIDS, NODE_KINDS), "p2")).toBe("outlet");
+    // Not known yet (a user-defined fluid before the library's read): no type, and nothing changed.
+    expect(typeOf(settle(holding(["user:3"]), new Map(), NODE_KINDS), "p1")).toBe("");
+    const blank = three();
+    expect(settle(blank, FLUIDS, NODE_KINDS)).toBe(blank);
+});
+
+test("what a fluid node can't hold, or hasn't been given, makes it underdefined", () => {
+    const problem = (network: Network, id = "p1") =>
+        problemsOf(settle(network, FLUIDS, NODE_KINDS), NODE_KINDS, FLUIDS).get(id);
+    expect(problem(three())).toBe("Pick what it holds: add a fluid to its concentration");
+    let network = holding(["liquid:Water", "gas:Nitrogen"]);
+    expect(problem(network)).toBe("Set its volume");
+    network = setSetting(
+        setSetting(setSetting(network, "p1", "volume", 0.02), "p1", "pressure", 2e6),
+        "p1",
+        "temperature",
+        290,
+    );
+    expect(problem(network)).toBeUndefined();
+    expect(problem({ ...network, fluids: ["liquid:Water"] })).toBe(
+        "Nitrogen isn't one of the network's fluids: pick it in Properties > Fluids",
+    );
+    const rows = (mix: [string, number | null][]) =>
+        setMix(network, "p1", { basis: "mass", rows: mix.map(([fluid, x]) => ({ fluid, x })) });
+    expect(
+        problem(
+            rows([
+                ["liquid:Water", 0.5],
+                ["gas:Nitrogen", 0.4],
+            ]),
+        ),
+    ).toBe("Its fractions add up to 0.9, not 1");
+    expect(problem(rows([["liquid:Water", null]]))).toBe("Give each fluid it holds a fraction from 0 to 1");
+    expect(problem(rows([["", 1]]))).toBe("Pick each fluid it holds");
+    const many = { ...network, fluids: [...network.fluids, "gas:Helium", "user:4"] };
+    const of = (mix: [string, number][]) =>
+        problem(setMix(many, "p1", { basis: "mass", rows: mix.map(([fluid, x]) => ({ fluid, x })) }));
+    expect(
+        of([
+            ["gas:Nitrogen", 0.5],
+            ["gas:Helium", 0.5],
+        ]),
+    ).toBe("It holds a mix of gases: FullFlow runs one gas in a node, for now");
+    expect(of([["user:4", 1]])).toBe("Argon mix is a user-defined gas: FullFlow doesn't run those yet");
+    // A boundary has no volume, and may follow its pressure over time instead of a constant.
+    expect(problem(network, "p2")).toBe("Set its pressure");
+});
+
+test("a network from before nodes held fluids gets what each held from its settings, or from upstream", () => {
+    const old = {
+        format: 1,
+        nodes: [
+            {
+                id: "tank",
+                type: "tank",
+                name: "Tank",
+                x: 0,
+                y: 0,
+                settings: {
+                    fluid: "Ethanol",
+                    mode: "ullage",
+                    volume: 0.02,
+                    liquid_volume: 0.005,
+                    gas: "Helium",
+                    gas_temperature: 280,
+                },
+            },
+            { id: "feed", type: "junction", name: "Feed", x: 100, y: 0, settings: {} },
+            { id: "copv", type: "source", name: "COPV", x: 0, y: 100, settings: {}, role: "boundary" },
+            {
+                id: "custom",
+                type: "tank",
+                name: "Custom",
+                x: 0,
+                y: 200,
+                settings: { fluid: "Custom" },
+                role: "boundary",
+            },
+            { id: "new", type: "", name: "New", x: 0, y: 300, settings: {} },
+        ],
+        edges: [
+            { id: "mov", type: "valve", name: "MOV", x: 50, y: 0, source: { node: "tank" }, target: { node: "feed" } },
+        ],
+    };
+    const network = readNetwork(old);
+    const mixOf = (id: string) => network.nodes.find((one) => one.id === id)!.mix;
+    expect(mixOf("tank")).toEqual({
+        basis: "volume",
+        rows: [
+            { fluid: "liquid:Ethanol", x: 0.25 },
+            { fluid: "gas:Helium", x: 0.75 },
+        ],
+    });
+    expect(network.nodes[0]!.settings.temperature).toBe(280); // the ullage's, as its one temperature
+    expect(mixOf("feed")).toEqual({ basis: "volume", rows: [{ fluid: "liquid:Ethanol", x: 1 }] });
+    expect(mixOf("copv")).toEqual({ basis: "volume", rows: [{ fluid: "gas:Nitrogen", x: 1 }] });
+    expect(mixOf("custom")!.rows).toEqual([{ fluid: "", x: 1 }]); // a Custom liquid: picked again
+    expect(mixOf("new")).toEqual({ basis: "mass", rows: [] });
+    expect(network.fluids).toEqual(["liquid:Ethanol", "gas:Helium", "gas:Nitrogen"]);
+    // Read again (as it's saved), it's the same.
+    expect(readNetwork(JSON.parse(JSON.stringify(network)))).toEqual(network);
 });

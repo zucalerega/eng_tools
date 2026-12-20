@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import { usePopover } from "../components";
 import { UnitChoices } from "../diagram/UnitMenu";
+import { Link } from "../router";
+import { labelOf, type FluidInfo, type MaterialInfo } from "./fluids";
 import type { NetworkUnits, RunSettings } from "./network";
+import { Switch } from "./Switch";
 
 // The header's Properties: how the network runs and what it's shown in, in tabs. Solver: a switch between steady (one
 // operating point: what the network settles to with its boundary values at their run-start values) and transient (over
 // time), the run's length and time step (a steady run has neither), and the solver residual: FullFlow has one solver
 // (backward Euler, each step solved by Newton's method), and this is the most (scaled) residual it accepts at each step,
-// typed in (1e-6, or 0.000001). Models: the assumptions a run makes, for each domain (examples only, for now). Units:
-// the network's, as the inspector's unit menu has them.
+// typed in (1e-6, or 0.000001). Models: the assumptions a run makes, for each domain (examples only, for now). Fluids
+// and Materials: those the network uses, from FullFlow's and the team's (User-defined); a node's lists offer only
+// these. Units: the network's, as the inspector's unit menu has them.
 
 /** The solver residual's limits, as the server takes them. */
 export const RESIDUAL = { low: 1e-10, high: 0.1 };
@@ -82,12 +86,60 @@ function NumberBox({
     );
 }
 
-type Tab = "solver" | "models" | "units";
+type Tab = "solver" | "models" | "fluids" | "materials" | "units";
 const TABS: [Tab, string][] = [
     ["solver", "Solver"],
     ["models", "Models"],
+    ["fluids", "Fluids"],
+    ["materials", "Materials"],
     ["units", "Units"],
 ];
+
+/** What the network uses, picked from FullFlow's and the team's (tagged [custom]), in groups: a node's lists offer
+ * only these. */
+function Picker({
+    groups,
+    picked,
+    disabled,
+    onPick,
+}: {
+    groups: { label: string; items: { ref: string; name: string; custom: boolean }[] }[];
+    picked: readonly string[];
+    disabled: boolean;
+    onPick: (refs: string[]) => void;
+}) {
+    const chosen = new Set(picked);
+    return (
+        <div className="ff-picker">
+            {groups.map((group) => (
+                <section key={group.label} aria-label={group.label}>
+                    <h3>{group.label}</h3>
+                    {group.items.length === 0 && <p className="muted ff-small">None yet</p>}
+                    {group.items.map((item) => (
+                        <label key={item.ref} className="ff-check">
+                            <input
+                                type="checkbox"
+                                checked={chosen.has(item.ref)}
+                                disabled={disabled}
+                                onChange={(event) =>
+                                    onPick(
+                                        event.target.checked
+                                            ? [...picked, item.ref]
+                                            : picked.filter((one) => one !== item.ref),
+                                    )
+                                }
+                            />{" "}
+                            {labelOf(item)}
+                        </label>
+                    ))}
+                </section>
+            ))}
+            <p className="ff-small">
+                <Link to="/fullflow/library">Define your own</Link>
+            </p>
+        </div>
+    );
+}
 
 /** The models' assumptions, by domain: examples only, until each domain has its own. */
 const MODELS: [string, string[]][] = [
@@ -97,36 +149,28 @@ const MODELS: [string, string[]][] = [
 ];
 
 /** Two choices in one pill, the chosen one under a white knob, as a mode switch: Steady | Transient. */
-function ModeSwitch({ steady, disabled, onChange }: { steady: boolean; disabled: boolean; onChange: () => void }) {
-    return (
-        <button
-            type="button"
-            role="switch"
-            className="ff-mode"
-            aria-checked={!steady}
-            aria-label="Transient"
-            disabled={disabled}
-            onClick={onChange}
-        >
-            <span className="ff-mode-knob" aria-hidden="true" />
-            <span className={`ff-mode-label${steady ? " ff-mode-chosen" : ""}`}>Steady</span>
-            <span className={`ff-mode-label${steady ? "" : " ff-mode-chosen"}`}>Transient</span>
-        </button>
-    );
-}
-
 export function PropertiesMenu({
     run,
     units,
     readOnly,
     onChange,
     onUnits,
+    fluids,
+    materials,
+    pickedFluids,
+    pickedMaterials,
+    onPick,
 }: {
     run: RunSettings;
     units: NetworkUnits;
     readOnly: boolean;
     onChange: (run: RunSettings) => void;
     onUnits: (units: NetworkUnits) => void;
+    fluids: ReadonlyMap<string, FluidInfo>; // every fluid FullFlow and the team have
+    materials: ReadonlyMap<string, MaterialInfo>;
+    pickedFluids: readonly string[]; // the network's
+    pickedMaterials: readonly string[];
+    onPick: (which: "fluids" | "materials", refs: string[]) => void;
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
     const [tab, setTab] = useState<Tab>("solver");
@@ -168,8 +212,11 @@ export function PropertiesMenu({
                                         : "Over time: the network from its starting state, following its boundary values"
                                 }
                             >
-                                <ModeSwitch
-                                    steady={steady}
+                                <Switch
+                                    on={!steady}
+                                    off="Steady"
+                                    onLabel="Transient"
+                                    label="Transient"
                                     disabled={readOnly}
                                     onChange={() => onChange({ ...run, mode: steady ? "transient" : "steady" })}
                                 />
@@ -215,6 +262,29 @@ export function PropertiesMenu({
                                     ))}
                                 </section>
                             ))}
+                        </div>
+                    )}
+                    {tab === "fluids" && (
+                        <div role="tabpanel" aria-label="Fluids">
+                            <Picker
+                                groups={(["liquid", "gas"] as const).map((phase) => ({
+                                    label: phase === "liquid" ? "Liquids" : "Gases",
+                                    items: [...fluids.values()].filter((one) => one.phase === phase),
+                                }))}
+                                picked={pickedFluids}
+                                disabled={readOnly}
+                                onPick={(refs) => onPick("fluids", refs)}
+                            />
+                        </div>
+                    )}
+                    {tab === "materials" && (
+                        <div role="tabpanel" aria-label="Materials">
+                            <Picker
+                                groups={[{ label: "Materials", items: [...materials.values()] }]}
+                                picked={pickedMaterials}
+                                disabled={readOnly}
+                                onPick={(refs) => onPick("materials", refs)}
+                            />
                         </div>
                     )}
                     {tab === "units" && (

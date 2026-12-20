@@ -70,6 +70,20 @@ test("a P&ID's model comes over as nodes and edges, laid out as drawn, each link
     expect(partsOf(parts).every((one) => one.piper?.diagram === 7)).toBe(true);
 });
 
+test("a P&ID's parts are spread out as FullFlow draws them: none on top of another", () => {
+    // FullFlow draws a point between parts as a box, where Piper drew lines meeting, so a line modeled as one and
+    // the point it runs into mustn't both sit halfway along it.
+    const { model } = made(coldFlow());
+    for (const [i, one] of model.parts.entries()) {
+        for (const other of model.parts.slice(i + 1)) {
+            expect(
+                Math.hypot(one.x - other.x, one.y - other.y),
+                `${one.name} and ${other.name}`,
+            ).toBeGreaterThanOrEqual(80);
+        }
+    }
+});
+
 test("added to a network, a diagram's parts are linked, connected, and added only once", () => {
     const { model, made: parts } = made(coldFlow());
     const first = addFromPiper(emptyNetwork(), parts, model, null, null);

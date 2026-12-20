@@ -270,6 +270,33 @@ a note saying so.
 The server reads FullFlow's version without importing it (`GET /api/fullflow/about`): only a
 run's own process imports FullFlow ([yorg.md](yorg.md), System models).
 
+### Piper's diagrams (roadmap 6)
+
+A network takes a P&ID's parts as Piper's Simulation mode models them (`piper/sim/model.ts`
+`buildModel`, with `pumps`: a pump in liquid lines is the catalog's `pump`, which Simulation mode still
+leaves out). The apps don't import each other: Piper offers a diagram's model, as plain data, through
+the site's `piperLink.ts` (App.tsx hands Piper's `piperLinker` to it), with each node's and edge's
+place on the P&ID (its pages side by side; a point lines meet at halfway along its longest line), the
+Piper parts and lines it's made of (`from`), its Piper symbol, and the channels its instruments read.
+FullFlow (`network.ts` `partsOfModel`) makes network parts of it, settled as the editor settles them
+(a node's concentration worked out as an old network's is), names made unique, each linked:
+`part.piper` = `{diagram, id, from, symbol, taken}`, `taken` being its name, type, settings, and
+concentration when it was taken. Changed here, a part no longer matches `taken` (its dot gray; Revert
+to link takes Piper's); its diagram's model now no longer matching `taken` marks it to refresh (Refresh
+takes it into the parts not changed here); not in the model at all, its link's broken. A node's type
+and its tank's mode, which the editor settles, and settings its type doesn't have, don't count as
+changes. The network's `piper` lists the diagrams it's connected to (`{diagram, name, version}`),
+which the editor reads again as it opens, as the page comes back into view, and as Piper beside it
+saves. Instruments' channels are kept on their parts (`links`) and become what they're measured by in
+the picked test config (`measured.ts` `measuredFromPiper`), where nothing's said.
+
+Piper beside FullFlow is the split frame's (`split.ts` `piperSplit`, `SplitFrame`'s `side`): Piper's
+editor (`EditorPage`'s `beside`) on the left, the address left alone, its parts sent as `PIPER_DRAG`
+(`{diagram, ids}`) and mapped to the model's parts whose `from` has any of them. Yorg beside it and
+Piper beside it take turns. The server keeps, in each network's summary, the Piper parts and lines its
+parts came from (`piper_uses`); Piper reads them (`GET /piper/{id}/uses`) to put FullFlow's mark on
+them, for admins (anyone else is refused, and sees none).
+
 ### A network's JSON
 
 ```json
@@ -317,6 +344,7 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `GET`, `PATCH /networks/{id}` | One, as drawn; its name, description, folder, or Yorg folder (`yorg_folder_id`). |
 | `PUT /networks/{id}/network` | Save it, from `version` (409 `changed`, `locked`; `fresh` for a new revision). |
 | `POST /networks/{id}/duplicate` | A copy: Piper links kept, Yorg folder not. |
+| `GET /piper/{diagram}/uses` | The networks with parts taken from a Piper diagram (not deleted), the most recently changed first: `id`, `name`, `folder`, and `parts` (the Piper parts' and lines' ids). |
 | `GET`, `POST`, `DELETE /networks/{id}/lock` | Who's editing it; start or keep editing (`force`, admins); done. |
 | `GET /networks/{id}/revisions`, `/revisions/{n}`; `PATCH`, `POST .../restore` | History, named and restored as Piper's. |
 | `POST /networks/move`, `/delete`, `/restore` | Several at once. |
@@ -414,8 +442,9 @@ From Luke's drawings (December 2026):
    rest), a rotor coupling a turbine to a pump (speeds are held instead), actuators (valves already
    have an opening time), sequences and sensors (with subroutines), and a thrust chamber, which
    FullFlow 5.0.1 doesn't have; relief valves and PID controllers would be written in the script.
-6. **Piper:** Piper beside FullFlow, its parts dragged in and linked; a Piper diagram's model
-   opened as a network; Piper's Simulation mode on FullFlow's API.
+6. **Piper** (in progress, M5): Piper beside FullFlow, its parts dragged in and linked (done); a
+   Piper diagram's model opened as a network (done); instruments as what parts are measured by, and
+   FullFlow's mark in Piper (done); Piper's Simulation mode on FullFlow's API (later).
 7. **Studies:** sweeps, Monte Carlo, linearization, runs side by side.
 
 Later, with no date: subroutines (a group of parts used as one block), and the electrical

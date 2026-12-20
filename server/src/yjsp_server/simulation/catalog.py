@@ -530,7 +530,8 @@ PARTS: tuple[Part, ...] = (
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
     ),
-    # FullFlow's other edges (M4): a network's, as Piper draws none of them yet.
+    # FullFlow's other edges (M4): a network's. Piper's pumps become pumps in a network made of a P&ID; Piper's
+    # Simulation mode leaves them out.
     Part(
         "pump",
         "Pump",

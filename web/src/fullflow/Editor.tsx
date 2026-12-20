@@ -16,7 +16,7 @@ import { FIND_BOX, FindBox } from "./Find";
 import { LinkChannel } from "./Boundary";
 import { FitDialog, type Fitting, type Knob } from "./Fit";
 import { yorg, type Series, type YorgTestDetail } from "./inputs";
-import { anchorsOf, overConstrainedOf, testUnsetOf } from "./measured";
+import { anchorsOf, measuredFromPiper, overConstrainedOf, testUnsetOf } from "./measured";
 import { StudiesMenu } from "./Studies";
 import { TestList } from "./Tests";
 import { Inspector } from "./Inspector";
@@ -1263,7 +1263,7 @@ export function EditorPage({ id }: { id: number }) {
             return;
         }
         const added = addFromPiper(network, found.made, found.model, null, null);
-        commit(added.network, added.ids);
+        commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
     };
     /** Parts sent from Piper beside it (dragged, or Add to FullFlow), with the lines between them, at a point. */
     const addSent = async (sent: PiperSent, at: Point) => {
@@ -1281,7 +1281,7 @@ export function EditorPage({ id }: { id: number }) {
             return;
         }
         const added = addFromPiper(network, found.made, found.model, picked, at);
-        commit(added.network, added.ids);
+        commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
     };
     fromPiper.current = readOnly
         ? null
@@ -1421,7 +1421,7 @@ export function EditorPage({ id }: { id: number }) {
                                 onPick={(picked) => commit(pickTest(network, picked))}
                                 onAdd={() => {
                                     const made = addTest(network);
-                                    commit(made.network);
+                                    commit(measuredFromPiper(made.network, byType)); // with what its Piper instruments read
                                     if (!test) {
                                         setChoosingTest(made.id);
                                     }
@@ -1552,7 +1552,7 @@ export function EditorPage({ id }: { id: number }) {
                         });
                         if (addAll) {
                             const added = addFromPiper(connected, found.made, found.model, null, null);
-                            commit(added.network, added.ids);
+                            commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
                         } else {
                             commit(connected);
                         }
@@ -1776,7 +1776,7 @@ export function EditorPage({ id }: { id: number }) {
                         onFollow={(key, channel) => commit(setFollows(network, key, channel))}
                         onAddTest={() => {
                             const made = addTest(network);
-                            commit(made.network);
+                            commit(measuredFromPiper(made.network, byType)); // with what its Piper instruments read
                             setChoosingTest(made.id);
                         }}
                         linkOf={(part) => {

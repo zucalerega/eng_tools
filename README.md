@@ -564,6 +564,9 @@ the keys.
   and an address. Anyone looking at the diagram selects the part and clicks a link to open it in
   a tab of its own; a part with links has a small chain mark. Only web pages (https://,
   http://) and email (mailto:) can be linked.
+- **Used in FullFlow** (admins, while FullFlow's built): a part a FullFlow network was made of has
+  FullFlow's mark at its top left (hover for which networks). Changing it changes nothing there, but
+  marks the network's part to refresh.
 - **Fluids**: each line carries one, in its color (LOX blue, RP-1 red, GN2 green, combustion
   gas rose...); a line drawn from a run takes its fluid, and **Carry along its run** sets it
   on the lines beyond. A line's fluid and a valve's state aren't written beside them unless you
@@ -888,6 +891,22 @@ waits for their fit to finish or be stopped, and a fit for their run.
   them all at once (one undo), and its best run is kept as a run of its own ("Run 4 · fit"). A setting a
   fit or an anchor found is marked **Fitted** (hover for which test config, and when) until you change it;
   ↺ beside it puts back what it was before.
+- **Piper diagrams:** **From Piper diagram**, beside New network, makes a network of a whole P&ID,
+  laid out as it's drawn. In the editor, **Import** (at the top left) lists the Piper diagrams the
+  network uses, each with **Open beside**, **Add all its parts**, **Refresh**, and **Disconnect**
+  (its parts stay, no longer linked); **Connect Piper diagram** picks another from Piper's folders.
+  **Open beside** puts Piper on the network's left, to edit as in Piper (its header, its inspector over
+  its library), with a bar to drag what's selected into the network (or **Add to FullFlow**) and
+  **Close**. FullFlow sees what each part is as Piper's Simulation mode does (a pump in liquid lines is
+  a pump here), with its settings; lines meeting are one node, a liquid line with a length is a line
+  edge, and an edge brings the nodes it goes between, joining those already there. An instrument's
+  channel is what its node is measured by in the picked test config (a new test config takes them
+  too). Each part taken stays linked to its Piper part, at the diagram's latest save, with Piper's
+  symbol over it and a small dot at its top right: blue while it's as Piper has it, gray once it's
+  changed here (the inspector's **Revert to link** puts it back), ringed when Piper's changed since
+  (**Refresh** takes the change into the parts not changed here), and hollow when its Piper part is
+  gone. A change here never changes Piper; in Piper, a part a network uses has FullFlow's mark at its
+  top left (hover for which networks).
 - Every change is saved a moment later, and kept in the network's history. One person edits a
   network at a time: anyone else sees it, and an admin can take it over.
 

@@ -406,3 +406,34 @@ export function testUnsetOf(
 }
 
 export const linkWords = (link: MeasuredLink): string => NAMED[link.link.key] ?? link.label.toLowerCase();
+
+/**
+ * What Piper's instruments read, as the parts taken from a diagram keep it (a part's links: the catalog link's key, and
+ * the channel as the P&ID names it), put in the picked test config as what each part's measured by, where it doesn't
+ * say yet. Only the parts named (the ones just taken), or every one. Without a test config, it's kept on the parts
+ * until one's added.
+ */
+export function measuredFromPiper(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    only: ReadonlySet<string> | null = null,
+): Network {
+    const test = activeTest(network);
+    if (!test) {
+        return network;
+    }
+    const measured = { ...test.measured };
+    let changed = false;
+    for (const part of partsOf(network).filter((one) => one.piper && (only === null || only.has(one.id)))) {
+        const can = new Set(measuredLinksOf(part, kinds.get(part.type)).map((one) => one.link.key));
+        for (const [key, channel] of Object.entries(part.links)) {
+            if (channel && can.has(key) && measured[`${part.id}.${key}`] === undefined) {
+                measured[`${part.id}.${key}`] = { channel, less: "", anchor: false, from: null, to: null };
+                changed = true;
+            }
+        }
+    }
+    return changed
+        ? { ...network, tests: network.tests.map((one) => (one.id === test.id ? { ...one, measured } : one)) }
+        : network;
+}

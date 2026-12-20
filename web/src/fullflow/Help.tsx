@@ -140,6 +140,20 @@ export function HelpPage() {
                         was.
                     </li>
                     <li>
+                        <strong>Piper diagrams:</strong> Networks &gt; From Piper diagram makes a network of a whole
+                        P&amp;ID, laid out as it&apos;s drawn. In the editor, <strong>Import</strong> (top left) lists
+                        the Piper diagrams the network uses, and Connect Piper diagram adds one. Open beside puts Piper
+                        on the left, to edit as in Piper: select parts there and drag them in (or Add to FullFlow), and
+                        the nodes they go between and the lines modeled come with them. FullFlow sees what each part is,
+                        as Piper&apos;s Simulation mode does (a pump in liquid lines is a pump here), with its settings,
+                        and an instrument&apos;s channel is what its node is measured by once there&apos;s a test
+                        config. Each part taken stays linked to its Piper part: a small dot at its top right, blue while
+                        it&apos;s as Piper has it, gray once it&apos;s changed here (the inspector&apos;s Revert to link
+                        puts it back), ringed when Piper has changed since (Import&apos;s Refresh takes the change),
+                        hollow when its Piper part is gone. A change here never changes Piper, and Piper marks the parts
+                        a network uses with FullFlow&apos;s mark.
+                    </li>
+                    <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
                         and an admin can take it over.
                     </li>
@@ -150,7 +164,8 @@ export function HelpPage() {
                 <ul>
                     <li>Convection correlations that read a flow past the solid (Gnielinski, Dittus-Boelter...).</li>
                     <li>A rotor that couples a turbine to a pump, and sequences with aborts.</li>
-                    <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
+                    <li>Uploading a FullFlow script to make a network of it.</li>
+                    <li>Piper&apos;s Simulation mode running on FullFlow&apos;s networks.</li>
                 </ul>
             </section>
         </section>

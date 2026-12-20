@@ -1,6 +1,8 @@
 import { beforeAll, expect, test } from "vitest";
+import { measuredFromPiper } from "../src/fullflow/measured";
 import {
     addFromPiper,
+    addTest,
     disconnectDiagram,
     emptyNetwork,
     linkStateOf,
@@ -178,4 +180,25 @@ test("a pump in liquid lines is FullFlow's pump, but Simulation mode still ends 
     expect(pumped?.settings.rated_flow).toBe(0.002);
     const simulated = buildModel(documentOf(drawing), catalog, null);
     expect(simulated.model.edges.some((one) => one.type === "pump")).toBe(false);
+});
+
+test("what Piper's instruments read is what the parts are measured by, once there's a test config", () => {
+    const { model, made: parts } = made(coldFlow());
+    const added = addFromPiper(emptyNetwork(), parts, model, null, null);
+    expect(measuredFromPiper(added.network, kinds, added.ids)).toBe(added.network); // no test config yet
+    const tested = measuredFromPiper(addTest(added.network).network, kinds);
+    const measured = Object.entries(tested.tests[0]!.measured).map(([key, one]) => {
+        const [id, link] = key.split(".");
+        return `${partsOf(tested).find((part) => part.id === id)!.name} ${link} ${one.channel}`;
+    });
+    // The manifold's transducer is what its node's measured by; the tank's pressure, at its boundary, is what it's
+    // given, not what's measured.
+    expect(measured).toEqual(["PT-MANIFOLD pressure PT-MANIFOLD"]);
+    // Set by hand, it's left as it is.
+    const key = Object.keys(tested.tests[0]!.measured)[0]!;
+    const mine = {
+        ...tested,
+        tests: [{ ...tested.tests[0]!, measured: { [key]: { ...tested.tests[0]!.measured[key]!, channel: "PT-2" } } }],
+    };
+    expect(measuredFromPiper(mine, kinds).tests[0]!.measured[key]!.channel).toBe("PT-2");
 });

@@ -1294,7 +1294,7 @@ export function partsOfModel(
         rotation: 0,
         flip: false,
         settings: { ...one.settings },
-        links: {},
+        links: { ...one.links }, // what Piper's instruments on it read, by channel (measuredFromPiper)
         fields: [],
         description: "",
         inputs: {},

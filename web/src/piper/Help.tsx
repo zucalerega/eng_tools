@@ -115,6 +115,11 @@ const TOPICS: Topic[] = [
                     The <em>×</em> beside a link removes it.
                 </li>
                 <li>
+                    A part a FullFlow network was made of (admins, while FullFlow&apos;s built) has FullFlow&apos;s mark
+                    at its top left: hover it for which networks. Changing the part changes nothing there, but marks the
+                    network&apos;s part to refresh.
+                </li>
+                <li>
                     An instrument is a bubble with the letter of what it measures in it, whatever its tag says (
                     <code>P</code> for pressure, <code>T</code> for temperature, <code>F</code> for flow, <code>W</code>{" "}
                     for a load cell), and its whole tag (<code>PT-101</code>) at its side. A duplicated or triplicated

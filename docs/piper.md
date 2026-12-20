@@ -840,6 +840,13 @@ they wait for Edit, as every change does (the box's fields are only read, and Ap
   Yorg as a test the first time (`POST /api/yorg/datasets`, as Yorg's own upload adds one), and
   opens the diagram in Simulation mode on it, to edit, as any diagram just made opens. A transient run of Vespula's at 0.1 s steps is
   its FullFlow run again, every channel to within 1.7% ([yorg.md](yorg.md), System models).
+- **FullFlow** takes a diagram's parts as this model (`linking.tsx`, offered through the site's
+  `piperLink.ts`, so neither app imports the other), with pumps (`buildModel`'s `pumps`: a pump in liquid
+  lines is the catalog's pump there, though Simulation mode still ends the lines at it), where each part
+  is on the P&ID, and its symbol. Beside a FullFlow network (`EditorPage`'s `beside`, in the split
+  frame), the editor sends what's selected across, leaves the address alone, and says when it saves.
+  A part a network was made of has FullFlow's mark at its top left (`fullflowUses.tsx`, read through
+  FullFlow's `GET /api/fullflow/piper/{id}/uses`, for admins) ([fullflow.md](fullflow.md)).
 
 ## Deals
 

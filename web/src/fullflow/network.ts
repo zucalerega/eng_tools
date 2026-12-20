@@ -3,6 +3,7 @@ import { snapToGrid, type Point, type Rotation } from "../diagram/geometry";
 import { applies, type PartKind } from "../systemModels";
 import { phaseOf, type FluidInfo, type MaterialInfo, type Phase } from "./fluids";
 import { settleSolids, solidProblem } from "./solids";
+import type { PiperModel, PiperSymbolOf } from "../piperLink";
 
 // A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where what flows is (an interior node, a
 // box; a boundary node, a double box), its edges, what it flows through from one node to another (circles: lines,
@@ -153,6 +154,34 @@ interface PartBase {
     inputs: Record<string, BoundaryInput>; // a link's key (pressure, command): its value over time
     fitted: Record<string, Fitted>; // a setting's key: the fit (or anchor) its value came from
     mix: Mix | null; // what a fluid node holds; null for every other part
+    piper: PiperLinkOf | null; // the Piper part it came from, and stays linked to; null for one made here
+}
+
+/** What a part linked to Piper was when it was last taken from its diagram: what a change made here (its dot turns
+ * gray) and a change made in Piper (it's marked to refresh) are told by. */
+export interface Taken {
+    name: string;
+    type: string;
+    settings: Values;
+    mix: Mix | null;
+}
+
+/** The Piper part a part came from: its diagram, its id in the diagram's model (piperLink.ts), its symbol, and what it
+ * was when it was last taken. */
+export interface PiperLinkOf {
+    diagram: number;
+    id: string;
+    from: string[]; // the Piper parts and lines it's made of, by their ids: what Piper marks (server: piper_uses)
+    symbol: PiperSymbolOf | null;
+    taken: Taken;
+}
+
+/** A Piper diagram the network's connected to (Import lists them): its name as last read, and the version of its
+ * drawing its parts were last taken from (one saved since is marked, to refresh). */
+export interface PiperDiagram {
+    diagram: number;
+    name: string;
+    version: number;
 }
 
 export interface NetworkNode extends PartBase {
@@ -201,6 +230,7 @@ export interface Network {
     test: string; // the test config picked, by its id ("" with none)
     fluids: string[]; // the fluids it uses, by reference (Properties > Fluids): what its nodes' lists offer
     materials: string[]; // and the materials (Properties > Materials)
+    piper: PiperDiagram[]; // the Piper diagrams it's connected to (Import)
 }
 
 export const ATMOSPHERE = 101325; // Pa: what a gauge channel (psig, barg, or plain psi or bar) reads above
@@ -217,6 +247,7 @@ export const emptyNetwork = (): Network => ({
     test: "",
     fluids: [],
     materials: [],
+    piper: [],
 });
 
 // --- the types a part can be ------------------------------------------------------------------------------------
@@ -400,6 +431,46 @@ function readMix(value: unknown): Mix | null {
     };
 }
 
+function readTaken(value: unknown): Taken | null {
+    if (!isRecord(value)) {
+        return null;
+    }
+    return {
+        name: text(value.name),
+        type: text(value.type),
+        settings: values(value.settings),
+        mix: readMix(value.mix),
+    };
+}
+
+function readPiperLink(value: unknown): PiperLinkOf | null {
+    if (!isRecord(value) || typeof value.diagram !== "number" || typeof value.id !== "string") {
+        return null;
+    }
+    const taken = readTaken(value.taken);
+    const symbol = isRecord(value.symbol) && typeof value.symbol.kind === "string" ? value.symbol : null;
+    return taken
+        ? {
+              diagram: value.diagram,
+              id: value.id,
+              from: Array.isArray(value.from)
+                  ? value.from.filter((one): one is string => typeof one === "string").slice(0, 64)
+                  : [],
+              symbol: symbol ? { kind: symbol.kind as string, props: strings(symbol.props) } : null,
+              taken,
+          }
+        : null;
+}
+
+function readPiperDiagrams(value: unknown): PiperDiagram[] {
+    const seen = new Set<number>();
+    return (Array.isArray(value) ? value.filter(isRecord) : []).flatMap((one) =>
+        typeof one.diagram === "number" && !seen.has(one.diagram) && Boolean(seen.add(one.diagram))
+            ? [{ diagram: one.diagram, name: text(one.name), version: finite(one.version) }]
+            : [],
+    );
+}
+
 function readPart(value: Record<string, unknown>): PartBase {
     const links: Record<string, string> = {};
     if (isRecord(value.links)) {
@@ -455,6 +526,7 @@ function readPart(value: Record<string, unknown>): PartBase {
             ),
         ),
         mix: readMix(value.mix),
+        piper: readPiperLink(value.piper),
     };
 }
 
@@ -502,6 +574,7 @@ export function readNetwork(raw: unknown): Network {
         ...readTests(found),
         fluids: refs(found.fluids),
         materials: refs(found.materials),
+        piper: readPiperDiagrams(found.piper),
     });
 }
 
@@ -667,6 +740,7 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
         inputs: {},
         fitted: {},
         mix: block.domain === "fluid" && block.place !== "edge" ? EMPTY_MIX : null,
+        piper: null,
     };
     if (block.place === "edge") {
         return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
@@ -1052,7 +1126,7 @@ export function duplicateItems(
     const copy = <T extends Part>(part: T): T => {
         const name = freeName(network, part.name, takenNames, skip);
         takenNames.add(name);
-        return { ...place(part), name };
+        return { ...place(part), name, piper: null }; // a copy is FullFlow's own: its Piper part is the first's
     };
     const nodes = network.nodes.filter((one) => ids.has(one.id)).map(copy);
     const moved = (end: Attach | null) => (end === null ? null : { ...end, node: newIds.get(end.node) ?? end.node });
@@ -1132,6 +1206,301 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
     const pasted = duplicateItems(withCopied, temporary, { x: at.x - middle.x, y: at.y - middle.y }, temporary);
     return { network: removeItems(pasted.network, temporary), ids: pasted.ids };
 }
+
+// --- Piper ---------------------------------------------------------------------------------------------------------
+
+/** Where a node of a diagram's model goes: a tank at a fixed pressure, a gas supply, and an outlet are at the network's
+ * boundary; a tank with an ullage and a point lines meet at are inside it. */
+const roleOfModel = (type: string, settings: Values): Role =>
+    type === "source" || type === "outlet" || (type === "tank" && settings.mode !== "ullage") ? "boundary" : "interior";
+
+// A node's points by the way they face, a quarter turn at a time, from the right going clockwise (y is down).
+const AROUND: Port[] = ["e", "se", "s", "sw", "w", "nw", "n", "ne"];
+
+/** The point of a node at `from` that faces `to` (an edge's middle). */
+function toward(from: Point, to: Point): Port {
+    if (from.x === to.x && from.y === to.y) {
+        return "e";
+    }
+    const turns = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / (Math.PI / 4));
+    return AROUND[((turns % 8) + 8) % 8]!;
+}
+
+/** What a part is now, as a part linked to Piper is compared with what it was when it was taken. */
+export const takenOf = (part: Part): Taken => ({
+    name: part.name,
+    type: part.type,
+    settings: { ...part.settings },
+    mix: part.mix,
+});
+
+const sameValue = (a: number | string | undefined, b: number | string | undefined): boolean =>
+    typeof a === "number" && typeof b === "number"
+        ? Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-30)
+        : a === b;
+
+/**
+ * Whether a part is what it was taken as: its name, an edge's type, a node's concentration, and its settings, but for
+ * what the editor settles for itself (a node's type and its tank's mode, which follow what it holds and how it's
+ * connected) and settings its type doesn't have (let go as it's settled).
+ */
+export function sameAsTaken(part: Part, taken: Taken, kind: PartKind | undefined): boolean {
+    const now = takenOf(part);
+    if (now.name !== taken.name || (isEdge(part) && now.type !== taken.type)) {
+        return false;
+    }
+    if (JSON.stringify(now.mix) !== JSON.stringify(taken.mix)) {
+        return false;
+    }
+    const node = !isEdge(part);
+    const has = new Set<string>([...(kind?.settings ?? []).map((one) => one.key), ...(node ? NODE_SETTINGS : [])]);
+    for (const key of new Set([...Object.keys(now.settings), ...Object.keys(taken.settings)])) {
+        if ((node && key === "mode") || (kind && !has.has(key))) {
+            continue;
+        }
+        if (!sameValue(now.settings[key], taken.settings[key])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * A diagram's model (piperLink.ts) as parts of a network, settled as the editor settles them (a node runs as what it
+ * holds, worked out as a network from before nodes held fluids is), each linked to its Piper part as it is now. Ids are
+ * the model's: addFromPiper gives them the network's. Each part's name is its own, as FullFlow needs.
+ */
+export function partsOfModel(
+    model: PiperModel,
+    fluids: ReadonlyMap<string, FluidInfo>,
+    kinds: ReadonlyMap<string, PartKind>,
+): Network {
+    const names = new Set<string>();
+    const nameOf = (wanted: string): string => {
+        let name = wanted.trim().slice(0, 100) || "Part";
+        for (let number = 2; names.has(name); number++) {
+            name = `${wanted.trim().slice(0, 90) || "Part"} ${number}`;
+        }
+        names.add(name);
+        return name;
+    };
+    const base = (one: PiperModel["parts"][number]): PartBase => ({
+        id: one.id,
+        domain: "fluid",
+        type: one.type,
+        name: nameOf(one.name),
+        x: snapToGrid(one.x),
+        y: snapToGrid(one.y),
+        rotation: 0,
+        flip: false,
+        settings: { ...one.settings },
+        links: {},
+        fields: [],
+        description: "",
+        inputs: {},
+        fitted: {},
+        mix: null,
+        piper: null,
+    });
+    const nodes: NetworkNode[] = model.parts
+        .filter((one) => one.place === "node")
+        .map((one) => ({ ...base(one), role: roleOfModel(one.type, one.settings) }));
+    const at = new Map(nodes.map((one) => [one.id, one]));
+    const attach = (node: string | null, edge: Point): Attach | null => {
+        const found = node === null ? undefined : at.get(node);
+        return found ? { node: found.id, port: toward(found, edge) } : null;
+    };
+    const edges: NetworkEdge[] = model.parts
+        .filter((one) => one.place === "edge")
+        .map((one) => {
+            const made = base(one);
+            return { ...made, source: attach(one.source, made), target: attach(one.target, made) };
+        });
+    const settled = settle(converted({ ...emptyNetwork(), nodes, edges }), fluids, kinds);
+    const of = new Map(model.parts.map((one) => [one.id, one]));
+    const link = <T extends Part>(part: T): T => ({
+        ...part,
+        piper: {
+            diagram: model.diagram,
+            id: part.id,
+            from: of.get(part.id)?.from.slice(0, 64) ?? [],
+            symbol: of.get(part.id)?.symbol ?? null,
+            taken: takenOf(part),
+        },
+    });
+    return { ...settled, nodes: settled.nodes.map(link), edges: settled.edges.map(link) };
+}
+
+/** The parts of a network linked to a diagram, by their ids in its model. */
+const linkedTo = (network: Network, diagram: number): Map<string, Part> =>
+    new Map(partsOf(network).flatMap((one) => (one.piper?.diagram === diagram ? [[one.piper.id, one] as const] : [])));
+
+/** A network connected to a diagram (listed under Import), or with its name and version as now read. */
+export function connectDiagram(network: Network, diagram: PiperDiagram): Network {
+    const others = network.piper.filter((one) => one.diagram !== diagram.diagram);
+    const index = network.piper.findIndex((one) => one.diagram === diagram.diagram);
+    const piper = [...others];
+    piper.splice(index === -1 ? others.length : index, 0, diagram);
+    return { ...network, piper };
+}
+
+/**
+ * A diagram's parts (partsOfModel's) added to a network: all of them, or those picked (by their ids in its model),
+ * with the nodes the picked edges go to. They're laid out as on the P&ID, their middle at `at` (null: to the right of
+ * what's there). A part already in the network, linked to the same Piper part, isn't added again: what's added is
+ * connected to it. The diagram's connected, at the version they were taken from. The network, and the ids added.
+ */
+export function addFromPiper(
+    network: Network,
+    made: Network,
+    model: Pick<PiperModel, "diagram" | "name" | "version">,
+    picked: ReadonlySet<string> | null,
+    at: Point | null,
+): { network: Network; ids: Set<string> } {
+    const already = linkedTo(network, model.diagram);
+    const chosen = new Set(picked ?? partsOf(made).map((one) => one.id));
+    for (const edge of made.edges.filter((one) => chosen.has(one.id))) {
+        for (const end of [edge.source, edge.target]) {
+            if (end) {
+                chosen.add(end.node);
+            }
+        }
+    }
+    const adding = partsOf(made).filter((one) => chosen.has(one.id) && !already.has(one.id));
+    const connected = connectDiagram(network, { diagram: model.diagram, name: model.name, version: model.version });
+    if (adding.length === 0) {
+        return { network: connected, ids: new Set() };
+    }
+    const xs = adding.map((one) => one.x);
+    const ys = adding.map((one) => one.y);
+    const box = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    const there = itemsOf(network);
+    const shift =
+        at !== null
+            ? { x: at.x - (box.x0 + box.x1) / 2, y: at.y - (box.y0 + box.y1) / 2 }
+            : there.length > 0
+              ? {
+                    x: Math.max(...there.map((one) => one.x)) + 160 - box.x0,
+                    y: Math.min(...there.map((one) => one.y)) - box.y0,
+                }
+              : { x: 0, y: 0 };
+    const dx = snapToGrid(shift.x);
+    const dy = snapToGrid(shift.y);
+    const takenIds = new Set<string>();
+    const takenNames = new Set<string>();
+    const ids = new Map<string, string>(); // a model id: its part's id in the network
+    const place = <T extends Part>(part: T): T => {
+        const id = nextId(connected, takenIds);
+        takenIds.add(id);
+        ids.set(part.id, id);
+        const name = freeName(connected, part.name, takenNames);
+        takenNames.add(name);
+        const piper = part.piper && { ...part.piper, taken: { ...part.piper.taken, name } };
+        return { ...part, id, name, x: part.x + dx, y: part.y + dy, piper };
+    };
+    const nodes = made.nodes.filter((one) => adding.includes(one)).map(place);
+    const placed = new Map([...connected.nodes, ...nodes].map((one) => [one.id, one]));
+    const end = (attach: Attach | null, edge: Point): Attach | null => {
+        if (attach === null) {
+            return null;
+        }
+        const id = ids.get(attach.node) ?? already.get(attach.node)?.id;
+        const node = id === undefined ? undefined : placed.get(id);
+        return node ? { node: node.id, port: toward(node, edge) } : null;
+    };
+    const edges = made.edges
+        .filter((one) => adding.includes(one))
+        .map(place)
+        .map((one) => ({ ...one, source: end(one.source, one), target: end(one.target, one) }));
+    return {
+        network: {
+            ...connected,
+            nodes: [...connected.nodes, ...nodes],
+            edges: [...connected.edges, ...edges],
+            fluids: [...new Set([...connected.fluids, ...made.fluids])],
+        },
+        ids: new Set(ids.values()),
+    };
+}
+
+/** How a linked part stands with its Piper part: changed here since it was taken (its dot gray: Revert to link puts
+ * it back), changed in Piper since (marked to refresh), or gone from the diagram (the link's broken). */
+export interface LinkState {
+    edited: boolean;
+    changed: boolean;
+    broken: boolean;
+}
+
+/** A linked part's state, against its diagram's parts as they are now (fresh, by their ids in its model: undefined
+ * while they haven't been read). Null for a part not linked. */
+export function linkStateOf(
+    part: Part,
+    fresh: ReadonlyMap<string, Taken> | undefined,
+    kind: PartKind | undefined,
+): LinkState | null {
+    if (!part.piper) {
+        return null;
+    }
+    const now = fresh?.get(part.piper.id);
+    const edited = !sameAsTaken(part, part.piper.taken, kind);
+    const changed = now !== undefined && !sameTaken(now, part.piper.taken);
+    return { edited, changed, broken: fresh !== undefined && now === undefined };
+}
+
+const sameTaken = (a: Taken, b: Taken): boolean =>
+    a.name === b.name &&
+    a.type === b.type &&
+    JSON.stringify(a.mix) === JSON.stringify(b.mix) &&
+    [...new Set([...Object.keys(a.settings), ...Object.keys(b.settings)])].every((key) =>
+        sameValue(a.settings[key], b.settings[key]),
+    );
+
+/** A linked part made what its Piper part is (fresh: as it is now; else as it was taken): its name (unless another
+ * part has it), an edge's type, a node's concentration, and its settings, which are no longer what a fit found. */
+export function revertToLink(network: Network, id: string, fresh?: Taken): Network {
+    return changeItems(network, new Set([id]), (part) => {
+        if (!part.piper) {
+            return part;
+        }
+        const to = fresh ?? part.piper.taken;
+        const name = freeName(network, to.name, new Set(), new Set([id]));
+        return {
+            ...part,
+            name,
+            type: isEdge(part) ? to.type : part.type,
+            settings: { ...to.settings },
+            mix: part.mix === null ? null : to.mix,
+            fitted: {},
+            piper: { ...part.piper, taken: { ...to, name } },
+        };
+    });
+}
+
+/** Every part linked to a diagram that its Piper part has changed since, and that hasn't been changed here, made what
+ * it is now; and the diagram marked as read at that version. A part changed here is left for Revert to link. */
+export function refreshDiagram(
+    network: Network,
+    diagram: PiperDiagram,
+    fresh: ReadonlyMap<string, Taken>,
+    kinds: ReadonlyMap<string, PartKind>,
+): Network {
+    let next = connectDiagram(network, diagram);
+    for (const part of partsOf(network)) {
+        const state = part.piper?.diagram === diagram.diagram ? linkStateOf(part, fresh, kinds.get(part.type)) : null;
+        if (state && state.changed && !state.edited) {
+            next = revertToLink(next, part.id, fresh.get(part.piper!.id));
+        }
+    }
+    return next;
+}
+
+/** A diagram let go: no longer listed under Import, and its parts no longer linked to it (they stay as they are). */
+export const disconnectDiagram = (network: Network, diagram: number): Network => ({
+    ...network,
+    piper: network.piper.filter((one) => one.diagram !== diagram),
+    nodes: network.nodes.map((one) => (one.piper?.diagram === diagram ? { ...one, piper: null } : one)),
+    edges: network.edges.map((one) => (one.piper?.diagram === diagram ? { ...one, piper: null } : one)),
+});
 
 // --- test configs --------------------------------------------------------------------------------------------------
 

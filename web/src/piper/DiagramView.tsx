@@ -11,6 +11,7 @@ import { FONT } from "./library/draw";
 import { boxOf, kindOf } from "./library/index";
 import type { DiagramMeta, DrawContext } from "./library/kinds";
 import { LinkMarks } from "./links";
+import { UsedMarks } from "./fullflowUses";
 import { linesOn, partsById, pathOf, portsOf } from "./ports";
 import type { ValveState } from "./testdata";
 
@@ -48,6 +49,7 @@ interface Props {
     editable?: boolean;
     zoom?: number;
     ports?: ReadonlySet<string> | "all"; // whose ports show: the part under the pointer, or all while a line's drawn
+    used?: ReadonlyMap<string, string[]>; // parts FullFlow networks were made of, with the networks' names
 }
 
 export function DiagramView({
@@ -60,6 +62,7 @@ export function DiagramView({
     editable = true,
     zoom = 1,
     ports = EMPTY,
+    used,
 }: Props) {
     const parts = useMemo(() => partsById(drawing), [drawing]);
     const paths = useMemo(() => new Map(drawing.lines.map((line) => [line.id, pathOf(parts, line)])), [drawing, parts]);
@@ -168,6 +171,7 @@ export function DiagramView({
             ))}
             {live && <LiveBadges drawing={drawing} live={live} place={place} palette={palette} />}
             {interactive && <LinkMarks drawing={drawing} palette={palette} />}
+            {interactive && used && used.size > 0 && <UsedMarks drawing={drawing} palette={palette} uses={used} />}
             {interactive && (
                 <Handles
                     drawing={drawing}

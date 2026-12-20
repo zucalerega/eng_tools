@@ -1,0 +1,181 @@
+import { beforeAll, expect, test } from "vitest";
+import {
+    addFromPiper,
+    disconnectDiagram,
+    emptyNetwork,
+    linkStateOf,
+    partsOf,
+    partsOfModel,
+    readNetwork,
+    refreshDiagram,
+    revertToLink,
+    setSetting,
+    type Network,
+    type Part,
+    type Taken,
+} from "../src/fullflow/network";
+import { withSolids } from "../src/fullflow/solids";
+import { documentOf, emptyDrawing, type Drawing } from "../src/piper/drawing";
+import { addPart, connect, updateLine, updatePart } from "../src/piper/edit";
+import { presetOf } from "../src/piper/library/index";
+import { modelOf } from "../src/piper/linking";
+import type { Catalog } from "../src/piper/sim/api";
+import { coldFlow } from "../src/piper/sim/examples";
+import { buildModel } from "../src/piper/sim/model";
+import { Team } from "./team";
+
+// A Piper diagram's parts in a FullFlow network (src/piper/linking.tsx, src/fullflow/network.ts): what each is, where
+// it goes, and how a part taken from Piper stands with its Piper part, as either side changes.
+
+let catalog: Catalog;
+let kinds: Map<string, Catalog["parts"][number]>;
+const FLUIDS = new Map(); // FullFlow's own fluids are told apart by their references alone
+
+beforeAll(async () => {
+    catalog = await (await Team.create()).simCatalog();
+    kinds = withSolids(catalog.parts);
+});
+
+const DIAGRAM = { id: 7, name: "Cold flow", version: 3 };
+const made = (drawing: Drawing, version = 3) => {
+    const model = modelOf(documentOf(drawing), catalog, { ...DIAGRAM, version });
+    return { model, made: partsOfModel(model, FLUIDS, kinds) };
+};
+const named = (network: Network, name: string): Part => partsOf(network).find((one) => one.name === name)!;
+const freshOf = (network: Network) =>
+    new Map<string, Taken>(partsOf(network).map((one) => [one.piper!.id, one.piper!.taken]));
+
+test("a P&ID's model comes over as nodes and edges, laid out as drawn, each linked to its Piper part", () => {
+    const { model, made: parts } = made(coldFlow());
+    expect(model.findings).toEqual([]);
+    const types = model.parts.map((one) => `${one.place} ${one.type}`).sort();
+    expect(types).toContain("node tank");
+    expect(types).toContain("edge valve");
+    // Each node holds what the P&ID says: the tank its water (and its ullage's gas), the points between parts what
+    // comes to them, and each is placed where its Piper part is.
+    for (const node of parts.nodes) {
+        expect(node.mix?.rows.length).toBeGreaterThan(0);
+        expect(node.mix?.rows.every((row) => row.fluid)).toBe(true);
+    }
+    const tank = model.parts.find((one) => one.type === "tank")!;
+    expect(tank.symbol?.kind).toBe("tank");
+    expect(tank.from.length).toBeGreaterThan(0);
+    for (const edge of parts.edges) {
+        expect(edge.source).not.toBeNull();
+        expect(edge.target).not.toBeNull();
+    }
+    expect(new Set(partsOf(parts).map((one) => one.name)).size).toBe(partsOf(parts).length);
+    expect(partsOf(parts).every((one) => one.piper?.diagram === 7)).toBe(true);
+});
+
+test("added to a network, a diagram's parts are linked, connected, and added only once", () => {
+    const { model, made: parts } = made(coldFlow());
+    const first = addFromPiper(emptyNetwork(), parts, model, null, null);
+    expect(first.network.piper).toEqual([{ diagram: 7, name: "Cold flow", version: 3 }]);
+    expect(first.ids.size).toBe(partsOf(parts).length);
+    const fresh = freshOf(parts);
+    for (const part of partsOf(first.network)) {
+        expect(linkStateOf(part, fresh, kinds.get(part.type))).toEqual({
+            edited: false,
+            changed: false,
+            broken: false,
+        });
+    }
+    // Every edge goes to nodes of the network, by their ids there.
+    const ids = new Set(first.network.nodes.map((one) => one.id));
+    expect(first.network.edges.every((one) => ids.has(one.source!.node) && ids.has(one.target!.node))).toBe(true);
+    // Again: nothing's added twice.
+    const again = addFromPiper(first.network, parts, model, null, null);
+    expect(again.ids.size).toBe(0);
+    expect(partsOf(again.network)).toHaveLength(partsOf(first.network).length);
+    // Kept and read back, the links are as they were.
+    const read = readNetwork(JSON.parse(JSON.stringify(first.network)));
+    expect(read.piper).toEqual(first.network.piper);
+    expect(partsOf(read).map((one) => one.piper)).toEqual(partsOf(first.network).map((one) => one.piper));
+});
+
+test("one edge picked brings the nodes it goes to, and connects to those already there", () => {
+    const { model, made: parts } = made(coldFlow());
+    const valve = parts.edges.find((one) => one.type === "valve")!;
+    const picked = addFromPiper(emptyNetwork(), parts, model, new Set([valve.id]), { x: 500, y: 500 });
+    expect(picked.network.edges).toHaveLength(1);
+    expect(picked.network.nodes).toHaveLength(2);
+    const others = parts.edges.filter((one) => one.id !== valve.id && one.source?.node === valve.target?.node);
+    if (others.length > 0) {
+        const more = addFromPiper(picked.network, parts, model, new Set([others[0]!.id]), null);
+        const edge = more.network.edges.find((one) => one.piper?.id === others[0]!.id)!;
+        const shared = picked.network.nodes.find((one) => one.piper?.id === valve.target?.node)!;
+        expect(edge.source?.node).toBe(shared.id);
+    }
+});
+
+test("changed here, a part's dot goes gray until it's reverted; changed in Piper, it's refreshed", () => {
+    const drawing = coldFlow();
+    const { model, made: parts } = made(drawing);
+    const valve = parts.edges.find((one) => one.type === "valve")!;
+    let network = addFromPiper(emptyNetwork(), parts, model, null, null).network;
+    const mine = network.edges.find((one) => one.piper?.id === valve.id)!;
+    const fresh = freshOf(parts);
+
+    const edited = setSetting(network, mine.id, "cda", 4.2e-5);
+    expect(linkStateOf(named(edited, mine.name), fresh, kinds.get("valve"))?.edited).toBe(true);
+    const reverted = revertToLink(edited, mine.id);
+    expect(linkStateOf(named(reverted, mine.name), fresh, kinds.get("valve"))?.edited).toBe(false);
+    expect(named(reverted, mine.name).settings.cda).toBe(mine.settings.cda);
+
+    // In Piper, the valve's CdA changes: marked, and refreshed (a part changed here is left for Revert to link).
+    const piperPart = drawing.parts.find((one) => valve.piper!.from.includes(one.id))!;
+    const changed = {
+        ...drawing,
+        parts: drawing.parts.map((one) =>
+            one.id === piperPart.id ? { ...one, sim: { as: "", settings: { ...one.sim?.settings, cda: 9e-5 } } } : one,
+        ),
+    };
+    const later = made(changed, 4);
+    const now = freshOf(later.made);
+    expect(linkStateOf(mine, now, kinds.get("valve"))).toEqual({ edited: false, changed: true, broken: false });
+    network = refreshDiagram(network, { diagram: 7, name: "Cold flow", version: 4 }, now, kinds);
+    expect(named(network, mine.name).settings.cda).toBe(9e-5);
+    expect(network.piper[0]!.version).toBe(4);
+    expect(linkStateOf(named(network, mine.name), now, kinds.get("valve"))).toEqual({
+        edited: false,
+        changed: false,
+        broken: false,
+    });
+
+    // Gone from Piper: its link's broken, and it stays.
+    const gone = new Map([...now].filter(([id]) => id !== valve.id));
+    expect(linkStateOf(named(network, mine.name), gone, kinds.get("valve"))?.broken).toBe(true);
+
+    // Disconnected: no longer listed, and its parts are FullFlow's own.
+    const let_go = disconnectDiagram(network, 7);
+    expect(let_go.piper).toEqual([]);
+    expect(partsOf(let_go).every((one) => one.piper === null)).toBe(true);
+});
+
+test("a pump in liquid lines is FullFlow's pump, but Simulation mode still ends the lines at it", () => {
+    let drawing = emptyDrawing();
+    const place = (preset: string, x: number) => {
+        const added = addPart(drawing, presetOf(preset)!, { x, y: 0 });
+        drawing = added.drawing;
+        return added.id;
+    };
+    const tank = place("tank", 0);
+    const pump = place("pump", 200);
+    const vent = place("vent", 400);
+    drawing = updatePart(drawing, tank, (part) => ({ ...part, props: { ...part.props, fluid: "water" } }));
+    drawing = updatePart(drawing, pump, (part) => ({ ...part, tag: "P-1", props: { ...part.props, flow: "0.002" } }));
+    for (const [from, fromPort, to, toPort] of [
+        [tank, "bottom", pump, "in"],
+        [pump, "out", vent, "in"],
+    ] as const) {
+        const joined = connect(drawing, { part: from, port: fromPort }, { part: to, port: toPort })!;
+        drawing = updateLine(joined.drawing, joined.id, (line) => ({ ...line, fluid: "water" }));
+    }
+    const model = modelOf(documentOf(drawing), catalog, DIAGRAM);
+    const pumped = model.parts.find((one) => one.type === "pump");
+    expect(pumped?.name).toBe("P-1");
+    expect(pumped?.settings.rated_flow).toBe(0.002);
+    const simulated = buildModel(documentOf(drawing), catalog, null);
+    expect(simulated.model.edges.some((one) => one.type === "pump")).toBe(false);
+});

@@ -1,0 +1,340 @@
+import { useEffect, useMemo, useState } from "react";
+import { Dialog, Notice, usePopover } from "../components";
+import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
+import { piperLink, type PiperModel } from "../piperLink";
+import { fullflow, piperDiagrams, type PiperDiagramInfo, type PiperFolderInfo } from "./api";
+import { fluidsOf } from "./fluids";
+import {
+    addFromPiper,
+    emptyNetwork,
+    partsOfModel,
+    type LinkState,
+    type Network,
+    type PiperDiagram,
+    type Taken,
+} from "./network";
+import { withSolids } from "./solids";
+
+// What a network has of Piper's diagrams (network.ts, piperLink.ts): Import, at the header's top left, lists the
+// diagrams it's connected to, each marked when parts taken from it have changed in Piper since, to refresh; Connect
+// Piper diagram picks another from Piper's folders. A part taken from one has a dot at its top right (blue: as in
+// Piper; gray: changed here; ringed: changed in Piper, to refresh; hollow: its Piper part is gone), and the inspector
+// says which Piper part it's linked to, with Revert to link.
+
+/** A diagram as it is in Piper now: its model, its parts as the network's (partsOfModel), and each one's values, by
+ * its id in the model; or why it couldn't be read. */
+export type Fresh = { model: PiperModel; made: Network; taken: Map<string, Taken> } | { problem: string };
+
+/** How many of a network's parts are linked to a diagram, and how they stand. */
+export interface LinkCounts {
+    linked: number;
+    edited: number;
+    changed: number; // changed in Piper, not here: what Refresh takes
+    broken: number;
+}
+
+export const NO_COUNTS: LinkCounts = { linked: 0, edited: 0, changed: 0, broken: 0 };
+
+/** A linked part's dot: its class, and what it says. */
+export function linkLook(state: LinkState): { look: "linked" | "edited" | "changed" | "broken"; said: string } {
+    if (state.broken) {
+        return { look: "broken", said: "Its Piper part is gone from the diagram: the link's broken" };
+    }
+    if (state.edited) {
+        return {
+            look: "edited",
+            said: state.changed
+                ? "Changed here, and its Piper part has changed since too: Revert to link takes Piper's"
+                : "Changed here since it was taken from Piper: Revert to link puts it back",
+        };
+    }
+    if (state.changed) {
+        return { look: "changed", said: "Its Piper part has changed since: refresh it from Import or the inspector" };
+    }
+    return { look: "linked", said: "Linked to its Piper part" };
+}
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** Import, at the header's top left: the diagrams the network's connected to, and connecting another. */
+export function ImportMenu({
+    diagrams,
+    fresh,
+    counts,
+    readOnly,
+    onConnect,
+    onAddAll,
+    onRefresh,
+    onDisconnect,
+}: {
+    diagrams: readonly PiperDiagram[];
+    fresh: ReadonlyMap<number, Fresh>;
+    counts: ReadonlyMap<number, LinkCounts>;
+    readOnly: boolean;
+    onConnect: () => void;
+    onAddAll: (diagram: PiperDiagram) => void;
+    onRefresh: (diagram: PiperDiagram) => void;
+    onDisconnect: (diagram: PiperDiagram) => void;
+}) {
+    const [open, setOpen, within] = usePopover<HTMLDivElement>();
+    const marked = diagrams.some((one) => {
+        const count = counts.get(one.diagram) ?? NO_COUNTS;
+        return count.changed > 0 || count.broken > 0;
+    });
+    const act = (action: () => void) => () => {
+        setOpen(false);
+        action();
+    };
+    return (
+        <div className="popover" ref={within}>
+            <button
+                type="button"
+                className="ff-menu-button"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                aria-label={marked ? "Import, changed in Piper" : "Import"}
+                title={marked ? "A connected Piper diagram has changed since" : "Piper diagrams this network uses"}
+                onClick={() => setOpen(!open)}
+            >
+                Import
+                {marked && <span className="ff-import-changed" aria-hidden="true" />}
+            </button>
+            {open && (
+                <div className="menu menu-left ff-import" role="menu" aria-label="Import">
+                    {diagrams.length > 0 && <p className="menu-label">Connected Piper diagrams</p>}
+                    {diagrams.map((one) => {
+                        const now = fresh.get(one.diagram);
+                        const count = counts.get(one.diagram) ?? NO_COUNTS;
+                        const problem = now && "problem" in now ? now.problem : null;
+                        const state = problem
+                            ? `Couldn't be read: ${problem}`
+                            : !now
+                              ? "Reading it…"
+                              : [
+                                    count.linked === 0 ? "No parts taken yet" : plural(count.linked, "part"),
+                                    count.changed > 0 && `${count.changed} changed in Piper`,
+                                    count.edited > 0 && `${count.edited} changed here`,
+                                    count.broken > 0 && `${count.broken} gone from it`,
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · ");
+                        const name = now && "model" in now ? now.model.name : one.name;
+                        return (
+                            <div key={one.diagram} className="ff-import-row" role="group" aria-label={name}>
+                                <div className="ff-import-name">
+                                    <strong>{name}</strong>
+                                    <span className="muted ff-small">{state}</span>
+                                </div>
+                                <div className="ff-import-actions">
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="button-small"
+                                        disabled={readOnly || !now || "problem" in now}
+                                        title="Add every part of it not in the network yet, laid out as on the P&ID"
+                                        onClick={act(() => onAddAll(one))}
+                                    >
+                                        Add all its parts
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="button-small"
+                                        disabled={readOnly || count.changed === 0}
+                                        title="Take Piper's changes into the parts not changed here"
+                                        onClick={act(() => onRefresh(one))}
+                                    >
+                                        Refresh{count.changed > 0 ? ` (${count.changed})` : ""}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="button-small"
+                                        disabled={readOnly}
+                                        title="Let it go: its parts stay, no longer linked to it"
+                                        onClick={act(() => onDisconnect(one))}
+                                    >
+                                        Disconnect
+                                    </button>
+                                </div>
+                            </div>
+                        );
+                    })}
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={readOnly}
+                        title={readOnly ? "Only while you're editing it" : undefined}
+                        onClick={act(onConnect)}
+                    >
+                        Connect Piper diagram…
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled
+                        title="Coming in a later version of FullFlow"
+                    >
+                        Upload FullFlow script (.py)
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** Piper's diagrams in their folders, as the pickers show them (a deleted one isn't offered). */
+export function usePiperDiagrams(): {
+    folders: BrowseFolder[] | null;
+    items: BrowseItem[] | null;
+    diagrams: Map<number, PiperDiagramInfo>;
+    problem: string | null;
+} {
+    const [found, setFound] = useState<{ diagrams: PiperDiagramInfo[]; folders: PiperFolderInfo[] } | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        let current = true;
+        Promise.all([piperDiagrams.list(), piperDiagrams.folders()]).then(
+            ([diagrams, folders]) => current && setFound({ diagrams, folders }),
+            (error: unknown) => current && setProblem(error instanceof Error ? error.message : String(error)),
+        );
+        return () => {
+            current = false;
+        };
+    }, []);
+    return useMemo(() => {
+        const live = (found?.diagrams ?? []).filter((one) => !one.deleted_at);
+        return {
+            folders: found
+                ? found.folders.map((one) => ({
+                      key: String(one.id),
+                      parent: one.parent_id === null ? null : String(one.parent_id),
+                      name: one.name,
+                  }))
+                : null,
+            items: found
+                ? live.map((one) => ({
+                      key: String(one.id),
+                      name: one.name,
+                      folder: one.folder_id == null ? null : String(one.folder_id),
+                  }))
+                : null,
+            diagrams: new Map(live.map((one) => [one.id, one])),
+            problem,
+        };
+    }, [found, problem]);
+}
+
+/** Connect Piper diagram: one picked from Piper's folders, and whether its parts are added now. */
+export function ConnectPiperDialog({
+    title = "Connect Piper diagram",
+    confirm = "Connect",
+    connected,
+    addChoice = true,
+    onConnect,
+    onCancel,
+}: {
+    title?: string;
+    confirm?: string;
+    connected: ReadonlySet<number>;
+    addChoice?: boolean; // offer adding its parts now (else they always are)
+    onConnect: (diagram: PiperDiagramInfo, addAll: boolean) => Promise<void>;
+    onCancel: () => void;
+}) {
+    const { folders, items, diagrams, problem } = usePiperDiagrams();
+    const [picked, setPicked] = useState<number | null>(null);
+    const [addAll, setAddAll] = useState(true);
+    const [busy, setBusy] = useState(false);
+    const [failed, setFailed] = useState<string | null>(null);
+    const chosen = picked === null ? undefined : diagrams.get(picked);
+    return (
+        <Dialog
+            title={title}
+            confirm={confirm}
+            busy={busy}
+            disabled={!chosen}
+            onCancel={onCancel}
+            onConfirm={() => {
+                if (!chosen) {
+                    return;
+                }
+                setBusy(true);
+                setFailed(null);
+                onConnect(chosen, !addChoice || addAll).catch((error: unknown) => {
+                    setFailed(error instanceof Error ? error.message : String(error));
+                    setBusy(false);
+                });
+            }}
+        >
+            <p className="muted">
+                FullFlow sees what each part of the P&amp;ID is (Piper&apos;s Simulation mode does the same), with its
+                settings, and keeps each part it takes linked to its Piper part. A change in Piper marks it to refresh.
+                A change here never changes Piper.
+            </p>
+            <div className="field">
+                <span>Diagram</span>
+                <ItemPicker
+                    label="Piper diagram"
+                    button={chosen ? chosen.name : "Choose a diagram from Piper"}
+                    buttonLabel={`Diagram: ${chosen ? chosen.name : "none yet"}`}
+                    folders={folders}
+                    items={items}
+                    chosen={picked === null ? null : String(picked)}
+                    top="Piper"
+                    findLabel="Find a diagram"
+                    empty="No diagrams in it"
+                    problem={problem && `Piper's diagrams couldn't be listed: ${problem}`}
+                    openAtFirst
+                    onPick={(key) => setPicked(Number(key))}
+                />
+            </div>
+            {chosen && connected.has(chosen.id) && <p className="muted">It&apos;s connected already.</p>}
+            {addChoice && (
+                <label className="ff-check">
+                    <input type="checkbox" checked={addAll} onChange={(event) => setAddAll(event.target.checked)} />
+                    Add all its parts now, laid out as on the P&amp;ID
+                </label>
+            )}
+            {failed && <Notice tone="error">{failed}</Notice>}
+        </Dialog>
+    );
+}
+
+/** A new network's drawing, made of a Piper diagram: every part of it, laid out as on the P&ID, linked to it. */
+export async function networkOfDiagram(diagram: number): Promise<{ network: Network; name: string }> {
+    const [catalog, library] = await Promise.all([fullflow.catalog(), fullflow.library()]);
+    const model = await piperLink.model(diagram, catalog);
+    const made = partsOfModel(model, fluidsOf(library), withSolids(catalog.parts));
+    return { network: addFromPiper(emptyNetwork(), made, model, null, null).network, name: model.name };
+}
+
+/** The inspector's word on a linked part: the Piper part it's linked to, how it stands, and putting it back. */
+export function PiperLinkField({
+    diagram,
+    state,
+    readOnly,
+    onRevert,
+}: {
+    diagram: string; // the diagram's name
+    state: LinkState;
+    readOnly: boolean;
+    onRevert: (() => void) | null; // null: nothing to take (its Piper part is gone)
+}) {
+    const { look, said } = linkLook(state);
+    const back = state.edited || state.changed;
+    return (
+        <div className={`ff-piper-link ff-piper-link-${look}`}>
+            <span className={`ff-link-dot ff-link-${look}`} aria-hidden="true" />
+            <span className="ff-small">
+                From Piper&apos;s <strong>{diagram}</strong>. {said}.
+            </span>
+            {back && onRevert && (
+                <button type="button" className="button-small" disabled={readOnly} onClick={onRevert}>
+                    {state.edited ? "Revert to link" : "Refresh"}
+                </button>
+            )}
+        </div>
+    );
+}

@@ -250,6 +250,37 @@ def test_a_duplicate_keeps_its_piper_links_but_not_its_yorg_folder(team):
     assert cleared.json()["yorg_folder_id"] is None
 
 
+def test_piper_reads_which_of_a_diagrams_parts_networks_use(team):
+    chief = team.member("chief@x.test", admin=True)
+    bob = team.member("bob@x.test")
+    linked = drawn(
+        node("tank", piper={"diagram": 7, "id": "tank", "from": ["p1", "l2"], "taken": {}}),
+        node("chamber", "outlet", piper={"diagram": 8, "id": "chamber", "from": ["p9"], "taken": {}}),
+        edges=(
+            edge("mov", "tank", "chamber", "valve", piper={"diagram": 7, "id": "mov", "from": ["p3", 4, ""]}),
+            edge("vent", "tank", "chamber", "orifice", piper="not a link"),
+        ),
+        piper=[{"diagram": 7}, {"diagram": 8}],
+    )
+    stand = team.client.post(f"{API}/folders", json={"name": "Test stand"}, headers=chief).json()
+    made = make(team, chief, folder_id=stand["id"], network=linked)
+    make(team, chief, "Unlinked", network=FEED)
+    uses = team.client.get(f"{API}/piper/7/uses", headers=chief)
+    assert uses.status_code == 200, uses.text
+    # Only what's a Piper part's or line's id is kept: a number or nothing isn't one.
+    assert uses.json() == [
+        {"id": made["id"], "name": "Feed system", "folder": "Test stand", "parts": ["l2", "p1", "p3"]}
+    ]
+    assert team.client.get(f"{API}/piper/8/uses", headers=chief).json()[0]["parts"] == ["p9"]
+    assert team.client.get(f"{API}/piper/9/uses", headers=chief).json() == []
+    # Saved without them, it uses none.
+    saved(team, chief, made, drawn(node("tank")), made["version"])
+    assert team.client.get(f"{API}/piper/7/uses", headers=chief).json() == []
+    # Anyone reads them, as anyone edits Piper's diagrams.
+    saved(team, chief, made, linked, made["version"] + 1)
+    assert [one["id"] for one in team.client.get(f"{API}/piper/7/uses", headers=bob).json()] == [made["id"]]
+
+
 def test_a_networks_runs_are_its_history_new_or_over_the_last_of_their_mode(team):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     ada = team.member("ada@x.test", analyst=True)

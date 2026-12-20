@@ -23,6 +23,7 @@ import {
     type Network,
     type NetworkUnits,
     type Note,
+    type Part,
     type TypeChoice,
     type Values,
 } from "./network";
@@ -411,6 +412,7 @@ export function Inspector({
     onFollow,
     onAddTest,
     onPickTest,
+    linkOf,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -441,6 +443,7 @@ export function Inspector({
     onFollow: (key: string, channel: string) => void;
     onAddTest: () => void;
     onPickTest: () => void;
+    linkOf?: (part: Part) => ReactNode; // what a part linked to Piper says of it (PiperLinks.tsx)
 }) {
     const [problem, setProblem] = useState<string | null>(null);
     const id = selection.size === 1 ? [...selection][0]! : undefined;
@@ -593,6 +596,7 @@ export function Inspector({
     return (
         <section className="ff-inspector" aria-label="Inspector">
             <h2>{placeOf(only)}</h2>
+            {linkOf?.(only)}
             {wrong && <p className="ff-field-problem">{wrong}</p>}
             {unread && <p className="ff-field-problem ff-unset-text">{unread}</p>}
             <CommitField

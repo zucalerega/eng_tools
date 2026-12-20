@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Notice } from "../components";
+import type { PiperLinker } from "../piperLink";
 import { Link } from "../router";
 import "./piper.css";
 
@@ -13,7 +14,19 @@ const HelpPage = lazy(() => import("./Help").then((module) => ({ default: module
 const PartsPage = lazy(() => import("./PartsPage").then((module) => ({ default: module.PartsPage })));
 const SchemesPage = lazy(() => import("./Schemes").then((module) => ({ default: module.SchemesPage })));
 
+const Symbol = lazy(() => import("./linking").then((module) => ({ default: module.Symbol })));
+
 export const PIPER = "Piper";
+
+/** What Piper offers FullFlow (piperLink.ts), loaded as it's first wanted. */
+export const piperLinker: PiperLinker = {
+    model: (id, catalog) => import("./linking").then((module) => module.diagramModel(id, catalog)),
+    symbol: (of, size) => (
+        <Suspense fallback={null}>
+            <Symbol of={of} size={size} />
+        </Suspense>
+    ),
+};
 
 export const inPiper = (pathname: string): boolean => pathname === "/piper" || pathname.startsWith("/piper/");
 

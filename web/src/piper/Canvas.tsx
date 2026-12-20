@@ -155,6 +155,7 @@ export function Canvas({
     palette,
     meta,
     live,
+    used,
     onEdit,
     onPicture,
 }: {
@@ -163,6 +164,7 @@ export function Canvas({
     palette: Palette;
     meta: DiagramMeta;
     live: ReadonlyMap<string, LiveValue> | null;
+    used?: ReadonlyMap<string, string[]>; // parts FullFlow networks were made of (fullflowUses.tsx)
     onEdit: (id: string) => void; // a part double-clicked: its tag (or words) to type in
     onPicture: (file: File, at: Point) => void; // a file dropped on the drawing: a picture, there
 }) {
@@ -816,6 +818,7 @@ export function Canvas({
                     meta={meta}
                     selection={selection}
                     live={live}
+                    used={used}
                     interactive
                     editable={!state.readOnly}
                     zoom={view.zoom}

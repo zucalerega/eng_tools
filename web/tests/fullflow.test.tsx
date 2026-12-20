@@ -985,3 +985,65 @@ test("User-defined keeps the team's own gases, liquids, and materials, which a n
         expect(saved.materials).toHaveLength(1);
     });
 });
+
+test("a network made of a Piper diagram keeps its parts linked, marked when Piper changes them; Piper marks them", async () => {
+    const team = await Team.create();
+    const { coldFlow } = await import("../src/piper/sim/examples");
+    const diagram = await team.diagram(team.chief, "Cold flow", coldFlow());
+    const user = userEvent.setup();
+    renderApp(team.chief, "/fullflow");
+    await user.click(await screen.findByRole("button", { name: "From Piper diagram" }));
+    const picker = within(await screen.findByRole("dialog", { name: "Piper diagram" }));
+    await user.click(await picker.findByRole("button", { name: new RegExp(`^${diagram.name}`) }));
+    const dialog = within(screen.getByRole("dialog", { name: "New network from a Piper diagram" }));
+    await user.click(dialog.getByRole("button", { name: "Make it" }));
+
+    // Every part the model has, each linked: a blue dot, and the Piper part's symbol over it.
+    const valve = await screen.findByRole("img", { name: "MOV-01, Valve" }, { timeout: 5000 });
+    expect(screen.getByRole("img", { name: "INJ, Orifice" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "TK-1, Tank" })).toBeTruthy();
+    expect(valve.querySelector(".ff-link-dot.ff-link-linked")).toBeTruthy();
+    await userEvent.pointer({ keys: "[MouseLeft]", target: valve.querySelector("circle")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByText(diagram.name).closest(".ff-piper-link")?.textContent).toMatch(
+        /Linked to its Piper part/,
+    );
+
+    // Changed here: gray, with Revert to link, which puts it back.
+    const cda = inspector.getByRole("textbox", { name: /CdA/ });
+    await user.clear(cda);
+    await user.type(cda, "1{Enter}");
+    await waitFor(() => expect(valve.querySelector(".ff-link-edited")).toBeTruthy());
+    await user.click(inspector.getByRole("button", { name: "Revert to link" }));
+    await waitFor(() => expect(valve.querySelector(".ff-link-linked")).toBeTruthy());
+
+    // Piper's saved with the injector changed: marked as the page comes back into view, and refreshed from Import.
+    const read = await team.piperDiagram(team.chief, diagram.id);
+    await team.editDiagram(team.chief, diagram.id);
+    const injector = read.read.parts.find((one) => one.tag === "INJ")!;
+    await team.saveDrawing(
+        team.chief,
+        diagram.id,
+        {
+            ...read.read,
+            parts: read.read.parts.map((one) =>
+                one.id === injector.id ? { ...one, sim: { as: "", settings: { cda: 6e-5 } } } : one,
+            ),
+        },
+        read.version,
+    );
+    fireEvent.focus(window);
+    const orifice = screen.getByRole("img", { name: "INJ, Orifice" });
+    await waitFor(() => expect(orifice.querySelector(".ff-link-changed")).toBeTruthy(), { timeout: 5000 });
+    await user.click(screen.getByRole("button", { name: "Import, changed in Piper" }));
+    const menu = within(screen.getByRole("menu", { name: "Import" }));
+    expect(menu.getByRole("group", { name: diagram.name }).textContent).toMatch(/1 changed in Piper/);
+    await user.click(menu.getByRole("menuitem", { name: "Refresh (1)" }));
+    await waitFor(() => expect(orifice.querySelector(".ff-link-linked")).toBeTruthy());
+
+    // Piper marks the parts a network was made of.
+    renderApp(team.chief, `/piper/diagrams/${diagram.id}`);
+    await waitFor(() => expect(document.querySelector(`[data-fullflow="${injector.id}"]`)).toBeTruthy(), {
+        timeout: 5000,
+    });
+});

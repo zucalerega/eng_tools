@@ -103,14 +103,45 @@ def unpack(data: bytes) -> dict[str, Any]:
 
 
 def summarize(network: dict[str, Any]) -> dict[str, Any]:
-    """What the list shows: how many nodes and edges, how many Piper diagrams it's connected to, and its format."""
+    """What the list shows: how many nodes and edges, how many Piper diagrams it's connected to, and its format; and
+    the Piper parts its parts were taken from (piper_uses), so Piper can mark them."""
     piper = network.get("piper")
     return {
         "nodes": len(network["nodes"]),
         "edges": len(network["edges"]),
         "piper": len(piper) if isinstance(piper, list) else 0,
         "format": network["format"],
+        "piper_uses": piper_uses_of(network),
     }
+
+
+MAX_PIPER_IDS = 64  # a part's Piper parts and lines: a point between parts is made of its lines
+
+
+def piper_uses_of(network: dict[str, Any]) -> dict[str, list[str]]:
+    """The Piper parts and lines a network's parts were taken from (each part's `piper` link, the web app's:
+    web/src/fullflow/network.ts), by their diagram's id (as text, as JSON keys are)."""
+    uses: dict[str, set[str]] = {}
+    for part in [*network.get("nodes", []), *network.get("edges", [])]:
+        link = part.get("piper") if isinstance(part, dict) else None
+        if not isinstance(link, dict):
+            continue
+        diagram, came = link.get("diagram"), link.get("from")
+        if isinstance(diagram, int) and not isinstance(diagram, bool) and isinstance(came, list):
+            ids = [one for one in came[:MAX_PIPER_IDS] if isinstance(one, str) and 0 < len(one) <= 64]
+            uses.setdefault(str(diagram), set()).update(ids)
+    return {diagram: sorted(ids) for diagram, ids in uses.items()}
+
+
+def piper_uses(db: Session, diagram_id: int) -> list[tuple[Network, list[str]]]:
+    """The networks (not deleted) with parts taken from a Piper diagram, and the Piper parts and lines they were taken
+    from, the most recently changed first."""
+    found = []
+    for one in networks(db):
+        ids = (one.summary or {}).get("piper_uses", {}).get(str(diagram_id))
+        if ids is not None:
+            found.append((one, list(ids)))
+    return found
 
 
 # --- networks -----------------------------------------------------------------------------------------------------

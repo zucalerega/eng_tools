@@ -298,6 +298,19 @@ class NetworkOut(BaseModel):
         return cls(**cls.fields(network, can_delete, editing))
 
 
+class PiperUseOut(BaseModel):
+    """A network with parts taken from a Piper diagram: which Piper parts and lines (by their ids in the drawing)."""
+
+    id: int
+    name: str
+    folder: str
+    parts: list[str]
+
+    @classmethod
+    def of(cls, network: Network, parts: list[str]) -> "PiperUseOut":
+        return cls(id=network.id, name=network.name, folder=network.folder_path, parts=parts)
+
+
 class NetworkDetailOut(NetworkOut):
     network: dict[str, Any]  # its latest revision's, as the web app saved it
 

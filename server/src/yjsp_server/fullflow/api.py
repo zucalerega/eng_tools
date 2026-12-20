@@ -33,6 +33,7 @@ from .schemas import (
     NetworkOut,
     NetworkSaveIn,
     NetworksIn,
+    PiperUseOut,
     RevisionDetailOut,
     RevisionNoteIn,
     RevisionOut,
@@ -115,6 +116,13 @@ def post_delete(body: NetworksIn, user: ActiveUser, db: DB) -> list[NetworkOut]:
 def post_restore(body: NetworksIn, user: ActiveUser, db: DB) -> list[NetworkOut]:
     """Restore deleted networks, each in its folder: all of them, or none if any isn't yours to restore."""
     return [_out(found, user) for found in networks.restore_all(db, user, body.networks)]
+
+
+@router.get("/piper/{diagram_id}/uses")
+def get_piper_uses(diagram_id: int, user: ActiveUser, db: DB) -> list[PiperUseOut]:
+    """The networks with parts taken from a Piper diagram, and which of its parts: what Piper marks, so whoever
+    changes them knows a network uses them."""
+    return [PiperUseOut.of(found, parts) for found, parts in networks.piper_uses(db, diagram_id)]
 
 
 @router.get("/networks/{network_id}")

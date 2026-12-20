@@ -11,6 +11,7 @@ import {
 import { placeMenuAt } from "../components";
 import { GRID, grow, inBox, partTransform, snapPoint, snapToGrid, type Box, type Point } from "../diagram/geometry";
 import type { Size, View } from "../diagram/view";
+import { piperLink, type PiperSymbolOf } from "../piperLink";
 import type { PartKind } from "../systemModels";
 import { glyphSize, NoteShape, PartGlyph, PartShape } from "./icons";
 import {
@@ -95,6 +96,7 @@ export function Canvas({
     onMenu,
     results,
     gauges,
+    links,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -113,6 +115,7 @@ export function Canvas({
     onMenu: (menu: CanvasMenu) => void;
     results?: ReadonlyMap<string, string[]>; // a steady run's values beside each part, by its id
     gauges?: ReadonlyMap<string, "measured" | "anchored">; // the parts the picked test config measures
+    links?: ReadonlyMap<string, LinkMark>; // the parts taken from Piper: their dots, and their Piper symbols
 }) {
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
@@ -598,6 +601,7 @@ export function Canvas({
                                     <line x1={0} y1={1.5} x2={2.2} y2={-1.6} />
                                 </g>
                             )}
+                            {links?.has(part.id) && <PiperMark part={part} half={half} mark={links.get(part.id)!} />}
                             {problem && (
                                 <circle
                                     className="ff-problem"
@@ -628,6 +632,34 @@ export function Canvas({
                 )}
             </g>
         </svg>
+    );
+}
+
+/** How a part taken from Piper is marked: its dot (PiperLinks.tsx linkLook), and its Piper part's symbol. */
+export interface LinkMark {
+    look: "linked" | "edited" | "changed" | "broken";
+    said: string;
+    symbol: PiperSymbolOf | null;
+}
+
+/** A part taken from Piper: its Piper symbol, small, at its top middle, and a dot just off its top right corner. */
+function PiperMark({ part, half, mark }: { part: Part; half: number; mark: LinkMark }) {
+    const size = 16;
+    return (
+        <g className="ff-linked">
+            {mark.symbol && (
+                <g
+                    className="ff-piper-symbol"
+                    transform={`translate(${part.x - size / 2} ${part.y - half - size - 3})`}
+                    aria-hidden="true"
+                >
+                    {piperLink.symbol(mark.symbol, size)}
+                </g>
+            )}
+            <circle className={`ff-link-dot ff-link-${mark.look}`} cx={part.x + half + 4} cy={part.y - half - 4} r={3}>
+                <title>{mark.said}</title>
+            </circle>
+        </g>
     );
 }
 

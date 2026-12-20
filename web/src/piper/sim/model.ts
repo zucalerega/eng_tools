@@ -46,6 +46,7 @@ export type SimRole =
     | "line" // a liquid line, with its friction and its liquid's inertia
     | "sensor" // an instrument: what its channel measures, where it taps
     | "through" // what flows in flows out, with nothing lost: its ports are one point (a tee, a hose)
+    | "pump" // a pump at a set speed: only in a FullFlow network made of the P&ID (BuildOptions.pumps)
     | "none"; // not in the model: its ports are ends (a pump, a three-way valve, a note)
 
 export const ROLE_NAMES: Record<SimRole, string> = {
@@ -62,11 +63,12 @@ export const ROLE_NAMES: Record<SimRole, string> = {
     line: "A line, with its friction and inertia",
     sensor: "A sensor",
     through: "A plain connection, with no loss",
+    pump: "A pump",
     none: "Left out: nothing flows past it",
 };
 
 const NODE_ROLES = new Set<SimRole>(["tank", "supply", "vessel", "outlet"]);
-const EDGE_ROLES = new Set<SimRole>(["valve", "check", "regulator", "orifice", "venturi"]);
+const EDGE_ROLES = new Set<SimRole>(["valve", "check", "regulator", "orifice", "venturi", "pump"]);
 
 /** What each kind can be in the model, the first what it is unless it's set otherwise. A kind not here is a plain
  * connection if what flows in flows out of it, and isn't in the model if not. */
@@ -341,14 +343,26 @@ interface Net {
     ports: { part: string; port: string }[];
 }
 
+/** How a model's built: for Simulation mode (as it runs on Yorg's API), or for a FullFlow network made of the P&ID,
+ * which has pumps (pumps: a pump in liquid lines is the catalog's pump, at its own speed, not an end of the lines). */
+export interface BuildOptions {
+    pumps?: boolean;
+}
+
 /**
  * The model of a diagram's P&ID, all its pages (joined by their off-page connectors), linked to what a test has: each
  * channel the P&ID names that the test has, by its name there. With no test, channels as the P&ID names them (to show,
  * and for its script).
  */
-export function buildModel(document: Document, catalog: Catalog, test: TestDetail | null): Built {
+export function buildModel(
+    document: Document,
+    catalog: Catalog,
+    test: TestDetail | null,
+    options: BuildOptions = {},
+): Built {
     const fluids = pageOf(document, 0); // the diagram's fluids, which isGas reads
     const kinds = kindsOf(catalog);
+    const pumped = options.pumps === true && kinds.has("pump");
     const parts = document.pages.flatMap((page) => page.parts);
     const byId = new Map(parts.map((part) => [part.id, part]));
     // Not signals, nor a pneumatic actuator's air line, whatever it's drawn as.
@@ -356,7 +370,9 @@ export function buildModel(document: Document, catalog: Catalog, test: TestDetai
         .flatMap((page) => page.lines)
         .filter((line) => !SIGNALS.has(line.kind) && ![line.from, line.to].some((end) => isSignalEnd(byId, end)));
     const lineById = new Map(lines.map((line) => [line.id, line]));
-    const roles = new Map(parts.map((part) => [part.id, roleOf(part, fluids)]));
+    const roles = new Map(
+        parts.map((part) => [part.id, pumped && part.kind === "pump" ? "pump" : roleOf(part, fluids)] as const),
+    );
     const role = (id: string): SimRole => roles.get(id) ?? "none";
     const findings: Finding[] = [];
     const problem = (text: string, items: string[]) => findings.push({ text, items, problem: true });
@@ -625,27 +641,33 @@ export function buildModel(document: Document, catalog: Catalog, test: TestDetai
         const type =
             itemRole === "line"
                 ? "line"
-                : itemRole === "regulator"
-                  ? phase === "gas"
-                      ? "regulator"
+                : itemRole === "pump"
+                  ? phase === "liquid"
+                      ? "pump"
                       : null
-                  : itemRole === "venturi"
-                    ? phase === "liquid"
-                        ? "venturi"
+                  : itemRole === "regulator"
+                    ? phase === "gas"
+                        ? "regulator"
                         : null
-                    : itemRole === "valve" || itemRole === "check"
-                      ? phase === "gas"
-                          ? "gas_valve"
-                          : "valve"
-                      : phase === "gas"
-                        ? "gas_orifice"
-                        : "orifice";
+                    : itemRole === "venturi"
+                      ? phase === "liquid"
+                          ? "venturi"
+                          : null
+                      : itemRole === "valve" || itemRole === "check"
+                        ? phase === "gas"
+                            ? "gas_valve"
+                            : "valve"
+                        : phase === "gas"
+                          ? "gas_orifice"
+                          : "orifice";
         const kind = type === null ? undefined : kinds.get(type);
         if (type === null || !kind) {
             problem(
                 itemRole === "regulator"
                     ? `${name} is a regulator in liquid lines: the model's regulators are gas's.`
-                    : `${name} is a cavitating venturi in gas lines: make it an orifice.`,
+                    : itemRole === "pump"
+                      ? `${name} is a pump in gas lines: the model's pumps are liquid's.`
+                      : `${name} is a cavitating venturi in gas lines: make it an orifice.`,
                 [item],
             );
             continue;
@@ -658,6 +680,10 @@ export function buildModel(document: Document, catalog: Catalog, test: TestDetai
         if (part && (type === "valve" || type === "gas_valve") && settings.position === undefined) {
             // Without a command, where it normally is: a normally closed valve, a relief valve, a burst disc, shut.
             settings.position = part.props.normal === "NC" || ["relief", "burst"].includes(part.kind) ? 0 : 1;
+        }
+        const ratedFlow = Number(part?.props.flow ?? "");
+        if (type === "pump" && settings.rated_flow === undefined && ratedFlow > 0 && Number.isFinite(ratedFlow)) {
+            settings.rated_flow = ratedFlow; // its Flow field's, in m³/s: where its curve's rated point is
         }
         if (itemRole === "check" && type === "gas_valve") {
             settings.check = "yes";
@@ -929,7 +955,7 @@ export function buildModel(document: Document, catalog: Catalog, test: TestDetai
         if (!placed.has(part.id)) {
             placed.set(part.id, { role: role(part.id), ids: [], phase: null, reads: null });
         }
-        if (NOT_SIMULATED.has(part.kind)) {
+        if (NOT_SIMULATED.has(part.kind) && role(part.id) !== "pump") {
             note(`${nameOf(part)} isn't simulated: the lines at it end there.`, [part.id]);
         } else if (part.kind === "figure" && met.has(part.id)) {
             drawn.push(part);

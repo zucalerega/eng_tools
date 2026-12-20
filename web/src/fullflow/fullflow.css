@@ -1716,3 +1716,116 @@
     background: var(--bg);
     color: var(--muted);
 }
+
+/* Parts taken from Piper (PiperLinks.tsx): a subtle dot just off the top right corner, blue as in Piper, gray once
+   changed here, ringed when Piper's changed since (to refresh), hollow when its Piper part is gone; and the Piper
+   part's symbol, small, at its top middle. */
+.ff-link-dot {
+    stroke-width: 1.2;
+}
+
+.ff-link-linked {
+    fill: var(--accent);
+    stroke: var(--accent);
+}
+
+.ff-link-edited {
+    fill: var(--muted);
+    stroke: var(--muted);
+}
+
+.ff-link-changed {
+    fill: var(--surface);
+    stroke: var(--accent);
+    stroke-width: 2;
+}
+
+.ff-link-broken {
+    fill: var(--surface);
+    stroke: var(--muted);
+}
+
+span.ff-link-dot {
+    display: inline-block;
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    border: 1.5px solid;
+    background: currentColor;
+}
+
+span.ff-link-linked {
+    color: var(--accent);
+}
+
+span.ff-link-edited {
+    color: var(--muted);
+}
+
+span.ff-link-changed {
+    border-color: var(--accent);
+    background: var(--surface);
+}
+
+span.ff-link-broken {
+    border-color: var(--muted);
+    background: var(--surface);
+}
+
+.ff-piper-symbol {
+    pointer-events: none;
+    opacity: 0.85;
+}
+
+.ff-piper-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.6rem;
+}
+
+.ff-piper-link .button-small {
+    margin-left: auto;
+}
+
+/* Import: the Piper diagrams a network's connected to, at the header's top left. */
+.ff-import {
+    min-width: 24rem;
+}
+
+.ff-import .menu-item:disabled {
+    color: var(--muted);
+    opacity: 0.6;
+    cursor: default;
+}
+
+.ff-import-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.45rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-import-name {
+    display: flex;
+    flex-direction: column;
+}
+
+.ff-import-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.ff-import-changed {
+    display: inline-block;
+    width: 0.45rem;
+    height: 0.45rem;
+    margin-left: 0.35rem;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    vertical-align: middle;
+}

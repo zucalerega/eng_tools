@@ -12,6 +12,7 @@ import { usePalette, withStates } from "./colors";
 import { commandsOf, useEditorKeys } from "./commands";
 import { DiagramView } from "./DiagramView";
 import { useEditLock } from "./editing";
+import { useFullflowUses } from "./fullflowUses";
 import { pageOf, readDocument, STANDARD_SIM_UNITS, type Document, type Drawing, type Point } from "./drawing";
 import { addPart, drawingBox, updatePart, withPicture } from "./edit";
 import { download, fileName, legendBeside, pngOf, printDrawing, svgOf } from "./exports";
@@ -64,6 +65,7 @@ export function EditorPage({ id }: { id: number }) {
     const [schemes, setSchemes] = useState<Scheme[] | null>(null);
     const [takingOver, setTakingOver] = useState(false);
     const { me } = useSession();
+    const used = useFullflowUses(id); // parts FullFlow networks were made of
     const store = useMemo(() => {
         const made = new EditorStore();
         made.setReadOnly(true); // until it's yours to edit
@@ -566,6 +568,7 @@ export function EditorPage({ id }: { id: number }) {
                             palette={palette}
                             meta={meta}
                             live={values}
+                            used={used}
                             onEdit={edit}
                             onPicture={(file, at) => void dropPicture(file, at)}
                         />

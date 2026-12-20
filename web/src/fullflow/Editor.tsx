@@ -6,7 +6,8 @@ import { framing, zoomedAround, zoomToBox, type Size, type View } from "../diagr
 import { Link } from "../router";
 import { useSession } from "../session";
 import { split, useSplit, type SplitRun } from "../split";
-import type { PartKind } from "../systemModels";
+import { piperLink } from "../piperLink";
+import type { Catalog, PartKind } from "../systemModels";
 import { fullflow, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
 import { fluidsOf, materialsOf } from "./fluids";
 import { withSolids } from "./solids";
@@ -21,7 +22,25 @@ import { TestList } from "./Tests";
 import { Inspector } from "./Inspector";
 import { Library } from "./Library";
 import {
+    ConnectPiperDialog,
+    ImportMenu,
+    linkLook,
+    NO_COUNTS,
+    PiperLinkField,
+    type Fresh,
+    type LinkCounts,
+} from "./PiperLinks";
+import {
     activeTest,
+    addFromPiper,
+    connectDiagram,
+    disconnectDiagram,
+    linkStateOf,
+    partsOfModel,
+    refreshDiagram,
+    revertToLink,
+    type LinkState,
+    type PiperDiagram,
     addNote,
     addPart,
     addTest,
@@ -240,6 +259,10 @@ export function EditorPage({ id }: { id: number }) {
     const [info, setInfo] = useState<NetworkInfo | null>(null);
     const [network, setNetwork] = useState<Network | null>(null);
     const [kinds, setKinds] = useState<PartKind[] | null>(null);
+    const [catalog, setCatalog] = useState<Catalog | null>(null);
+    // The Piper diagrams it's connected to, as they are in Piper now (PiperLinks.tsx), by id; and connecting another.
+    const [fresh, setFresh] = useState<ReadonlyMap<number, Fresh>>(new Map());
+    const [connecting, setConnecting] = useState(false);
     const [library, setLibrary] = useState<FluidLibrary | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [hold, setHold] = useState<Hold>({ kind: "loading" });
@@ -265,6 +288,7 @@ export function EditorPage({ id }: { id: number }) {
     const [starting, setStarting] = useState(false);
     const [last, setLast] = useState<LastRun | null>(null);
     const [runProblem, setRunProblem] = useState<string | null>(null);
+    const [piperProblem, setPiperProblem] = useState<string | null>(null);
     const [history, setHistory] = useState<RunRecord[] | null>(null);
     const [shownRun, setShownRun] = useState<number | null>(null); // the steady run beside the parts, from the history
     const [yorgTests, setYorgTests] = useState<ReadonlySet<number> | null>(null);
@@ -472,6 +496,7 @@ export function EditorPage({ id }: { id: number }) {
                     return;
                 }
                 setKinds(catalog.parts);
+                setCatalog(catalog);
                 setInfo(detail);
                 // A fluid node's type follows what it holds: settled as it's read (a network from before nodes held
                 // fluids, too), and saved with the next change.
@@ -503,6 +528,48 @@ export function EditorPage({ id }: { id: number }) {
     useEffect(() => {
         fullflow.library().then(setLibrary, () => setLibrary(null));
     }, []);
+
+    /** A Piper diagram as it is now (its latest saved drawing), as the network's parts: kept, and given back. */
+    const readDiagram = useCallback(
+        async (diagram: number): Promise<Fresh> => {
+            let found: Fresh;
+            try {
+                if (!catalog) {
+                    throw new Error("the catalog isn't read yet");
+                }
+                const model = await piperLink.model(diagram, catalog);
+                const made = partsOfModel(model, fluids, byType);
+                found = {
+                    model,
+                    made,
+                    taken: new Map(
+                        partsOf(made).flatMap((one) => (one.piper ? [[one.piper.id, one.piper.taken]] : [])),
+                    ),
+                };
+            } catch (error) {
+                found = { problem: error instanceof ApiError && error.status === 404 ? "it's gone" : message(error) };
+            }
+            setFresh((now) => new Map(now).set(diagram, found));
+            return found;
+        },
+        [catalog, fluids, byType],
+    );
+    // The diagrams it's connected to, read once the catalog and the fluids are, and again as the page comes back into
+    // view (Piper may have changed in another tab): what marks the parts taken from them to refresh.
+    const connectedKey = network?.piper.map((one) => one.diagram).join(",") ?? "";
+    useEffect(() => {
+        if (!catalog || !library) {
+            return;
+        }
+        const read = () => {
+            for (const one of connectedKey.split(",").filter(Boolean)) {
+                void readDiagram(Number(one));
+            }
+        };
+        read();
+        window.addEventListener("focus", read);
+        return () => window.removeEventListener("focus", read);
+    }, [connectedKey, catalog, library, readDiagram]);
 
     // Once the team's fluids are known, a node holding one runs as what it holds too (saved, if it changed).
     useEffect(() => {
@@ -1149,6 +1216,53 @@ export function EditorPage({ id }: { id: number }) {
               : `${partById(network, partId)?.name ?? partId}: ${why}`;
     };
     const steadyMode = network.run.mode === "steady";
+    // How each part taken from Piper stands with its Piper part (its dot), and how many of each diagram's do.
+    const linkStates = new Map<string, LinkState>();
+    const linkCounts = new Map<number, LinkCounts>();
+    for (const part of partsOf(network)) {
+        const now = part.piper ? fresh.get(part.piper.diagram) : undefined;
+        const state = linkStateOf(part, now && "taken" in now ? now.taken : undefined, byType.get(part.type));
+        if (state && part.piper) {
+            linkStates.set(part.id, state);
+            const count = linkCounts.get(part.piper.diagram) ?? NO_COUNTS;
+            linkCounts.set(part.piper.diagram, {
+                linked: count.linked + 1,
+                edited: count.edited + (state.edited ? 1 : 0),
+                changed: count.changed + (state.changed && !state.edited ? 1 : 0),
+                broken: count.broken + (state.broken ? 1 : 0),
+            });
+        }
+    }
+    const linkMarks = new Map(
+        [...linkStates].map(([partId, state]) => [
+            partId,
+            { ...linkLook(state), symbol: partById(network, partId)?.piper?.symbol ?? null },
+        ]),
+    );
+    /** A diagram's parts added to the network: all of them, laid out as on the P&ID, to the right of what's there. */
+    const addAllOf = async (diagram: number) => {
+        const now = fresh.get(diagram);
+        const found = now && "model" in now ? now : await readDiagram(diagram);
+        if ("problem" in found) {
+            setPiperProblem(`The Piper diagram couldn't be read: ${found.problem}.`);
+            return;
+        }
+        const added = addFromPiper(network, found.made, found.model, null, null);
+        commit(added.network, added.ids);
+    };
+    const refreshOf = (diagram: PiperDiagram) => {
+        const now = fresh.get(diagram.diagram);
+        if (now && "model" in now) {
+            commit(
+                refreshDiagram(
+                    network,
+                    { diagram: diagram.diagram, name: now.model.name, version: now.model.version },
+                    now.taken,
+                    byType,
+                ),
+            );
+        }
+    };
     // A gauge on each part the picked test config measures: filled where it's anchored.
     const gauges = new Map<string, "measured" | "anchored">();
     for (const [key, measured] of Object.entries(test?.measured ?? {})) {
@@ -1217,6 +1331,16 @@ export function EditorPage({ id }: { id: number }) {
                             {said}
                         </span>
                     )}
+                    <ImportMenu
+                        diagrams={network.piper}
+                        fresh={fresh}
+                        counts={linkCounts}
+                        readOnly={readOnly || !catalog || !library}
+                        onConnect={() => setConnecting(true)}
+                        onAddAll={(diagram) => void addAllOf(diagram.diagram)}
+                        onRefresh={refreshOf}
+                        onDisconnect={(diagram) => commit(disconnectDiagram(network, diagram.diagram))}
+                    />
                 </div>
                 <div className="ff-menus">
                     <RunMenu
@@ -1374,6 +1498,30 @@ export function EditorPage({ id }: { id: number }) {
                     />
                 </div>
             </header>
+            {connecting && (
+                <ConnectPiperDialog
+                    connected={new Set(network.piper.map((one) => one.diagram))}
+                    onCancel={() => setConnecting(false)}
+                    onConnect={async (diagram, addAll) => {
+                        const found = await readDiagram(diagram.id);
+                        if ("problem" in found) {
+                            throw new Error(`It couldn't be read: ${found.problem}`);
+                        }
+                        const connected = connectDiagram(network, {
+                            diagram: diagram.id,
+                            name: found.model.name,
+                            version: found.model.version,
+                        });
+                        if (addAll) {
+                            const added = addFromPiper(connected, found.made, found.model, null, null);
+                            commit(added.network, added.ids);
+                        } else {
+                            commit(connected);
+                        }
+                        setConnecting(false);
+                    }}
+                />
+            )}
             {settingPath && (
                 <YorgPathDialog
                     folder={info.yorg_folder_id}
@@ -1461,6 +1609,16 @@ export function EditorPage({ id }: { id: number }) {
                     </Notice>
                 </div>
             )}
+            {piperProblem && (
+                <div className="ff-banner">
+                    <Notice tone="error">
+                        {piperProblem}{" "}
+                        <button type="button" className="button-small" onClick={() => setPiperProblem(null)}>
+                            OK
+                        </button>
+                    </Notice>
+                </div>
+            )}
             {runProblem && (
                 <div className="ff-banner">
                     <Notice tone="error">
@@ -1513,6 +1671,7 @@ export function EditorPage({ id }: { id: number }) {
                             onMenu={setMenu}
                             results={labels}
                             gauges={gauges}
+                            links={linkMarks}
                         />
                     </div>
                     {scriptOpen && (
@@ -1579,6 +1738,30 @@ export function EditorPage({ id }: { id: number }) {
                             const made = addTest(network);
                             commit(made.network);
                             setChoosingTest(made.id);
+                        }}
+                        linkOf={(part) => {
+                            const state = linkStates.get(part.id);
+                            if (!state || !part.piper) {
+                                return null;
+                            }
+                            const now = fresh.get(part.piper.diagram);
+                            const taken = now && "taken" in now ? now.taken.get(part.piper.id) : undefined;
+                            const diagram =
+                                (now && "model" in now ? now.model.name : undefined) ??
+                                network.piper.find((one) => one.diagram === part.piper!.diagram)?.name ??
+                                "a diagram";
+                            return (
+                                <PiperLinkField
+                                    diagram={diagram}
+                                    state={state}
+                                    readOnly={readOnly}
+                                    onRevert={
+                                        state.broken && !state.edited
+                                            ? null
+                                            : () => commit(revertToLink(network, part.id, taken))
+                                    }
+                                />
+                            );
                         }}
                         onPickTest={() => test && setChoosingTest(test.id)}
                     />

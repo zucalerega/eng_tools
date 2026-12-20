@@ -22,7 +22,18 @@ import {
     inFullflow,
 } from "./fullflow";
 import { HelpButton, HelpPanel } from "./help";
-import { inPiper, PIPER, PIPER_ICON, PiperMark, PiperPage, piperSection, piperWholeWindow, piperWide } from "./piper";
+import {
+    inPiper,
+    PIPER,
+    PIPER_ICON,
+    piperLinker,
+    PiperMark,
+    PiperPage,
+    piperSection,
+    piperWholeWindow,
+    piperWide,
+} from "./piper";
+import { piperLink } from "./piperLink";
 import { onSite } from "./root";
 import { Link, navigate, usePathname } from "./router";
 import { useSession, useSessionStore } from "./session";
@@ -38,6 +49,9 @@ import { hasLogo, siteName } from "./site";
 
 // The site's own icon, as on the sign-in pages (the server's signin.py): the gold orbit both marks take from the
 // team's logo, on the top bar's navy.
+// FullFlow takes Piper's P&IDs as models (piperLink.ts): Piper offers them, and the apps never import each other.
+piperLink.provide(piperLinker);
+
 const SITE_ICON =
     "data:image/svg+xml," +
     encodeURIComponent(

@@ -111,6 +111,7 @@ function feed(): Network {
         inputs: {},
         fitted: {},
         mix: null,
+        piper: null,
     };
     return {
         ...emptyNetwork(),

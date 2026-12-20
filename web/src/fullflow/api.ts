@@ -198,3 +198,24 @@ export const fullflow = {
         request<LibraryEntry>("PATCH", `${BASE}/library/${id}`, body),
     removeEntry: (id: number) => request<void>("DELETE", `${BASE}/library/${id}`),
 };
+
+/** A Piper diagram, as Piper's API lists it (FullFlow reads only what it needs, as any client of Piper's API). */
+export interface PiperDiagramInfo {
+    id: number;
+    name: string;
+    folder_id?: number | null;
+    version: number; // each save of its drawing is the next
+    deleted_at: string | null;
+}
+
+export interface PiperFolderInfo {
+    id: number;
+    parent_id: number | null;
+    name: string;
+}
+
+/** Piper's diagrams and their folders, through Piper's API: to connect a network to one (Import). */
+export const piperDiagrams = {
+    list: () => request<PiperDiagramInfo[]>("GET", "/api/piper/diagrams"),
+    folders: () => request<PiperFolderInfo[]>("GET", "/api/piper/folders"),
+};

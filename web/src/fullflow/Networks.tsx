@@ -5,6 +5,7 @@ import { pathTo, within } from "../folders";
 import { formatTime } from "../format";
 import { Link, navigate } from "../router";
 import { fullflow, type About, type NetworkFolder, type NetworkInfo } from "./api";
+import { ConnectPiperDialog, networkOfDiagram } from "./PiperLinks";
 
 // The networks, in folders, as Piper's diagrams are: a folder's own folders and networks, and every network when
 // searching (by name, folder, or description). Networks and folders are moved by dragging them onto a folder (or a
@@ -22,6 +23,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 type Asking =
     | { kind: "new-folder" }
     | { kind: "new-network" }
+    | { kind: "from-piper" }
     | { kind: "rename"; folder: NetworkFolder }
     | { kind: "delete-folder"; folder: NetworkFolder }
     | { kind: "move" }
@@ -174,6 +176,13 @@ export function NetworksPage({ folder }: { folder: number | null }) {
                 <div className="page-actions">
                     <button type="button" onClick={() => setDialog({ kind: "new-folder" })}>
                         New folder
+                    </button>
+                    <button
+                        type="button"
+                        title="A network of a Piper diagram's P&ID, its parts linked to it"
+                        onClick={() => setDialog({ kind: "from-piper" })}
+                    >
+                        From Piper diagram
                     </button>
                     <button type="button" className="button-primary" onClick={() => setDialog({ kind: "new-network" })}>
                         New network
@@ -388,6 +397,23 @@ export function NetworksPage({ folder }: { folder: number | null }) {
                     onCancel={() => setDialog(null)}
                     onName={async (name) => {
                         const made = await fullflow.create({ name, folder_id: folder });
+                        setDialog(null);
+                        navigate(networkUrl(made.id));
+                    }}
+                />
+            )}
+            {dialog?.kind === "from-piper" && (
+                <ConnectPiperDialog
+                    title={
+                        here ? `New network in ${here.name}, from a Piper diagram` : "New network from a Piper diagram"
+                    }
+                    confirm="Make it"
+                    connected={new Set()}
+                    addChoice={false}
+                    onCancel={() => setDialog(null)}
+                    onConnect={async (diagram) => {
+                        const { network, name } = await networkOfDiagram(diagram.id);
+                        const made = await fullflow.create({ name, folder_id: folder, network });
                         setDialog(null);
                         navigate(networkUrl(made.id));
                     }}

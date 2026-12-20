@@ -564,7 +564,7 @@ the keys.
   and an address. Anyone looking at the diagram selects the part and clicks a link to open it in
   a tab of its own; a part with links has a small chain mark. Only web pages (https://,
   http://) and email (mailto:) can be linked.
-- **Used in FullFlow** (admins, while FullFlow's built): a part a FullFlow network was made of has
+- **Used in FullFlow**: a part a FullFlow network was made of has
   FullFlow's mark at its top left (hover for which networks). Changing it changes nothing there, but
   marks the network's part to refresh.
 - **Fluids**: each line carries one, in its color (LOX blue, RP-1 red, GN2 green, combustion

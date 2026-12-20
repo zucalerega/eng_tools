@@ -846,7 +846,7 @@ they wait for Edit, as every change does (the box's fields are only read, and Ap
   is on the P&ID, and its symbol. Beside a FullFlow network (`EditorPage`'s `beside`, in the split
   frame), the editor sends what's selected across, leaves the address alone, and says when it saves.
   A part a network was made of has FullFlow's mark at its top left (`fullflowUses.tsx`, read through
-  FullFlow's `GET /api/fullflow/piper/{id}/uses`, for admins) ([fullflow.md](fullflow.md)).
+  FullFlow's `GET /api/fullflow/piper/{id}/uses`, anyone's) ([fullflow.md](fullflow.md)).
 
 ## Deals
 

@@ -53,9 +53,6 @@ export function FullflowPage({ pathname }: { pathname: string }) {
     if (!me) {
         return <p className="muted">Loading…</p>;
     }
-    if (!me.is_admin) {
-        return <Notice tone="error">FullFlow is for admins, while it&apos;s being built.</Notice>;
-    }
     const page = fullflowPage(pathname.replace(/\/$/, "") || "/fullflow");
     if (!page) {
         return (

@@ -9,7 +9,9 @@ export function HelpPage() {
                 <h1>Help</h1>
             </div>
             <p className="ff-lead muted">
-                FullFlow is the team&apos;s fluid network app. It&apos;s being built, and only admins see it for now.
+                FullFlow is the team&apos;s fluid network app. Everyone can open and edit networks; only analysts run
+                them (and fit them), as runs take the server&apos;s time. For anyone else, Run is grayed: an admin makes
+                analysts, under Admin &gt; Vault Access.
             </p>
             <section aria-labelledby="ff-help-what">
                 <h2 id="ff-help-what">What it&apos;s for</h2>

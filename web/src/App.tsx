@@ -77,15 +77,14 @@ export function App() {
     }, [me, chat]);
     // Four apps share the site and its sign-in: Vault (the CAD files, under /vault), Yorg (test data, under /yorg), Piper
     // (P&IDs, under /piper), and Buildflow (each program's bill of design, under /buildflow). The site's own page, at /
-    // (Home), goes to any of them. FullFlow (fluid networks, under /fullflow) is a fifth, shown only to admins while it's
-    // built.
+    // (Home), goes to any of them. FullFlow (fluid networks, under /fullflow) is a fifth: everyone's, though only its
+    // analysts run networks.
     const yorg = inYorg(pathname);
     const vaultApp = inVault(pathname);
     const piperApp = inPiper(pathname);
     const buildflowApp = inBuildflow(pathname);
     const fullflowApp = inFullflow(pathname);
     const splitState = useSplit();
-    const admin = me?.is_admin ?? false;
     // A link from before Vault moved under /vault goes on to the same page there, with its query; one to Yorg's preview,
     // to the page it previewed.
     const moved = movedToVault(pathname) ?? fromPreview(pathname);
@@ -185,14 +184,10 @@ export function App() {
                     <Link to="/buildflow" className="wordmark" aria-current={buildflowApp ? "page" : undefined}>
                         {BUILDFLOW}
                     </Link>
-                    {admin && (
-                        <>
-                            <Dot />
-                            <Link to="/fullflow" className="wordmark" aria-current={fullflowApp ? "page" : undefined}>
-                                {FULLFLOW}
-                            </Link>
-                        </>
-                    )}
+                    <Dot />
+                    <Link to="/fullflow" className="wordmark" aria-current={fullflowApp ? "page" : undefined}>
+                        {FULLFLOW}
+                    </Link>
                 </nav>
                 <nav className="nav" aria-label="Main">
                     {yorg ? (
@@ -223,8 +218,7 @@ export function App() {
                             {nav("/buildflow/help", "help", "Help")}
                         </>
                     ) : (
-                        fullflowApp &&
-                        admin && (
+                        fullflowApp && (
                             <>
                                 {nav("/fullflow", "networks", "Networks")}
                                 {nav("/fullflow/library", "library", "User-defined")}
@@ -314,7 +308,6 @@ export function App() {
 /** The site's own page, at its address alone: the team's logo and the site's name, its apps, to go to any, how full the
  * server's disk is, and the deals found for what the team wants. */
 function Home({ pathname }: { pathname: string }) {
-    const { me } = useSession();
     return (
         <section className="home">
             {pathname !== "/" && <Notice tone="error">There's no page here.</Notice>}
@@ -347,12 +340,10 @@ function Home({ pathname }: { pathname: string }) {
                     <BuildflowMark size={44} />
                     <span className="home-app-name">{BUILDFLOW}</span>
                 </Link>
-                {me?.is_admin && (
-                    <Link to="/fullflow" className="home-app">
-                        <FullflowMark size={44} />
-                        <span className="home-app-name">{FULLFLOW}</span>
-                    </Link>
-                )}
+                <Link to="/fullflow" className="home-app">
+                    <FullflowMark size={44} />
+                    <span className="home-app-name">{FULLFLOW}</span>
+                </Link>
             </div>
             <HomeStorage />
             <HomeDeals />

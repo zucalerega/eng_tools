@@ -1,5 +1,5 @@
 """The FastAPI application: the site (sign-in, accounts, the web app) and its apps, Vault, Yorg, Piper, and Buildflow,
-and FullFlow, for admins while it's built."""
+and FullFlow."""
 
 from contextlib import asynccontextmanager
 

@@ -71,7 +71,13 @@ export class Team {
         const team = new Team(await signIn(CHIEF));
         await call("POST", "/api/folders", team.chief.token, { path: team.folder });
         await team.grant(team.folder, null, "editor");
+        await team.analyst(team.chief); // runs FullFlow networks (an admin isn't one by default)
         return team;
+    }
+
+    /** Make someone one of FullFlow's analysts, who alone run networks, as an admin does (Admin > Vault Access). */
+    async analyst(member: Member, is = true): Promise<void> {
+        await call("PATCH", `/api/users/${member.user.id}`, this.chief.token, { is_analyst: is });
     }
 
     /** Someone the chief invited, so they're approved from the start. */

@@ -5,8 +5,14 @@ drawn as networks of [FullFlow](https://github.com/saakethramoju/FullFlow)'s com
 simulated with FullFlow and ThermoProp, the Python packages it's named for. Piper draws P&IDs,
 and its Simulation mode runs a P&ID as a model ([piper.md](piper.md#simulation)); FullFlow is
 for the systems a P&ID can't say enough about, with every component FullFlow has, set up as
-FullFlow sets it up. It's for admins while it's built (`/api/fullflow` refuses anyone else,
-`fullflow_admins_only`, and the app switcher and the site's own page show it only to admins).
+FullFlow sets it up. It's everyone's: anyone signed in opens, makes, and edits networks. Only
+FullFlow's **analysts** run them and fit them, as runs take the server's time (`POST /runs`,
+`/fits`, and `/networks/{id}/history` refuse anyone else, 403 `fullflow_analysts_only`; for them
+Run and Fit to Data are grayed, saying "Only analysts can run networks. Ask an admin."). An
+admin makes analysts in an admins-only box on Admin > Vault Access (`PATCH /api/users/{id}`,
+`is_analyst`); being an admin doesn't make one, and nobody is one at first. An analyst runs one
+thing at a time: a new run replaces their run still going, and a new fit their fit, but a run
+while their fit is going (or a fit while their run is) is refused, 409 `one_at_a_time`.
 
 ## Now
 
@@ -301,11 +307,12 @@ are unique, that names are unique (FullFlow refuses a network where two componen
 that an edge's ends are nodes of the network (or null: not connected yet), and not the same node,
 that no part's value over time has more than 5000 rows, and its size (`invalid_network`); the rest is kept as sent (`fullflow/schemas.py`).
 
-### API (`/api/fullflow`, admins)
+### API (`/api/fullflow`, anyone signed in; runs and fits, analysts)
 
 | Route | What |
 |---|---|
 | `GET /about` | The FullFlow version the server has. |
+| `GET /catalog` | The parts a network can have (the site's catalog, as Yorg's `GET /api/yorg/models/catalog`, which stays admins'). |
 | `GET /networks` (`?deleted=true`), `POST /networks` | The networks, without what's drawn; a new one. |
 | `GET`, `PATCH /networks/{id}` | One, as drawn; its name, description, folder, or Yorg folder (`yorg_folder_id`). |
 | `PUT /networks/{id}/network` | Save it, from `version` (409 `changed`, `locked`; `fresh` for a new revision). |
@@ -314,11 +321,11 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `GET /networks/{id}/revisions`, `/revisions/{n}`; `PATCH`, `POST .../restore` | History, named and restored as Piper's. |
 | `POST /networks/move`, `/delete`, `/restore` | Several at once. |
 | `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
-| `POST /runs` | Run a network as sent (`network`, as its Properties say), with its values over time and what it's measured by (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start), and `anchors` (`[{part, link, start, end}]`): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. Its result has `anchors` (what each found) and `anchored` (each knob's value at its times). |
-| `POST /fits` | Fit `knobs` (`[{part, key}]`, 1 to 8 tunable settings) to what's measured and not anchored, the rest as `POST /runs`: `{id}`. Its status has `progress` (`tries`, `cost_start`, `cost`, `values`); its result is the best run, with `fit` (each knob's `start` and `value`, each compared output's `rms_start` and `rms`, `tries`, `stopped`). |
+| `POST /runs` | (Analysts.) Run a network as sent (`network`, as its Properties say), with its values over time and what it's measured by (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start), and `anchors` (`[{part, link, start, end}]`): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. Its result has `anchors` (what each found) and `anchored` (each knob's value at its times). |
+| `POST /fits` | (Analysts.) Fit `knobs` (`[{part, key}]`, 1 to 8 tunable settings) to what's measured and not anchored, the rest as `POST /runs`: `{id}`. Its status has `progress` (`tries`, `cost_start`, `cost`, `values`); its result is the best run, with `fit` (each knob's `start` and `value`, each compared output's `rms_start` and `rms`, `tries`, `stopped`). |
 | `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. `?since=N`: a transient run's steps so far from N on (`live`: names, rows, count). |
 | `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `method` (`run` or `fit`), `test_name` (its test config), `details` (`found`: `[{part, key, value, start, how}]`; `errors`: `[{name, key, rms, rms_start}]`), `ran_at`, `ran_by`, `overwrites`. |
-| `POST /networks/{id}/history` | A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
+| `POST /networks/{id}/history` | (Analysts.) A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
 | `DELETE /networks/{id}/history/{number}` | A run out of its history (its Yorg test stays in Yorg). |
 | `POST /script` | The FullFlow script that run runs, as the server writes it. |
 | `GET /library` | FullFlow's own gases, liquids, and materials (`database`, from ThermoProp), the team's (`entries`), and `can_delete` (admins). |

@@ -4,7 +4,7 @@ import { beforeAll, expect, onTestFinished, test } from "vitest";
 import { split } from "../src/split";
 import { renderApp, Team } from "./team";
 
-// FullFlow, through the app: for admins while it's built, on the site's own page and in the switcher only for them.
+// FullFlow, through the app: everyone's, on the site's own page and in the switcher; only its analysts run networks.
 
 // FullFlow's pages load when one's first opened (src/fullflow/index.tsx): loaded here first, not while a test waits.
 beforeAll(async () => {
@@ -15,7 +15,7 @@ beforeAll(async () => {
     ]);
 });
 
-test("FullFlow is a fifth app for admins: on the site's own page and in the switcher", async () => {
+test("FullFlow is a fifth app: on the site's own page and in the switcher", async () => {
     const team = await Team.create();
     renderApp(team.chief, "/");
     const home = within(await screen.findByRole("main"));
@@ -41,20 +41,67 @@ test("FullFlow is a fifth app for admins: on the site's own page and in the swit
     expect(await screen.findByRole("heading", { name: "What's coming" })).toBeTruthy();
 });
 
-test("anyone else doesn't see FullFlow, and is told it's for admins", async () => {
+test("anyone sees FullFlow, and opens it", async () => {
     const team = await Team.create();
     const member = await team.member("Reader");
     renderApp(member, "/");
     const home = within(await screen.findByRole("main"));
-    expect(home.queryByRole("link", { name: /^FullFlow/ })).toBeNull();
-    expect(screen.getByRole("navigation", { name: "Apps" }).textContent).toBe("Vault·Yorg·Piper·Buildflow");
+    expect((await home.findByRole("link", { name: /^FullFlow/ })).getAttribute("href")).toBe("/fullflow");
+    expect(screen.getByRole("navigation", { name: "Apps" }).textContent).toBe("Vault·Yorg·Piper·Buildflow·FullFlow");
+    await userEvent.click(home.getByRole("link", { name: /^FullFlow/ }));
+    expect(await screen.findByRole("heading", { name: "Networks" })).toBeTruthy();
+    const nav = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Networks", "User-defined", "Help"]);
 });
 
-test("FullFlow's address, for anyone else, says it's for admins", async () => {
+test("someone who isn't an analyst edits a network, with Run and Fit to Data grayed", async () => {
     const team = await Team.create();
-    renderApp(await team.member("Reader"), "/fullflow");
-    expect(await screen.findByText("FullFlow is for admins, while it's being built.")).toBeTruthy();
-    expect(within(screen.getByRole("navigation", { name: "Main" })).queryAllByRole("link")).toEqual([]);
+    const made = await team.network(team.chief, "Feed system", FEED);
+    const viewer = await team.member("Drafter"); // never made an analyst
+    renderApp(viewer, `/fullflow/networks/${made.id}`);
+    expect(await screen.findByRole("img", { name: "LOX tank, Tank" })).toBeTruthy();
+    const run = screen.getByRole("button", { name: "Run" });
+    expect(run.hasAttribute("disabled")).toBe(true);
+    expect(run.parentElement!.title).toBe("Only analysts can run networks. Ask an admin.");
+    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
+    const fit = within(screen.getByRole("menu", { name: "Studies" })).getByRole("menuitem", { name: "Fit to Data" });
+    expect(fit.hasAttribute("disabled")).toBe(true);
+    expect(fit.title).toBe("Only analysts can run networks. Ask an admin.");
+    // They still edit it, and its script is theirs to see too: the server writes it for them (this one says what keeps
+    // it from being written, the vent line's open end, rather than refusing them).
+    await userEvent.click(screen.getByRole("button", { name: "Script" }));
+    const dock = within(screen.getByRole("region", { name: "Script" }));
+    expect(await dock.findByText(/Connect Vent line's outlet to a node/, {}, { timeout: 5000 })).toBeTruthy();
+});
+
+test("admins make analysts on Admin > Vault Access, and People says who is one", async () => {
+    const team = await Team.create();
+    const newcomer = await team.member("Modeler");
+    await team.analyst(newcomer, false); // from an earlier run of this test, on the same server
+    renderApp(team.chief, "/vault/admin/access");
+    const box = await screen.findByRole("table", { name: "FullFlow analysts" });
+    expect(within(box).queryByText(/Modeler/)).toBeNull();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Make an analyst" }), `${newcomer.user.id}`);
+    await userEvent.click(screen.getByRole("button", { name: "Add analyst" }));
+    const row = (await within(box).findByText("Modeler (modeler@rocketry.test)")).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(within(box).queryByText(/Modeler/)).toBeNull());
+});
+
+test("Admin > People marks FullFlow's analysts", async () => {
+    const team = await Team.create();
+    await team.analyst(await team.member("Marked"));
+    renderApp(team.chief, "/vault/admin");
+    const cell = await screen.findByText("marked@rocketry.test");
+    const name = cell.closest("tr")!.querySelector("td")!;
+    expect([...name.querySelectorAll(".badge")].map((badge) => badge.textContent)).toEqual(["analyst"]);
+});
+
+test("someone who isn't an admin doesn't see the analysts box", async () => {
+    const team = await Team.create();
+    renderApp(await team.member("Reader"), "/vault/admin/access");
+    expect(await screen.findByRole("heading", { name: "Admin" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "FullFlow analysts" })).toBeNull();
 });
 
 const part = { rotation: 0, flip: false, links: {}, fields: [], description: "" };

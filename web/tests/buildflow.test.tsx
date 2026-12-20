@@ -36,7 +36,7 @@ const headline = () =>
 
 test("Buildflow is the site's fourth app: on its front page, and in the switcher", async () => {
     const team = await Team.create();
-    // Someone who isn't an admin: an admin's switcher has FullFlow too, while it's built (fullflow.test.tsx).
+    // Someone who isn't an admin: everyone's switcher has FullFlow too, the fifth (fullflow.test.tsx).
     renderApp(await team.member("Reader"), "/");
     const home = within(await screen.findByRole("main"));
     const card = home.getByRole("link", { name: /^Buildflow/ });
@@ -45,8 +45,14 @@ test("Buildflow is the site's fourth app: on its front page, and in the switcher
     expect(apps.getByRole("link", { name: "Buildflow" }).getAttribute("href")).toBe("/buildflow");
     // A dot between each two names, so they read apart; only to see, as the links name the apps.
     const switcher = screen.getByRole("navigation", { name: "Apps" });
-    expect(switcher.textContent).toBe("Vault·Yorg·Piper·Buildflow");
-    expect(apps.getAllByRole("link").map((link) => link.textContent)).toEqual(["Vault", "Yorg", "Piper", "Buildflow"]);
+    expect(switcher.textContent).toBe("Vault·Yorg·Piper·Buildflow·FullFlow");
+    expect(apps.getAllByRole("link").map((link) => link.textContent)).toEqual([
+        "Vault",
+        "Yorg",
+        "Piper",
+        "Buildflow",
+        "FullFlow",
+    ]);
     for (const dot of switcher.querySelectorAll(".apps-dot")) expect(dot.getAttribute("aria-hidden")).toBe("true");
 
     await userEvent.click(card);

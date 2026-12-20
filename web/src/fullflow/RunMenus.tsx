@@ -12,7 +12,8 @@ import { differenceText, shownText, unitLabel } from "./units";
 // The header's run menus. Run opens a dropdown: "Overwrite last run file" (over the last run of its mode) or "Run in
 // new Yorg file" (steady: "New file", as a steady run is kept in the network, never in Yorg). Its options are grayed
 // while anything keeps it from running: a red dot (a part underdefined) or an orange one (Yorg not set: no Yorg path,
-// for a transient run, or a part's Yorg channel), on Run as on the parts. History lists the network's runs.
+// for a transient run, or a part's Yorg channel), on Run as on the parts. History lists the network's runs. Only
+// FullFlow's analysts run (Admin > Vault Access), as runs take the server's time: for anyone else Run is grayed.
 
 /** What keeps a run from starting: red, a part underdefined; orange, Yorg not set. Each says why, or null. */
 export interface RunBlocks {
@@ -25,6 +26,9 @@ const PLAY = (
         <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" />
     </svg>
 );
+/** Why Run (and Fit to Data) is grayed for anyone who isn't one of FullFlow's analysts. */
+export const ANALYSTS_ONLY = "Only analysts can run networks. Ask an admin.";
+
 const STOP = (
     <svg viewBox="0 0 16 16" width={16} height={16} aria-hidden="true">
         <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />
@@ -32,6 +36,7 @@ const STOP = (
 );
 
 export function RunMenu({
+    analyst,
     mode,
     running,
     starting,
@@ -40,6 +45,7 @@ export function RunMenu({
     onRun,
     onStop,
 }: {
+    analyst: boolean; // one of FullFlow's analysts, who alone run
     mode: "steady" | "transient";
     running: boolean;
     starting: boolean;
@@ -54,6 +60,16 @@ export function RunMenu({
             <button type="button" className="ff-menu-button ff-run button-primary" onClick={onStop}>
                 {STOP} Stop
             </button>
+        );
+    }
+    if (!analyst) {
+        // Grayed, saying why: a disabled button shows no tooltip of its own in every browser, so its wrapper does.
+        return (
+            <span className="ff-run-locked" title={ANALYSTS_ONLY}>
+                <button type="button" className="ff-menu-button ff-run button-primary" disabled>
+                    {PLAY} Run
+                </button>
+            </span>
         );
     }
     const blocked = blocks.red ?? blocks.orange;

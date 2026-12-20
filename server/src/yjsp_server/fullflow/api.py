@@ -1,9 +1,10 @@
-"""FullFlow's API (/api/fullflow), for admins while the app is built: the version of the FullFlow package the server
-has, networks in their folders, saving them, their revisions, and who's editing one, and running one (on the site's
-runner) and its script."""
+"""FullFlow's API (/api/fullflow), for everyone signed in: the version of the FullFlow package the server has, the parts
+a network can have, networks in their folders, saving them, their revisions, and who's editing one, and its script; and,
+for FullFlow's analysts only (models.User.is_analyst), running one and fitting one (on the site's runner), which take
+the server's time."""
 
 from importlib import metadata
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..api.deps import DB, ActiveUser
 from ..errors import Forbidden
 from ..models import User
+from ..simulation import catalog
 from ..simulation.runs import Runs
 from . import folders, history, library, networks, runs
 from .models import Network
@@ -42,20 +44,29 @@ from .schemas import (
 router = APIRouter(prefix="/api/fullflow", tags=["fullflow"])
 
 
-def admin_user(user: ActiveUser) -> User:
-    if not user.is_admin:
-        raise Forbidden("FullFlow is for admins, while it's being built", code="fullflow_admins_only")
+def analyst_user(user: ActiveUser) -> User:
+    if not user.is_analyst:
+        raise Forbidden("Only FullFlow's analysts run networks: ask an admin", code="fullflow_analysts_only")
     return user
 
 
-AdminUser = Annotated[User, Depends(admin_user)]
+AnalystUser = Annotated[User, Depends(analyst_user)]
+# A FullFlow run and a fit, yours, never at once (a new one of the same kind replaces yours still going).
+ONE_AT_A_TIME = ("fullflow", "fullflow-fit")
 
 
 @router.get("/about")
-def get_about(user: AdminUser) -> dict[str, str]:
+def get_about(user: ActiveUser) -> dict[str, str]:
     """The FullFlow package the server simulates with: its version, read without importing it (only a run's own
     process imports FullFlow)."""
     return {"fullflow": metadata.version("fullflow")}
+
+
+@router.get("/catalog")
+def get_catalog(user: ActiveUser) -> dict[str, Any]:
+    """The parts a network can have (the site's catalog, as Yorg's system models have): their settings (SI units),
+    links, and outputs; and the liquids and gases."""
+    return catalog.as_json()
 
 
 # --- networks -----------------------------------------------------------------------------------------------------
@@ -73,13 +84,13 @@ def _detail(db: Session, found: Network, user: User) -> NetworkDetailOut:
 
 
 @router.get("/networks")
-def get_networks(user: AdminUser, db: DB, deleted: bool = False) -> list[NetworkOut]:
+def get_networks(user: ActiveUser, db: DB, deleted: bool = False) -> list[NetworkOut]:
     """The networks, the most recently changed first, without what's drawn (deleted=true: the deleted ones)."""
     return [_out(found, user) for found in networks.networks(db, deleted=deleted)]
 
 
 @router.post("/networks", status_code=201)
-def post_network(body: NetworkIn, user: AdminUser, db: DB) -> NetworkDetailOut:
+def post_network(body: NetworkIn, user: ActiveUser, db: DB) -> NetworkDetailOut:
     """A new network, as drawn (nothing yet if there's no network): 422 `invalid_network` if it isn't one."""
     new = networks.add(
         db, user, name=body.name, folder_id=body.folder_id, description=body.description, network=body.network
@@ -88,32 +99,32 @@ def post_network(body: NetworkIn, user: AdminUser, db: DB) -> NetworkDetailOut:
 
 
 @router.post("/networks/move")
-def post_move(body: MoveIn, user: AdminUser, db: DB) -> list[NetworkOut]:
+def post_move(body: MoveIn, user: ActiveUser, db: DB) -> list[NetworkOut]:
     """Put networks in a folder (folder_id; null: the top): all of them, or none."""
     return [_out(found, user) for found in networks.move_all(db, user, body.networks, body.folder_id)]
 
 
 @router.post("/networks/delete")
-def post_delete(body: NetworksIn, user: AdminUser, db: DB) -> list[NetworkOut]:
+def post_delete(body: NetworksIn, user: ActiveUser, db: DB) -> list[NetworkOut]:
     """Delete networks, each restorable: all of them, or none (403 `not_yours`) if any isn't yours or you're no
     admin."""
     return [_out(found, user) for found in networks.remove_all(db, user, body.networks)]
 
 
 @router.post("/networks/restore")
-def post_restore(body: NetworksIn, user: AdminUser, db: DB) -> list[NetworkOut]:
+def post_restore(body: NetworksIn, user: ActiveUser, db: DB) -> list[NetworkOut]:
     """Restore deleted networks, each in its folder: all of them, or none if any isn't yours to restore."""
     return [_out(found, user) for found in networks.restore_all(db, user, body.networks)]
 
 
 @router.get("/networks/{network_id}")
-def get_network(network_id: int, user: AdminUser, db: DB) -> NetworkDetailOut:
+def get_network(network_id: int, user: ActiveUser, db: DB) -> NetworkDetailOut:
     """A network, as drawn (a deleted one too: deleted_at says so)."""
     return _detail(db, networks.network(db, network_id), user)
 
 
 @router.patch("/networks/{network_id}")
-def patch_network(network_id: int, body: NetworkChangeIn, user: AdminUser, db: DB) -> NetworkOut:
+def patch_network(network_id: int, body: NetworkChangeIn, user: ActiveUser, db: DB) -> NetworkOut:
     """Rename, move, or describe a network, or set the Yorg folder its runs' results go to: what's left out stays as
     it is."""
     given = body.model_fields_set
@@ -132,7 +143,7 @@ def patch_network(network_id: int, body: NetworkChangeIn, user: AdminUser, db: D
 
 
 @router.post("/networks/{network_id}/duplicate", status_code=201)
-def post_duplicate(network_id: int, body: DuplicateIn, user: AdminUser, db: DB) -> NetworkDetailOut:
+def post_duplicate(network_id: int, body: DuplicateIn, user: ActiveUser, db: DB) -> NetworkDetailOut:
     """A copy of a network as it's drawn now, yours, at version 1: with its links to Piper, without its Yorg folder."""
     copy = networks.duplicate(
         db, user, network_id, name=body.name, folder_id=body.folder_id, move="folder_id" in body.model_fields_set
@@ -141,27 +152,27 @@ def post_duplicate(network_id: int, body: DuplicateIn, user: AdminUser, db: DB) 
 
 
 @router.get("/networks/{network_id}/lock")
-def get_lock(network_id: int, user: AdminUser, db: DB) -> NetworkOut:
+def get_lock(network_id: int, user: ActiveUser, db: DB) -> NetworkOut:
     """A network without what's drawn: who's editing it (editing), and the version it's at, for someone looking at it
     to ask now and then."""
     return _out(networks.network(db, network_id), user)
 
 
 @router.post("/networks/{network_id}/lock")
-def post_lock(network_id: int, user: AdminUser, db: DB, body: LockIn | None = None) -> NetworkOut:
+def post_lock(network_id: int, user: ActiveUser, db: DB, body: LockIn | None = None) -> NetworkOut:
     """Start editing a network, or say you're still at it (every minute or so: else it's let go after 10 minutes).
     Someone else editing it: 409 `locked`, with who and since when; an admin can take it over (force)."""
     return _out(networks.take_lock(db, user, network_id, force=body is not None and body.force), user)
 
 
 @router.delete("/networks/{network_id}/lock")
-def delete_lock(network_id: int, user: AdminUser, db: DB) -> NetworkOut:
+def delete_lock(network_id: int, user: ActiveUser, db: DB) -> NetworkOut:
     """Done editing a network: anyone can edit it now."""
     return _out(networks.release_lock(db, user, network_id), user)
 
 
 @router.put("/networks/{network_id}/network")
-def put_network(network_id: int, body: NetworkSaveIn, user: AdminUser, db: DB) -> NetworkOut:
+def put_network(network_id: int, body: NetworkSaveIn, user: ActiveUser, db: DB) -> NetworkOut:
     """Save a network as drawn, changed from `version`. If someone saved it since, 409 `changed`, with the version it's
     at, who saved it, and when; if someone else is editing it, 409 `locked`, with who. fresh: begin a new revision even
     if the latest is yours."""
@@ -169,27 +180,27 @@ def put_network(network_id: int, body: NetworkSaveIn, user: AdminUser, db: DB) -
 
 
 @router.get("/networks/{network_id}/revisions")
-def get_revisions(network_id: int, user: AdminUser, db: DB) -> list[RevisionOut]:
+def get_revisions(network_id: int, user: ActiveUser, db: DB) -> list[RevisionOut]:
     """A network's revisions, the latest first, without what's drawn in them."""
     return [RevisionOut.of(found) for found in networks.revisions(db, network_id)]
 
 
 @router.get("/networks/{network_id}/revisions/{number}")
-def get_revision(network_id: int, number: int, user: AdminUser, db: DB) -> RevisionDetailOut:
+def get_revision(network_id: int, number: int, user: ActiveUser, db: DB) -> RevisionDetailOut:
     """A revision, as drawn."""
     found = networks.revision(db, network_id, number)
     return RevisionDetailOut.of_detail(found, networks.unpack(found.network))
 
 
 @router.patch("/networks/{network_id}/revisions/{number}")
-def patch_revision(network_id: int, number: int, body: RevisionNoteIn, user: AdminUser, db: DB) -> RevisionOut:
+def patch_revision(network_id: int, number: int, body: RevisionNoteIn, user: ActiveUser, db: DB) -> RevisionOut:
     """Name a revision, which keeps it as it is ("": no name)."""
     return RevisionOut.of(networks.name_revision(db, network_id, number, body.note))
 
 
 @router.post("/networks/{network_id}/revisions/{number}/restore")
 def post_restore_revision(
-    network_id: int, number: int, body: RevisionRestoreIn, user: AdminUser, db: DB
+    network_id: int, number: int, body: RevisionRestoreIn, user: ActiveUser, db: DB
 ) -> NetworkDetailOut:
     """Make a revision the network again, as a new revision, if the network is still at `version` (else 409
     `changed`, as for a save) and no one else is editing it (else 409 `locked`)."""
@@ -200,19 +211,19 @@ def post_restore_revision(
 
 
 @router.get("/folders")
-def get_folders(user: AdminUser, db: DB) -> list[FolderOut]:
+def get_folders(user: ActiveUser, db: DB) -> list[FolderOut]:
     """Every folder, by name: each says which it's in (parent_id), for building the tree."""
     return [FolderOut.of(found) for found in folders.folders(db)]
 
 
 @router.post("/folders", status_code=201)
-def post_folder(body: FolderIn, user: AdminUser, db: DB) -> FolderOut:
+def post_folder(body: FolderIn, user: ActiveUser, db: DB) -> FolderOut:
     """A new folder, in another (parent_id) or at the top: 409 `name_taken` if one there has its name."""
     return FolderOut.of(folders.add_folder(db, user, name=body.name, parent_id=body.parent_id))
 
 
 @router.patch("/folders/{folder_id}")
-def patch_folder(folder_id: int, body: FolderChangeIn, user: AdminUser, db: DB) -> FolderOut:
+def patch_folder(folder_id: int, body: FolderChangeIn, user: ActiveUser, db: DB) -> FolderOut:
     """Rename a folder, or move it (parent_id; null: the top): 409 `name_taken`, or `cycle` into itself."""
     changed = folders.change_folder(
         db, user, folder_id, name=body.name, parent_id=body.parent_id, move="parent_id" in body.model_fields_set
@@ -221,7 +232,7 @@ def patch_folder(folder_id: int, body: FolderChangeIn, user: AdminUser, db: DB) 
 
 
 @router.delete("/folders/{folder_id}", status_code=204)
-def delete_folder(folder_id: int, user: AdminUser, db: DB) -> Response:
+def delete_folder(folder_id: int, user: ActiveUser, db: DB) -> Response:
     """Delete an empty folder (409 `not_empty` if it isn't)."""
     folders.remove_folder(db, user, folder_id)
     return Response(status_code=204)
@@ -231,21 +242,21 @@ def delete_folder(folder_id: int, user: AdminUser, db: DB) -> Response:
 
 
 @router.get("/networks/{network_id}/history")
-def get_history(network_id: int, user: AdminUser, db: DB) -> list[RunRecordOut]:
+def get_history(network_id: int, user: ActiveUser, db: DB) -> list[RunRecordOut]:
     """A network's runs, newest first: how each ran, and where its results are (a Yorg test, or a steady run's
     values)."""
     return [RunRecordOut.of(run) for run in history.history(db, network_id)]
 
 
 @router.post("/networks/{network_id}/history", status_code=201)
-def post_history(network_id: int, body: RunRecordIn, user: AdminUser, db: DB) -> RunRecordOut:
+def post_history(network_id: int, body: RunRecordIn, user: AnalystUser, db: DB) -> RunRecordOut:
     """A run, done, in the network's history: a new one, or (overwrite) over its latest run of the same mode (409
-    `no_last_run` if it has none)."""
+    `no_last_run` if it has none). Analysts', as only they run."""
     return RunRecordOut.of(history.record(db, user, network_id, body))
 
 
 @router.delete("/networks/{network_id}/history/{number}", status_code=204)
-def delete_history(network_id: int, number: int, user: AdminUser, db: DB) -> Response:
+def delete_history(network_id: int, number: int, user: ActiveUser, db: DB) -> Response:
     """A run out of the network's history (its Yorg test stays in Yorg)."""
     history.remove(db, network_id, number)
     return Response(status_code=204)
@@ -262,42 +273,42 @@ NetworkRuns = Annotated[Runs, Depends(get_runs)]
 
 
 @router.post("/runs", status_code=201)
-def post_run(body: runs.NetworkRunIn, user: AdminUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
+def post_run(body: runs.NetworkRunIn, user: AnalystUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
     """Start running a network as it's drawn (its fluid parts), as its Properties say (network.run), with the boundary
     values it follows over time (series, by part.link, in SI units from the run's start): 422 `unrunnable` or
     `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going."""
     checked, inputs, settings, thermal = runs.model_of(body, library.team_entries(db))
     job = runs.job_of(checked, settings, body.anchors, thermal)
     # Its own kind: a FullFlow run replaces your last FullFlow run still going, never a Yorg run.
-    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow").id}
+    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow", alone=ONE_AT_A_TIME).id}
 
 
 @router.post("/fits", status_code=201)
-def post_fit(body: runs.NetworkFitIn, user: AdminUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
+def post_fit(body: runs.NetworkFitIn, user: AnalystUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
     """Start fitting a network's knobs (settings marked tunable, up to 8) to what it's measured by (series of its
     measured links, but those its anchors hold it to, which hold in each try): it runs again and again, the knobs
     turned until it matches best, for up to 30 minutes. Ask GET /runs/{id} how it's going (its tries, and the best so
     far); its result is the best run, with what the fit found ("fit")."""
     job, inputs = runs.fit_job_of(body, library.team_entries(db))
-    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow-fit").id}
+    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow-fit", alone=ONE_AT_A_TIME).id}
 
 
 @router.get("/runs/{run_id}")
-def get_run(run_id: str, user: AdminUser, model_runs: NetworkRuns, since: int | None = None) -> dict:
+def get_run(run_id: str, user: ActiveUser, model_runs: NetworkRuns, since: int | None = None) -> dict:
     """How a run is going, and its result (each output's values, by part.output, at its times) when it's done; since:
     a transient run's results so far, from that step on, for a plot that follows it."""
     return model_runs.status(run_id, user.id, since)
 
 
 @router.delete("/runs/{run_id}", status_code=204)
-def delete_run(run_id: str, user: AdminUser, model_runs: NetworkRuns) -> Response:
+def delete_run(run_id: str, user: ActiveUser, model_runs: NetworkRuns) -> Response:
     """Stop a run."""
     model_runs.cancel(run_id, user.id)
     return Response(status_code=204)
 
 
 @router.post("/script")
-def post_script(body: runs.NetworkRunIn, user: AdminUser, db: DB) -> dict[str, str]:
+def post_script(body: runs.NetworkRunIn, user: ActiveUser, db: DB) -> dict[str, str]:
     """The FullFlow script a run of the network runs, as the server runs it (the series it follows are its data)."""
     return {"script": runs.script_of(body, library.team_entries(db))}
 
@@ -306,7 +317,7 @@ def post_script(body: runs.NetworkRunIn, user: AdminUser, db: DB) -> dict[str, s
 
 
 @router.get("/library")
-def get_library(user: AdminUser, db: DB) -> LibraryOut:
+def get_library(user: ActiveUser, db: DB) -> LibraryOut:
     """FullFlow's own gases, liquids, and materials (its database, read only) and the team's (Properties >
     User-defined)."""
     return LibraryOut(
@@ -317,20 +328,20 @@ def get_library(user: AdminUser, db: DB) -> LibraryOut:
 
 
 @router.post("/library", status_code=201)
-def post_library(body: LibraryEntryIn, user: AdminUser, db: DB) -> LibraryEntryOut:
+def post_library(body: LibraryEntryIn, user: ActiveUser, db: DB) -> LibraryEntryOut:
     """A user-defined gas, liquid, or material: 409 `library_name_taken` if FullFlow or the team has one called that
     already, 422 `invalid_library_entry` if a property can't be what was sent."""
     return LibraryEntryOut.of(library.add(db, user, body.kind, body.name, body.properties))
 
 
 @router.patch("/library/{entry_id}")
-def patch_library(entry_id: int, body: LibraryEntryChangeIn, user: AdminUser, db: DB) -> LibraryEntryOut:
+def patch_library(entry_id: int, body: LibraryEntryChangeIn, user: ActiveUser, db: DB) -> LibraryEntryOut:
     """A user-defined entry's new name or properties (anyone who may use FullFlow)."""
     return LibraryEntryOut.of(library.change(db, user, entry_id, body.name, body.properties))
 
 
 @router.delete("/library/{entry_id}", status_code=204)
-def delete_library(entry_id: int, user: AdminUser, db: DB) -> Response:
+def delete_library(entry_id: int, user: ActiveUser, db: DB) -> Response:
     """A user-defined entry, gone for good (admins: 403 `library_admins_delete` otherwise)."""
     library.remove(db, user, entry_id)
     return Response(status_code=204)

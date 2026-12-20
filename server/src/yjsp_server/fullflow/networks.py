@@ -1,9 +1,9 @@
 """FullFlow's rules: making networks, saving them, their history, who's editing one, duplicating, and deleting.
 
-As Piper's diagrams are, a network is the team's (for now, its admins', while FullFlow is built): anyone who may use
-FullFlow sees every network, makes them, and changes them, and its history keeps every version, so nothing anyone does
-to one is lost. One person edits a network at a time: whoever's editing it holds it, and no one else's save goes over
-theirs until they're done. Only whoever made one, or an admin, deletes it, which keeps everything, so it can come back.
+As Piper's diagrams are, a network is the team's: anyone who may use FullFlow (everyone signed in) sees every network,
+makes them, and changes them, and its history keeps every version, so nothing anyone does to one is lost. One person
+edits a network at a time: whoever's editing it holds it, and no one else's save goes over theirs until they're done.
+Only whoever made one, or an admin, deletes it, which keeps everything, so it can come back.
 """
 
 import json

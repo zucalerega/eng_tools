@@ -1,7 +1,8 @@
 import { request, requestAsLeaving, type UserRef } from "../api";
+import type { Catalog } from "../systemModels";
 import type { Network } from "./network";
 
-// FullFlow's API (/api/fullflow, server/src/yjsp_server/fullflow/schemas.py): admins' while the app is built.
+// FullFlow's API (/api/fullflow, server/src/yjsp_server/fullflow/schemas.py): everyone's, but only analysts run.
 
 /** The FullFlow package the server simulates with. */
 export interface About {
@@ -147,6 +148,8 @@ const one = (id: number) => `${BASE}/networks/${id}`;
 
 export const fullflow = {
     about: () => request<About>("GET", `${BASE}/about`),
+    /** The parts a network can have: the site's catalog, as Yorg's system models have it (anyone's, here). */
+    catalog: () => request<Catalog>("GET", `${BASE}/catalog`),
 
     networks: (deleted = false) => request<NetworkInfo[]>("GET", `${BASE}/networks${deleted ? "?deleted=true" : ""}`),
     network: (id: number) => request<NetworkDetail>("GET", one(id)),

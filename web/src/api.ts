@@ -13,6 +13,7 @@ export interface UserRef {
 export interface Account extends UserRef {
     status: "invited" | "pending" | "active" | "disabled";
     is_admin: boolean;
+    is_analyst: boolean; // runs FullFlow networks: an admin makes one (Admin > Vault Access)
     created_at: string;
     last_login_at: string | null;
     // For admins (Admin > People): when they last used the site (the web app, the add-in, the CLI), and if they're on now.
@@ -495,7 +496,7 @@ export const api = {
     renameMe: (name: string) => request<Account>("PATCH", "/api/me", { name }),
     users: () => request<Account[]>("GET", "/api/users"),
     invite: (email: string, name: string) => request<Account>("POST", "/api/users", { email, name }),
-    updateUser: (id: number, change: { status?: "active" | "disabled"; is_admin?: boolean }) =>
+    updateUser: (id: number, change: { status?: "active" | "disabled"; is_admin?: boolean; is_analyst?: boolean }) =>
         request<Account>("PATCH", `/api/users/${id}`, change),
     settings: () => request<SiteSettings>("GET", "/api/settings"),
     /**

@@ -6,7 +6,7 @@ import { framing, zoomedAround, zoomToBox, type Size, type View } from "../diagr
 import { Link } from "../router";
 import { useSession } from "../session";
 import { split, useSplit, type SplitRun } from "../split";
-import { systemCatalog, type PartKind } from "../systemModels";
+import type { PartKind } from "../systemModels";
 import { fullflow, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
 import { fluidsOf, materialsOf } from "./fluids";
 import { withSolids } from "./solids";
@@ -466,7 +466,7 @@ export function EditorPage({ id }: { id: number }) {
     // Open it: the network, the catalog, and (unless someone else has it) the hold on it.
     useEffect(() => {
         let current = true;
-        Promise.all([fullflow.network(id), systemCatalog()]).then(
+        Promise.all([fullflow.network(id), fullflow.catalog()]).then(
             async ([detail, catalog]) => {
                 if (!current) {
                     return;
@@ -1220,6 +1220,7 @@ export function EditorPage({ id }: { id: number }) {
                 </div>
                 <div className="ff-menus">
                     <RunMenu
+                        analyst={me?.is_analyst ?? false}
                         mode={network.run.mode}
                         running={running !== null}
                         starting={starting}
@@ -1241,6 +1242,7 @@ export function EditorPage({ id }: { id: number }) {
                         onPick={(which, refs) => commit(setPicked(network, which, refs))}
                     />
                     <StudiesMenu
+                        analyst={me?.is_analyst ?? false}
                         fitting={
                             fitting && fitting.result === null && fitting.failed === null
                                 ? `Fitting… ${fitting.progress?.tries ?? 0}`

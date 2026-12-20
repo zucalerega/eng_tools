@@ -1,17 +1,21 @@
 import { useState, type ReactNode } from "react";
 import { usePopover } from "../components";
+import { ANALYSTS_ONLY } from "./RunMenus";
 
 // The header's Studies: what's done with the network beyond a run. Fit to Data (the fit's dialog), Tests (the test
-// configs, in a submenu beside it), and, to come, sweeps and Monte Carlo.
+// configs, in a submenu beside it), and, to come, sweeps and Monte Carlo. A fit runs on the server, so only FullFlow's
+// analysts fit: for anyone else Fit to Data is grayed, as Run is.
 
 type Sub = "tests" | null;
 
 export function StudiesMenu({
+    analyst,
     fitting,
     tests,
     testsLabel,
     onFit,
 }: {
+    analyst: boolean; // one of FullFlow's analysts, who alone fit
     fitting: string | null; // a fit going: how far it's got ("Fitting… 12")
     tests: (close: () => void) => ReactNode; // the Tests submenu, which closes the menu when it's done
     testsLabel: string; // "Tests", or the one picked: "Tests: Cold flow 3"
@@ -46,6 +50,8 @@ export function StudiesMenu({
                         type="button"
                         className="menu-item ff-studies-item"
                         role="menuitem"
+                        disabled={!analyst}
+                        title={analyst ? undefined : ANALYSTS_ONLY}
                         onMouseEnter={() => setSub(null)}
                         onClick={() => {
                             close();

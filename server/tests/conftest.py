@@ -50,9 +50,12 @@ class Team:
         self.app, self.client = app, client
         self.ids: dict[str, int] = {}
 
-    def member(self, email: str, *, admin: bool = False, status: UserStatus = UserStatus.ACTIVE) -> dict[str, str]:
+    def member(
+        self, email: str, *, admin: bool = False, analyst: bool = False, status: UserStatus = UserStatus.ACTIVE
+    ) -> dict[str, str]:
         with self.app.state.sessionmaker() as db:
-            user = User(email=email, name=email.split("@")[0].title(), status=status, is_admin=admin)
+            name = email.split("@")[0].title()
+            user = User(email=email, name=name, status=status, is_admin=admin, is_analyst=analyst)
             db.add(user)
             db.commit()
             self.ids[email] = user.id

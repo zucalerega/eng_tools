@@ -80,13 +80,25 @@ class Runs:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def start(
-        self, user_id: int, job: dict[str, Any], inputs: dict[str, tuple[array, array]], kind: str = "run"
+        self,
+        user_id: int,
+        job: dict[str, Any],
+        inputs: dict[str, tuple[array, array]],
+        kind: str = "run",
+        alone: tuple[str, ...] = (),
     ) -> Run:
         """Start a run (or a fit) of job (see runner.py), with inputs: each linked channel's times and values, by
-        part.link."""
+        part.link. alone: the other kinds this one can't run beside, for the same person (409 one_at_a_time while one
+        of theirs is still going): FullFlow's runs and fits, one at a time."""
         limit = FIT_LIMIT if method(kind) in ("fit", "anchor") else TIME_LIMIT
         with self._lock:
             self._sweep()
+            for run in self._runs.values():
+                if run.user_id == user_id and run.kind != kind and run.kind in alone and run.finished is None:
+                    going = named(run.kind)
+                    raise Conflict(
+                        f"Your {going} is still going: stop it, or wait for it to finish", code="one_at_a_time"
+                    )
             for run in list(self._runs.values()):
                 if run.user_id == user_id and run.kind == kind and run.finished is None:
                     self._stop(run)  # your new run replaces the one still going (and a fit, a fit)

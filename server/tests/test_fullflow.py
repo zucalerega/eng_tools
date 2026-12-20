@@ -1,7 +1,9 @@
-"""FullFlow, the app: admins' while it's built. Its networks, in folders, saved one version at a time, with their
-history, who's editing one, and copies."""
+"""FullFlow, the app: everyone's, but only its analysts run. Its networks, in folders, saved one version at a time,
+with their history, who's editing one, and copies."""
 
 import math
+import subprocess
+import sys
 from datetime import timedelta
 from importlib import metadata
 
@@ -9,6 +11,8 @@ import pytest
 from sqlalchemy import select
 
 from yjsp_server.fullflow.models import Network, NetworkRevision
+from yjsp_server.models import UserStatus
+from yjsp_server.simulation.runs import Run
 
 API = "/api/fullflow"
 
@@ -90,30 +94,29 @@ def age_lock(team, network: dict, minutes: int) -> None:
         db.commit()
 
 
-def test_fullflow_is_for_admins_while_its_built(team):
-    chief = team.member("chief@x.test", admin=True)
-    bob = team.member("bob@x.test")
+def test_fullflow_is_everyones(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    bob = team.member("bob@x.test")  # neither an admin nor an analyst
     response = team.client.get(f"{API}/about", headers=bob)
-    assert (response.status_code, response.json()["error"]) == (403, "fullflow_admins_only")
-    response = team.client.get(f"{API}/about", headers=chief)
-    assert response.status_code == 200
-    assert response.json() == {"fullflow": metadata.version("fullflow")}
+    assert (response.status_code, response.json()) == (200, {"fullflow": metadata.version("fullflow")})
+    catalog = team.client.get(f"{API}/catalog", headers=bob)
+    assert catalog.status_code == 200
+    assert {"parts", "liquids", "gases"} <= set(catalog.json())
     made = make(team, chief)
-    for method, path in [
-        ("get", "/networks"),
-        ("post", "/networks"),
-        ("get", f"/networks/{made['id']}"),
-        ("put", f"/networks/{made['id']}/network"),
-        ("post", f"/networks/{made['id']}/duplicate"),
-        ("get", "/folders"),
-        ("post", "/folders"),
-    ]:
-        response = team.client.request(method, f"{API}{path}", json={}, headers=bob)
-        assert (response.status_code, response.json()["error"]) == (403, "fullflow_admins_only"), path
+    assert [one["id"] for one in team.client.get(f"{API}/networks", headers=bob).json()] == [made["id"]]
+    assert team.client.get(f"{API}/networks/{made['id']}", headers=bob).status_code == 200
+    # Bob edits it as anyone does: holds it, saves over it.
+    mine = make(team, bob, name="Bob's")
+    assert team.client.post(f"{API}/networks/{mine['id']}/duplicate", json={}, headers=bob).status_code == 201
+    assert team.client.post(f"{API}/folders", json={"name": "Bob's folder"}, headers=bob).status_code == 201
+    # Someone who isn't signed in, or isn't approved yet, still can't.
+    assert team.client.get(f"{API}/networks").status_code == 401
+    waiting = team.member("wait@x.test", status=UserStatus.PENDING)
+    assert team.client.get(f"{API}/networks", headers=waiting).status_code == 403
 
 
 def test_a_network_is_made_saved_and_listed(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     made = make(team, chief, description="Vespula's")
     assert made["network"] == {"format": 1, "nodes": [], "edges": []}
     assert (made["version"], made["revision"], made["nodes"], made["edges"], made["yorg_folder_id"]) == (
@@ -154,7 +157,7 @@ def test_a_network_is_made_saved_and_listed(team):
     ],
 )
 def test_what_isnt_a_network_is_refused(team, sent, said):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     made = make(team, chief)
     response = save(team, chief, made, sent, 1)
     assert (response.status_code, response.json()["error"]) == (422, "invalid_network")
@@ -163,7 +166,7 @@ def test_what_isnt_a_network_is_refused(team, sent, said):
 
 
 def test_a_save_from_an_old_version_is_refused(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     ada = team.member("ada@x.test", admin=True)
     made = make(team, chief)
     saved(team, chief, made, FEED, 1)
@@ -177,7 +180,7 @@ def test_a_save_from_an_old_version_is_refused(team):
 
 
 def test_saves_amend_a_revision_until_its_someone_elses_named_or_old(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     ada = team.member("ada@x.test", admin=True)
     made = make(team, chief)
     saved(team, chief, made, FEED, 1)
@@ -205,7 +208,7 @@ def test_saves_amend_a_revision_until_its_someone_elses_named_or_old(team):
 
 
 def test_one_person_edits_a_network_at_a_time(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     ada = team.member("ada@x.test", admin=True)
     made = make(team, chief)
     taken = team.client.post(f"{API}/networks/{made['id']}/lock", headers=chief)
@@ -226,7 +229,7 @@ def test_one_person_edits_a_network_at_a_time(team):
 
 
 def test_a_duplicate_keeps_its_piper_links_but_not_its_yorg_folder(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     ada = team.member("ada@x.test", admin=True)
     stand = team.client.post(f"{API}/folders", json={"name": "Test stand"}, headers=chief).json()
     made = make(team, chief, folder_id=stand["id"], network=FEED)
@@ -248,8 +251,8 @@ def test_a_duplicate_keeps_its_piper_links_but_not_its_yorg_folder(team):
 
 
 def test_a_networks_runs_are_its_history_new_or_over_the_last_of_their_mode(team):
-    chief = team.member("chief@x.test", admin=True)
-    ada = team.member("ada@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    ada = team.member("ada@x.test", analyst=True)
     made = make(team, chief, network=FEED)
     path = f"{API}/networks/{made['id']}/history"
     run = {"mode": "transient", "length": 2, "dt": 0.01, "rtol": 1e-6, "revision": 1, "steps": 200, "elapsed": 1.5}
@@ -278,12 +281,15 @@ def test_a_networks_runs_are_its_history_new_or_over_the_last_of_their_mode(team
     assert team.client.delete(f"{path}/2", headers=chief).status_code == 204
     assert [one["number"] for one in team.client.get(path, headers=chief).json()] == [1]
     assert team.client.delete(f"{path}/2", headers=chief).status_code == 404
+    # Anyone reads a network's runs; only analysts, who run, record one.
     bob = team.member("bob@x.test")
-    assert team.client.get(path, headers=bob).status_code == 403
+    assert team.client.get(path, headers=bob).status_code == 200
+    refused = team.client.post(path, json=run, headers=bob)
+    assert (refused.status_code, refused.json()["error"]) == (403, "fullflow_analysts_only")
 
 
 def test_networks_are_kept_in_folders(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     vespula = team.client.post(f"{API}/folders", json={"name": "Vespula"}, headers=chief).json()
     feed = team.client.post(f"{API}/folders", json={"name": "Feed", "parent_id": vespula["id"]}, headers=chief).json()
     assert feed["path"] == "Vespula/Feed"
@@ -347,15 +353,52 @@ def script_text(team, who, network: dict, series: dict | None = None) -> str:
     return response.json()["script"]
 
 
-def test_only_admins_run_networks(team):
+def test_only_analysts_run_networks(team):
     bob = team.member("bob@x.test")
-    assert start(team, bob, drain()).status_code == 403
-    response = team.client.post(f"{API}/script", json={"network": drain()}, headers=bob)
-    assert response.status_code == 403
+    chief = team.member("chief@x.test", admin=True)  # an admin, but no analyst
+    for who in (bob, chief):
+        refused = start(team, who, drain())
+        assert (refused.status_code, refused.json()["error"]) == (403, "fullflow_analysts_only")
+        assert refused.json()["message"] == "Only FullFlow's analysts run networks: ask an admin"
+        fit = team.client.post(f"{API}/fits", json={"network": drain(), "knobs": []}, headers=who)
+        assert (fit.status_code, fit.json()["error"]) == (403, "fullflow_analysts_only")
+        # Its script is anyone's: it runs nowhere on the server.
+        response = team.client.post(f"{API}/script", json={"network": drain()}, headers=who)
+        assert response.status_code == 200, response.text
+    assert not team.app.state.runs._runs
+    # An admin makes bob an analyst (Admin > Vault Access), and he runs.
+    made = team.client.patch(f"/api/users/{team.ids['bob@x.test']}", json={"is_analyst": True}, headers=chief)
+    assert (made.status_code, made.json()["is_analyst"], made.json()["is_admin"]) == (200, True, False)
+    response = start(team, bob, drain(mode="steady", dt=0.01))
+    assert response.status_code == 201, response.text
+    finished(team, bob, response.json()["id"])
+
+
+def test_an_analyst_runs_or_fits_one_at_a_time(team, tmp_path):
+    ada = team.member("ada@x.test", analyst=True)
+    runs = team.app.state.runs
+    # Ada's fit, still going (a process that waits, standing for it).
+    waits = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
+    going = Run("ada-fit", team.ids["ada@x.test"], "fullflow-fit", tmp_path, waits, runs.clock(), 1.0, 1800.0)
+    runs._runs[going.id] = going
+    try:
+        refused = start(team, ada, drain(mode="steady", dt=0.01))
+        assert (refused.status_code, refused.json()["error"]) == (409, "one_at_a_time")
+        assert refused.json()["message"] == "Your fit is still going: stop it, or wait for it to finish"
+        # Someone else's fit holds back no one else's run.
+        cy = team.member("cy@x.test", analyst=True)
+        other = start(team, cy, drain(mode="steady", dt=0.01))
+        assert other.status_code == 201, other.text
+        finished(team, cy, other.json()["id"])
+    finally:
+        runs.cancel(going.id, team.ids["ada@x.test"])
+    response = start(team, ada, drain(mode="steady", dt=0.01))
+    assert response.status_code == 201, response.text
+    finished(team, ada, response.json()["id"])
 
 
 def test_a_steady_run_finds_the_networks_operating_point(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     response = start(team, chief, drain(mode="steady", dt=0.01))
     assert response.status_code == 201, response.text
     run_id = response.json()["id"]
@@ -368,7 +411,7 @@ def test_a_steady_run_finds_the_networks_operating_point(team):
 
 
 def test_a_transient_run_follows_its_boundary_values_over_its_length(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     # The atmosphere's pressure ramps from 0 to 200 psig over the run's half second.
     series = {"out.pressure": {"name": "Back pressure.csv", "t": [0, 0.5], "v": [ATMOSPHERE, ATMOSPHERE + 200 * PSI]}}
     network = drain(mode="transient", length=0.5, dt=0.05, rtol=1e-8)
@@ -417,7 +460,7 @@ def unhook(network: dict, end: str) -> dict:
     ],
 )
 def test_what_keeps_a_network_from_running_is_said(team, network, series, said):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     for response in (
         start(team, chief, network, series),
         team.client.post(f"{API}/script", json={"network": network, "series": series}, headers=chief),
@@ -430,7 +473,7 @@ def test_what_keeps_a_network_from_running_is_said(team, network, series, said):
 def test_a_pressurized_tank_runs_over_time(team):
     """A COPV through a regulator pressing a tank of water, which drains through a valve and an injector: FullFlow's
     checkpoints, which such a run takes, put back what its components hold, the runner's progress among them."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = drawn(
         node("copv", "source", "COPV", settings={"pressure": 31e6}, role="boundary"),
         node("manifold", "gas_junction", "Press manifold"),
@@ -455,7 +498,7 @@ def test_a_pressurized_tank_runs_over_time(team):
 def test_a_networks_run_reports_what_else_each_part_does(team):
     """Beside what FullFlow solves, a network's run works out the rest for its channels: what each node holds, what
     goes through each edge, and a tank's liquid and ullage gas (FullFlow 5 holds one phase at each node)."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = drawn(
         node("copv", "source", "COPV", settings={"pressure": 31e6}, role="boundary"),
         node("manifold", "gas_junction", "Press manifold"),
@@ -534,7 +577,7 @@ def test_a_run_starts_where_its_nodes_start_far_apart(team):
     """A press manifold starting at the atmosphere beside a tank's 4 MPa ullage, which a line drains: FullFlow's first
     time step, which it takes once to find how fast everything starts to change and doesn't retry shorter, can't
     settle a start that far off, so the run takes its first time step in shorter ones, and says so."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = drawn(
         node("copv", "source", "COPV", settings={"pressure": 20e6}, role="boundary"),
         node("manifold", "gas_junction", "Press manifold", settings={"pressure": ATMOSPHERE}),
@@ -595,7 +638,7 @@ def refused(team, who, network: dict, series: dict, anchors: list, said: str) ->
 def test_an_edge_anchored_to_its_measured_flow_finds_its_cda(team):
     """The injector's flow, measured, holds the model to it: FullFlow moves the injector's CdA in each step until its
     flow is what was measured. Measured but not anchored, the feed manifold's pressure is only compared."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     plain = ran(team, chief, through(), {})
     flow = plain["series"]["inj.mass_flow"][-1]
     series = {"inj.flow": constant(0.8 * flow), "feed.pressure": constant(200 * PSI + ATMOSPHERE, "PT-2")}
@@ -610,7 +653,7 @@ def test_an_edge_anchored_to_its_measured_flow_finds_its_cda(team):
 def test_an_edge_anchored_to_its_measured_pressure_drop_finds_its_cda(team):
     """A ΔP (a ΔP transducer's, or two pressure transducers' difference, as the web app sends it) holds an edge's ΔP:
     the main valve's CdA moves until the drop across it is what was measured."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     drop = 40 * PSI
     result = ran(
         team,
@@ -626,7 +669,7 @@ def test_an_edge_anchored_to_its_measured_pressure_drop_finds_its_cda(team):
 
 
 def test_a_lines_anchor_moves_its_fittings_k(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = through()
     network["edges"][0] = edge("mov", "tank", "feed", "line", "Feed line", settings={"diameter": 0.0127, "length": 1.0})
     plain = ran(team, chief, network, {})
@@ -640,7 +683,7 @@ def test_a_lines_anchor_moves_its_fittings_k(team):
 def test_a_node_anchored_to_its_measured_pressure_is_pinned_to_it(team):
     """The feed manifold's pressure, anchored, is held to what was measured, as a boundary's is: the valve and the
     injector each flow as that pressure says, and what flows in no longer has to flow out."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     held = 120 * PSI + ATMOSPHERE
     network = through(mode="transient", length=0.2, dt=0.02)
     series = {"feed.pressure": {"name": "PT-2", "t": [0.0, 0.2], "v": [held, held + 20 * PSI]}}
@@ -686,12 +729,12 @@ def test_a_node_anchored_to_its_measured_pressure_is_pinned_to_it(team):
     ],
 )
 def test_anchors_that_cant_hold_are_refused(team, series, anchors, said):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     refused(team, chief, through(mode="transient", length=1.0, dt=0.05), series, anchors, said)
 
 
 def test_a_drop_held_at_both_ends_and_a_gas_temperature_alone_are_refused(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     refused(
         team,
         chief,
@@ -723,7 +766,7 @@ def test_a_drop_held_at_both_ends_and_a_gas_temperature_alone_are_refused(team):
 def test_a_fit_turns_knobs_until_the_network_matches_what_was_measured(team):
     """The injector's CdA, fitted to its measured flow (a steady run, each try one operating point): the fit finds the
     CdA that flows it, and its best run is the result."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     truth = through()
     truth["edges"][1]["settings"] = {"cda": 2e-5}
     flow = ran(team, chief, truth, {})["series"]["inj.mass_flow"][-1]
@@ -738,7 +781,7 @@ def test_a_fit_turns_knobs_until_the_network_matches_what_was_measured(team):
 
 
 def test_a_fit_needs_something_measured_it_isnt_anchored_to(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     body = {
         "network": through(),
         "series": {"inj.flow": constant(1.0)},
@@ -754,7 +797,7 @@ def test_a_fit_needs_something_measured_it_isnt_anchored_to(team):
 
 
 def test_a_runs_history_keeps_its_test_and_what_it_found(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = make(team, chief)
     body = {
         "mode": "steady",
@@ -808,7 +851,7 @@ STEEL = {
 
 
 def test_fullflows_database_lists_its_gases_liquids_and_materials(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     found = library(team, chief)
     gases = {gas["name"]: gas for gas in found["database"]["gases"]}
     assert gases["Helium"]["gamma"] == pytest.approx(5 / 3, rel=1e-3)
@@ -821,7 +864,7 @@ def test_fullflows_database_lists_its_gases_liquids_and_materials(team):
 
 
 def test_the_teams_entries_are_added_changed_and_deleted(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     kero = added(team, chief, "liquid", "Jet-A", {"density": 800, "vapor_pressure": 1000})
     added(team, chief, "gas", "Argon mix", {"gamma": 1.6, "molar_mass": 38})
     steel = added(team, chief, "material", "A36 steel", STEEL)
@@ -843,11 +886,10 @@ def test_the_teams_entries_are_added_changed_and_deleted(team):
     assert gone.status_code == 404
 
 
-def test_only_admins_reach_the_library(team):
+def test_everyone_reaches_the_library(team):
     bob = team.member("bob@x.test")
-    for method in ("get", "post"):
-        response = team.client.request(method, f"{API}/library", json={}, headers=bob)
-        assert (response.status_code, response.json()["error"]) == (403, "fullflow_admins_only")
+    response = team.client.get(f"{API}/library", headers=bob)
+    assert (response.status_code, response.json()["can_delete"]) == (200, False)
 
 
 @pytest.mark.parametrize(
@@ -875,14 +917,14 @@ def test_only_admins_reach_the_library(team):
     ],
 )
 def test_what_an_entry_cant_be_is_said(team, kind, name, properties, code, said):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     response = add(team, chief, kind, name, properties)
     assert response.json()["error"] == code, response.text
     assert said in response.json()["message"]
 
 
 def test_two_of_a_kind_cant_share_a_name(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     added(team, chief, "liquid", "Jet-A", {"density": 800, "vapor_pressure": 1000})
     response = add(team, chief, "liquid", "jet-a", {"density": 800, "vapor_pressure": 1000})
     assert (response.status_code, response.json()["error"]) == (409, "library_name_taken")
@@ -915,14 +957,14 @@ def tank(mix: dict, **settings) -> dict:
 
 
 def test_a_tanks_fractions_by_volume_fill_its_liquid_at_the_start(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     script = script_text(team, chief, tank(WATER_N2))
     assert "0.015" in script  # 3/4 of its 0.02 m³
     assert "'Water'" in script and "'Nitrogen'" in script
 
 
 def test_a_tanks_fractions_by_mass_go_through_each_ones_density(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     by_mass = {"basis": "mass", "rows": [{"fluid": "liquid:Water", "x": 0.99}, {"fluid": "gas:Nitrogen", "x": 0.01}]}
     script = script_text(team, chief, tank(by_mass))
     # 0.99 kg of water (998 kg/m³) to 0.01 kg of nitrogen at 300 psia, 20 °C (~23.9 kg/m³): the water fills ~70%.
@@ -932,7 +974,7 @@ def test_a_tanks_fractions_by_mass_go_through_each_ones_density(team):
 
 
 def test_a_user_defined_liquid_runs_as_fullflows_custom_one(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     jet = added(team, chief, "liquid", "Jet-A", {"density": 804.5, "vapor_pressure": 1234.0})
     mix = {"basis": "volume", "rows": [{"fluid": f"user:{jet['id']}", "x": 0.5}, {"fluid": "gas:Helium", "x": 0.5}]}
     script = script_text(team, chief, tank(mix))
@@ -960,14 +1002,14 @@ def test_a_user_defined_liquid_runs_as_fullflows_custom_one(team):
     ],
 )
 def test_what_a_node_cant_hold_is_said(team, rows, said):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     response = start(team, chief, tank({"basis": "volume", "rows": rows}))
     assert (response.status_code, response.json()["error"]) == (422, "unrunnable"), response.text
     assert said in response.json()["message"]
 
 
 def test_a_user_defined_gas_isnt_run_yet(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     argon = added(team, chief, "gas", "Argon mix", {"gamma": 1.6, "molar_mass": 38})
     mix = {"basis": "volume", "rows": [{"fluid": "liquid:Water", "x": 0.5}, {"fluid": f"user:{argon['id']}", "x": 0.5}]}
     response = start(team, chief, tank(mix))
@@ -977,7 +1019,7 @@ def test_a_user_defined_gas_isnt_run_yet(team):
 def test_every_fluid_node_keeps_a_volume_pressure_and_temperature_its_part_reads_as_it_can(team):
     """A junction's liquid doesn't compress, and an outlet takes flow at whatever temperature it comes: the settings
     every fluid node has that the part it runs as doesn't read are let go, not refused."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     water = {"basis": "mass", "rows": [{"fluid": "liquid:Water", "x": 1}]}
     held = {"volume": 0.001, "pressure": 300 * PSI, "temperature": 293.15}
     network = drawn(
@@ -1022,7 +1064,7 @@ def solids(*parts, length: float = 1.0) -> dict:
 def test_a_solid_holds_the_heat_put_into_it(team):
     """A kilogram of Inconel 718 heated by 1 kW warms by 1000 / 435 K a second; one given by its volume is as heavy as
     its density makes it, and a heat source can follow a value over time."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = solids(
         solid("block", "Block", temperature=300.0, mass=1.0, heat=1000.0),
         solid("plate", "Plate", temperature=300.0, volume=1.0 / 8190.0),
@@ -1039,7 +1081,7 @@ def test_conduction_moves_heat_from_a_hot_solid_to_a_cold_one(team):
     """Two blocks of Inconel, at 400 K and 300 K, 1 cm apart through 1 cm²: k A / L ΔT moves from one to the other, and
     what one loses the other gains. A heat edge between two solids is conduction, and its heat goes from its first
     node to its second."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = solids(
         solid("hot", "Hot block", temperature=400.0, mass=0.1),
         solid("cold", "Cold block", temperature=300.0, mass=0.1),
@@ -1063,7 +1105,7 @@ def library_material(ref: str, temperature: float) -> dict:
 def test_a_solid_held_at_a_boundary_and_a_fluid_take_heat_from_a_solid(team):
     """A plate between a solid boundary at 300 K (conduction) and the atmosphere at 300 K (convection, by a coefficient
     given, and radiation) cools from 500 K: the boundary and the outlet stay at their temperatures."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = drain(mode="transient", length=0.5, dt=0.05)
     network["nodes"][1] |= {
         "settings": {"temperature": 300.0},
@@ -1101,7 +1143,7 @@ def test_a_solid_held_at_a_boundary_and_a_fluid_take_heat_from_a_solid(team):
 
 def test_heat_into_a_gas_warms_it(team):
     """A hot wall convecting into a closed gas junction's nitrogen: the gas warms, and the wall cools."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = drawn(
         node("copv", "source", "Bottle", role="boundary", settings={"pressure": 2e6, "temperature": 300.0}),
         node("vessel", "gas_junction", "Vessel", settings={"pressure": 2e6, "temperature": 300.0, "volume": 0.01}),
@@ -1119,7 +1161,7 @@ def test_heat_into_a_gas_warms_it(team):
 
 
 def test_natural_convection_comes_from_fullflows_correlation(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = drawn(
         node("copv", "source", "Bottle", role="boundary", settings={"pressure": 2e5, "temperature": 300.0}),
         node("vessel", "gas_junction", "Vessel", settings={"pressure": 2e5, "temperature": 300.0, "volume": 0.01}),
@@ -1180,7 +1222,7 @@ def test_natural_convection_comes_from_fullflows_correlation(team):
     ],
 )
 def test_what_keeps_a_solid_from_running_is_said(team, parts, said):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = solids(*(one for one in parts if isinstance(one, dict)))
     if "user:999" in parts:
         network["materials"] = [*network["materials"], "user:999"]
@@ -1190,7 +1232,7 @@ def test_what_keeps_a_solid_from_running_is_said(team, parts, said):
 
 
 def test_a_flow_correlation_and_a_boundary_on_a_fluid_are_refused(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = drain()
     network["nodes"][1] |= {
         "settings": {"temperature": 300.0},
@@ -1232,7 +1274,7 @@ def steady(*parts) -> dict:
 def test_a_pump_settles_where_its_head_meets_the_pressure_it_raises(team):
     """Water from 1 bar to 30 bar through a pump at 90% of its rated speed: its head, its shutoff head scaled by the
     square of its speed less the fall to its rated point, is the pressure it raises."""
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = steady(
         node("tank", "tank", "Tank", settings={"fluid": "Water", "pressure": 1e5}, role="boundary"),
         node("out", "outlet", "Manifold", settings={"pressure": 30e5}, role="boundary"),
@@ -1258,7 +1300,7 @@ NITROGEN = {"pressure": 20e5, "temperature": 300.0, "gas": "Nitrogen", "gas_mode
 
 
 def test_a_nozzle_chokes_and_reports_its_thrust(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = steady(
         node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
         node("out", "outlet", "Atmosphere", role="boundary"),
@@ -1275,7 +1317,7 @@ def test_a_nozzle_chokes_and_reports_its_thrust(team):
 
 
 def test_a_gas_turbine_flows_its_flow_parameter_and_drives_its_shaft(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = steady(
         node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
         node("out", "outlet", "Atmosphere", role="boundary"),
@@ -1290,7 +1332,7 @@ def test_a_gas_turbine_flows_its_flow_parameter_and_drives_its_shaft(team):
 
 
 def test_a_gas_line_loses_pressure_to_friction(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = steady(
         node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
         node("out", "outlet", "Vent", settings={"pressure": 19e5}, role="boundary"),
@@ -1305,7 +1347,7 @@ def test_a_gas_line_loses_pressure_to_friction(team):
 
 
 def test_what_a_turbines_shaft_takes_cools_the_gas_past_it(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
 
     def vessel(efficiency: float) -> float:
         network = drawn(
@@ -1324,7 +1366,7 @@ def test_what_a_turbines_shaft_takes_cools_the_gas_past_it(team):
 
 
 def test_a_nozzle_anchored_to_its_measured_flow_finds_its_throat_area(team):
-    chief = team.member("chief@x.test", admin=True)
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     network = steady(
         node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
         node("out", "outlet", "Atmosphere", role="boundary"),

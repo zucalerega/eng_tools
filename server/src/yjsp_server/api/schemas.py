@@ -42,6 +42,7 @@ class UserOut(BaseModel):
     email: str
     status: str
     is_admin: bool
+    is_analyst: bool  # runs FullFlow networks (models.User.is_analyst)
     created_at: datetime
     last_login_at: datetime | None  # in the list of everyone, only for admins and your own (people.last_sign_in)
     # For admins (people.last_active): when they last used the site, and whether they're on now. Otherwise null and
@@ -67,6 +68,7 @@ class UserOut(BaseModel):
             email=user.email,
             status=user.status.value,
             is_admin=user.is_admin,
+            is_analyst=user.is_analyst,
             created_at=user.created_at,
             last_login_at=user.last_login_at,
             last_active_at=last_active,
@@ -91,6 +93,7 @@ class InviteIn(BaseModel):
 class UserPatch(BaseModel):
     status: Literal["active", "disabled"] | None = None
     is_admin: bool | None = None
+    is_analyst: bool | None = None
     name: str | None = None
 
 

@@ -1061,8 +1061,12 @@ a number. A few codes come up in more than one place.
 
 ### FullFlow
 
-- **FullFlow is for admins, while it's being built** (`fullflow_admins_only`): FullFlow, the fluid
-  network app, is only for admins until it's ready for everyone. Ask an admin.
+- **Only FullFlow's analysts run networks: ask an admin** (`fullflow_analysts_only`): anyone can open and
+  edit FullFlow networks, but only analysts run them or fit them, as runs take the server's time. An admin
+  makes you one, under Admin > Vault Access (FullFlow analysts). Being an admin doesn't make you one.
+- **Your fit is still going: stop it, or wait for it to finish** (or *Your run is still going*;
+  `one_at_a_time`): an analyst runs one thing at a time. A new run replaces your run still going, but not
+  your fit (nor a fit your run): stop the other one first, or wait.
 - **Two parts are called ...: FullFlow needs each part's name to be its own**, **... goes to ..., which isn't
   one of the network's nodes**, **Node ... has no name**, and the like (`invalid_network`): the network as
   the web app sent it isn't one the server keeps, so nothing was saved. FullFlow names every part in the

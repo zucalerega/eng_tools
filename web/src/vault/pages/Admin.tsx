@@ -75,7 +75,10 @@ export function Admin({ section }: { section: "people" | "whitelist" | "access" 
             ) : shown === "deals" ? (
                 <DealsAdmin />
             ) : (
-                <Access vault={vault} />
+                <>
+                    <Access vault={vault} />
+                    {isAdmin && <Analysts />}
+                </>
             )}
         </section>
     );
@@ -250,6 +253,7 @@ function People() {
                                         <td>
                                             {person.name}
                                             {person.is_admin && <span className="badge">admin</span>}
+                                            {person.is_analyst && <span className="badge">analyst</span>}
                                         </td>
                                         <td>{person.email}</td>
                                         <td>
@@ -873,6 +877,104 @@ function Access({ vault }: { vault: VaultState }) {
                 </label>
                 <button type="submit" className="button-primary" disabled={busy}>
                     Set access on {label(path)}
+                </button>
+            </form>
+        </>
+    );
+}
+
+/**
+ * FullFlow's analysts (Admin > Vault Access, for admins): the only people who run networks and fit them, as these take
+ * the server's time. Everyone else uses FullFlow, and edits networks, with Run grayed. Being an admin doesn't make one.
+ */
+function Analysts() {
+    const [people, setPeople] = useState<Account[] | null>(null);
+    const [who, setWho] = useState("");
+    const reload = useCallback(async () => setPeople(await api.users()), []);
+    const { problem, busy, run, setProblem } = useAction(reload);
+    // Dropped if the page has gone by the time it answers, as Access's are.
+    useEffect(() => {
+        let shown = true;
+        api.users().then(
+            (all) => shown && setPeople(all),
+            (error: Error) => shown && setProblem(error.message),
+        );
+        return () => {
+            shown = false;
+        };
+    }, [setProblem]);
+    const analysts = (people ?? []).filter((person) => person.is_analyst);
+    const others = (people ?? []).filter(
+        (person) => !person.is_analyst && (person.status === "active" || person.status === "invited"),
+    );
+    function add(event: FormEvent) {
+        event.preventDefault();
+        if (who) {
+            void run(() => api.updateUser(Number(who), { is_analyst: true })).then(() => setWho(""));
+        }
+    }
+    return (
+        <>
+            <h2>FullFlow analysts</h2>
+            <p className="muted">
+                Only analysts run FullFlow networks (and fit them), as runs take the server&apos;s time. Everyone else
+                can open and edit networks, with Run grayed. Being an admin doesn&apos;t make you one.
+            </p>
+            {problem && <Notice tone="error">{problem}</Notice>}
+            {people === null ? (
+                <p className="muted">Loading…</p>
+            ) : (
+                <table className="table" aria-label="FullFlow analysts">
+                    <thead>
+                        <tr>
+                            <th>Who</th>
+                            <th>
+                                <span className="visually-hidden">Actions</span>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {analysts.length === 0 && (
+                            <tr>
+                                <td colSpan={2} className="muted">
+                                    Nobody is an analyst yet, so nobody can run networks.
+                                </td>
+                            </tr>
+                        )}
+                        {analysts.map((person) => (
+                            <tr key={person.id}>
+                                <td>
+                                    {person.name} ({person.email})
+                                </td>
+                                <td className="row-actions">
+                                    <button
+                                        type="button"
+                                        className="button-small"
+                                        disabled={busy}
+                                        onClick={() => run(() => api.updateUser(person.id, { is_analyst: false }))}
+                                    >
+                                        Remove
+                                    </button>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+            <form className="inline-form" onSubmit={add}>
+                <label className="field">
+                    Make an analyst
+                    <select value={who} onChange={(event) => setWho(event.target.value)}>
+                        <option value="">Pick someone…</option>
+                        {others.map((person) => (
+                            <option key={person.id} value={person.id}>
+                                {person.name} ({person.email})
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <button type="submit" className="button-primary" disabled={busy || who === ""}>
+                    Add analyst
                 </button>
             </form>
         </>

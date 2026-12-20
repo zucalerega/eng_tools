@@ -6,7 +6,7 @@ keeps its own (vault/models.py, yorg/models.py, piper/models.py, buildflow/model
 import enum
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Float, ForeignKey, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Float, ForeignKey, LargeBinary, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, UTCDateTime, enum_column, utcnow
@@ -33,6 +33,9 @@ class User(Base):
     microsoft_oid: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     status: Mapped[UserStatus] = mapped_column(enum_column(UserStatus), default=UserStatus.PENDING)
     is_admin: Mapped[bool] = mapped_column(default=False)
+    # FullFlow's analysts: the only people who run networks (and fit them), as these take the server's time. An admin
+    # gives it (Admin > Vault Access); being an admin doesn't.
+    is_analyst: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     # Time spent with the web app open, in seconds (usage.record adds it up). Admins see it.

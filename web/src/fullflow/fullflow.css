@@ -1251,6 +1251,12 @@
     position: relative;
 }
 
+/* Run, grayed for anyone who isn't an analyst: its wrapper holds the tooltip saying why. */
+.ff-run-locked {
+    display: inline-flex;
+    cursor: not-allowed;
+}
+
 .ff-run-dots {
     position: absolute;
     top: -4px;

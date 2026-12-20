@@ -1,4 +1,4 @@
-"""Running a network (for admins, while FullFlow is built): its fluid parts as a system model, run on the site's runner
+"""Running a network (for FullFlow's analysts, api.analyst_user): its fluid parts as a system model, run on the site's runner
 (yjsp_server/simulation/), steady or over time, as its Properties say.
 
 A network's boundary values (a boundary node's pressure and temperature, a valve's command) are constants in its

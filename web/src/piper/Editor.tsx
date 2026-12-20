@@ -5,6 +5,7 @@ import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrow
 import { formatTime } from "../format";
 import { navigate, usePathname, useSearch } from "../router";
 import { useSession } from "../session";
+import { PIPER_DRAG, type PiperSent } from "../split";
 import { piper, type Diagram, type DiagramFolder, type RevisionDetail, type Scheme } from "./api";
 import { monochrome } from "./fluids";
 import { Canvas } from "./Canvas";
@@ -53,7 +54,16 @@ import type { LiveValue } from "./DiagramView";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function EditorPage({ id }: { id: number }) {
+/** The editor beside FullFlow's network (split.ts): its parts sent across, by a drag or Add to FullFlow; its saves
+ * said, so FullFlow reads it again; and closed. Beside it, the address is FullFlow's: a test or Simulation mode isn't
+ * read from it, nor kept in it. */
+export interface Beside {
+    onSend: (ids: string[]) => void;
+    onSaved: () => void;
+    onClose: () => void;
+}
+
+export function EditorPage({ id, beside }: { id: number; beside?: Beside }) {
     const [diagram, setDiagram] = useState<Diagram | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [panel, setPanel] = useState<Panel | null>(null);
@@ -81,10 +91,22 @@ export function EditorPage({ id }: { id: number }) {
     const palette = withStates(usePalette(), drawing);
     const saving = useSaving(store, diagram, setDiagram);
     const lock = useEditLock(diagram, saving, setDiagram);
+    // Beside FullFlow: each save said, so FullFlow marks what changed (not the version it opened at).
+    const savedVersion = useRef<number | null>(null);
+    useEffect(() => {
+        if (!diagram) {
+            return;
+        }
+        if (savedVersion.current !== null && savedVersion.current !== diagram.version) {
+            beside?.onSaved();
+        }
+        savedVersion.current = diagram.version;
+    }, [diagram?.version]);
     const fitted = useRef(false);
     const opened = useRef(false); // asked to edit it as it opened (?edit), and did
     const pathname = usePathname();
-    const search = new URLSearchParams(useSearch());
+    const searched = useSearch();
+    const search = new URLSearchParams(beside ? "" : searched);
     const testParam = Number(search.get("test"));
     const testId = Number.isInteger(testParam) && testParam > 0 ? testParam : null;
     const finding = search.get("find");
@@ -180,7 +202,7 @@ export function EditorPage({ id }: { id: number }) {
 
     // Made just now (or a copy of yours): opened to edit, and the address left as a link to look at it.
     useEffect(() => {
-        if (diagram && toEdit && !opened.current) {
+        if (diagram && toEdit && !opened.current && !beside) {
             opened.current = true;
             void lock.start();
             const query = new URLSearchParams(window.location.search);
@@ -209,6 +231,9 @@ export function EditorPage({ id }: { id: number }) {
     // Opened again without a test in its address (from the diagrams' list, say): the test it was last read against
     // here, at the time it was at. One in its address, a link's, is kept for next time instead.
     useEffect(() => {
+        if (beside) {
+            return;
+        }
         if (testId !== null) {
             keepTest(id, testId, time);
         } else if (!new URLSearchParams(window.location.search).has("test")) {
@@ -268,6 +293,9 @@ export function EditorPage({ id }: { id: number }) {
 
     /** The test and the time in the address, and kept by this browser for the next time it's opened (null: neither). */
     function address(test: number | null, at: number | null) {
+        if (beside) {
+            return; // the address is FullFlow's
+        }
         keepTest(id, test, at === null ? null : Math.round(at * 1000) / 1000);
         const query = new URLSearchParams(window.location.search);
         if (test === null) {
@@ -415,7 +443,8 @@ export function EditorPage({ id }: { id: number }) {
         : [];
 
     return (
-        <div className="piper-editor">
+        <div className={`piper-editor${beside ? " piper-beside" : ""}`}>
+            {beside && <BesideBar diagram={id} store={store} beside={beside} />}
             <Toolbar
                 diagram={diagram}
                 store={store}
@@ -435,7 +464,7 @@ export function EditorPage({ id }: { id: number }) {
                 onTakeOver={() => setTakingOver(true)}
                 onExport={(as) => void exportAs(as)}
                 simulating={simulating}
-                onSimulate={canSimulate ? simulate : null}
+                onSimulate={canSimulate && !beside ? simulate : null}
                 units={
                     <UnitMenu
                         setup={unitView.setup}
@@ -772,6 +801,47 @@ const PAPER = "piper.paper"; // the paper last chosen for a PDF, in this browser
 const SHEET = "piper.sheet"; // and whether it was on a sheet ("no": it wasn't)
 const MONO = "piper.mono"; // and whether it was in black and white ("yes": it was)
 const LEGEND = "piper.legend"; // and whether an export last had a legend ("yes": it did)
+
+/** Beside FullFlow, over the editor's header: the parts selected, to drag into FullFlow (or add with a click), and
+ * Close. */
+function BesideBar({ diagram, store, beside }: { diagram: number; store: EditorStore; beside: Beside }) {
+    const selection = useEditor(store, (state) => state.selection);
+    const count = selection.length;
+    return (
+        <div className="piper-beside-bar">
+            <span
+                className={`piper-beside-drag${count === 0 ? " piper-beside-none" : ""}`}
+                draggable={count > 0}
+                role="button"
+                aria-disabled={count === 0}
+                tabIndex={-1}
+                title={count > 0 ? "Drag into FullFlow, where it's let go" : undefined}
+                onDragStart={(event) => {
+                    const sent: PiperSent = { diagram, ids: selection };
+                    event.dataTransfer.setData(PIPER_DRAG, JSON.stringify(sent));
+                    event.dataTransfer.effectAllowed = "copy";
+                }}
+            >
+                <span aria-hidden="true">⠿</span>{" "}
+                {count === 0
+                    ? "Select parts, then drag them into FullFlow"
+                    : `Drag ${count === 1 ? "1 item" : `${count} items`} into FullFlow`}
+            </span>
+            <button
+                type="button"
+                className="button-small"
+                disabled={count === 0}
+                title="Add what's selected to FullFlow's network, in the middle of its view, with the lines between"
+                onClick={() => beside.onSend(selection)}
+            >
+                Add to FullFlow
+            </button>
+            <button type="button" className="button-small piper-beside-close" onClick={beside.onClose}>
+                Close
+            </button>
+        </div>
+    );
+}
 
 function remembered(key: string, fallback: string): string {
     try {

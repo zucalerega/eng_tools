@@ -12,6 +12,7 @@ import { placeMenuAt } from "../components";
 import { GRID, grow, inBox, partTransform, snapPoint, snapToGrid, type Box, type Point } from "../diagram/geometry";
 import type { Size, View } from "../diagram/view";
 import { piperLink, type PiperSymbolOf } from "../piperLink";
+import { PIPER_DRAG, type PiperSent } from "../split";
 import type { PartKind } from "../systemModels";
 import { glyphSize, NoteShape, PartGlyph, PartShape } from "./icons";
 import {
@@ -97,6 +98,7 @@ export function Canvas({
     results,
     gauges,
     links,
+    onDropPiper,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -116,6 +118,7 @@ export function Canvas({
     results?: ReadonlyMap<string, string[]>; // a steady run's values beside each part, by its id
     gauges?: ReadonlyMap<string, "measured" | "anchored">; // the parts the picked test config measures
     links?: ReadonlyMap<string, LinkMark>; // the parts taken from Piper: their dots, and their Piper symbols
+    onDropPiper?: (sent: PiperSent, at: Point) => void; // Piper's parts dragged in from beside it (split.ts)
 }) {
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
@@ -377,7 +380,9 @@ export function Canvas({
     }
 
     const dropped = (event: DragEvent) =>
-        event.dataTransfer.types.includes(BLOCK_DRAG) || event.dataTransfer.types.includes(NOTE_DRAG);
+        event.dataTransfer.types.includes(BLOCK_DRAG) ||
+        event.dataTransfer.types.includes(NOTE_DRAG) ||
+        (onDropPiper !== undefined && event.dataTransfer.types.includes(PIPER_DRAG));
 
     // The wires, straight from an edge's point to a node's, from where the parts are drawn.
     const placed = parts.map(shown);
@@ -462,7 +467,10 @@ export function Canvas({
                 const at = snapPoint(pointAt(event));
                 const block = readBlock(event.dataTransfer.getData(BLOCK_DRAG));
                 const note = event.dataTransfer.getData(NOTE_DRAG) as NoteKind;
-                if (block) {
+                const sent = readSent(event.dataTransfer.getData(PIPER_DRAG));
+                if (sent) {
+                    onDropPiper?.(sent, at);
+                } else if (block) {
                     onDropBlock(block, at);
                 } else if (note) {
                     onDropNote(note, at);
@@ -633,6 +641,25 @@ export function Canvas({
             </g>
         </svg>
     );
+}
+
+/** What a drag from Piper carries (split.ts), if it's that. */
+function readSent(text: string): PiperSent | null {
+    try {
+        const value: unknown = text ? JSON.parse(text) : null;
+        if (
+            typeof value === "object" &&
+            value !== null &&
+            typeof (value as PiperSent).diagram === "number" &&
+            Array.isArray((value as PiperSent).ids)
+        ) {
+            const { diagram, ids } = value as PiperSent;
+            return { diagram, ids: ids.filter((one): one is string => typeof one === "string") };
+        }
+    } catch {
+        // not Piper's
+    }
+    return null;
 }
 
 /** How a part taken from Piper is marked: its dot (PiperLinks.tsx linkLook), and its Piper part's symbol. */

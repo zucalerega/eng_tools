@@ -5,7 +5,7 @@ import { union, type Point } from "../diagram/geometry";
 import { framing, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { split, useSplit, type SplitRun } from "../split";
+import { piperSplit, split, useSplit, type PiperSent, type SplitRun } from "../split";
 import { piperLink } from "../piperLink";
 import type { Catalog, PartKind } from "../systemModels";
 import { fullflow, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
@@ -25,6 +25,7 @@ import {
     ConnectPiperDialog,
     ImportMenu,
     linkLook,
+    modelIdsOf,
     NO_COUNTS,
     PiperLinkField,
     type Fresh,
@@ -477,15 +478,29 @@ export function EditorPage({ id }: { id: number }) {
         }
     }
 
-    // Leaving the network closes Yorg beside it.
+    // Leaving the network closes Yorg (or Piper) beside it.
     useEffect(
         () => () => {
             if (split.get()?.key === splitKey) {
                 split.close();
             }
+            if (piperSplit.get()?.key === splitKey) {
+                piperSplit.close();
+            }
         },
         [splitKey],
     );
+    // Piper beside it: what it sends (Add to FullFlow) is placed in the middle of the view; what it saves is read
+    // again, to mark what changed. Through a ref, so the latest network takes them.
+    const fromPiper = useRef<{ send: (sent: PiperSent) => void; saved: (diagram: number) => void } | null>(null);
+    useEffect(() => {
+        const sending = piperSplit.onSend((sent) => fromPiper.current?.send(sent));
+        const saving = piperSplit.onSaved((diagram) => fromPiper.current?.saved(diagram));
+        return () => {
+            sending();
+            saving();
+        };
+    }, []);
 
     // Open it: the network, the catalog, and (unless someone else has it) the hold on it.
     useEffect(() => {
@@ -1250,6 +1265,28 @@ export function EditorPage({ id }: { id: number }) {
         const added = addFromPiper(network, found.made, found.model, null, null);
         commit(added.network, added.ids);
     };
+    /** Parts sent from Piper beside it (dragged, or Add to FullFlow), with the lines between them, at a point. */
+    const addSent = async (sent: PiperSent, at: Point) => {
+        const now = fresh.get(sent.diagram);
+        const found = now && "model" in now ? now : await readDiagram(sent.diagram);
+        if ("problem" in found) {
+            setPiperProblem(`The Piper diagram couldn't be read: ${found.problem}.`);
+            return;
+        }
+        const picked = modelIdsOf(found.model, sent.ids);
+        if (picked.size === 0) {
+            setPiperProblem(
+                "Nothing selected is in FullFlow's model of the P&ID: a note, a figure, or an instrument alone isn't. Select its valves, tanks, and lines.",
+            );
+            return;
+        }
+        const added = addFromPiper(network, found.made, found.model, picked, at);
+        commit(added.network, added.ids);
+    };
+    fromPiper.current = readOnly
+        ? null
+        : { send: (sent) => void addSent(sent, middle()), saved: (diagram) => void readDiagram(diagram) };
+    const openBeside = (diagram: number) => piperSplit.open({ key: splitKey, diagram });
     const refreshOf = (diagram: PiperDiagram) => {
         const now = fresh.get(diagram.diagram);
         if (now && "model" in now) {
@@ -1337,6 +1374,7 @@ export function EditorPage({ id }: { id: number }) {
                         counts={linkCounts}
                         readOnly={readOnly || !catalog || !library}
                         onConnect={() => setConnecting(true)}
+                        onOpen={(diagram) => openBeside(diagram.diagram)}
                         onAddAll={(diagram) => void addAllOf(diagram.diagram)}
                         onRefresh={refreshOf}
                         onDisconnect={(diagram) => commit(disconnectDiagram(network, diagram.diagram))}
@@ -1519,6 +1557,7 @@ export function EditorPage({ id }: { id: number }) {
                             commit(connected);
                         }
                         setConnecting(false);
+                        openBeside(diagram.id); // its parts to drag in
                     }}
                 />
             )}
@@ -1672,6 +1711,7 @@ export function EditorPage({ id }: { id: number }) {
                             results={labels}
                             gauges={gauges}
                             links={linkMarks}
+                            onDropPiper={(sent, at) => void addSent(sent, at)}
                         />
                     </div>
                     {scriptOpen && (

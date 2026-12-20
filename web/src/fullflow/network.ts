@@ -1219,7 +1219,7 @@ const AROUND: Port[] = ["e", "se", "s", "sw", "w", "nw", "n", "ne"];
 
 /** The point of a node at `from` that faces `to` (an edge's middle). */
 function toward(from: Point, to: Point): Port {
-    if (from.x === to.x && from.y === to.y) {
+    if ((from.x === to.x && from.y === to.y) || ![from.x, from.y, to.x, to.y].every(Number.isFinite)) {
         return "e";
     }
     const turns = Math.round(Math.atan2(to.y - from.y, to.x - from.x) / (Math.PI / 4));
@@ -1376,7 +1376,7 @@ export function addFromPiper(
     const box = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
     const there = itemsOf(network);
     const shift =
-        at !== null
+        at !== null && Number.isFinite(at.x) && Number.isFinite(at.y)
             ? { x: at.x - (box.x0 + box.x1) / 2, y: at.y - (box.y0 + box.y1) / 2 }
             : there.length > 0
               ? {

@@ -1047,3 +1047,61 @@ test("a network made of a Piper diagram keeps its parts linked, marked when Pipe
         timeout: 5000,
     });
 });
+
+test("Piper opens beside a network on its left, and its parts drag in, with the lines between them", async () => {
+    const team = await Team.create();
+    const { coldFlow } = await import("../src/piper/sim/examples");
+    const { drag } = await import("./drag");
+    const diagram = await team.diagram(team.chief, "Cold flow", coldFlow());
+    const made = await team.network(team.chief, "Feed system");
+    const user = userEvent.setup();
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const network = await screen.findByRole("application", { name: "Network" });
+    await waitFor(() =>
+        expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    const connect = within(screen.getByRole("menu", { name: "Import" })).getByRole("menuitem", { name: /Connect/ });
+    await waitFor(() => expect((connect as HTMLButtonElement).disabled).toBe(false));
+    await user.click(connect);
+    const picker = within(await screen.findByRole("dialog", { name: "Piper diagram" }));
+    await user.click(await picker.findByRole("button", { name: new RegExp(`^${diagram.name}`) }));
+    await user.click(
+        within(screen.getByRole("dialog", { name: "Connect Piper diagram" })).getByRole("button", { name: "Connect" }),
+    );
+
+    // Piper, on the left, with what's selected to drag across.
+    const piper = within(await screen.findByRole("region", { name: "Piper" }));
+    const drawing = await piper.findByRole("application", { name: "Drawing" });
+    expect(piper.getByText("Select parts, then drag them into FullFlow")).toBeTruthy();
+    const pointer = { clientX: 0, clientY: 0, pointerId: 1, button: 0 };
+    fireEvent.pointerDown(within(drawing).getByRole("button", { name: "MOV-01" }), pointer);
+    fireEvent.pointerUp(drawing, pointer);
+    const chip = await piper.findByText(/^Drag 1 item into FullFlow/);
+    drag(chip.closest("[draggable]")!, () => network);
+    // The valve, and the nodes it goes between, linked.
+    const valve = await screen.findByRole("img", { name: "MOV-01, Valve" });
+    expect(valve.querySelector(".ff-link-linked")).toBeTruthy();
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as {
+            nodes: unknown[];
+            edges: unknown[];
+            piper: { diagram: number }[];
+        };
+        expect([saved.nodes.length, saved.edges.length]).toEqual([2, 1]);
+        expect(saved.piper.map((one) => one.diagram)).toEqual([diagram.id]);
+    });
+
+    // Add to FullFlow, the same without a drag: the orifice after it joins the node already there.
+    fireEvent.pointerDown(within(drawing).getByRole("button", { name: "INJ" }), pointer);
+    fireEvent.pointerUp(drawing, pointer);
+    await user.click(piper.getByRole("button", { name: "Add to FullFlow" }));
+    expect(await screen.findByRole("img", { name: "INJ, Orifice" })).toBeTruthy();
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as { nodes: unknown[] };
+        expect(saved.nodes).toHaveLength(3);
+    });
+
+    await user.click(piper.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "Piper" })).toBeNull();
+});

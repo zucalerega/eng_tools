@@ -1,8 +1,9 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 
-// Two pages side by side (split.ts says what's in them), with a divider between them to drag, and Close at the right
-// side's top right, unless the right side has a Close of its own (as Yorg's, in its runs' row). How wide the left is,
-// this browser keeps.
+// Two pages side by side (split.ts says what's in them), with a divider between them to drag, and Close at the other
+// side's top right, unless it has a Close of its own (as Yorg's, in its runs' row). The other side is on the right
+// (Yorg's), or on the left (Piper's): the page stays where it is in the document either way, so it isn't drawn
+// afresh as the other comes and goes. How wide the left is, this browser keeps.
 
 const KEY = "yjsp.split.left";
 const LEAST = 0.2; // of the width, either side
@@ -21,11 +22,13 @@ export function SplitFrame({
     right,
     rightLabel,
     onClose,
+    side = "right",
 }: {
-    left: ReactNode;
-    right: ReactNode | null; // null: the left alone, where it was (so it isn't drawn afresh as the right comes and goes)
-    rightLabel: string; // "Yorg"
-    onClose?: () => void; // none: the right side closes itself
+    left: ReactNode; // the page
+    right: ReactNode | null; // the other side; null: the page alone, where it was
+    rightLabel: string; // the other side's name: "Yorg"
+    onClose?: () => void; // none: the other side closes itself
+    side?: "right" | "left"; // where the other side is
 }) {
     const [share, setShare] = useState(storedLeft);
     const frame = useRef<HTMLDivElement>(null);
@@ -49,11 +52,11 @@ export function SplitFrame({
     };
     return (
         <div
-            className="split-frame"
+            className={`split-frame${right !== null && side === "left" ? " split-other-left" : ""}`}
             ref={frame}
             style={{ gridTemplateColumns: right === null ? "1fr" : `${share}fr 6px ${1 - share}fr` }}
         >
-            <div className="split-pane">{left}</div>
+            <div className="split-pane split-page">{left}</div>
             {right !== null && (
                 <>
                     <div

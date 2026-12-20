@@ -2193,3 +2193,76 @@
 .piper-menu .piper-menu-danger:hover:not(:disabled) {
     background: var(--danger-soft);
 }
+
+/* Beside FullFlow (split.ts): over its header, what's selected to drag across, and Close; its inspector on its left,
+   over its library, each with room, the drawing to their right. */
+.piper-beside-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.6rem;
+    background: var(--accent-soft);
+    border-bottom: 1px solid var(--border);
+    font-size: 0.85rem;
+}
+
+.piper-beside-drag {
+    padding: 0.2rem 0.55rem;
+    border: 1px dashed var(--accent);
+    border-radius: 6px;
+    color: var(--accent);
+    background: var(--surface);
+    cursor: grab;
+    user-select: none;
+}
+
+.piper-beside-none {
+    border-color: var(--border-strong);
+    color: var(--muted);
+    cursor: default;
+}
+
+.piper-beside-close {
+    margin-left: auto;
+}
+
+.piper-beside .piper-body {
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.piper-beside .piper-inspector {
+    grid-column: 1;
+    grid-row: 1;
+    width: auto;
+    border-left: none;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+}
+
+.piper-beside .piper-body:not(:has(.piper-library)) .piper-inspector {
+    grid-row: 1 / 3;
+    border-bottom: none;
+}
+
+.piper-beside .piper-library {
+    grid-column: 1;
+    grid-row: 2;
+    width: auto;
+}
+
+.piper-beside .piper-stage {
+    grid-column: 2;
+    grid-row: 1 / 3;
+}
+
+.piper-beside .piper-body > :not(.piper-inspector, .piper-library, .piper-stage) {
+    grid-column: 3;
+    grid-row: 1 / 3;
+}
+
+.piper-editor.piper-beside {
+    height: 100%;
+    min-height: 0;
+}

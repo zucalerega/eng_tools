@@ -26,6 +26,7 @@ import {
     inPiper,
     PIPER,
     PIPER_ICON,
+    PiperBeside,
     piperLinker,
     PiperMark,
     PiperPage,
@@ -37,7 +38,7 @@ import { piperLink } from "./piperLink";
 import { onSite } from "./root";
 import { Link, navigate, usePathname } from "./router";
 import { useSession, useSessionStore } from "./session";
-import { split, useSplit } from "./split";
+import { piperSplit, split, usePiperSplit, useSplit } from "./split";
 import { SplitFrame } from "./SplitFrame";
 import { StorageBar } from "./storage";
 import { setTheme, useTheme, type Theme } from "./theme";
@@ -99,6 +100,7 @@ export function App() {
     const buildflowApp = inBuildflow(pathname);
     const fullflowApp = inFullflow(pathname);
     const splitState = useSplit();
+    const piperSide = usePiperSplit();
     // A link from before Vault moved under /vault goes on to the same page there, with its query; one to Yorg's preview,
     // to the page it previewed.
     const moved = movedToVault(pathname) ?? fromPreview(pathname);
@@ -284,13 +286,26 @@ export function App() {
                     <BuildflowPage pathname={pathname} />
                 </main>
             ) : fullflowApp ? (
-                // FullFlow, and Yorg beside it when a network opens its runs there (split.ts): the two talk through
-                // the split screen in plain data, never importing each other.
+                // FullFlow, and Yorg beside it when a network opens its runs there, or Piper on its left when it
+                // takes a diagram's parts (split.ts): they talk through the split screen in plain data, never
+                // importing each other.
                 <main className={fullflowWholeWindow(pathname) ? "main-full" : undefined}>
                     <SplitFrame
                         left={<FullflowPage pathname={pathname} />}
-                        right={splitState ? <YorgBeside state={splitState} onClose={split.close} /> : null}
-                        rightLabel={YORG}
+                        right={
+                            piperSide ? (
+                                <PiperBeside
+                                    diagram={piperSide.diagram}
+                                    onSend={(ids) => piperSplit.send({ diagram: piperSide.diagram, ids })}
+                                    onSaved={() => piperSplit.saved(piperSide.diagram)}
+                                    onClose={piperSplit.close}
+                                />
+                            ) : splitState ? (
+                                <YorgBeside state={splitState} onClose={split.close} />
+                            ) : null
+                        }
+                        rightLabel={piperSide ? PIPER : YORG}
+                        side={piperSide ? "left" : "right"}
                     />
                 </main>
             ) : (

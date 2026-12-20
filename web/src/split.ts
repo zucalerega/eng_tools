@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 
 // The split screen: one app beside another, put together by App.tsx: FullFlow's network on the left, Yorg's plots of
-// its runs on the right. The apps don't import each other (CLAUDE.md), so they talk through this, in plain data: the
+// its runs on the right; or Piper's diagram on the left, FullFlow's network on the right (piperSplit), its parts
+// dragged across, as plain data: which diagram, and which of its parts and lines (PIPER_DRAG). One at a time. The apps don't import each other (CLAUDE.md), so they talk through this, in plain data: the
 // left says what's plotted and what's picked out, the right says which run is chosen, which channel was clicked, and
 // which run someone asked to delete (the left asks them, and deletes it).
 
@@ -55,7 +56,10 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 
 export const split = {
     get: (): YorgSplit | null => state,
-    open: (next: YorgSplit) => set(next),
+    open: (next: YorgSplit) => {
+        piperSplit.close();
+        set(next);
+    },
     close: () => set(null),
     /** What's plotted or picked out changed (left as it is when nothing did, so nothing draws again). */
     update(change: Partial<YorgSplit>) {
@@ -103,4 +107,64 @@ export const split = {
 /** The split screen's state, as it changes: null while it's closed. */
 export function useSplit(): YorgSplit | null {
     return useSyncExternalStore(split.subscribe, split.get, split.get);
+}
+
+// --- Piper beside FullFlow --------------------------------------------------------------------------------------
+
+/** Piper's diagram beside FullFlow's network: whose (the network's key, "fullflow-12"), and which diagram. */
+export interface PiperSplit {
+    key: string;
+    diagram: number;
+}
+
+/** What a drag from Piper carries (as JSON, under PIPER_DRAG): its diagram, and its parts' and lines' ids. */
+export interface PiperSent {
+    diagram: number;
+    ids: string[];
+}
+
+export const PIPER_DRAG = "application/x-yjsp-piper";
+
+let piperState: PiperSplit | null = null;
+const piperListeners = new Set<Listener>();
+const senders = new Set<(sent: PiperSent) => void>();
+const savers = new Set<(diagram: number) => void>();
+
+function setPiper(next: PiperSplit | null) {
+    piperState = next;
+    piperListeners.forEach((listener) => listener());
+}
+
+export const piperSplit = {
+    get: (): PiperSplit | null => piperState,
+    open(next: PiperSplit) {
+        set(null); // Yorg's beside it closes
+        setPiper(next);
+    },
+    close: () => setPiper(null),
+    subscribe(listener: Listener): () => void {
+        piperListeners.add(listener);
+        return () => piperListeners.delete(listener);
+    },
+    /** Piper's parts sent across without a drag (its Add to FullFlow button): the right side places them. */
+    send(sent: PiperSent) {
+        senders.forEach((sender) => sender(sent));
+    },
+    onSend(sender: (sent: PiperSent) => void): () => void {
+        senders.add(sender);
+        return () => senders.delete(sender);
+    },
+    /** Piper saved the diagram: the right side reads it again, to mark what changed. */
+    saved(diagram: number) {
+        savers.forEach((saver) => saver(diagram));
+    },
+    onSaved(saver: (diagram: number) => void): () => void {
+        savers.add(saver);
+        return () => savers.delete(saver);
+    },
+};
+
+/** Piper beside FullFlow, as it changes: null while it's closed. */
+export function usePiperSplit(): PiperSplit | null {
+    return useSyncExternalStore(piperSplit.subscribe, piperSplit.get, piperSplit.get);
 }

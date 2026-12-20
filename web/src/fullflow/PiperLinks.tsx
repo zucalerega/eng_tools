@@ -63,6 +63,7 @@ export function ImportMenu({
     counts,
     readOnly,
     onConnect,
+    onOpen,
     onAddAll,
     onRefresh,
     onDisconnect,
@@ -72,6 +73,7 @@ export function ImportMenu({
     counts: ReadonlyMap<number, LinkCounts>;
     readOnly: boolean;
     onConnect: () => void;
+    onOpen: (diagram: PiperDiagram) => void; // Piper beside the network, on its left
     onAddAll: (diagram: PiperDiagram) => void;
     onRefresh: (diagram: PiperDiagram) => void;
     onDisconnect: (diagram: PiperDiagram) => void;
@@ -126,6 +128,15 @@ export function ImportMenu({
                                     <span className="muted ff-small">{state}</span>
                                 </div>
                                 <div className="ff-import-actions">
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="button-small"
+                                        title="Piper beside the network, on its left: drag its parts in"
+                                        onClick={act(() => onOpen(one))}
+                                    >
+                                        Open beside
+                                    </button>
                                     <button
                                         type="button"
                                         role="menuitem"
@@ -245,7 +256,7 @@ export function ConnectPiperDialog({
 }) {
     const { folders, items, diagrams, problem } = usePiperDiagrams();
     const [picked, setPicked] = useState<number | null>(null);
-    const [addAll, setAddAll] = useState(true);
+    const [addAll, setAddAll] = useState(false);
     const [busy, setBusy] = useState(false);
     const [failed, setFailed] = useState<string | null>(null);
     const chosen = picked === null ? undefined : diagrams.get(picked);
@@ -301,6 +312,13 @@ export function ConnectPiperDialog({
         </Dialog>
     );
 }
+
+/** The parts of a diagram's model made of any of these Piper parts and lines (a selection sent from Piper): a valve,
+ * a tank, a point its lines meet at, a line modeled as one. */
+export const modelIdsOf = (model: PiperModel, ids: readonly string[]): Set<string> => {
+    const sent = new Set(ids);
+    return new Set(model.parts.filter((one) => one.from.some((from) => sent.has(from))).map((one) => one.id));
+};
 
 /** A new network's drawing, made of a Piper diagram: every part of it, laid out as on the P&ID, linked to it. */
 export async function networkOfDiagram(diagram: number): Promise<{ network: Network; name: string }> {

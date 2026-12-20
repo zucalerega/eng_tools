@@ -24,8 +24,8 @@ class Setting:
     key: str
     label: str
     # pressure (absolute, shown gauge or absolute), pressure_abs (always absolute), pressure_drop (a difference),
-    # temperature, length, diameter, area, volume, density, mass, specific_heat, conductance, time, ratio, number,
-    # or choice
+    # temperature, length, diameter, area, volume, volume_flow, density, mass, specific_heat, conductance, time,
+    # ratio, number, or choice
     quantity: str
     default: float | str
     minimum: float | None = None
@@ -530,13 +530,107 @@ PARTS: tuple[Part, ...] = (
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
     ),
+    # FullFlow's other edges (M4): a network's, as Piper draws none of them yet.
+    Part(
+        "pump",
+        "Pump",
+        "edge",
+        "liquid",
+        "A pump at a set speed: its head falls with its flow, from its shutoff head through its rated point, and "
+        "scales with the square of its speed (the affinity laws). FullFlow's ConstantDensityPump.",
+        settings=(
+            Setting("speed", "Speed (rpm)", "number", 30000.0, 0.0, 1e6, help="What it turns at through the run"),
+            Setting("rated_speed", "Rated speed (rpm)", "number", 30000.0, 1.0, 1e6, help="Where its curve was taken"),
+            Setting(
+                "shutoff_head",
+                "Shutoff head",
+                "length",
+                800.0,
+                0.0,
+                1e5,
+                tunable=True,
+                help="Its head with no flow, at its rated speed",
+            ),
+            Setting("rated_head", "Rated head", "length", 600.0, 0.0, 1e5, tunable=True, help="At its rated flow"),
+            Setting("rated_flow", "Rated flow", "volume_flow", 0.01, 1e-7, 100.0, help="By volume, at its rated speed"),
+            Setting("efficiency", "Efficiency", "ratio", 0.6, 0.01, 1.0, help="Its hydraulic power over its shaft's"),
+        ),
+        links=(_FLOW, _DROP),
+        outputs=(_MASS_FLOW, Output("head", "Head", "length")),
+    ),
+    Part(
+        "gas_line",
+        "Gas line",
+        "edge",
+        "gas",
+        "Tubing in the gas lines: friction along it, and the gas's inertia. FullFlow's FlowTube.",
+        settings=(
+            Setting("length", "Length", "length", 1.0, 0.001, 1000.0),
+            Setting("diameter", "Inner diameter", "diameter", 0.00635, 0.0001, 2.0),
+            Setting("friction_factor", "Friction factor f", "ratio", 0.02, 0.0, 1.0, tunable=True, help="Darcy"),
+        ),
+        links=(_FLOW, _DROP),
+        outputs=(_MASS_FLOW,),
+    ),
+    Part(
+        "turbine",
+        "Gas turbine",
+        "edge",
+        "gas",
+        "A turbine at a set speed, driven by the gas through it: its flow is its flow parameter's (it runs choked), "
+        "and its shaft takes its efficiency's share of the gas's ideal expansion, which cools what leaves it. "
+        "FullFlow's GasTurbine.",
+        settings=(
+            Setting("speed", "Speed (rpm)", "number", 30000.0, 1.0, 1e6, help="What it turns at through the run"),
+            Setting(
+                "flow_parameter",
+                "Flow parameter",
+                "area",
+                1e-5,
+                1e-9,
+                1.0,
+                tunable=True,
+                help="ṁ √(R T₀) / P₀ (m²): its flow for the pressure and temperature before it",
+            ),
+            Setting("efficiency", "Efficiency", "ratio", 0.5, 0.01, 1.0, tunable=True, help="Its shaft's share"),
+        ),
+        links=(_FLOW, _DROP),
+        outputs=(_MASS_FLOW, Output("power", "Shaft power", "power")),
+    ),
+    Part(
+        "nozzle",
+        "Nozzle",
+        "edge",
+        "gas",
+        "A converging-diverging nozzle, choked or not, into the pressure past it: its thrust and specific impulse "
+        "come with its run. FullFlow's IsentropicNozzle (an ideal gas, expanding isentropically).",
+        settings=(
+            Setting("throat_area", "Throat area", "area", 1e-4, 1e-9, 10.0, tunable=True),
+            Setting(
+                "expansion_ratio",
+                "Expansion ratio",
+                "number",
+                4.0,
+                1.0,
+                1000.0,
+                help="Its exit's area over its throat's",
+            ),
+        ),
+        links=(_FLOW, _DROP),
+        outputs=(
+            _MASS_FLOW,
+            Output("exit_mach", "Exit Mach number", "number"),
+            Output("exit_pressure", "Exit pressure", "pressure"),
+            Output("exit_velocity", "Exit velocity", "velocity"),
+        ),
+    ),
 )
 
 # What else a FullFlow network's run reports of each part, besides its outputs: worked out from what FullFlow solves
 # (script.py, for a job from FullFlow). FullFlow 5 holds one phase at each node, so a liquid's margin above its vapor
 # pressure is how near it is to flashing, and a tank's mass fractions are its liquid's and its ullage gas's.
-# Quantities beyond Setting's: enthalpy (J/kg), volume_flow (m³/s), velocity (m/s), power (W), and percent (a share,
-# 0 to 1, shown as %).
+# Quantities beyond Setting's: enthalpy (J/kg), volume_flow (m³/s), velocity (m/s), power (W), force (N), and percent
+# (a share, 0 to 1, shown as %).
 _LIQUID_HERE = (
     Output("density", "Density", "density"),
     Output("enthalpy", "Enthalpy", "enthalpy"),
@@ -584,6 +678,10 @@ DETAILS: dict[str, tuple[Output, ...]] = {
     "gas_valve": _THROUGH,
     "gas_orifice": _THROUGH,
     "regulator": _THROUGH,
+    "pump": (*_LIQUID_THROUGH, Output("power", "Shaft power", "power")),
+    "gas_line": (*_THROUGH, Output("velocity", "Velocity", "velocity")),
+    "turbine": _THROUGH,
+    "nozzle": (*_THROUGH, Output("thrust", "Thrust", "force"), Output("specific_impulse", "Specific impulse", "time")),
 }
 PARTS = tuple(replace(part, details=DETAILS.get(part.type, ())) for part in PARTS)
 

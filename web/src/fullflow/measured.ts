@@ -14,6 +14,19 @@ import {
 } from "./network";
 import { outputsOf } from "./runs";
 
+/** The setting an anchored edge moves (server: runs.EDGE_KNOB), and what it's called: its CdA, but for those that have
+ * none (a line's fittings' K, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area). */
+export const EDGE_KNOBS: Record<string, [string, string]> = {
+    line: ["loss_coefficient", "fittings' K"],
+    gas_line: ["friction_factor", "friction factor"],
+    pump: ["shutoff_head", "shutoff head"],
+    turbine: ["flow_parameter", "flow parameter"],
+    nozzle: ["throat_area", "throat area"],
+};
+
+/** The setting an anchored edge of a type moves. */
+export const edgeKnob = (type: string): string => EDGE_KNOBS[type]?.[0] ?? "cda";
+
 // What a test measured, against the network (its test configs, network.ts): each part's "Measured by" rows, the
 // channels they read from the picked config's Yorg test (sent with a run, by part id.link, as the server's runs take
 // them: server fullflow/runs.py), and the anchors among them, which hold the model to what was measured. The rules for
@@ -49,7 +62,7 @@ export function measuredLinksOf(part: Part, kind: PartKind | undefined): Measure
     }
     const settings = settingsOf(part, kind);
     const edge = isEdge(part);
-    const knob = part.type === "line" ? "fittings' K" : "CdA";
+    const knob = EDGE_KNOBS[part.type]?.[1] ?? "CdA";
     return kind.links.flatMap((link): MeasuredLink[] => {
         if (!applies(link.only_when, settings)) {
             return [];

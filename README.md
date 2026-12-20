@@ -790,6 +790,16 @@ admins.
   warms it; a liquid, a boundary, and a held node stay at their temperature. The correlations that
   need a flow past the solid (Gnielinski, Dittus-Boelter, and the rest) are listed but not run yet,
   and a solid's specific heat and conductivity are its material's at its starting temperature.
+  Besides Yorg's edges, a fluid edge can be one of FullFlow's: a **Pump** (liquid: its speed, its
+  rated speed, its head at no flow, **Shutoff head**, and at its **Rated flow**, **Rated head**, and
+  its efficiency; it reports its head and power), a **Gas line** (length, diameter, and friction
+  factor; it reports the gas's velocity), a **Gas turbine** (its speed, its flow parameter, the flow
+  it passes per unit of upstream pressure over √(R·T), and its efficiency; what its shaft takes cools
+  the gas past it, and it reports its power), or a **Nozzle** (its throat area and expansion ratio,
+  out to its downstream node's pressure; it reports its exit Mach number, pressure, and velocity, its
+  thrust, and its specific impulse). Speeds stay as set through a run. Anchoring one to a measured
+  flow fits a pump's shutoff head, a gas line's friction factor, a turbine's flow parameter, or a
+  nozzle's throat area.
   **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
   onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
   is its inlet, and the arrow shows the flow); drag from one onto another node to put a new edge,

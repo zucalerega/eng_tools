@@ -40,8 +40,10 @@ __all__ = [
     "entering",
     "leaving",
     "properties",
+    "pump_head",
     "reynolds",
     "share",
+    "turbine_torque",
 ]
 
 ATMOSPHERE = 101325.0  # Pa
@@ -122,6 +124,47 @@ def eased(coefficient: Any, upstream: Any, downstream: Any) -> State:
     def value() -> float:
         drop = abs(upstream.value - downstream.value)
         return coefficient.value * math.sqrt(drop / math.sqrt(drop * drop + EASE * EASE))
+
+    return State(value()).derive_from(value)
+
+
+def pump_head(
+    flow: Any, density: Any, speed: Any, rated_speed: float, shutoff: Any, rated_head: Any, rated_flow: float
+) -> State:
+    """A pump's head (m): its curve, falling as the square of its flow by volume from its shutoff head through its
+    rated point, its shutoff head scaled by the square of its speed (the affinity laws). Flow back through it raises it
+    the other way, so the curve has a slope everywhere for the solver."""
+
+    def value() -> float:
+        q = flow.value / density.value
+        ratio = speed.value / rated_speed
+        return shutoff.value * ratio * ratio - (shutoff.value - rated_head.value) * q * abs(q) / (
+            rated_flow * rated_flow
+        )
+
+    return State(value()).derive_from(value)
+
+
+def turbine_torque(
+    speed: Any,
+    efficiency: Any,
+    flow_parameter: Any,
+    upstream: Any,
+    temperature: Any,
+    downstream: Any,
+    gas_constant: Any,
+    gamma: Any,
+) -> State:
+    """A gas turbine's torque (N·m): its efficiency's share of the gas's ideal expansion from the pressure before it to
+    the pressure past it, ṁ cp T₀ (1 − (P/P₀)^((γ − 1)/γ)), its flow its flow parameter's, over its speed. FullFlow's
+    GasTurbine takes the torque, and works its efficiency back out of it."""
+
+    def value() -> float:
+        po, to, r, g = upstream.value, temperature.value, gas_constant.value, gamma.value
+        flow = flow_parameter.value * po / math.sqrt(r * to)
+        ratio = max(downstream.value / po, 0.0)
+        ideal = g * r / (g - 1.0) * to * (1.0 - ratio ** ((g - 1.0) / g))
+        return efficiency.value * flow * ideal / (math.pi / 30.0 * speed.value)
 
     return State(value()).derive_from(value)
 

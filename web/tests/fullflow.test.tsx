@@ -288,6 +288,34 @@ test("a fluid node has no type to pick: it runs as what it holds, once that and 
     });
 });
 
+test("an edge can be FullFlow's pump, gas line, gas turbine, or nozzle, each with its own settings", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system", FEED);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const mov = await screen.findByRole("img", { name: "LOX MOV, Valve" });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: mov.querySelector("circle")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    const type = inspector.getByRole("combobox", { name: "Type" }) as HTMLSelectElement;
+    expect([...type.options].map((option) => option.textContent).slice(-4)).toEqual([
+        "Pump",
+        "Gas line",
+        "Gas turbine",
+        "Nozzle",
+    ]);
+    await userEvent.selectOptions(type, "Pump");
+    expect(await screen.findByRole("img", { name: "LOX MOV, Pump" })).toBeTruthy();
+    for (const field of ["Speed (rpm)", "Rated speed (rpm)", "Shutoff head (in)", "Rated head (in)", "Efficiency"]) {
+        expect(inspector.getByRole("textbox", { name: field })).toBeTruthy();
+    }
+    await userEvent.selectOptions(type, "Nozzle");
+    expect(inspector.getByRole("textbox", { name: "Throat area (in²)" })).toBeTruthy();
+    expect(inspector.getByRole("textbox", { name: "Expansion ratio" })).toBeTruthy();
+    await waitFor(async () => {
+        const saved = await team.fullflowNetwork(team.chief, made.id);
+        expect((saved.network as typeof FEED).edges.find((edge) => edge.id === "p3")!.type).toBe("nozzle");
+    });
+});
+
 test("a solid node has a temperature, a material the network uses, and its mass or its volume", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Feed system", { ...FEED, materials: ["material:Inconel 718"] });

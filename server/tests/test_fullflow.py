@@ -1218,3 +1218,120 @@ def test_a_flow_correlation_and_a_boundary_on_a_fluid_are_refused(team):
     response = start(team, chief, held)
     assert response.status_code == 422
     assert response.json()["message"].startswith("Mount is a solid boundary")
+
+
+# --- FullFlow's other edges ------------------------------------------------------------------------------------------
+
+
+def steady(*parts) -> dict:
+    nodes = [one for one in parts if "source" not in one]
+    edges = tuple(one for one in parts if "source" in one)
+    return drawn(*nodes, edges=edges, run={"mode": "steady", "length": 1.0, "dt": 0.01})
+
+
+def test_a_pump_settles_where_its_head_meets_the_pressure_it_raises(team):
+    """Water from 1 bar to 30 bar through a pump at 90% of its rated speed: its head, its shutoff head scaled by the
+    square of its speed less the fall to its rated point, is the pressure it raises."""
+    chief = team.member("chief@x.test", admin=True)
+    network = steady(
+        node("tank", "tank", "Tank", settings={"fluid": "Water", "pressure": 1e5}, role="boundary"),
+        node("out", "outlet", "Manifold", settings={"pressure": 30e5}, role="boundary"),
+        edge(
+            "pump",
+            "tank",
+            "out",
+            "pump",
+            "Pump",
+            settings={"speed": 27000.0, "rated_speed": 30000.0, "shutoff_head": 400.0, "rated_head": 300.0},
+        ),
+    )
+    result = finished(team, chief, begun(start(team, chief, network)))
+    rho, g = 998.0, 9.80665
+    head = 29e5 / (rho * g)
+    q = 0.01 * ((400.0 * 0.81 - head) / 100.0) ** 0.5  # its rated flow, 0.01 m³/s
+    assert result["series"]["pump.mass_flow"][-1] == pytest.approx(rho * q, rel=0.02)
+    assert result["series"]["pump.head"][-1] == pytest.approx(head, rel=0.01)
+    assert "ConstantDensityPump(" in script_text(team, chief, network)
+
+
+NITROGEN = {"pressure": 20e5, "temperature": 300.0, "gas": "Nitrogen", "gas_model": "ideal"}
+
+
+def test_a_nozzle_chokes_and_reports_its_thrust(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = steady(
+        node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
+        node("out", "outlet", "Atmosphere", role="boundary"),
+        edge("nozzle", "bottle", "out", "nozzle", "Nozzle", settings={"throat_area": 1e-5, "expansion_ratio": 3.0}),
+    )
+    result = finished(team, chief, begun(start(team, chief, network)))
+    gamma, r = 1.4, 8.314462618 / 0.0280134
+    choked = 1e-5 * 20e5 * (gamma / (r * 300.0)) ** 0.5 * (2 / (gamma + 1)) ** ((gamma + 1) / (2 * (gamma - 1)))
+    assert result["series"]["nozzle.mass_flow"][-1] == pytest.approx(choked, rel=0.02)
+    assert result["series"]["nozzle.exit_mach"][-1] > 2
+    # Its thrust and specific impulse, worked out from what it reports: an ideal nitrogen nozzle's Isp is some 60 s.
+    assert result["series"]["nozzle.thrust"][-1] > 0
+    assert 40 < result["series"]["nozzle.specific_impulse"][-1] < 90
+
+
+def test_a_gas_turbine_flows_its_flow_parameter_and_drives_its_shaft(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = steady(
+        node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
+        node("out", "outlet", "Atmosphere", role="boundary"),
+        edge("turbine", "bottle", "out", "turbine", "Turbine", settings={"flow_parameter": 1e-5, "efficiency": 0.5}),
+    )
+    result = finished(team, chief, begun(start(team, chief, network)))
+    r = 8.314462618 / 0.0280134
+    flow = 1e-5 * 20e5 / (r * 300.0) ** 0.5
+    assert result["series"]["turbine.mass_flow"][-1] == pytest.approx(flow, rel=0.02)
+    ideal = 1.4 * r / 0.4 * 300.0 * (1 - (101325 / 20e5) ** (0.4 / 1.4))
+    assert result["series"]["turbine.power"][-1] == pytest.approx(0.5 * flow * ideal, rel=0.02)
+
+
+def test_a_gas_line_loses_pressure_to_friction(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = steady(
+        node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
+        node("out", "outlet", "Vent", settings={"pressure": 19e5}, role="boundary"),
+        edge("tube", "bottle", "out", "gas_line", "Tube", settings={"length": 2.0, "diameter": 0.005}),
+    )
+    result = finished(team, chief, begun(start(team, chief, network)))
+    rho = 20e5 / (8.314462618 / 0.0280134 * 300.0)
+    area = 3.141592653589793 * 0.005**2 / 4
+    # ΔP = f L/D ṁ² / (2 ρ A²), the upstream's density.
+    flow = (1e5 * 2 * rho * area**2 / (0.02 * 2.0 / 0.005)) ** 0.5
+    assert result["series"]["tube.mass_flow"][-1] == pytest.approx(flow, rel=0.05)
+
+
+def test_what_a_turbines_shaft_takes_cools_the_gas_past_it(team):
+    chief = team.member("chief@x.test", admin=True)
+
+    def vessel(efficiency: float) -> float:
+        network = drawn(
+            node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
+            node("vessel", "gas_junction", "Vessel", settings={"pressure": 2e5, "temperature": 300.0, "volume": 0.002}),
+            node("out", "outlet", "Atmosphere", role="boundary"),
+            edges=(
+                edge("turbine", "bottle", "vessel", "turbine", "Turbine", settings={"efficiency": efficiency}),
+                edge("vent", "vessel", "out", "gas_orifice", "Vent", settings={"cda": 2e-5}),
+            ),
+            run={"mode": "transient", "length": 0.3, "dt": 0.01},
+        )
+        return finished(team, chief, begun(start(team, chief, network)))["series"]["vessel.temperature"][-1]
+
+    assert vessel(0.9) < vessel(0.01) - 20
+
+
+def test_a_nozzle_anchored_to_its_measured_flow_finds_its_throat_area(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = steady(
+        node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
+        node("out", "outlet", "Atmosphere", role="boundary"),
+        edge("nozzle", "bottle", "out", "nozzle", "Nozzle", settings={"throat_area": 1e-5, "expansion_ratio": 3.0}),
+    )
+    flow = ran(team, chief, network, {})["series"]["nozzle.mass_flow"][-1]
+    result = ran(team, chief, network, {"nozzle.flow": constant(1.2 * flow)}, [{"part": "nozzle", "link": "flow"}])
+    (found,) = result["anchors"]
+    assert found["key"] == "throat_area"
+    assert found["value"] == pytest.approx(1.2e-5, rel=0.01)  # choked: its flow goes as its throat's area

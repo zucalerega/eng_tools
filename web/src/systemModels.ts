@@ -32,6 +32,7 @@ export type Quantity =
     | "volume_flow"
     | "velocity"
     | "power"
+    | "force" // a nozzle's thrust (N)
     | "percent";
 
 /** When a setting or link matters: (setting, value) pairs that must all hold (none: always). */
@@ -116,4 +117,5 @@ export const QUANTITY_DIMENSIONS: Partial<Record<Quantity, Dimension>> = {
     mass_flow: "massFlow",
     volume_flow: "flow",
     power: "power",
+    force: "force",
 };

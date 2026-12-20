@@ -55,6 +55,13 @@ export function HelpPage() {
                         radiation edge. Heat into a gas junction or a tank&apos;s ullage warms its gas.
                     </li>
                     <li>
+                        <strong>FullFlow&apos;s edges</strong>, besides Yorg&apos;s: a pump (liquid: its speed, shutoff
+                        and rated heads, rated flow, and efficiency), a gas line (length, diameter, friction factor), a
+                        gas turbine (speed, flow parameter, efficiency; its shaft&apos;s work cools the gas past it),
+                        and a nozzle (throat area and expansion ratio; it reports its thrust and specific impulse).
+                        Speeds stay as set through a run.
+                    </li>
+                    <li>
                         <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases, liquids, and
                         materials (all in SI): Add + under a column, click a name for its properties and Edit, and View
                         database for FullFlow&apos;s own. Admins delete one with its red ×. A network picks the ones it
@@ -140,6 +147,7 @@ export function HelpPage() {
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
                     <li>Convection correlations that read a flow past the solid (Gnielinski, Dittus-Boelter...).</li>
+                    <li>A rotor that couples a turbine to a pump, and sequences with aborts.</li>
                     <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

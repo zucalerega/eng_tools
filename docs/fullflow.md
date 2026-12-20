@@ -22,7 +22,7 @@ on the right is a grid of blocks, a column for each domain (Fluid, Solid, Electr
 a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
 (a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
 part of the network. Below it, with a space between, the **inspector**: a part's name, then, for an
-edge, its **type** (a fluid edge: Yorg's 7 edge parts; a heat edge: conduction, convection, or
+edge, its **type** (a fluid edge: Yorg's 7 edge parts, or FullFlow's pump, gas line, gas turbine, or nozzle; a heat edge: conduction, convection, or
 radiation; electrical has none yet), which
 decides its settings from the catalog, in the network's units; an edge's From (inlet), To (outlet),
 and Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
@@ -78,6 +78,19 @@ wall's); a liquid, a boundary, and a held node stay at their temperature (a junc
 from its setting). Solids alone make a run of their own. Not yet: the flow correlations (Gnielinski,
 Miropolskii, Petukhov, Sieder-Tate, Dittus-Boelter, Bartz), which need a flow past the solid that a heat
 edge doesn't name (the server says so), and properties that change with temperature as the run goes.
+
+**FullFlow's other edges** (M4; the catalog's `pump`, `gas_line`, `turbine`, `nozzle`, which Piper draws
+none of yet): a **pump** (liquid) is FullFlow's ConstantDensityPump, its head a parabola through its
+shutoff head at no flow and its rated head at its rated flow, scaled by the square of its speed over
+its rated speed (`library.pump_head`); its power is ρ·g·Q·H over its efficiency. A **gas line** is a
+FlowTube (length, diameter, Darcy friction factor), reporting its velocity. A **gas turbine** is a
+GasTurbine running choked: its flow is its flow parameter (m²) times Po/√(R·To), and its shaft takes
+η·cp·To·(1 − (P/Po)^((γ−1)/γ)) per kilogram (`library.turbine_torque`), which cools the gas in the
+volume it flows into. A **nozzle** is an IsentropicNozzle (throat area, expansion ratio) out to its
+downstream node's pressure, reporting exit Mach, pressure, and velocity, thrust (ṁ·Ve + (Pe − Pa)·Ae),
+and specific impulse. Speeds are held through a run (no boundary value yet); the nozzle is
+ideal-gas. Anchoring one moves its own knob (`runs.EDGE_KNOB`, `measured.ts`'s `EDGE_KNOBS`): a gas
+line's friction factor, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area.
 
 **Fluids and materials** (`fluids.ts`): FullFlow's own (ThermoProp's liquids and gases, as the
 catalog lists them, and its 18 materials) and the team's, kept on the server (`fullflow/library.py`,
@@ -376,7 +389,7 @@ From Luke's drawings (December 2026):
 ## Roadmap
 
 1. **Foundations** (done): FullFlow 5 on the server; the app's frame, for admins.
-2. **The editor** (first version done; linked parts' Piper marks come with 6): networks in folders (a file tree, Duplicate), blocks by domain and place on a canvas, each typed as one of the 12 parts Yorg's catalog has, each part's
+2. **The editor** (first version done; linked parts' Piper marks come with 6): networks in folders (a file tree, Duplicate), blocks by domain and place on a canvas, each typed as one of the 16 parts Yorg's catalog has, each part's
    settings from the catalog, units, saving, revisions, and the editing lock.
 3. **Runs on their own** (first version done): steady and transient, from Properties; boundary
    values as constants, tables, CSV files, or Yorg channels; a steady run's values beside each
@@ -388,9 +401,12 @@ From Luke's drawings (December 2026):
    plots.
 5. **More of FullFlow** (in progress, from Luke's M3 notes): fluid nodes that hold fluids by
    concentration, Properties' Fluids and Materials, and User-defined (done); solids and heat edges
-   (done: conduction, convection by a coefficient or natural convection, radiation); then pumps and
-   turbines with their maps, a thrust chamber and nozzle, relief valves, actuators, and controllers
-   (sequences with aborts, PID).
+   (done: conduction, convection by a coefficient or natural convection, radiation); FullFlow's other
+   edges (done: a pump, a gas line, a gas turbine, and a nozzle). Left for later: the polytropic pump
+   (it needs the liquid's density where it leaves), the diffuser (meaningless between two volumes at
+   rest), a rotor coupling a turbine to a pump (speeds are held instead), actuators (valves already
+   have an opening time), sequences and sensors (with subroutines), and a thrust chamber, which
+   FullFlow 5.0.1 doesn't have; relief valves and PID controllers would be written in the script.
 6. **Piper:** Piper beside FullFlow, its parts dragged in and linked; a Piper diagram's model
    opened as a network; Piper's Simulation mode on FullFlow's API.
 7. **Studies:** sweeps, Monte Carlo, linearization, runs side by side.

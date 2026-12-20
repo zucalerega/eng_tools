@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Dialog } from "../components";
 import { applies, type PartKind, type Setting } from "../systemModels";
-import { anchorsOf, measuredOf, measuredName } from "./measured";
+import { anchorsOf, edgeKnob, measuredOf, measuredName } from "./measured";
 import { isEdge, partById, partsOf, type Network, type Part } from "./network";
 import type { FitProgress, RunResult } from "./runs";
 import { differenceText, shownText, unitLabel } from "./units";
@@ -37,7 +37,7 @@ export function knobsOf(network: Network, kinds: ReadonlyMap<string, PartKind>):
     const anchored = new Set(
         anchorsOf(network, kinds).flatMap((one) => {
             const part = partById(network, one.part);
-            return part && isEdge(part) ? [`${part.id}.${part.type === "line" ? "loss_coefficient" : "cda"}`] : [];
+            return part && isEdge(part) ? [`${part.id}.${edgeKnob(part.type)}`] : [];
         }),
     );
     return partsOf(network).flatMap((part) => {

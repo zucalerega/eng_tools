@@ -34,8 +34,16 @@ MAX_POINTS = 100_000  # in one series
 FOLLOWED = ("boundary", "command")  # the links a series can set: what a part follows, or a valve's command
 MAX_KNOBS = 8  # a fit's: each costs a run per try
 MAX_ANCHORS = 200
-# The knob an anchored edge moves: its CdA, or a line's fittings' K (a line has no CdA: friction and fittings' losses).
-EDGE_KNOB = {"line": "loss_coefficient"}
+# The knob an anchored edge moves: its CdA, or, for those with none, a line's fittings' K (friction and fittings' losses),
+# a gas line's friction factor, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area (web:
+# measured.ts, EDGE_KNOBS).
+EDGE_KNOB = {
+    "line": "loss_coefficient",
+    "gas_line": "friction_factor",
+    "pump": "shutoff_head",
+    "turbine": "flow_parameter",
+    "nozzle": "throat_area",
+}
 PINNED = {"pressure", "temperature", "gas_temperature"}  # a node's links an anchor pins, a gas's temperature with it
 
 

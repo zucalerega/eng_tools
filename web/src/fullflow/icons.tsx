@@ -113,6 +113,26 @@ const GLYPHS: Record<string, ReactElement> = {
             <path d="M0 3v-8M-5 -5a5 4 0 0 1 10 0z" />
         </>
     ),
+    // A pump: a circle, its flow leaving at the top.
+    pump: (
+        <>
+            <circle cx={0} cy={0} r={8} />
+            <path d="M0 -8h9M-4 4l4 -8l4 8" />
+        </>
+    ),
+    // A gas line: tubing, its gas dotted through it.
+    gas_line: (
+        <>
+            <path d="M-10 -3h20M-10 3h20" />
+            <circle cx={-5} cy={0} r={1} className="ff-glyph-fill" />
+            <circle cx={0} cy={0} r={1} className="ff-glyph-fill" />
+            <circle cx={5} cy={0} r={1} className="ff-glyph-fill" />
+        </>
+    ),
+    // A gas turbine: a trapezoid widening as the gas expands, its shaft out the side.
+    turbine: <path d="M-7 -4l14 -5v18l-14 -5zM-7 0h-4" />,
+    // A nozzle: converging, then diverging, and its plume.
+    nozzle: <path d="M-10 -7l7 5v4l-7 5M-3 -2l13 -7M-3 2l13 7" />,
     // Heat edges: what moves the heat, in letters (solids.ts).
     ...Object.fromEntries(
         Object.entries(HEAT_GLYPHS).map(([type, letters]) => [

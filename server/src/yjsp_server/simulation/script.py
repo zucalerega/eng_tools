@@ -215,6 +215,7 @@ class _Writer:
         self.held: dict[str, str] = {}  # each tank's liquid kept through the run: its Volume
         self.heat: dict[str, str] = {}  # the heat into each walled gas (a tank's ullage, a vessel's gas), W
         self.heated: dict[str, list[str]] = {}  # the heat edges' heat into each fluid node's gas, W (_thermal)
+        self.leaves: dict[str, str] = {}  # what a gas edge gives the gas past it, where it isn't what's before it
         self.probes: dict[str, str] = {}
 
     # --- writing ---------------------------------------------------------------------------------------------------
@@ -597,6 +598,12 @@ class _Writer:
             f"{edge['name']}: {'an' if label[:1] in 'aeiou' else 'a'} {label}, "
             f"from {self.nodes[source]['name']} to {self.nodes[target]['name']}"
         )
+        if kind in ("gas_line", "turbine", "nozzle"):
+            self._gas_machine(edge)
+            return
+        if kind == "pump":
+            self._pump(edge)
+            return
         if BY_TYPE[kind].phase == "gas":
             upstream, downstream = self.pressure[source], self.pressure[target]
             position: str | None = None  # a valve's or a regulator's: 0 closed, 1 open
@@ -711,6 +718,130 @@ class _Writer:
                 _derived("0.0", f"cavitating({upstream}, {downstream}, {vapor}, {recovery})"),
                 "1 while it cavitates, as CavitatingVenturi decides it",
             )
+
+    def _pump(self, edge: dict[str, Any]) -> None:
+        """A pump at its speed: FullFlow's ConstantDensityPump settles its flow where its head (its curve, pump_head)
+        raises the pressure before it to the pressure past it."""
+        edge_id, settings = edge["id"], edge["settings"]
+        base = self.base[edge_id]
+        density = self.density[edge["source"]]
+        upstream, downstream = self.liquid_pressure[edge["source"]], self.liquid_pressure[edge["target"]]
+        flow = self.assign(
+            f"{base}_flow",
+            self.solved(f"{_number(settings['rated_flow'])} * {density}.value"),
+            "kg/s, solved for: from its rated flow",
+        )
+        speed = self.assign(f"{base}_speed", f"State({_number(settings['speed'])})", "rpm")
+        shutoff, rated_head = self.knob(edge, "shutoff_head"), self.knob(edge, "rated_head")
+        head = self.assign(
+            f"{base}_head",
+            _call(
+                "pump_head",
+                flow,
+                density,
+                speed,
+                rated_speed=_number(settings["rated_speed"]),
+                shutoff=shutoff,
+                rated_head=rated_head,
+                rated_flow=_number(settings["rated_flow"]),
+            ),
+            "m: its curve at its flow and speed",
+        )
+        pump = _call(
+            "ConstantDensityPump",
+            repr(edge_id),
+            "net",
+            mass_flow=flow,
+            rotor_speed=speed,
+            head_rise=head,
+            density=density,
+            upstream_pressure=upstream,
+            discharge_pressure=downstream,
+        )
+        self.assign(base, pump, own=True)
+        self.flow[edge_id] = flow
+        self.outputs[f"{edge_id}.head"] = head
+
+    def _gas_machine(self, edge: dict[str, Any]) -> None:
+        """A gas line (FullFlow's FlowTube: friction and the gas's inertia), a gas turbine at its speed (GasTurbine, its
+        torque its efficiency's share of the ideal expansion, turbine_torque), or a nozzle (IsentropicNozzle, into the
+        pressure past it)."""
+        edge_id, kind, settings = edge["id"], edge["type"], edge["settings"]
+        base = self.base[edge_id]
+        source, target = edge["source"], edge["target"]
+        upstream, downstream = self.pressure[source], self.pressure[target]
+        gas, temperature = self.gas[source], self.temperature[source]
+        if kind == "gas_line":
+            past = {"downstream_density": f"{self.gas[target]}.density"} if target in self.gas else {}
+            tube = _call(
+                "FlowTube",
+                repr(edge_id),
+                "net",
+                mass_flow="State(0.0)",
+                upstream_static_pressure=upstream,
+                downstream_static_pressure=downstream,
+                length=_number(settings["length"]),
+                hydraulic_diameter=_number(settings["diameter"]),
+                upstream_density=f"{gas}.density",
+                friction_factor=self.knob(edge, "friction_factor"),
+                **past,
+            )
+            self.flow[edge_id] = f"{self.assign(base, tube, own=True)}.mass_flow"
+        elif kind == "turbine":
+            speed = self.assign(f"{base}_speed", f"State({_number(settings['speed'])})", "rpm")
+            flow_parameter, efficiency = self.knob(edge, "flow_parameter"), self.knob(edge, "efficiency")
+            torque = self.assign(
+                f"{base}_torque",
+                _call(
+                    "turbine_torque",
+                    speed,
+                    efficiency,
+                    flow_parameter,
+                    upstream,
+                    temperature,
+                    downstream,
+                    f"{gas}.gas_constant",
+                    f"{gas}.specific_heat_ratio",
+                ),
+                "N·m: its efficiency's share of the gas's ideal expansion",
+            )
+            turbine = _call(
+                "GasTurbine",
+                repr(edge_id),
+                "net",
+                rotor_speed=speed,
+                torque=torque,
+                flow_parameter=flow_parameter,
+                upstream_total_pressure=upstream,
+                upstream_total_temperature=temperature,
+                downstream_pressure=downstream,
+                gas_constant=f"{gas}.gas_constant",
+                specific_heat_ratio=f"{gas}.specific_heat_ratio",
+                upstream_total_enthalpy=f"{gas}.enthalpy",
+            )
+            name = self.assign(base, turbine, own=True)
+            self.flow[edge_id] = f"{name}.mass_flow"
+            self.leaves[edge_id] = f"{name}.discharge_total_enthalpy"  # what it gives the gas past it: cooled
+            self.outputs[f"{edge_id}.power"] = f"{name}.shaft_power"
+        else:
+            nozzle = _call(
+                "IsentropicNozzle",
+                repr(edge_id),
+                "net",
+                upstream_total_pressure=upstream,
+                upstream_total_temperature=temperature,
+                ambient_pressure=downstream,
+                specific_heat_ratio=f"{gas}.specific_heat_ratio",
+                gas_constant=f"{gas}.gas_constant",
+                throat_area=self.knob(edge, "throat_area"),
+                expansion_ratio=_number(settings["expansion_ratio"]),
+                upstream_total_enthalpy=f"{gas}.enthalpy",
+            )
+            name = self.assign(base, nozzle, own=True)
+            self.flow[edge_id] = f"{name}.mass_flow"
+            self.outputs[f"{edge_id}.exit_mach"] = f"{name}.exit_mach_number"
+            self.outputs[f"{edge_id}.exit_pressure"] = f"{name}.exit_static_pressure"
+            self.outputs[f"{edge_id}.exit_velocity"] = f"{name}.exit_velocity"
 
     def eased(self, base: str, coefficient: str, upstream: str, downstream: str) -> str:
         """A restriction's discharge coefficient, eased off within 500 Pa of no pressure drop (library.eased): its
@@ -1091,6 +1222,8 @@ class _Writer:
             for end, other, sign in (("target", "source", "1.0"), ("source", "target", "-1.0")):
                 if edge[end] == node_id:
                     enthalpy = f"{self.gas[edge[other]]}.enthalpy" if edge[other] in self.gas else "None"
+                    if end == "target" and edge_id in self.leaves:
+                        enthalpy = self.leaves[edge_id]  # a turbine's gas, cooled by what its shaft took
                     lines.append(f"({self.flow[edge_id]}, {sign}, {enthalpy})")
         at = self.assign(
             f"{self.base[node_id]}_lines",
@@ -1260,10 +1393,25 @@ class _Writer:
         if BY_TYPE[kind].phase == "gas":
             density = f"{source}.gas_density" if source_kind == "tank" else f"{source}.density"
             later[key + "volume_flow"] = f"{flow} / s[{density!r}]"
+            if kind == "gas_line":
+                area = math.pi * float(settings["diameter"]) ** 2 / 4.0
+                later[key + "velocity"] = f"{flow} / (s[{density!r}] * {_number(area)})"
+            elif kind == "nozzle":
+                # Thrust: what leaves it times its speed, and its exit's pressure over what's past it on its exit's area.
+                exit_area = float(settings["throat_area"]) * float(settings["expansion_ratio"])
+                thrust = (
+                    f"{flow} * s[{key + 'exit_velocity'!r}] + (s[{key + 'exit_pressure'!r}] - {downstream})"
+                    f" * {_number(exit_area)}"
+                )
+                later[key + "thrust"] = thrust
+                later[key + "specific_impulse"] = f"share({thrust}, {flow} * 9.80665)"
             return
         density = f"s[{source + '.density'!r}]"
         later[key + "volume_flow"] = f"{flow} / {density}"
         later[key + "effective_cda"] = f"effective_cda({flow}, {density}, {upstream} - {downstream})"
+        if kind == "pump":
+            efficiency = float(settings["efficiency"])
+            later[key + "power"] = f"{flow} * 9.80665 * s[{key + 'head'!r}] / {_number(efficiency)}"
         if kind == "line":
             diameter = float(settings["diameter"])
             later[key + "velocity"] = f"{flow} / ({density} * {_number(math.pi * diameter * diameter / 4.0)})"

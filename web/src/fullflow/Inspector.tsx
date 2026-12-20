@@ -30,7 +30,7 @@ import { BoundaryField } from "./Boundary";
 import type { FluidInfo, MaterialInfo } from "./fluids";
 import { Concentration, NodeValues } from "./FluidNode";
 import { followedOf, type YorgChannel } from "./inputs";
-import { anchorsOf, linkWords, measuredLinksOf } from "./measured";
+import { anchorsOf, edgeKnob, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
 import { SolidPanel } from "./SolidPanel";
 import { SOLID_KINDS } from "./solids";
@@ -554,10 +554,7 @@ export function Inspector({
     for (const anchor of anchorsOf(network, kinds).filter((one) => one.part === only.id && isEdge(only))) {
         const row = measuredLinksOf(only, kind).find((one) => one.link.key === anchor.link);
         if (row) {
-            anchoredKnobs.set(
-                only.type === "line" ? "loss_coefficient" : "cda",
-                `its ${linkWords(row)} is what was measured`,
-            );
+            anchoredKnobs.set(edgeKnob(only.type), `its ${linkWords(row)} is what was measured`);
         }
     }
     const wrong = problems.get(only.id);

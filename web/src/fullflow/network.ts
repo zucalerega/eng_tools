@@ -248,6 +248,10 @@ const FLUID: Record<Role | "edge", TypeChoice[]> = {
         { type: "gas_valve", label: "Gas valve", fixed: {} },
         { type: "gas_orifice", label: "Gas orifice", fixed: {} },
         { type: "regulator", label: "Regulator", fixed: {} },
+        { type: "pump", label: "Pump", fixed: {} },
+        { type: "gas_line", label: "Gas line", fixed: {} },
+        { type: "turbine", label: "Gas turbine", fixed: {} },
+        { type: "nozzle", label: "Nozzle", fixed: {} },
     ],
 };
 

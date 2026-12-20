@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "../router";
-import { Dialog, usePopover } from "../components";
+import { Dialog, Notice, usePopover } from "../components";
 import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import type { RunRecord } from "./api";
 import { yorg, type YorgFolder, type YorgTest } from "./inputs";
@@ -297,6 +297,7 @@ export function HistoryMenu({
     kinds,
     readOnly,
     onApply,
+    onDelete,
 }: {
     history: readonly RunRecord[] | null;
     shown: number | null; // the steady run whose values are beside the parts
@@ -305,6 +306,7 @@ export function HistoryMenu({
     kinds: ReadonlyMap<string, PartKind>;
     readOnly: boolean;
     onApply: (run: RunRecord) => void; // what it found, set
+    onDelete: (run: RunRecord) => void; // asked to be deleted
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
     const [listed, setListed] = useState<number | null>(null); // the steady run whose every value is listed
@@ -324,7 +326,7 @@ export function HistoryMenu({
                     {history === null ? (
                         <p className="muted ff-small">Loading…</p>
                     ) : history.length === 0 ? (
-                        <p className="muted ff-small">No runs yet: Run keeps each one here.</p>
+                        <p className="muted ff-small">No runs yet</p>
                     ) : (
                         <ol className="ff-history-list">
                             {history.map((run) => (
@@ -338,6 +340,19 @@ export function HistoryMenu({
                                             {when(run.ran_at)}
                                             {run.ran_by ? ` · ${run.ran_by.name}` : ""}
                                         </span>
+                                        <button
+                                            type="button"
+                                            className="ff-history-delete"
+                                            disabled={readOnly}
+                                            aria-label={`Delete run ${run.number}`}
+                                            title="Delete this run, and its Yorg test"
+                                            onClick={() => {
+                                                setOpen(false);
+                                                onDelete(run);
+                                            }}
+                                        >
+                                            ×
+                                        </button>
                                     </div>
                                     <div className="muted ff-small">
                                         {runWords(run)} · revision {run.revision}
@@ -391,6 +406,43 @@ export function HistoryMenu({
                 </div>
             )}
         </div>
+    );
+}
+
+/** Deleting a run, asked first: its Yorg test (if it wrote one) is deleted in Yorg too, where it can be restored. */
+export function DeleteRunDialog({
+    run,
+    onDelete,
+    onDone,
+}: {
+    run: RunRecord;
+    onDelete: (run: RunRecord) => Promise<void>;
+    onDone: () => void;
+}) {
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    return (
+        <Dialog
+            title={`Delete run ${run.number}?`}
+            confirm="Delete"
+            danger
+            busy={busy}
+            onCancel={onDone}
+            onConfirm={() => {
+                setBusy(true);
+                onDelete(run).then(onDone, (error: unknown) => {
+                    setBusy(false);
+                    setProblem(error instanceof Error ? error.message : String(error));
+                });
+            }}
+        >
+            <p>
+                {run.yorg_dataset_id !== null
+                    ? `It goes from the history, and its Yorg test, ${run.yorg_name}, is deleted in Yorg.`
+                    : "It goes from the history."}
+            </p>
+            {problem && <Notice tone="error">{problem}</Notice>}
+        </Dialog>
     );
 }
 

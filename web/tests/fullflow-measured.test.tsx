@@ -69,7 +69,8 @@ async function measured() {
     const made = await team.network(team.chief, "Drain", DRAIN);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     const injector = await screen.findByRole("img", { name: "Injector, Orifice" });
-    await userEvent.click(screen.getByRole("button", { name: "Test" }));
+    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Tests" }));
     await userEvent.click(screen.getByRole("button", { name: "Add a test config" }));
     const dialog = within(await screen.findByRole("dialog", { name: "The Yorg test Test 1 is of" }));
     await userEvent.click(await dialog.findByRole("button", { name: new RegExp(`^${coldFlow.name}`) }));
@@ -79,7 +80,9 @@ async function measured() {
         ).toBe("0"),
     );
     await userEvent.click(dialog.getByRole("button", { name: "Use this test" }));
-    expect(await screen.findByRole("button", { name: "Test: Test 1" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
+    expect(await screen.findByRole("menuitem", { name: "Tests: Test 1" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
 
     await userEvent.pointer({ keys: "[MouseLeft]", target: injector.querySelector("circle")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
@@ -132,9 +135,10 @@ test("an anchored flow holds the model to it, and finds the CdA that does, to ap
     expect(coldFlow.name).toBeTruthy();
 }, 120000);
 
-test("Fit… turns the knobs picked until the model matches the test, keeps its best run, and applies what it found", async () => {
+test("Fit to Data turns the knobs picked until the model matches the test, keeps its best run, and applies what it found", async () => {
     const { team, made } = await measured();
-    await userEvent.click(screen.getByRole("button", { name: "Fit…" }));
+    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Fit to Data" }));
     let dialog = within(await screen.findByRole("dialog", { name: "Fit the network to the test" }));
     expect((dialog.getByRole("button", { name: "Fit" }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(dialog.getByRole("checkbox", { name: /Injector · CdA/ }));

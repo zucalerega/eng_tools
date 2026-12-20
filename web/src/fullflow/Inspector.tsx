@@ -1,5 +1,5 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
-import { METRIC_SETUP, sameSetup, STANDARD_SETUP } from "../diagram/units";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { UnitMenu } from "../diagram/UnitMenu";
 import { applies, type PartKind, type Setting } from "../systemModels";
 import {
     choiceOf,
@@ -10,6 +10,7 @@ import {
     placeOf,
     SHAPE_LABELS,
     typeChoices,
+    wireOf,
     type Attach,
     type BoundaryInput,
     type CustomField,
@@ -47,6 +48,7 @@ function CommitField({
     problemOf,
     onCommit,
     multiline = false,
+    after,
 }: {
     label: string;
     value: string;
@@ -55,6 +57,7 @@ function CommitField({
     problemOf?: (typed: string) => string | null;
     onCommit: (typed: string) => void;
     multiline?: boolean;
+    after?: ReactNode; // in line with the box, after its unit: a tag, a button
 }) {
     const [typed, setTyped] = useState(value);
     const [problem, setProblem] = useState<string | null>(null);
@@ -107,6 +110,7 @@ function CommitField({
                     />
                 )}
                 {suffix && <span className="ff-unit">{suffix}</span>}
+                {after}
             </span>
             {problem && <span className="ff-field-problem">{problem}</span>}
         </label>
@@ -122,6 +126,7 @@ function SettingField({
     fitted,
     anchored,
     onSet,
+    onRevert,
 }: {
     setting: Setting;
     settings: Values;
@@ -130,6 +135,7 @@ function SettingField({
     fitted?: Fitted; // the fit (or anchor) its value came from
     anchored?: string; // what it's anchored to in the picked test config, moving in a run
     onSet: (value: number | string | undefined) => void;
+    onRevert: () => void; // a fitted value back to what it was before
 }) {
     const set = setting.key in settings;
     const tag = anchored ? (
@@ -145,38 +151,47 @@ function SettingField({
         </span>
     ) : null;
     const value = settings[setting.key] ?? setting.default;
-    const reset = set && (
+    // Only a fitted value has something to go back to: what it was before its fit.
+    const revert = fitted && !anchored && (
         <button
             type="button"
             className="ff-reset"
             disabled={disabled}
-            title="Back to its default"
-            aria-label={`${setting.label} back to its default`}
-            onClick={() => onSet(undefined)}
+            title="Back to its value before the fit"
+            aria-label={`${setting.label} back to its value before the fit`}
+            onClick={onRevert}
         >
             ↺
         </button>
+    );
+    const after = (tag || revert) && (
+        <>
+            {tag}
+            {revert}
+        </>
     );
     if (setting.quantity === "choice") {
         return (
             <div className={`ff-setting${set ? " ff-setting-set" : ""}`} title={setting.help || undefined}>
                 <label className="field ff-field">
                     <span>{setting.label}</span>
-                    <select
-                        value={String(value)}
-                        disabled={disabled}
-                        onChange={(event) =>
-                            onSet(event.target.value === setting.default ? undefined : event.target.value)
-                        }
-                    >
-                        {setting.choices.map((choice, index) => (
-                            <option key={choice} value={choice}>
-                                {setting.choice_labels[index] ?? choice}
-                            </option>
-                        ))}
-                    </select>
+                    <span className="ff-input">
+                        <select
+                            value={String(value)}
+                            disabled={disabled}
+                            onChange={(event) =>
+                                onSet(event.target.value === setting.default ? undefined : event.target.value)
+                            }
+                        >
+                            {setting.choices.map((choice, index) => (
+                                <option key={choice} value={choice}>
+                                    {setting.choice_labels[index] ?? choice}
+                                </option>
+                            ))}
+                        </select>
+                        {after}
+                    </span>
                 </label>
-                {reset}
             </div>
         );
     }
@@ -190,6 +205,7 @@ function SettingField({
                 value={shownText(setting.quantity, si, units)}
                 suffix={unitLabel(setting.quantity, units)}
                 disabled={disabled}
+                after={after}
                 problemOf={(typed) => {
                     const read = typedValue(setting.quantity, typed, units);
                     if (read === null) {
@@ -205,8 +221,6 @@ function SettingField({
                 }}
                 onCommit={(typed) => onSet(typedValue(setting.quantity, typed, units)!)}
             />
-            {tag}
-            {reset}
         </div>
     );
 }
@@ -235,7 +249,6 @@ function CustomFields({
     return (
         <div className="ff-custom">
             <h3>Fields</h3>
-            {fields.length === 0 && <p className="muted ff-small">No fields yet: add what this part needs.</p>}
             {fields.map((_, index) => (
                 <div key={index} className="ff-custom-row">
                     {cell(index, "name", "name")}
@@ -325,7 +338,6 @@ function NotePanel({
     return (
         <section className="ff-inspector" aria-label="Inspector">
             <h2>{SHAPE_LABELS[note.kind]}</h2>
-            <p className="muted ff-small">A note on the drawing: it isn&apos;t part of the network.</p>
             {note.kind === "text" ? (
                 <CommitField
                     label="Text"
@@ -356,7 +368,7 @@ export function Inspector({
     onRename,
     onType,
     onSetting,
-    onReset,
+    onRevert,
     onConnect,
     onReverse,
     onDescribe,
@@ -383,7 +395,7 @@ export function Inspector({
     onRename: (id: string, name: string) => void;
     onType: (id: string, choice: TypeChoice | null) => void;
     onSetting: (id: string, key: string, value: number | string | undefined) => void;
-    onReset: (id: string, fixed: Values) => void;
+    onRevert: (id: string, key: string) => void; // a fitted setting back to what it was before its fit
     onConnect: (edge: string, end: End, attach: Attach | null) => void;
     onReverse: (edge: string) => void;
     onDescribe: (id: string, description: string) => void;
@@ -407,8 +419,33 @@ export function Inspector({
     if (selection.size > 1) {
         return (
             <section className="ff-inspector" aria-label="Inspector">
-                <h2>{selection.size} items selected</h2>
-                <p className="muted ff-small">Drag them to move them together, or right-click for what they can do.</p>
+                <h2 title="Drag them to move them together, or right-click for what they can do">
+                    {selection.size} items selected
+                </h2>
+            </section>
+        );
+    }
+
+    const wired = id === undefined ? null : wireOf(id);
+    const wiredEdge = wired && network.edges.find((one) => one.id === wired.edge);
+    const wiredNode = wiredEdge && partById(network, wiredEdge[wired.end]?.node ?? "");
+    if (wired && wiredEdge && wiredNode) {
+        const at = wiredEdge[wired.end]!;
+        return (
+            <section className="ff-inspector" aria-label="Inspector">
+                <h2>Connection</h2>
+                <p>
+                    {wiredNode.name} ({PORT_LABELS[at.port]}) {wired.end === "source" ? "into" : "out of"}{" "}
+                    {wiredEdge.name}
+                </p>
+                <button
+                    type="button"
+                    className="button-small button-danger"
+                    disabled={readOnly}
+                    onClick={() => onConnect(wiredEdge.id, wired.end, null)}
+                >
+                    Delete the connection
+                </button>
             </section>
         );
     }
@@ -418,7 +455,6 @@ export function Inspector({
     }
 
     if (!only) {
-        const metric = sameSetup(network.units.setup, METRIC_SETUP);
         return (
             <section className="ff-inspector" aria-label="Inspector">
                 <h2>Network</h2>
@@ -447,37 +483,16 @@ export function Inspector({
                     }
                 />
                 {problem && <p className="ff-field-problem">{problem}</p>}
-                <label className="field ff-field">
+                <div className="field ff-field">
                     <span>Units</span>
-                    <select
-                        value={metric ? "metric" : "standard"}
+                    <UnitMenu
+                        setup={network.units.setup}
                         disabled={readOnly}
-                        onChange={(event) =>
-                            onUnits({
-                                ...network.units,
-                                setup: event.target.value === "metric" ? METRIC_SETUP : STANDARD_SETUP,
-                            })
-                        }
-                    >
-                        <option value="standard">The team&apos;s: psi, in, L, K</option>
-                        <option value="metric">Metric: bar, mm, L, K</option>
-                    </select>
-                </label>
-                <label className="field ff-field">
-                    <span>Pressures</span>
-                    <select
-                        value={network.units.gauge ? "gauge" : "absolute"}
-                        disabled={readOnly}
-                        onChange={(event) => onUnits({ ...network.units, gauge: event.target.value === "gauge" })}
-                    >
-                        <option value="gauge">Gauge, above the atmosphere</option>
-                        <option value="absolute">Absolute</option>
-                    </select>
-                </label>
+                        onChoose={(setup) => onUnits({ ...network.units, setup })}
+                    />
+                </div>
                 <p className="muted ff-small">
-                    {network.nodes.length} nodes and {network.edges.length} edges. Drag blocks from above onto the
-                    canvas and pick each one&apos;s type here, then drag from a node&apos;s point onto an edge to
-                    connect them: an edge&apos;s first connection is its inlet.
+                    {network.nodes.length} nodes and {network.edges.length} edges
                 </p>
             </section>
         );
@@ -553,7 +568,7 @@ export function Inspector({
                 onCommit={(typed) => onRename(only.id, typed)}
             />
             {only.domain !== "custom" && (
-                <label className="field ff-field">
+                <label className="field ff-field" title={kind?.help || undefined}>
                     <span>Type</span>
                     <select
                         value={choice ? String(choices.indexOf(choice)) : ""}
@@ -571,7 +586,6 @@ export function Inspector({
                     </select>
                 </label>
             )}
-            {kind && <p className="muted ff-small">{kind.help}</p>}
             {isEdge(only) && (
                 <div className="ff-ends">
                     {nodeChoices("source")}
@@ -633,17 +647,7 @@ export function Inspector({
             )}
             {shown.length > 0 && (
                 <div className="ff-settings">
-                    <div className="ff-settings-head">
-                        <h3>Settings</h3>
-                        <button
-                            type="button"
-                            className="button-small"
-                            disabled={readOnly || Object.keys(only.settings).every((key) => key in fixed)}
-                            onClick={() => onReset(only.id, fixed)}
-                        >
-                            All to defaults
-                        </button>
-                    </div>
+                    <h3>Settings</h3>
                     {shown.map((setting) => (
                         <SettingField
                             key={setting.key}
@@ -654,6 +658,7 @@ export function Inspector({
                             fitted={only.fitted[setting.key]}
                             anchored={anchoredKnobs.get(setting.key)}
                             onSet={(value) => onSetting(only.id, setting.key, value)}
+                            onRevert={() => onRevert(only.id, setting.key)}
                         />
                     ))}
                 </div>

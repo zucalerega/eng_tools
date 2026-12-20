@@ -3247,3 +3247,49 @@ input[type="checkbox"] {
     right: 0.6rem;
     z-index: 5;
 }
+
+/* The unit menu (diagram/UnitMenu.tsx), Piper's and FullFlow's: each dimension's units, a check beside the one in use. */
+.unit-menu {
+    left: auto;
+    right: 0;
+    min-width: 36rem;
+    max-height: min(36rem, calc(100vh - 6rem));
+    overflow-y: auto;
+}
+
+.unit-choice {
+    gap: 0.5rem;
+}
+
+.unit-check {
+    flex: none;
+    width: 1.1rem;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.unit-sections {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(8.5rem, 1fr));
+    gap: 0.2rem 0.4rem;
+}
+
+.unit-sections .menu-item {
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+    font-size: 0.85rem;
+}
+
+.unit-button {
+    padding-inline: 0.5rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.unit-actions {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.5rem 0.65rem 0.25rem;
+    border-top: 1px solid var(--border);
+    margin-top: 0.4rem;
+}

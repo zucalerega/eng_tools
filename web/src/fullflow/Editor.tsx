@@ -14,7 +14,8 @@ import { LinkChannel } from "./Boundary";
 import { FitDialog, type Fitting, type Knob } from "./Fit";
 import { yorg, type Series, type YorgTestDetail } from "./inputs";
 import { anchorsOf, overConstrainedOf, testUnsetOf } from "./measured";
-import { TestMenu } from "./Tests";
+import { StudiesMenu } from "./Studies";
+import { TestList } from "./Tests";
 import { Inspector } from "./Inspector";
 import { Library } from "./Library";
 import {
@@ -44,7 +45,7 @@ import {
     removeItems,
     rename,
     reorder,
-    resetSettings,
+    revertFit,
     reverse,
     rotateItems,
     setFields,
@@ -77,7 +78,7 @@ import {
     type RunResult,
     type RunStatus,
 } from "./runs";
-import { HistoryMenu, RunMenu, YorgPathDialog, type RunBlocks } from "./RunMenus";
+import { DeleteRunDialog, HistoryMenu, RunMenu, YorgPathDialog, type RunBlocks } from "./RunMenus";
 import { ScriptDock } from "./ScriptDock";
 import { boxOf, noteBox } from "./shapes";
 
@@ -262,6 +263,7 @@ export function EditorPage({ id }: { id: number }) {
     const [shownRun, setShownRun] = useState<number | null>(null); // the steady run beside the parts, from the history
     const [yorgTests, setYorgTests] = useState<ReadonlySet<number> | null>(null);
     const [settingPath, setSettingPath] = useState(false);
+    const [deleting, setDeleting] = useState<RunRecord | null>(null); // the run asked to be deleted, until it's answered
     const [ranAs, setRanAs] = useState<{ revision: number; network: Network } | null>(null); // the plotted run's
     // Yorg beside the network (split.ts), plotting its runs: this network's, while it's open for it.
     const splitKey = `fullflow-${id}`;
@@ -393,6 +395,56 @@ export function EditorPage({ id }: { id: number }) {
             }),
         [],
     );
+    // A right-click on a run in Yorg asks to delete it.
+    const historyNow = useRef(history);
+    historyNow.current = history;
+    useEffect(
+        () =>
+            split.onDelete((dataset) => {
+                const run = historyNow.current?.find((one) => one.yorg_dataset_id === dataset);
+                if (run) {
+                    setDeleting(run);
+                }
+            }),
+        [],
+    );
+
+    /** A run deleted: its Yorg test deleted in Yorg (where it can be restored from), then the run out of the history;
+     * Yorg beside it plots another run, or closes with none left. */
+    async function deleteRun(run: RunRecord) {
+        if (run.yorg_dataset_id !== null) {
+            try {
+                await yorg.remove([run.yorg_dataset_id]);
+            } catch (error) {
+                if (!(error instanceof ApiError && error.status === 404)) {
+                    throw error; // gone from Yorg already is fine; anything else keeps the run
+                }
+            }
+        }
+        await fullflow.forget(id, run.number);
+        const left = (history ?? []).filter((one) => one.number !== run.number);
+        setHistory(left);
+        if (shownRun === run.number) {
+            setShownRun(null);
+        }
+        const now = split.get();
+        if (now?.key === splitKey && run.yorg_dataset_id !== null) {
+            const runs = now.runs.filter((one) => one.dataset !== run.yorg_dataset_id);
+            const overlay = now.overlay === run.yorg_dataset_id ? null : now.overlay;
+            if (now.dataset !== run.yorg_dataset_id) {
+                split.update({ runs, overlay });
+            } else if (runs.length > 0) {
+                split.update({
+                    runs,
+                    overlay: overlay === runs[0]!.dataset ? null : overlay,
+                    dataset: runs[0]!.dataset,
+                });
+            } else {
+                split.close();
+            }
+        }
+    }
+
     // Leaving the network closes Yorg beside it.
     useEffect(
         () => () => {
@@ -1137,37 +1189,40 @@ export function EditorPage({ id }: { id: number }) {
                         onRun={(as) => void startRun(as)}
                         onStop={stopRun}
                     />
-                    <button
-                        type="button"
-                        className="ff-menu-button"
-                        aria-haspopup="dialog"
-                        title="Fit knobs to the test config's test"
-                        onClick={() => setFitOpen(true)}
-                    >
-                        {fitting && fitting.result === null && fitting.failed === null
-                            ? `Fitting… ${fitting.progress?.tries ?? 0}`
-                            : "Fit…"}
-                    </button>
                     <PropertiesMenu
                         run={network.run}
+                        units={network.units}
                         readOnly={readOnly}
                         onChange={(run) => commit({ ...network, run })}
+                        onUnits={(units) => commit({ ...network, units })}
                     />
-                    <TestMenu
-                        tests={network.tests}
-                        picked={test}
-                        readOnly={readOnly}
-                        onPick={(picked) => commit(pickTest(network, picked))}
-                        onAdd={() => {
-                            const made = addTest(network);
-                            commit(made.network);
-                            if (!test) {
-                                setChoosingTest(made.id);
-                            }
-                        }}
-                        onRename={(picked, name) => commit(changeTest(network, picked, { name }))}
-                        onChooseTest={setChoosingTest}
-                        onRemove={(picked) => commit(removeTest(network, picked))}
+                    <StudiesMenu
+                        fitting={
+                            fitting && fitting.result === null && fitting.failed === null
+                                ? `Fitting… ${fitting.progress?.tries ?? 0}`
+                                : null
+                        }
+                        onFit={() => setFitOpen(true)}
+                        testsLabel={test ? `Tests: ${test.name}` : "Tests"}
+                        tests={(close) => (
+                            <TestList
+                                tests={network.tests}
+                                picked={test}
+                                readOnly={readOnly}
+                                onDone={close}
+                                onPick={(picked) => commit(pickTest(network, picked))}
+                                onAdd={() => {
+                                    const made = addTest(network);
+                                    commit(made.network);
+                                    if (!test) {
+                                        setChoosingTest(made.id);
+                                    }
+                                }}
+                                onRename={(picked, name) => commit(changeTest(network, picked, { name }))}
+                                onChooseTest={setChoosingTest}
+                                onRemove={(picked) => commit(removeTest(network, picked))}
+                            />
+                        )}
                     />
                     <button
                         type="button"
@@ -1185,6 +1240,7 @@ export function EditorPage({ id }: { id: number }) {
                         network={network}
                         kinds={byType}
                         readOnly={readOnly}
+                        onDelete={setDeleting}
                         onApply={(record) => {
                             const found = (record.details.found ?? []).flatMap((one) =>
                                 one.value === null || !partById(network, one.part)
@@ -1412,11 +1468,6 @@ export function EditorPage({ id }: { id: number }) {
                             results={labels}
                             gauges={gauges}
                         />
-                        {itemsOf(network).length === 0 && (
-                            <p className="ff-empty muted">
-                                Drag a node or an edge here from the library on the right, then pick its type.
-                            </p>
-                        )}
                     </div>
                     {scriptOpen && (
                         <ScriptDock
@@ -1453,7 +1504,7 @@ export function EditorPage({ id }: { id: number }) {
                             commit(setType(network, part, choice, choice ? byType.get(choice.type) : undefined))
                         }
                         onSetting={(part, key, value) => commit(setSetting(network, part, key, value))}
-                        onReset={(part, fixed) => commit(resetSettings(network, part, fixed))}
+                        onRevert={(part, key) => commit(revertFit(network, part, key))}
                         onConnect={(edge, end, attach) => commit(connect(network, edge, end, attach))}
                         onReverse={(edge) => commit(reverse(network, edge))}
                         onDescribe={(part, text) => commit(describe(network, part, text))}
@@ -1484,6 +1535,7 @@ export function EditorPage({ id }: { id: number }) {
                     />
                 </aside>
             </div>
+            {deleting && <DeleteRunDialog run={deleting} onDelete={deleteRun} onDone={() => setDeleting(null)} />}
             {menu && (
                 <CanvasContextMenu
                     menu={menu}

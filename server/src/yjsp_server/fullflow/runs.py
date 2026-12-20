@@ -173,7 +173,6 @@ def model_of(body: NetworkRunIn) -> tuple[Runnable, dict[str, tuple[array, array
             "links": links.get(part["id"], {}),
         }
 
-    units = network.get("units") or {}
     try:
         model = SystemModelIn(
             nodes=[PartIn(**shape(part)) for part in parts if catalog.BY_TYPE[part["type"]].kind == "node"],
@@ -182,7 +181,7 @@ def model_of(body: NetworkRunIn) -> tuple[Runnable, dict[str, tuple[array, array
                 for part in parts
                 if catalog.BY_TYPE[part["type"]].kind == "edge"
             ],
-            display=DisplayIn(gauge=units.get("gauge", True) is not False, ambient=units.get("ambient", 101325.0)),
+            display=DisplayIn(gauge=False),  # FullFlow shows pressures absolute only
         )
     except ValidationError as error:
         first = error.errors()[0]

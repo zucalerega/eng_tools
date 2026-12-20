@@ -2,6 +2,7 @@ import { Bytes, request, requestBytes } from "../api";
 import { applies, type Link, type PartKind, type Quantity } from "../systemModels";
 import {
     activeTest,
+    ATMOSPHERE,
     isEdge,
     MOST_ROWS,
     partsOf,
@@ -196,13 +197,14 @@ const unitKey = (unit: string) => unit.toLowerCase().replace(/[\s°º]|deg/g, ""
 
 /**
  * A channel's values in SI, from its unit (PT-1 (psig): psig), as Yorg's runs read them: psig, psia, barg, bara (plain
- * psi and bar, and a channel with no unit, as the network's pressures are shown); K, C, F, R; kg/s, g/s, lbm/s, lbm/min
+ * psi and bar gauge, as transducers read; a channel with no unit as the network shows pressures, absolute); K, C, F, R;
+ * kg/s, g/s, lbm/s, lbm/min
  * (a flow with no unit, as the network shows flows); a command as it is.
  */
 export function channelToSI(quantity: Quantity, unit: string, value: number, units: NetworkUnits): number {
     let key = unitKey(unit);
     if (quantity === "pressure") {
-        let gauge = units.gauge;
+        let gauge = true;
         if ((key.endsWith("g") || key.endsWith("a")) && key.slice(0, -1) in PRESSURE) {
             gauge = key.endsWith("g");
             key = key.slice(0, -1);
@@ -210,7 +212,7 @@ export function channelToSI(quantity: Quantity, unit: string, value: number, uni
         if (!(key in PRESSURE)) {
             return fromShown(quantity, value, units);
         }
-        return value * PRESSURE[key]! + (gauge ? units.ambient : 0);
+        return value * PRESSURE[key]! + (gauge ? ATMOSPHERE : 0);
     }
     if (quantity === "temperature") {
         switch (key) {

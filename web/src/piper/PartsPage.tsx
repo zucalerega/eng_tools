@@ -5,7 +5,7 @@ import { Link } from "../router";
 import { piper, type DiagramDetail } from "./api";
 import { pageOf, readDocument } from "./drawing";
 import { STANDARD_SETUP } from "../diagram/units";
-import { UnitMenu } from "./UnitMenu";
+import { UnitMenu } from "../diagram/UnitMenu";
 import { upgradeUnits } from "./upgrade";
 import { useUnitView, withUnits } from "./unitView";
 import { download, fileName } from "./exports";

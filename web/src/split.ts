@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 // The split screen: one app beside another, put together by App.tsx: FullFlow's network on the left, Yorg's plots of
 // its runs on the right. The apps don't import each other (CLAUDE.md), so they talk through this, in plain data: the
-// left says what's plotted and what's picked out, the right says which run is chosen and which channel was clicked.
+// left says what's plotted and what's picked out, the right says which run is chosen, which channel was clicked, and
+// which run someone asked to delete (the left asks them, and deletes it).
 
 /** One of the left side's runs, as the right shows it: a test in Yorg. */
 export interface SplitRun {
@@ -43,6 +44,7 @@ type Listener = () => void;
 let state: YorgSplit | null = null;
 const listeners = new Set<Listener>();
 const pickers = new Set<(channel: string | null) => void>();
+const deleters = new Set<(dataset: number) => void>();
 
 function set(next: YorgSplit | null) {
     state = next;
@@ -87,6 +89,14 @@ export const split = {
     onPick(picker: (channel: string | null) => void): () => void {
         pickers.add(picker);
         return () => pickers.delete(picker);
+    },
+    /** The right side's ask to delete one of the left's runs, by its dataset: the left confirms, and deletes it. */
+    askDelete(dataset: number) {
+        deleters.forEach((deleter) => deleter(dataset));
+    },
+    onDelete(deleter: (dataset: number) => void): () => void {
+        deleters.add(deleter);
+        return () => deleters.delete(deleter);
     },
 };
 

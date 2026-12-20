@@ -193,17 +193,18 @@ export function MeasuredSection({
             </div>
             {!test ? (
                 <>
-                    <p className="muted ff-small">
-                        Compare the network with a test: a test config says which Yorg test, and which of its channels
-                        each part is measured by.
-                    </p>
-                    <button type="button" className="button-small" disabled={disabled} onClick={onAddTest}>
+                    <button
+                        type="button"
+                        className="button-small"
+                        disabled={disabled}
+                        title="A test config says which Yorg test, and which of its channels each part is measured by"
+                        onClick={onAddTest}
+                    >
                         Add a test config
                     </button>
                 </>
             ) : test.dataset === null ? (
                 <>
-                    <p className="muted ff-small">Pick the Yorg test {test.name} is of, to pick its channels.</p>
                     <button type="button" className="button-small" disabled={disabled} onClick={onPickTest}>
                         Pick the test…
                     </button>

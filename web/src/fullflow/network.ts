@@ -1,5 +1,5 @@
 import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
-import type { Point, Rotation } from "../diagram/geometry";
+import { snapToGrid, type Point, type Rotation } from "../diagram/geometry";
 import { applies, type PartKind } from "../systemModels";
 
 // A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where what flows is (an interior node, a
@@ -10,7 +10,8 @@ import { applies, type PartKind } from "../systemModels";
 // (systemModels.ts) for a fluid one; its settings are in SI. A custom part has fields of its own instead.
 //
 // Each node has 8 points to connect at (n, ne, e, se, s, sw, w, nw); an edge is connected to two nodes, by wires from
-// their points to its middle. Its first connection is its inlet (source), and its second its outlet (target). Every change to
+// their points to its middle. Its first connection is its inlet (source), and its second its outlet (target). A wire
+// drawn from one node to another puts an edge between them; a wire can be selected and deleted. Every change to
 // a network is a function here, which gives back a new network and leaves the one it was given as it was: the editor
 // keeps the old ones, to undo to.
 
@@ -22,11 +23,11 @@ export type End = "source" | "target";
 export type NoteKind = "text" | "rect" | "ellipse" | "triangle" | "line" | "arrow" | "double";
 
 export const DOMAINS: Domain[] = ["fluid", "thermal", "electrical", "custom"];
-// Fluids are thermofluids (what flows carries heat with it), and thermal parts thermosolids: walls and their
-// resistances, which take heat from a fluid by convection where they meet it.
+// Fluid parts carry heat with what flows; solid parts are walls and their resistances, which take heat from a fluid
+// where they meet it.
 export const DOMAIN_LABELS: Record<Domain, string> = {
-    fluid: "Thermofluid",
-    thermal: "Thermosolid",
+    fluid: "Fluid",
+    thermal: "Solid",
     electrical: "Electric",
     custom: "Custom",
 };
@@ -97,11 +98,13 @@ export interface TestConfig {
     follows: Record<string, string>;
 }
 
-/** A setting a fit (or an anchor) found, applied: in which test config, and when (ISO). A change by hand clears it. */
+/** A setting a fit (or an anchor) found, applied: in which test config, and when (ISO), and what it was before (null:
+ * none set). A change by hand clears it; reverting puts back what it was. */
 export interface Fitted {
     how: "fit" | "anchor";
     test: string;
     at: string;
+    before?: number | string | null;
 }
 
 /** A custom part's field: what it's called, its value, and its unit, as typed. */
@@ -158,11 +161,9 @@ export interface Note {
     flip: boolean;
 }
 
-/** How a network's values are shown: in a unit setup, with pressures gauge (above `ambient`, Pa) or absolute. */
+/** How a network's values are shown: in a unit setup, pressures always absolute. */
 export interface NetworkUnits {
     setup: UnitSetup;
-    gauge: boolean;
-    ambient: number;
 }
 
 export interface Network {
@@ -176,8 +177,8 @@ export interface Network {
     test: string; // the test config picked, by its id ("" with none)
 }
 
-export const ATMOSPHERE = 101325;
-export const STANDARD_UNITS: NetworkUnits = { setup: STANDARD_SETUP, gauge: true, ambient: ATMOSPHERE };
+export const ATMOSPHERE = 101325; // Pa: what a gauge channel (psig, barg, or plain psi or bar) reads above
+export const STANDARD_UNITS: NetworkUnits = { setup: STANDARD_SETUP };
 
 export const emptyNetwork = (): Network => ({
     format: 1,
@@ -392,7 +393,16 @@ function readPart(value: Record<string, unknown>): PartBase {
                     ? [
                           [
                               key,
-                              { how: one.how === "anchor" ? "anchor" : "fit", test: text(one.test), at: one.at },
+                              {
+                                  how: one.how === "anchor" ? "anchor" : "fit",
+                                  test: text(one.test),
+                                  at: one.at,
+                                  before:
+                                      typeof one.before === "string" ||
+                                      (typeof one.before === "number" && Number.isFinite(one.before))
+                                          ? one.before
+                                          : null,
+                              },
                           ] as const,
                       ]
                     : [],
@@ -438,11 +448,7 @@ export function readNetwork(raw: unknown): Network {
             rotation: rotation(one.rotation),
             flip: one.flip === true,
         })),
-        units: {
-            setup: readSetup(units.setup) ?? STANDARD_SETUP,
-            gauge: units.gauge !== false,
-            ambient: typeof units.ambient === "number" && units.ambient > 0 ? units.ambient : ATMOSPHERE,
-        },
+        units: { setup: readSetup(units.setup) ?? STANDARD_SETUP },
         run: readRun(found.run),
         ...readTests(found),
     };
@@ -631,8 +637,12 @@ export type Hook = { part: string; port: Port } | { part: string; end: End | nul
 
 /** A wire drawn on the canvas, between a node's point and an edge (either way round): it connects the edge's end it
  * was drawn from, or, drawn to the edge, its first free end (its inlet, then its outlet); an edge with neither free
- * isn't changed. Anything else (a node to a node, an edge to an edge) changes nothing. */
+ * isn't changed. Between two nodes, it puts a new edge (no type yet) halfway between them, from the first to the
+ * second. An edge to an edge, or a node to itself, changes nothing. */
 export function wire(network: Network, from: Hook, to: Hook): Network {
+    if ("port" in from && "port" in to) {
+        return wireNodes(network, from, to);
+    }
     const ends = [from, to];
     const nodeHook = ends.find((one): one is { part: string; port: Port } => "port" in one);
     const edgeHook = ends.find((one): one is { part: string; end: End | null } => "end" in one);
@@ -646,6 +656,36 @@ export function wire(network: Network, from: Hook, to: Hook): Network {
         return network;
     }
     return connect(network, edge.id, end, { node: node.id, port: nodeHook.port });
+}
+
+/** The domain of an edge between two nodes: theirs, or, between a fluid node and a solid one, solid (heat moves
+ * between them; no fluid flows). */
+function edgeDomain(a: Domain, b: Domain): Domain {
+    if (a === b) {
+        return a;
+    }
+    return (a === "fluid" && b === "thermal") || (a === "thermal" && b === "fluid") ? "thermal" : a;
+}
+
+function wireNodes(network: Network, from: { part: string; port: Port }, to: { part: string; port: Port }): Network {
+    const first = network.nodes.find((one) => one.id === from.part);
+    const second = network.nodes.find((one) => one.id === to.part);
+    if (!first || !second || first === second) {
+        return network;
+    }
+    const at = { x: snapToGrid((first.x + second.x) / 2), y: snapToGrid((first.y + second.y) / 2) };
+    const made = addPart(network, { domain: edgeDomain(first.domain, second.domain), place: "edge" }, at);
+    const withEnds = connect(made.network, made.id, "source", { node: first.id, port: from.port });
+    return connect(withEnds, made.id, "target", { node: second.id, port: to.port });
+}
+
+/** A wire's key, as it's selected: its edge's id and which end ("p3:source"). */
+export const wireKey = (edgeId: string, end: End): string => `${edgeId}:${end}`;
+
+/** The edge and end a selected wire's key is of, or null for a part's or a note's id. */
+export function wireOf(key: string): { edge: string; end: End } | null {
+    const [edge, end] = key.split(":");
+    return edge && (end === "source" || end === "target") ? { edge, end } : null;
 }
 
 /** Which end of an edge a new connection is: its inlet if it has none, else its outlet; null if it has both. */
@@ -721,7 +761,16 @@ export function applyFound(
         return {
             ...part,
             settings: { ...part.settings, ...Object.fromEntries(mine.map((one) => [one.key, one.value])) },
-            fitted: { ...part.fitted, ...Object.fromEntries(mine.map((one) => [one.key, fitted])) },
+            fitted: {
+                ...part.fitted,
+                ...Object.fromEntries(
+                    // Fitted again, it still goes back to what it was before the first fit.
+                    mine.map((one) => [
+                        one.key,
+                        { ...fitted, before: part.fitted[one.key]?.before ?? part.settings[one.key] ?? null },
+                    ]),
+                ),
+            },
         };
     });
 }
@@ -739,9 +788,12 @@ export function setInput(network: Network, id: string, key: string, input: Bound
     });
 }
 
-/** A part's settings back at their defaults, but for those its type choice holds. */
-export const resetSettings = (network: Network, id: string, fixed: Values): Network =>
-    changeItems(network, new Set([id]), (part) => ({ ...part, settings: { ...fixed }, fitted: {} }));
+/** A fitted setting put back to what it was before its fit (or anchor). */
+export function revertFit(network: Network, id: string, key: string): Network {
+    const part = partById(network, id);
+    const before = part?.fitted[key]?.before;
+    return part?.fitted[key] ? setSetting(network, id, key, before ?? undefined) : network;
+}
 
 /** A part's description, or a custom part's fields. */
 export const describe = (network: Network, id: string, description: string): Network =>
@@ -759,9 +811,12 @@ export const changeNote = (network: Network, id: string, change: Partial<Pick<No
         (one) => ({ ...one, ...change }),
     );
 
-/** Parts and notes taken out: an edge that went to a node taken out isn't connected there any more. */
+/** Parts, notes, and wires taken out: an edge that went to a node taken out, or whose wire was, isn't connected there
+ * any more. */
 export function removeItems(network: Network, ids: ReadonlySet<string>): Network {
+    const cut = new Set([...ids].filter((id) => wireOf(id) !== null));
     const gone = (end: Attach | null) => (end !== null && ids.has(end.node) ? null : end);
+    const loose = (edge: NetworkEdge, end: End) => (cut.has(wireKey(edge.id, end)) ? null : gone(edge[end]));
     const kept = <T>(keyed: Record<string, T>) =>
         Object.fromEntries(Object.entries(keyed).filter(([key]) => !ids.has(key.split(".", 1)[0]!)));
     return {
@@ -770,7 +825,7 @@ export function removeItems(network: Network, ids: ReadonlySet<string>): Network
         nodes: network.nodes.filter((one) => !ids.has(one.id)),
         edges: network.edges
             .filter((one) => !ids.has(one.id))
-            .map((one) => ({ ...one, source: gone(one.source), target: gone(one.target) })),
+            .map((one) => ({ ...one, source: loose(one, "source"), target: loose(one, "target") })),
         notes: network.notes.filter((one) => !ids.has(one.id)),
     };
 }

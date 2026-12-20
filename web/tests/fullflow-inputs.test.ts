@@ -60,12 +60,12 @@ const KINDS = new Map<string, PartKind>([
 ]);
 
 test("a CSV file is two columns, a time and a value in the field's unit, with a header or not", () => {
-    const read = readCsv("Time (s),Chamber (psig)\n0,0\n0.5,100\n1;200\n", "pressure", STANDARD_UNITS);
+    const read = readCsv("Time (s),Chamber (psia)\n0,15\n0.5,100\n1;200\n", "pressure", STANDARD_UNITS);
     expect(read).toEqual({
         rows: [
-            [0, ATMOSPHERE],
-            [0.5, Number((ATMOSPHERE + 100 * PSI).toPrecision(12))],
-            [1, Number((ATMOSPHERE + 200 * PSI).toPrecision(12))],
+            [0, Number((15 * PSI).toPrecision(12))],
+            [0.5, Number((100 * PSI).toPrecision(12))],
+            [1, Number((200 * PSI).toPrecision(12))],
         ],
     });
     expect(readCsv("0,1\nnope,2\n", "pressure", STANDARD_UNITS)).toEqual({
@@ -80,7 +80,8 @@ test("a CSV file is two columns, a time and a value in the field's unit, with a 
 test("a Yorg channel is put in SI from its unit, and cut to the run, on its clock", () => {
     expect(channelToSI("pressure", "psig", 100, STANDARD_UNITS)).toBeCloseTo(ATMOSPHERE + 100 * PSI);
     expect(channelToSI("pressure", "bara", 2, STANDARD_UNITS)).toBeCloseTo(2e5);
-    expect(channelToSI("pressure", "", 100, STANDARD_UNITS)).toBeCloseTo(ATMOSPHERE + 100 * PSI); // as the network's
+    expect(channelToSI("pressure", "psi", 100, STANDARD_UNITS)).toBeCloseTo(ATMOSPHERE + 100 * PSI); // as transducers read
+    expect(channelToSI("pressure", "", 100, STANDARD_UNITS)).toBeCloseTo(100 * PSI); // as the network's: absolute
     expect(channelToSI("temperature", "°F", 32, STANDARD_UNITS)).toBeCloseTo(273.15);
     expect(channelToSI("command", "V", 5, STANDARD_UNITS)).toBe(5);
     const samples = { t: Float64Array.from([-1, 0, 1, 2, 3, 4]), v: Float64Array.from([0, 1, Number.NaN, 3, 4, 5]) };
@@ -227,9 +228,9 @@ test("a run's channels are each part's outputs and details, named by part, as wr
         elapsed: 0,
     };
     expect(resultCsv(network, KINDS, result).split("\n").slice(0, 3)).toEqual([
-        "Time (s),Chamber · Pressure (psig),Chamber · Density (lbm/ft³)",
-        "0,0,62.42796058",
-        "1,100,",
+        "Time (s),Chamber · Pressure (psia),Chamber · Density (lbm/ft³)",
+        "0,14.69594878,62.42796058",
+        "1,114.6959488,",
     ]);
     // As a run goes: the outputs it reports, by part.output (a knob's left out), each step's time and their values.
     const live = liveColumns(
@@ -243,6 +244,6 @@ test("a run's channels are each part's outputs and details, named by part, as wr
     );
     expect(live).toEqual({
         times: [0, 0.5],
-        columns: [{ name: "Chamber · Pressure", unit: "psig", values: [0, null] }],
+        columns: [{ name: "Chamber · Pressure", unit: "psia", values: [ATMOSPHERE / PSI, null] }],
     });
 });

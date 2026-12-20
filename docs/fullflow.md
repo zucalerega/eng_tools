@@ -18,7 +18,7 @@ that keeps its parts' Piper links but not its Yorg folder. A network opens in th
 boundary node, a box in a box) and edges are circles two thirds as wide, each with its type's
 glyph once it has one. A part's domain is in its outline: fluid plain, thermal three times as
 thick, electrical with shaded corners, and a custom boundary node one thick box. The **library**
-on the right is a grid of blocks, a column for each domain (Thermofluid, Thermosolid, Electric, Custom) and
+on the right is a grid of blocks, a column for each domain (Fluid, Solid, Electric, Custom) and
 a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
 (a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
 part of the network. Below it, with a space between, the **inspector**: a part's name, then its
@@ -27,22 +27,29 @@ an ullage; fluid boundary: gas supply, outlet, tank at a fixed pressure; fluid e
 parts; thermal and electrical have none yet), which decides its settings from the catalog, in the
 network's units (a tank's mode is its place's, not shown); an edge's From (inlet), To (outlet), and
 Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
-the bottom. With nothing selected: the network's name, description, units, and gauge or absolute
-pressures. Each node has 8 points (n, ne, e, se, s, sw, w, nw), and an edge its free ends (1 or
+the bottom. With nothing selected: the network's name, description, and units (`diagram/UnitMenu.tsx`,
+Piper's unit menu, a unit for each dimension; Properties > Units shows the same choices laid out).
+Pressures are absolute only (psia, bara); `units` keeps only `setup`. Each node has 8 points (n, ne, e, se, s, sw, w, nw), and an edge its free ends (1 or
 2), shown on hover: a wire dragged from a node's point to an edge (or from an edge's free end to a
 node) connects them, the edge's first connection its inlet and its second its outlet. A wire is
 drawn straight, at any angle, from the node's point to the edge's middle, under its circle, with a
-small arrowhead where the flow leaves the edge. A wire from a node to a node, or an edge to an
-edge, isn't drawn; an edge's end is let go in the inspector (Not connected). A fluid part with no type, or an edge not connected at both ends, has a red
+small arrowhead where the flow leaves the edge. A wire from a node to another node puts a new edge (no type yet, the
+nodes' domain, or solid between a fluid node and a solid one) halfway between them, from the first
+to the second; one from an edge to an edge isn't drawn. A click on a wire selects it (its key,
+`p3:source`, in the selection), and Delete, the right-click menu's only item for it, or the
+inspector's Delete the connection, lets that end go; the edge stays. Node boxes are drawn empty;
+an edge's circle has its type's glyph. A fluid part with no type, or an edge not connected at both ends, has a red
 dot (it's kept, but can't run). The header has Piper's zoom (− 100% +) and a find box (Ctrl+F: a
 part by its name or type, which the view goes to). Right-click is Piper's menu: Cut, Copy, Paste,
 Duplicate; Rotate (R), Flip (F), Bring to front (]), Send to back ([); Zoom to, Fit all, Select
 all; and Delete, in red. Every change is saved a moment later, as the next version; the editor
 holds the network while it's open (`locked`, as Piper's editing lock).
 
-**Runs** (roadmap 3, first version): the header's **Properties** sets how the network runs: a
-switch between steady (one operating point) and transient, the run's length (transient only) and
-time step, and the solver residual (FullFlow has one solver, backward Euler with Newton's method at
+**Runs** (roadmap 3, first version): the header's **Properties**, beside Run, has tabs: Solver
+(a gold Steady | Transient switch, the run's length and time step, both grayed for a steady run,
+and the solver residual), Models (each domain's assumptions: examples, unchecked, for now), and
+Units. Solver sets: a switch between steady (one operating point) and transient, the run's length
+and time step, and the solver residual (FullFlow has one solver, backward Euler with Newton's method at
 each step; this is the most scaled residual it accepts at each step, typed in from 1e-10 to 0.1,
 1e-6 by default). **Run**, the header's first button (blue, as Piper's Edit), opens a dropdown:
 **Overwrite last run file** (over the network's last run of the same mode) or **Run in new Yorg
@@ -54,14 +61,19 @@ overwriting uploads a new test of the same name and deletes the old one in Yorg 
 as Yorg keeps a test's file as uploaded. A steady run never goes to Yorg: its values (each output's
 last, in SI) are kept in the network's run history, and shown beside each part: P (and T, where the
 run reports one) at nodes, ṁ at edges. **History** in the header lists the runs, the last first
-(how each ran, the revision, who; a steady run's **Show its values**, a transient run's Yorg test).
+(how each ran, the revision, who; a steady run's **Show its values**, a transient run's Yorg test),
+each with a red × that deletes it once confirmed: its Yorg test is deleted in Yorg (restorable there;
+one gone already is fine), then the run (`DELETE /networks/{id}/history/{n}`); Yorg beside it plots
+the next run, or closes. A run right-clicked in Yorg's row offers only Delete (red), which asks
+FullFlow to confirm and delete it (`split.ts`'s `askDelete`/`onDelete`).
 Run's options are grayed, and Run has a red dot, while a part is underdefined (its own red dot: no
 type, an edge end not connected, a setting with no value or past its limits, starting values
 included), and an orange dot while Yorg isn't set (no Yorg path, for a transient run; a part's Yorg
 channel not picked, or its test gone from Yorg: that part's own orange dot); the dropdown says why.
 **Export > Export last run as .csv** saves any run's. **Export > Open Yorg** (grayed until a transient
 run is kept) opens Yorg beside the network, at its last run: the site's split frame (`SplitFrame.tsx`,
-a divider to drag, Close at Yorg's top right) holds the editor on the left and Yorg's own workspace
+a divider to drag; Yorg's Close is at the end of its runs' row, which sits over the plots and
+doesn't scroll with them) holds the editor on the left and Yorg's own workspace
 on the right (`YorgBeside`), the halves talking only through plain data (`split.ts`: the runs, the
 run plotted, the one beside it, the channels picked out and those taken away). A row of the
 network's runs sits above Yorg's buttons: a click plots that run (the plots stay as they are), a
@@ -111,6 +123,9 @@ values), a channel's read through Yorg's API and put in SI from its unit, as Yor
 channels (psig, psia, barg, bara, K, C, F, R; plain psi, bar, and none, as the network shows
 pressures; a valve's as its command).
 
+Pressures: plain psi and bar (and psig, barg) are read as gauge, the atmosphere (101325 Pa) added, as
+transducers read; psia and bara, and a channel with no unit, as absolute.
+
 **Against a test** (roadmap 4, first version): a network keeps a **test config** for each test of
 its system (`tests`, the picked one's id `test`), to compare one system's tests in one file: its
 Yorg test (`dataset`, `test`), where in it the run starts (`start`, s in the test's clock), what each
@@ -118,7 +133,8 @@ part's measured by (`measured`, by `part.link`: a `channel`, a ΔP's `less` chan
 pressures' difference, `anchor`, and `from`/`to` in the run, null for its start and end), and the
 channel each boundary value linked to Yorg follows in that test (`follows`, by `part.link`; one not
 named follows the channel it was linked to, by name, as a test's channels usually are). The header's
-**Test** menu adds one (a copy of the picked one's channels), picks its test (the Link a Yorg
+**Studies** menu (`Studies.tsx`: Fit to Data, Tests, and Sweeps and Monte Carlo grayed until M6) has
+**Tests**, a submenu that adds one (a copy of the picked one's channels), picks its test (the Link a Yorg
 channel dialog, its channel only to view), renames, deletes, or picks None. A boundary linked to Yorg
 reads its test config's test, from its start. The inspector's **Measured by** rows (`measured.ts`,
 `MeasuredBy.tsx`) are the catalog's links a test is compared with, as the part's set up (a junction's
@@ -146,7 +162,7 @@ web app; a steady run's at its end), shown under History with **Apply**. Yorg be
 (`split.ts`'s `starter`, when no layout's kept for it) with Pressures (every node's, and what's
 measured) and Flows (every edge's), and ΔP and Temperatures where those are measured.
 
-**Fit…** (beside Run; `Fit.tsx`): up to 8 knobs ticked (the catalog's `tunable` settings, as each
+**Fit to Data** (Studies; `Fit.tsx`): up to 8 knobs ticked (the catalog's `tunable` settings, as each
 part's set up, less those an anchor moves), `POST /fits` with the run's series and anchors, which hold
 in each try. The server's fit (`simulation/fit.py`, Piper's) turns them until the model best matches
 each measured, unanchored channel (least squares, each try a run, up to 30 minutes, `FIT_LIMIT`); a
@@ -155,8 +171,10 @@ while it goes; Close keeps it going, with the network as it was. Done (or stoppe
 found), it shows each knob's start and what it found and each channel's RMS before and after; its best
 run is kept as a run of its own (`method` `fit`, "Run 4 · fit", its Yorg test "... run 4 · fit");
 **Apply** sets them all in one change (`applyFound`, one undo), and says which were changed since it
-started. A setting a fit or an anchor found carries `fitted` (`{how, test, at}`), shown as **Fitted**
-(hover: which test config, when) until it's changed by hand. Each try is a whole run, one after
+started. A setting a fit or an anchor found carries `fitted` (`{how, test, at, before}`), shown as **Fitted**
+(hover: which test config, when) until it's changed by hand; ↺ beside it, in line with its box, puts
+back `before` (what it was before the first fit; null, its default). It's the only revert: there's
+no "back to its default". Each try is a whole run, one after
 another on one core (finite differences need a run per knob for each step), so a fit's time is FullFlow's
 per-run time times the tries: a faster core speeds it, more cores wouldn't until tries run side by side.
 

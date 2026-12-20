@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useReducer } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { placeMenuAt } from "../components";
 import { split, type SplitPlot, type YorgSplit } from "../split";
 import { dataset as loadDataset, showLive, useLoaded } from "./data";
 import { forDataset, newLayout, readLayout, reduce, type Action, type Layout, type SeriesSpec } from "./layout";
@@ -8,7 +9,8 @@ import { Workspace, type SeriesLook } from "./Workspace";
 // A row of the runs above Yorg's own buttons picks which one is plotted (shift-click: another beside it, dashed),
 // and the plots are kept for the other side (its key), not for each test, so they stay as they are from run to run.
 // Channels the other side picks out are drawn bold (the rest faint), those it took away are left off, and a click on
-// a channel is handed back to it.
+// a channel is handed back to it. A right-click on a run offers to delete it, which the other side asks about and
+// does. Close is at the end of the runs' row, which doesn't scroll with the plots.
 
 const LAYOUT_KEY = "yorg.beside.";
 const OVERLAY = "~beside"; // a series id's ending: the overlaid run's copy of a series, drawn dashed
@@ -60,8 +62,64 @@ function storedLayout(key: string, dataset: number, starter: readonly SplitPlot[
 const onRun = (layout: Layout, dataset: number): Layout =>
     layout.datasets[0]?.id === dataset ? layout : { ...forDataset(layout, dataset), window: layout.window };
 
-export function YorgBeside({ state }: { state: YorgSplit }) {
+/** A run's right-click menu: only Delete, in red, as the site's right-click menus have it. */
+function RunMenu({
+    at,
+    onDelete,
+    onClose,
+}: {
+    at: { x: number; y: number };
+    onDelete: () => void;
+    onClose: () => void;
+}) {
+    const element = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        if (element.current) {
+            placeMenuAt(element.current, at.x, at.y);
+        }
+    }, [at]);
+    useEffect(() => {
+        const away = (event: Event) => {
+            if (!(event.target instanceof Node && element.current?.contains(event.target))) {
+                onClose();
+            }
+        };
+        const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+        document.addEventListener("mousedown", away, true);
+        document.addEventListener("keydown", key, true);
+        window.addEventListener("blur", onClose);
+        return () => {
+            document.removeEventListener("mousedown", away, true);
+            document.removeEventListener("keydown", key, true);
+            window.removeEventListener("blur", onClose);
+        };
+    }, [onClose]);
+    return (
+        <div
+            className="menu yorg-beside-menu"
+            role="menu"
+            aria-label="Run"
+            ref={element}
+            onContextMenu={(event) => event.preventDefault()}
+        >
+            <button
+                type="button"
+                className="menu-item yorg-menu-danger"
+                role="menuitem"
+                onClick={() => {
+                    onClose();
+                    onDelete();
+                }}
+            >
+                Delete
+            </button>
+        </div>
+    );
+}
+
+export function YorgBeside({ state, onClose }: { state: YorgSplit; onClose: () => void }) {
     useLoaded();
+    const [menu, setMenu] = useState<{ dataset: number; at: { x: number; y: number } } | null>(null);
     // The other side's run going: a dataset of its own, its values as they come.
     const live = state.live ?? null;
     useLayoutEffect(() => {
@@ -165,11 +223,36 @@ export function YorgBeside({ state }: { state: YorgSplit }) {
                                               : "Plot this run (shift-click: beside the one plotted, dashed)"
                                     }
                                     onClick={(event) => choose(run.dataset, event.shiftKey)}
+                                    onContextMenu={(event) => {
+                                        event.preventDefault();
+                                        if (run.dataset > 0) {
+                                            setMenu({
+                                                dataset: run.dataset,
+                                                at: { x: event.clientX, y: event.clientY },
+                                            });
+                                        }
+                                    }}
                                 >
                                     {run.label}
                                 </button>
                             );
                         })}
+                        <button
+                            type="button"
+                            className="button-small yorg-beside-close"
+                            aria-label="Close Yorg"
+                            title="Close Yorg"
+                            onClick={onClose}
+                        >
+                            Close
+                        </button>
+                        {menu && (
+                            <RunMenu
+                                at={menu.at}
+                                onDelete={() => split.askDelete(menu.dataset)}
+                                onClose={() => setMenu(null)}
+                            />
+                        )}
                     </div>
                 }
                 title={

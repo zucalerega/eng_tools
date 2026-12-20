@@ -981,8 +981,9 @@ export function Workspace({
             style={channelsBelow ? ({ "--yorg-below": `${below}px` } as CSSProperties) : undefined}
         >
             {!channelsBelow && sidebar}
+            {channelsBelow && above}
             <section className="yorg-main" aria-label="Plots" ref={main}>
-                {above}
+                {!channelsBelow && above}
                 <div className="yorg-toolbar">
                     <div className="yorg-title">{title}</div>
                     <WindowInputs view={view} time={time} onChange={(next) => setWindow(next, true)} />

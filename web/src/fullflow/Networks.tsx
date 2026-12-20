@@ -167,7 +167,9 @@ export function NetworksPage({ folder }: { folder: number | null }) {
                             ))}
                         </nav>
                     )}
-                    <h1>{here?.name ?? "Networks"}</h1>
+                    <h1 title={about ? `Simulated with FullFlow ${about.fullflow}` : undefined}>
+                        {here?.name ?? "Networks"}
+                    </h1>
                 </div>
                 <div className="page-actions">
                     <button type="button" onClick={() => setDialog({ kind: "new-folder" })}>
@@ -178,14 +180,6 @@ export function NetworksPage({ folder }: { folder: number | null }) {
                     </button>
                 </div>
             </div>
-            {folder === null && (
-                <p className="muted ff-lead">
-                    The team&apos;s fluid networks, drawn as FullFlow&apos;s nodes and components: tanks, junctions,
-                    lines, valves, orifices. Every change is kept in a network&apos;s history. Make folders to keep a
-                    system&apos;s networks together, and drag networks into them.
-                    {about && ` The server simulates with FullFlow ${about.fullflow}.`}
-                </p>
-            )}
             {folder !== null && folders !== null && !here && (
                 <Notice tone="warning">
                     This folder isn&apos;t there any more. <Link to="/fullflow">Back to the networks</Link>

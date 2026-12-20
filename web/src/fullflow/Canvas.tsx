@@ -24,11 +24,13 @@ import {
     type Port,
     type Hook,
     type NetworkNode,
+    wireKey,
+    wireOf,
 } from "./network";
 import { endHandle, HALF, nearestPort, noteBox, outlineOf, PORT_LABELS, portLocal, portPoint, RADIUS } from "./shapes";
 
 // The network drawn, all in black: its nodes as boxes (a boundary node's, a box in a box) and its edges as circles,
-// each with its type's glyph once it has one and its name under it; the wires from each edge to the nodes it's
+// nodes empty, an edge with its type's glyph once it has one, each with its name under it; the wires from each edge to the nodes it's
 // connected to, straight from a node's point to the edge's middle at any angle, a small arrowhead where the flow
 // leaves it; and the notes (text and
 // shapes) under them. A part that keeps the network from running has a red dot at its top right.
@@ -36,7 +38,8 @@ import { endHandle, HALF, nearestPort, noteBox, outlineOf, PORT_LABELS, portLoca
 // The pointer: a click selects (Shift, Ctrl, or ⌘ adds to what's selected), dragging what's selected moves it on the
 // grid, and dragging on nothing selects what's in the box. A node's 8 points, and an edge's free ends, show on hover:
 // a wire dragged from a node's point to an edge (or from an edge's free end to a node) connects them, the wire running
-// from the node's point to the edge's middle, under its circle. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
+// from the node's point to the edge's middle, under its circle; dragged from a node's point to another node, it puts a
+// new edge between them. A click on a wire selects it, to delete. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
 // or ⌘. A block or a shape from the library dropped on the canvas is put there. A right-click opens a menu.
 
 const CATCH = 10; // how near a point a wire's let go to connect there
@@ -62,6 +65,7 @@ export interface CanvasMenu {
     at: { left: number; top: number }; // in the window
     point: Point; // on the drawing
     items: number; // what's selected, which it's for: 0 for the drawing
+    wire?: boolean; // it's for a wire: only Delete
 }
 
 /** The places a wire is drawn on: an edge's end, as its points are now. */
@@ -203,16 +207,19 @@ export function Canvas({
     const shown = <T extends { id: string; x: number; y: number }>(one: T): T =>
         moving?.has(one.id) && offset ? { ...one, x: one.x + offset.x, y: one.y + offset.y } : one;
 
-    /** What a wire let go at `at` connects to: from a node, the edge it's on; from an edge, a node's point within
-     * reach, or the nearest point of the node it's on. */
+    /** What a wire let go at `at` connects to: from a node, the edge it's on, or else another node's point within
+     * reach, or the nearest point of the node it's on; from an edge, a node's point or node in the same way. */
     function hookNear(at: Point, from: Hook): Hook | null {
         if ("port" in from) {
             const edge = network.edges.find((one) => inBox(at, grow(outlineOf(shown(one)), 6)));
-            return edge ? { part: edge.id, end: null } : null;
+            if (edge) {
+                return { part: edge.id, end: null };
+            }
         }
+        const nodes = network.nodes.map(shown).filter((node) => node.id !== from.part);
         let best: Hook | null = null;
         let least = CATCH;
-        for (const node of network.nodes.map(shown)) {
+        for (const node of nodes) {
             for (const port of PORTS) {
                 const point = portPoint(node, port);
                 const far = Math.hypot(point.x - at.x, point.y - at.y);
@@ -225,7 +232,7 @@ export function Canvas({
         if (best) {
             return best;
         }
-        const on = network.nodes.map(shown).find((node) => inBox(at, grow(outlineOf(node), 6)));
+        const on = nodes.find((node) => inBox(at, grow(outlineOf(node), 6)));
         return on ? { part: on.id, port: nearestPort(on, at) } : null;
     }
 
@@ -258,6 +265,10 @@ export function Canvas({
         }
         const hit = target?.closest("[data-item]")?.getAttribute("data-item");
         const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+        if (hit && wireOf(hit)) {
+            onSelect([hit]); // a wire: selected on its own, not moved
+            return;
+        }
         if (!hit) {
             drag.current = { kind: "marquee", start: at, before: additive ? [...selection] : [] };
             if (!additive) {
@@ -344,7 +355,10 @@ export function Canvas({
         const target = event.target instanceof Element ? event.target : null;
         const hit = target?.closest("[data-item]")?.getAttribute("data-item");
         let chosen = [...selection];
-        if (hit && !selection.has(hit)) {
+        if (hit && wireOf(hit)) {
+            chosen = [hit];
+            onSelect(chosen);
+        } else if (hit && !selection.has(hit)) {
             chosen = [hit];
             onSelect(chosen);
         } else if (!hit) {
@@ -355,6 +369,7 @@ export function Canvas({
             at: { left: event.clientX, top: event.clientY },
             point: snapPoint(pointAt(event)),
             items: chosen.length,
+            wire: hit !== null && hit !== undefined && wireOf(hit) !== null,
         });
     }
 
@@ -379,7 +394,7 @@ export function Canvas({
                 const at = { x: edge.x, y: edge.y }; // its middle: the circle's drawn over it
                 const there = portPoint(node as NetworkNode, attach.port);
                 const points = end === "target" ? [at, there] : [there, at];
-                drawn.push({ key: `${edge.id}:${end}`, points, outlet: end === "target" });
+                drawn.push({ key: wireKey(edge.id, end), points, outlet: end === "target" });
             }
         }
         return drawn;
@@ -506,14 +521,23 @@ export function Canvas({
                         </g>
                     );
                 })}
-                {wires.map((one) => (
-                    <polyline
-                        key={one.key}
-                        className="ff-line"
-                        points={one.points.map((point) => `${point.x},${point.y}`).join(" ")}
-                        markerEnd={one.outlet ? "url(#ff-arrow)" : undefined}
-                    />
-                ))}
+                {wires.map((one) => {
+                    const points = one.points.map((point) => `${point.x},${point.y}`).join(" ");
+                    return (
+                        <g
+                            key={one.key}
+                            data-item={one.key}
+                            className={`ff-wire${selection.has(one.key) ? " ff-selected" : ""}`}
+                        >
+                            <polyline className="ff-wire-hit" points={points} />
+                            <polyline
+                                className="ff-line"
+                                points={points}
+                                markerEnd={one.outlet ? "url(#ff-arrow)" : undefined}
+                            />
+                        </g>
+                    );
+                })}
                 {wiring && (
                     <line
                         className="ff-line ff-line-live"
@@ -543,7 +567,7 @@ export function Canvas({
                             <title>{said ? `${part.name}: ${said}` : part.name}</title>
                             <g transform={partTransform(part)}>
                                 <PartShape domain={part.domain} place={place} />
-                                <PartGlyph type={part.type} size={glyphSize(place)} />
+                                {isEdge(part) && <PartGlyph type={part.type} size={glyphSize(place)} />}
                                 {ports(part)}
                             </g>
                             <text className="ff-label" x={part.x} y={part.y + half + 14}>
@@ -672,7 +696,13 @@ export function CanvasContextMenu({
         };
     }, [close]);
     const some = menu.items > 0;
-    const what = menu.items === 0 ? "the network" : menu.items === 1 ? "1 item" : `${menu.items} items`;
+    const what = menu.wire
+        ? "a connection"
+        : menu.items === 0
+          ? "the network"
+          : menu.items === 1
+            ? "1 item"
+            : `${menu.items} items`;
     const item = (name: string, command: MenuCommand, can: boolean, hint?: string, danger = false) => (
         <button
             type="button"
@@ -700,7 +730,9 @@ export function CanvasContextMenu({
             ref={element}
             onContextMenu={(event) => event.preventDefault()}
         >
-            {readOnly ? (
+            {menu.wire ? (
+                item("Delete", "delete", !readOnly, DELETE, true)
+            ) : readOnly ? (
                 <>
                     {item("Copy", "copy", some, `${MOD}C`)}
                     <hr />

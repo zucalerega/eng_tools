@@ -26,7 +26,11 @@ test("FullFlow is a fifth app for admins: on the site's own page and in the swit
 
     await userEvent.click(card);
     expect(await screen.findByRole("heading", { name: "Networks" })).toBeTruthy();
-    expect(await screen.findByText(/The server simulates with FullFlow \d+\.\d+\.\d+\.$/)).toBeTruthy();
+    await waitFor(() =>
+        expect(screen.getByRole("heading", { name: "Networks" }).title).toMatch(
+            /^Simulated with FullFlow \d+\.\d+\.\d+$/,
+        ),
+    );
     expect(document.title).toBe("FullFlow");
     const apps = within(switcher);
     expect(apps.getByRole("link", { name: "FullFlow" }).getAttribute("aria-current")).toBe("page");
@@ -134,15 +138,27 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     // The library: a block for each domain and place.
     const library = within(screen.getByRole("group", { name: "Parts" }));
     expect(library.getAllByRole("button")).toHaveLength(12);
-    expect(library.getByRole("button", { name: "Thermosolid boundary node" })).toBeTruthy();
+    expect(library.getByRole("button", { name: "Solid boundary node" })).toBeTruthy();
     expect(await screen.findByRole("status")).toBeTruthy();
+    // Studies: Fit to Data, Tests, and what's to come, grayed out.
+    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
+    const studies = within(screen.getByRole("menu", { name: "Studies" }));
+    expect(
+        studies.getAllByRole("menuitem").map((item) => [item.textContent, (item as HTMLButtonElement).disabled]),
+    ).toEqual([
+        ["Fit to Data", false],
+        ["Tests▸", false],
+        ["Sweeps▸", true],
+        ["Monte Carlo▸", true],
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
 
     // Selected (as a click on the canvas does): its type, its ends, and its settings, in the network's units.
     const vent = screen.getByRole("img", { name: "Vent line, Line" });
     expect(vent.querySelector(".ff-problem")).toBeTruthy(); // not connected at its outlet
     await userEvent.pointer({ keys: "[MouseLeft]", target: vent.querySelector("circle")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
-    expect(inspector.getByRole("heading", { name: "Thermofluid edge" })).toBeTruthy();
+    expect(inspector.getByRole("heading", { name: "Fluid edge" })).toBeTruthy();
     expect(inspector.getByText("Not connected at its outlet")).toBeTruthy();
     const type = inspector.getByRole("combobox", { name: "Type" }) as HTMLSelectElement;
     expect(type.selectedOptions[0]!.textContent).toBe("Line");
@@ -181,12 +197,35 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     expect(inspector.queryByText("0 closed · 1 open")).toBeNull();
 });
 
+test("a wire is clicked to select it, and deleted, and its right-click menu is only Delete", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system", FEED);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "LOX tank, Tank" });
+    const wire = document.querySelector<SVGGElement>('[data-item="p3:target"]')!;
+    await userEvent.pointer({ keys: "[MouseLeft]", target: wire.querySelector(".ff-wire-hit")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByRole("heading", { name: "Connection" })).toBeTruthy();
+    expect(inspector.getByText("Chamber (left) out of LOX MOV")).toBeTruthy();
+    await userEvent.keyboard("{Delete}");
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as typeof FEED;
+        expect(saved.edges.find((edge) => edge.id === "p3")!.target).toBeNull();
+    });
+    expect(screen.getByRole("img", { name: "LOX MOV, Valve" })).toBeTruthy(); // the edge stays
+
+    // Right-clicked, a wire's menu is only Delete.
+    fireEvent.contextMenu(document.querySelector('[data-item="p3:source"] .ff-wire-hit')!);
+    const menu = within(screen.getByRole("menu", { name: "Right-click menu: a connection" }));
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["DeleteDel"]);
+});
+
 test("a block put on the network has its type picked in the inspector, which decides its settings", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Feed system", FEED);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     await screen.findByRole("img", { name: "LOX tank, Tank" });
-    await userEvent.click(screen.getByRole("button", { name: "Thermofluid boundary node" }));
+    await userEvent.click(screen.getByRole("button", { name: "Fluid boundary node" }));
     const added = await screen.findByRole("img", { name: "Node 1, no type yet" });
     expect(added.querySelector(".ff-problem")).toBeTruthy();
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
@@ -268,7 +307,7 @@ test("someone else's network being edited is only looked at", async () => {
     await team.editNetwork(ada, made.id);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     expect(await screen.findByText(/Ada is editing this network/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Thermofluid edge" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Fluid edge" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("button", { name: "Take over" })).toBeTruthy();
 });
 
@@ -328,7 +367,7 @@ test("a boundary value is a constant, or rows over time added with +, and a row 
     await userEvent.pointer({ keys: "[MouseLeft]", target: outlet.querySelector("rect")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
     expect(inspector.getByRole("heading", { name: "Boundary values" })).toBeTruthy();
-    expect((inspector.getByRole("textbox", { name: "Pressure (psig)" }) as HTMLInputElement).value).toBe("0");
+    expect((inspector.getByRole("textbox", { name: "Pressure (psia)" }) as HTMLInputElement).value).toBe("14.6959");
     // Its constant is no longer among its plain settings.
     expect(inspector.queryAllByRole("textbox", { name: /^Pressure/ })).toHaveLength(1);
 
@@ -347,7 +386,7 @@ test("a boundary value is a constant, or rows over time added with +, and a row 
                 source: "table",
                 rows: [
                     [0, 101325],
-                    [0.5, Number((101325 + 100 * PSI).toPrecision(12))],
+                    [0.5, Number((100 * PSI).toPrecision(12))],
                 ],
             },
         });
@@ -359,7 +398,7 @@ test("a boundary value is a constant, or rows over time added with +, and a row 
 
     // Its trash can takes the row out: one row left is its constant again.
     await userEvent.click(inspector.getByRole("button", { name: "Take out row 2 of pressure" }));
-    expect(inspector.getByRole("textbox", { name: "Pressure (psig)" })).toBeTruthy();
+    expect(inspector.getByRole("textbox", { name: "Pressure (psia)" })).toBeTruthy();
     await waitFor(async () => {
         const saved = (await team.fullflowNetwork(team.chief, made.id)).network as Saved;
         const node = saved.nodes.find((one) => one.id === "p2")!;
@@ -439,6 +478,8 @@ test("Properties run it steady, its values are shown beside each part, and its s
     await userEvent.click(transient);
     expect(transient.getAttribute("aria-checked")).toBe("false");
     expect((properties.getByRole("textbox", { name: "Length (s)" }) as HTMLInputElement).disabled).toBe(true);
+    expect((properties.getByRole("textbox", { name: "Time step (s)" }) as HTMLInputElement).disabled).toBe(true);
+    expect(properties.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Solver", "Models", "Units"]);
     // The solver residual, typed in: one out of its limits is refused.
     const residual = properties.getByRole("textbox", { name: "Solver residual" }) as HTMLInputElement;
     expect(residual.value).toBe("1e-6");
@@ -455,6 +496,13 @@ test("Properties run it steady, its values are shown beside each part, and its s
         expect(saved.run?.mode).toBe("steady");
         expect(saved.run?.rtol).toBe(5e-8);
     });
+    // Units: every dimension's, as the unit menu has them; a pick is the network's.
+    await userEvent.click(properties.getByRole("tab", { name: "Units" }));
+    const pressure = within(properties.getByRole("group", { name: "Pressure" }));
+    await userEvent.click(pressure.getByRole("menuitemradio", { name: "bar" }));
+    expect(pressure.getByRole("menuitemradio", { name: "bar" }).getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(pressure.getByRole("menuitemradio", { name: "psi" }));
+    await userEvent.click(screen.getByRole("button", { name: "Properties" }));
     // Run is the header's first button, blue.
     const header = screen.getByRole("button", { name: "Run" }).parentElement!;
     expect(header.querySelector("button")!.textContent!.trim()).toBe("Run");
@@ -476,7 +524,7 @@ test("Properties run it steady, its values are shown beside each part, and its s
     expect(await screen.findByText(/^Steady run at/, {}, { timeout: 60000 })).toBeTruthy();
     // Water through 3e-5 m² of CdA at 300 psi: about 1.93 kg/s, 4.25 lbm/s.
     expect(screen.getByText(/^ṁ 4\.2\d* lbm\/s$/)).toBeTruthy();
-    expect(screen.getByText("P 300 psig")).toBeTruthy();
+    expect(screen.getByText("P 314.7 psia")).toBeTruthy();
     await waitFor(async () => {
         const kept = await team.fullflowHistory(team.chief, made.id);
         expect(kept.map((one) => [one.number, one.mode, one.yorg_dataset_id])).toEqual([[1, "steady", null]]);
@@ -582,6 +630,17 @@ test("a transient run is written to its Yorg folder as a test, new or over the l
     expect(
         within(screen.getByRole("dialog", { name: "Run history" })).getByRole("link", { name: `${made.name} run 1` }),
     ).toBeTruthy();
+
+    // Deleted, once it's asked: out of the history, and its test deleted in Yorg.
+    const kept = (await inRuns())[0]!;
+    await userEvent.click(screen.getByRole("button", { name: "Delete run 1" }));
+    const asked = within(await screen.findByRole("dialog", { name: "Delete run 1?" }));
+    expect(
+        asked.getByText(`It goes from the history, and its Yorg test, ${kept.name}, is deleted in Yorg.`),
+    ).toBeTruthy();
+    await userEvent.click(asked.getByRole("button", { name: "Delete" }));
+    await waitFor(async () => expect(await team.fullflowHistory(team.chief, made.id)).toEqual([]));
+    expect(await inRuns()).toEqual([]);
 }, 120000);
 
 test("a part that keeps a run from going has a red dot, on Run too", async () => {
@@ -663,6 +722,16 @@ test("Open Yorg puts the network's runs beside it, picks one or two to plot, and
     // A part deleted: its channels off Yorg's plots.
     await userEvent.keyboard("{Delete}");
     await waitFor(() => expect(split.get()?.hidden).toContain("Injector · Mass flow"));
+
+    // A run right-clicked in Yorg: Delete, asked first, takes it out of the row, and Yorg plots the other.
+    fireEvent.contextMenu(row.getByRole("button", { name: "Run 1" }));
+    await userEvent.click(within(screen.getByRole("menu", { name: "Run" })).getByRole("menuitem", { name: "Delete" }));
+    await userEvent.click(
+        within(await screen.findByRole("dialog", { name: "Delete run 1?" })).getByRole("button", { name: "Delete" }),
+    );
+    await waitFor(() => expect(row.queryByRole("button", { name: "Run 1" })).toBeNull());
+    expect(row.getByRole("button", { name: "Run 2" }).getAttribute("aria-pressed")).toBe("true");
+    expect((await team.fullflowHistory(team.chief, made.id)).map((one) => one.number)).toEqual([2]);
 
     await userEvent.click(yorg.getByRole("button", { name: "Close Yorg" }));
     expect(screen.queryByRole("region", { name: "Yorg" })).toBeNull();

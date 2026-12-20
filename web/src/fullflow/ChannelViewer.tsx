@@ -316,10 +316,6 @@ export function ChannelViewer({
                     </text>
                 ))}
             </svg>
-            <p className="muted ff-small">
-                Scroll to zoom, drag to move, and click where the run starts: the shaded part is the run&apos;s {length}{" "}
-                s. Escape goes back.
-            </p>
             <div className="ff-viewer-actions">
                 <button type="button" onClick={onBack}>
                     Back

@@ -132,10 +132,6 @@ export function FitDialog({
                         ))}
                     </tbody>
                 </table>
-                <p className="muted ff-small">
-                    Each try is a run for every knob picked. You can close this and keep editing: the fit goes on, with
-                    the network as it was when it started, and Fit… shows it again.
-                </p>
             </Dialog>
         );
     }
@@ -204,7 +200,6 @@ export function FitDialog({
                         isn&apos;t applied.
                     </p>
                 )}
-                <p className="muted ff-small">Apply sets them all at once (one undo), each marked Fitted.</p>
             </Dialog>
         );
     }

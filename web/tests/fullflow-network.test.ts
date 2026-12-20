@@ -15,9 +15,12 @@ import {
     readNetwork,
     removeItems,
     removeTest,
+    revertFit,
     setMeasured,
     setSetting,
     wire,
+    wireKey,
+    wireOf,
     type Network,
     type NetworkEdge,
 } from "../src/fullflow/network";
@@ -54,10 +57,17 @@ test("an edge's first wire is its inlet, its second its outlet, drawn either way
     expect(wire(network, { part: "p2", port: "n" }, { part: "p3", end: null })).toBe(network);
 });
 
-test("a wire between two nodes or two edges, or back to the node at the other end, changes nothing", () => {
+test("a wire between two nodes puts an edge between them; between two edges, or back to the other end's node, nothing", () => {
     let network = three();
     network = addPart(network, { domain: "fluid", place: "edge" }, { x: 100, y: 100 }).network; // p4
-    expect(wire(network, { part: "p1", port: "e" }, { part: "p2", port: "w" })).toBe(network);
+    const between = wire(network, { part: "p1", port: "e" }, { part: "p2", port: "w" });
+    const made = edge(between, "p5");
+    expect(made).toMatchObject({ domain: "fluid", type: "", x: 100, y: 0 });
+    expect([made.source, made.target]).toEqual([
+        { node: "p1", port: "e" },
+        { node: "p2", port: "w" },
+    ]);
+    expect(wire(network, { part: "p1", port: "e" }, { part: "p1", port: "w" })).toBe(network);
     expect(wire(network, { part: "p3", end: null }, { part: "p4", end: null })).toBe(network);
     network = wire(network, { part: "p1", port: "e" }, { part: "p3", end: null });
     expect(wire(network, { part: "p1", port: "s" }, { part: "p3", end: null })).toBe(network);
@@ -278,7 +288,22 @@ test("what a fit found is applied in one change, marked fitted, until it's chang
         how: "fit",
         test: "Test 1",
         at: "2026-12-18T03:00:00Z",
+        before: null,
     });
+    // Reverted: what it was before the fit (here, none set: its default), and not fitted any more.
+    const reverted = revertFit(read, "mov", "cda").edges.find((one) => one.id === "mov")!;
+    expect([reverted.settings.cda, reverted.fitted]).toEqual([undefined, {}]);
+});
+
+test("a wire selected is taken out on its own: its edge stays, let go at that end", () => {
+    let network = three();
+    network = wire(network, { part: "p1", port: "e" }, { part: "p3", end: null });
+    network = wire(network, { part: "p3", end: null }, { part: "p2", port: "w" });
+    const cut = removeItems(network, new Set([wireKey("p3", "target")]));
+    expect([edge(cut).source, edge(cut).target]).toEqual([{ node: "p1", port: "e" }, null]);
+    expect(cut.nodes).toHaveLength(2);
+    expect(wireOf("p3:source")).toEqual({ edge: "p3", end: "source" });
+    expect(wireOf("p3")).toBeNull();
 });
 
 test("a run's error against what was measured is its root mean square, at the measured times within the run", () => {

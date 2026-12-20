@@ -280,9 +280,8 @@ export function App() {
                 <main className={fullflowWholeWindow(pathname) ? "main-full" : undefined}>
                     <SplitFrame
                         left={<FullflowPage pathname={pathname} />}
-                        right={splitState ? <YorgBeside state={splitState} /> : null}
+                        right={splitState ? <YorgBeside state={splitState} onClose={split.close} /> : null}
                         rightLabel={YORG}
-                        onClose={split.close}
                     />
                 </main>
             ) : (

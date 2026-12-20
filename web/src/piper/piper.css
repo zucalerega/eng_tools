@@ -2139,52 +2139,6 @@
     cursor: nesw-resize;
 }
 
-/* The unit menu: its systems with a check beside the one in use, as engineering software has them. */
-.piper-unit-menu {
-    left: auto;
-    right: 0;
-    min-width: 36rem;
-    max-height: min(36rem, calc(100vh - 6rem));
-    overflow-y: auto;
-}
-
-.piper-unit-choice {
-    gap: 0.5rem;
-}
-
-.piper-check {
-    flex: none;
-    width: 1.1rem;
-    color: var(--accent);
-    font-weight: 700;
-}
-
-.piper-unit-sections {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(8.5rem, 1fr));
-    gap: 0.2rem 0.4rem;
-}
-
-.piper-unit-sections .menu-item {
-    padding-top: 0.2rem;
-    padding-bottom: 0.2rem;
-    font-size: 0.85rem;
-}
-
-.piper-unit-button {
-    padding-inline: 0.5rem;
-    font-size: 0.8rem;
-    white-space: nowrap;
-}
-
-.piper-unit-actions {
-    display: flex;
-    gap: 0.4rem;
-    padding: 0.5rem 0.65rem 0.25rem;
-    border-top: 1px solid var(--border);
-    margin-top: 0.4rem;
-}
-
 /* What the shown parts weigh, and the whole diagram, under the filters. */
 .piper-parts-mass {
     margin: 0 0 1rem;

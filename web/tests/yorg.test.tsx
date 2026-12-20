@@ -212,6 +212,40 @@ test("uploading a file of test data opens its channels, ready to plot", async ()
     expect(await screen.findByRole("group", { name: "Plot 2: channels" })).toBeTruthy();
 });
 
+test("the channel list groups by part, value, or unit, A to Z or Z to A", async () => {
+    const team = await Team.create();
+    const csv = [
+        "Time (s),LOX tank · Pressure (psia),LOX tank · Temperature (K),Fuel tank · Pressure (psia),PT-OX-01 (psi)",
+        "0,1,2,3,4",
+        "1,1,2,3,4",
+    ].join("\n");
+    const data = await team.data(team.chief, `Run ${team.folder}`, csv);
+    window.localStorage.removeItem("yorg.channels.group");
+    window.localStorage.removeItem("yorg.channels.reverse");
+    renderApp(team.chief, `/yorg/datasets/${data.id}`);
+    const channels = within(await screen.findByRole("complementary", { name: "Channels" }));
+    await channels.findByRole("button", { name: /PT-OX-01/ });
+    const names = () => Array.from(document.querySelectorAll(".yorg-channel-name")).map((one) => one.textContent);
+    const groups = () =>
+        Array.from(document.querySelectorAll(".yorg-group:not(.yorg-calculated) > summary")).map(
+            (one) => one.textContent,
+        );
+    // Few channels, by part: one list, A to Z.
+    expect(groups()).toEqual([]);
+    expect(names()).toEqual(["Fuel tank · Pressure", "LOX tank · Pressure", "LOX tank · Temperature", "PT-OX-01"]);
+    const by = channels.getByRole("combobox", { name: "Group by" });
+    await userEvent.selectOptions(by, "value");
+    expect(groups()).toEqual(["Pressure 2", "PT 1", "Temperature 1"]);
+    await userEvent.selectOptions(by, "unit");
+    expect(groups()).toEqual(["K 1", "psi 1", "psia 2"]);
+    await userEvent.click(channels.getByRole("button", { name: "Sorted A to Z" }));
+    expect(groups()).toEqual(["psia 2", "psi 1", "K 1"]);
+    expect(names().slice(0, 2)).toEqual(["LOX tank · Pressure", "Fuel tank · Pressure"]);
+    // Kept for the next time.
+    expect(window.localStorage.getItem("yorg.channels.group")).toBe("unit");
+    expect(window.localStorage.getItem("yorg.channels.reverse")).toBe("yes");
+});
+
 test("clicking a plotted channel takes it off the plots", async () => {
     const team = await Team.create();
     const data = await team.data(team.chief, "Toggle", HOTFIRE);

@@ -280,13 +280,8 @@ export function BoundaryField({
                             problemOf={timeProblem}
                             onCommit={(typed) => onInput({ ...input, start: Number(typed) })}
                         />
-                        <span className="muted">s in the test, for the run&apos;s {length} s</span>
+                        <span className="muted">s</span>
                     </label>
-                )}
-                {input.source === "csv" && (
-                    <p className="muted ff-small">
-                        Time (s), then {label.toLowerCase()} in {unit || "its value"}; ramped between rows.
-                    </p>
                 )}
             </>
         );
@@ -593,19 +588,6 @@ export function LinkChannel({
                         </button>
                     </span>
                 </div>
-                {forTest && (
-                    <p className="muted ff-small">
-                        The run&apos;s 0 is this time in the test (its T0 in Yorg, else its first sample, unless you
-                        change it). Every channel the test config reads, of what its parts are measured by and of its
-                        boundary values linked to Yorg, is read from here, for as long as the run.
-                    </p>
-                )}
-                <p className="muted ff-small" hidden={fixed !== undefined || forTest !== undefined}>
-                    The run&apos;s 0 is this time in the test (its T0 in Yorg, else its first sample, unless you change
-                    it), and it reads as much of the channel as the run&apos;s length in Properties. Its unit comes from
-                    the channel&apos;s name (PT-101 (psig)), as Yorg&apos;s runs read it; a valve&apos;s channel is its
-                    command, read with its closed and open values.
-                </p>
                 {problem && detail && <p className="ff-field-problem">{problem}</p>}
             </div>
         </Dialog>

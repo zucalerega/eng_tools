@@ -31,21 +31,24 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>The editor:</strong> nodes are boxes (a boundary node, a box in a box) and edges are
-                        circles, all in black; a thermosolid part&apos;s outline is thick, and an electrical one&apos;s
-                        box has shaded corners. Drag a block from the library on the right onto the canvas (or click
-                        it), then pick its type in the inspector, which decides its settings; a custom part has fields
-                        of your own instead. Text and Shape put notes on the drawing.
+                        circles, all in black; a solid part&apos;s outline is thick; node boxes are empty, and an
+                        edge&apos;s circle shows its type, and an electrical one&apos;s box has shaded corners. Drag a
+                        block from the library on the right onto the canvas (or click it), then pick its type in the
+                        inspector, which decides its settings; a custom part has fields of your own instead. Text and
+                        Shape put notes on the drawing.
                     </li>
                     <li>
                         Hover over a node for its 8 points: drag from one onto an edge to connect them, or from an
                         edge&apos;s free end onto a node (an edge&apos;s first connection is its inlet, and the arrow
-                        shows the flow). To disconnect one, pick Not connected in the inspector. A red dot marks a part
-                        with no type yet, or an edge that isn&apos;t connected at both ends.
+                        shows the flow), or onto another node to put a new edge between them. Click a wire, then Delete
+                        (or right-click &gt; Delete), to disconnect it. A red dot marks a part with no type yet, or an
+                        edge that isn&apos;t connected at both ends.
                     </li>
                     <li>
                         Click a part to name it (no two share a name, as FullFlow needs), set it up in the
                         network&apos;s units, and describe it; click nothing for the network&apos;s name, description,
-                        and units.
+                        and units (a unit for each quantity, as Piper&apos;s menu has them). Pressures are absolute; a
+                        field&apos;s name, hovered, says what it is.
                     </li>
                     <li>
                         Drag to select several. Space or the middle button drags the view; the wheel scrolls, and zooms
@@ -63,44 +66,46 @@ export function HelpPage() {
                         trash can (hover under the arrow) takes it out.
                     </li>
                     <li>
-                        <strong>Runs:</strong> Properties sets steady or transient, the length, the time step, and the
-                        solver residual (1e-6 by default; smaller is closer and slower). Run, the blue button first in
-                        the header, runs the network&apos;s fluid parts on the server, over the last run or in a new
-                        file. A transient run goes to the network&apos;s Yorg folder (Export &gt; Set Yorg path) as a
-                        test; a steady run stays in the network, its pressures, temperatures, and mass flows shown
-                        beside each part. History lists every run. A red dot means a part keeps it from running; an
-                        orange one, Yorg isn&apos;t set; Run shows them too. Export saves the last run as a CSV file,
-                        and Script shows the FullFlow code a run runs, to copy or download.
+                        <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and
+                        time step, and the solver residual: 1e-6 by default; smaller is closer and slower), Models, and
+                        Units. Run, the blue button first in the header, runs the network&apos;s fluid parts on the
+                        server, over the last run or in a new file. A transient run goes to the network&apos;s Yorg
+                        folder (Export &gt; Set Yorg path) as a test; a steady run stays in the network, its pressures,
+                        temperatures, and mass flows shown beside each part. History lists every run; its red × deletes
+                        one, and its Yorg test, once you say so. A red dot means a part keeps it from running; an orange
+                        one, Yorg isn&apos;t set; Run shows them too. Export saves the last run as a CSV file, and
+                        Script shows the FullFlow code a run runs, to copy or download.
                     </li>
                     <li>
                         <strong>Yorg beside it:</strong> Export &gt; Open Yorg opens the last run in Yorg, beside the
-                        network (drag the divider; Close at its top right). The row above Yorg&apos;s buttons picks the
-                        run plotted; shift-click another to draw it beside, dashed. Selecting a part draws its traces
-                        bold, clicking a trace selects its part, and a part deleted leaves the plots (the test keeps
-                        it). A run over time opens Yorg as it starts and plots it as it goes, over the last run
-                        (dashed). Each run writes every part&apos;s outputs and more as channels, &quot;Part ·
-                        Quantity&quot;: densities, enthalpies, vapor pressure margins, a tank&apos;s liquid and gas
-                        masses and mass fractions, flows by volume, pressure drops, effective CdAs. A steady run&apos;s
-                        every value is under History &gt; All values.
+                        network (drag the divider). The row above Yorg&apos;s buttons picks the run plotted (Close is at
+                        its end); shift-click another to draw it beside, dashed, and right-click one to delete it.
+                        Selecting a part draws its traces bold, clicking a trace selects its part, and a part deleted
+                        leaves the plots (the test keeps it). A run over time opens Yorg as it starts and plots it as it
+                        goes, over the last run (dashed). Each run writes every part&apos;s outputs and more as
+                        channels, &quot;Part · Quantity&quot;: densities, enthalpies, vapor pressure margins, a
+                        tank&apos;s liquid and gas masses and mass fractions, flows by volume, pressure drops, effective
+                        CdAs. A steady run&apos;s every value is under History &gt; All values.
                     </li>
                     <li>
-                        <strong>Against a test:</strong> the header&apos;s Test menu keeps a test config for each test
-                        of the system (its Yorg test, and where in it the run starts), to compare several in one
-                        network; the one picked is what runs and fits read. A part&apos;s Measured by rows, in the
-                        inspector, pick the channel each of its sensors read (an edge&apos;s ΔP can be two pressure
-                        transducers&apos;: its inlet&apos;s less its outlet&apos;s), and a small gauge marks it on the
-                        canvas. Anchor holds the model to a channel, from and to a time in the run: an edge&apos;s CdA
-                        (a line&apos;s fittings&apos; K) moves until its flow or ΔP matches, and a node&apos;s pressure
-                        is held to it; its gauge is filled. Anchors that hold the model too tight are a red dot. Each
-                        run writes what was measured beside its own channels, dashed in Yorg, and History shows what an
-                        anchor found (Apply sets it) and how far the run was from each channel.
+                        <strong>Against a test:</strong> Studies &gt; Tests keeps a test config for each test of the
+                        system (its Yorg test, and where in it the run starts), to compare several in one network; the
+                        one picked is what runs and fits read. A part&apos;s Measured by rows, in the inspector, pick
+                        the channel each of its sensors read (an edge&apos;s ΔP can be two pressure transducers&apos;:
+                        its inlet&apos;s less its outlet&apos;s), and a small gauge marks it on the canvas. Anchor holds
+                        the model to a channel, from and to a time in the run: an edge&apos;s CdA (a line&apos;s
+                        fittings&apos; K) moves until its flow or ΔP matches, and a node&apos;s pressure is held to it;
+                        its gauge is filled. Anchors that hold the model too tight are a red dot. Each run writes what
+                        was measured beside its own channels, dashed in Yorg, and History shows what an anchor found
+                        (Apply sets it) and how far the run was from each channel.
                     </li>
                     <li>
-                        <strong>Fit…</strong>, beside Run, turns up to 8 knobs you tick until the model best matches
-                        what&apos;s measured and not anchored, run after run (up to 30 minutes; keep editing meanwhile,
-                        or Stop for the best so far). Apply sets what it found at once (one undo), and its best run is
-                        kept as its own (&quot;Run 4 · fit&quot;). A setting a fit or an anchor found is marked Fitted
-                        (hover for the test and when) until you change it.
+                        <strong>Studies &gt; Fit to Data</strong> turns up to 8 knobs you tick until the model best
+                        matches what&apos;s measured and not anchored, run after run (up to 30 minutes; keep editing
+                        meanwhile, or Stop for the best so far). Apply sets what it found at once (one undo), and its
+                        best run is kept as its own (&quot;Run 4 · fit&quot;). A setting a fit or an anchor found is
+                        marked Fitted (hover for the test and when) until you change it; ↺ beside it puts back what it
+                        was.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
@@ -111,9 +116,7 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>
-                        Thermosolids: walls and thermal resistances, and the convection between them and what flows.
-                    </li>
+                    <li>Solids: walls and thermal resistances, and the convection between them and what flows.</li>
                     <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

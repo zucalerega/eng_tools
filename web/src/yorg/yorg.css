@@ -242,7 +242,7 @@
 
 .yorg-filter {
     width: 100%;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.15rem;
 }
 
 .yorg-source + .yorg-source {
@@ -1586,9 +1586,27 @@
 .yorg-beside-runs {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.35rem;
-    padding: 0.45rem 5rem 0.35rem 0.75rem; /* room for the split screen's Close */
+    padding: 0.45rem 0.6rem 0.35rem 0.75rem;
     border-bottom: 1px solid var(--border);
+}
+
+/* Close, at the end of the runs' row: out of the plots' scrolling, and clear of their scrollbar. */
+.yorg-beside-close {
+    margin-left: auto;
+}
+
+.yorg-beside-menu {
+    min-width: 8rem;
+}
+
+.yorg-beside-menu .yorg-menu-danger {
+    color: var(--danger);
+}
+
+.yorg-beside-menu .yorg-menu-danger:hover {
+    background: var(--danger-soft);
 }
 
 .yorg-beside-run {
@@ -1620,10 +1638,11 @@
     height: 100%;
 }
 
-/* Beside another app, the channel list sits under the plots (a divider between to drag), its groups in columns. */
+/* Beside another app, the channel list sits under the plots (a divider between to drag), its groups in columns; the
+   row over Yorg's buttons (the runs, and Close) sits over the plots, not scrolling with them. */
 .yorg-workspace.yorg-below {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) 5px var(--yorg-below, 240px);
+    grid-template-rows: auto minmax(0, 1fr) 5px var(--yorg-below, 240px);
     height: 100%;
 }
 
@@ -1644,11 +1663,31 @@
     column-gap: 1.5rem;
 }
 
-.yorg-below .yorg-filter {
+.yorg-below .yorg-filter,
+.yorg-below .yorg-grouping {
     column-span: all;
 }
 
 .yorg-below .yorg-group,
 .yorg-below .yorg-channels li {
     break-inside: avoid;
+}
+
+/* The channel list's grouping (part, value, or unit) and its order, A to Z or Z to A. */
+.yorg-grouping {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.35rem 0 0.5rem;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+.yorg-grouping select {
+    font-size: 0.82rem;
+}
+
+.yorg-sort {
+    min-width: 1.8rem;
+    padding: 0 0.35rem;
 }

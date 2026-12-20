@@ -245,16 +245,6 @@
     overflow: hidden;
 }
 
-.ff-empty {
-    position: absolute;
-    top: 45%;
-    left: 0;
-    right: 0;
-    margin: 0;
-    text-align: center;
-    pointer-events: none;
-}
-
 .ff-canvas {
     display: block;
     width: 100%;
@@ -284,6 +274,26 @@
 
 .ff-line-live {
     stroke-dasharray: 5 4;
+}
+
+/* A wire: a wider, unseen line over it to click; selected, it's drawn in the selection's color. */
+.ff-wire {
+    cursor: pointer;
+}
+
+.ff-wire-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 10;
+}
+
+.ff-wire.ff-selected .ff-line,
+.ff-wire:hover .ff-line {
+    stroke: var(--primary);
+}
+
+.ff-wire.ff-selected .ff-line {
+    stroke-width: 2.5;
 }
 
 .ff-part {
@@ -782,49 +792,98 @@
     padding: 0.7rem 0.8rem;
 }
 
-.ff-switch-row {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    font-size: 0.88rem;
-    color: var(--muted);
+/* Properties' tabs. */
+.ff-properties-units {
+    width: 38rem;
 }
 
-.ff-switch-on {
+.ff-tabs {
+    display: flex;
+    gap: 0.2rem;
+    margin: -0.2rem 0 0.7rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-tab {
+    margin-bottom: -1px;
+    padding: 0.3rem 0.65rem;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.ff-tab[aria-selected="true"] {
+    border-bottom-color: var(--gold);
     color: var(--text);
     font-weight: 700;
 }
 
-.ff-switch {
+.ff-models section {
+    margin-bottom: 0.6rem;
+}
+
+.ff-models h3 {
+    margin: 0 0 0.3rem;
+    font-size: 0.85rem;
+}
+
+.ff-models .ff-check {
+    display: flex;
+    margin: 0.15rem 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+/* Steady | Transient: a gold pill, the chosen half under a white knob. */
+.ff-mode-row {
+    margin-bottom: 0.7rem;
+}
+
+.ff-mode {
     position: relative;
-    width: 2.6rem;
-    min-width: 2.6rem;
-    height: 1.4rem;
-    padding: 0;
-    border-radius: 999px;
-    background: var(--border);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    height: 2.1rem;
+    padding: 0.2rem;
     border: none;
-    transition: background 0.15s;
+    border-radius: 999px;
+    background: var(--gold);
 }
 
-.ff-switch[aria-checked="true"] {
-    background: var(--ff-ink);
+.ff-mode:disabled {
+    opacity: 0.6;
 }
 
-.ff-switch-knob {
+.ff-mode-knob {
     position: absolute;
-    top: 0.15rem;
-    left: 0.15rem;
-    width: 1.1rem;
-    height: 1.1rem;
-    border-radius: 50%;
+    top: 0.2rem;
+    bottom: 0.2rem;
+    left: 0.2rem;
+    width: calc(50% - 0.2rem);
+    border-radius: 999px;
     background: #fff;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
     transition: transform 0.15s;
 }
 
-.ff-switch[aria-checked="true"] .ff-switch-knob {
-    transform: translateX(1.2rem);
+.ff-mode[aria-checked="true"] .ff-mode-knob {
+    transform: translateX(100%);
+}
+
+.ff-mode-label {
+    position: relative;
+    align-self: center;
+    color: #fff;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.ff-mode-label.ff-mode-chosen {
+    color: #1f2328;
 }
 
 /* The canvas, with the script docked under it. */
@@ -1228,6 +1287,20 @@
     padding: 0.5rem 0.6rem;
 }
 
+.ff-history-delete {
+    margin-left: 0.3rem;
+    padding: 0 0.4rem;
+    border: none;
+    background: none;
+    color: var(--danger);
+    font-size: 1rem;
+    line-height: 1.2;
+}
+
+.ff-history-delete:hover:not(:disabled) {
+    background: var(--danger-soft);
+}
+
 .ff-history-list {
     list-style: none;
     margin: 0;
@@ -1243,9 +1316,13 @@
 
 .ff-history-head {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
     gap: 0.5rem;
     font-size: 0.85rem;
+}
+
+.ff-history-head > .muted {
+    margin-left: auto;
 }
 
 .ff-history-where {
@@ -1360,9 +1437,30 @@
 }
 
 /* The Test menu: the network's test configs. */
-.ff-tests {
+/* Studies: its items, and the Tests submenu beside it. */
+.ff-studies {
     left: 0;
     right: auto;
+    min-width: 12rem;
+    overflow: visible;
+}
+
+.ff-studies-item {
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.ff-studies-sub {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 0.25rem);
+}
+
+.ff-studies-sub > .menu {
+    position: static;
+}
+
+.ff-tests {
     width: 27rem;
     padding: 0.6rem 0.7rem;
 }

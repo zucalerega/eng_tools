@@ -61,7 +61,8 @@ in `web/src/yorg/index.tsx`).
   those, and so on) finds any run's extremes without looking at each sample, so zooming
   and panning stay smooth on millions of samples (`samples.ts`). Samples further apart
   than 20 times the usual step aren't joined (a pause in logging).
-- **The workspace**: channels on the left (grouped by prefix: PT, TC, LC...), each a
+- **The workspace**: channels on the left (grouped by part or prefix: PT, TC, LC...; **Group by** Value or Unit
+  instead, and the arrow beside it for A to Z or Z to A, kept in the browser), each a
   toggle: a click plots it on the selected panel, or takes it off every panel if it's
   plotted (shift-click: a panel of its own). Panels stack on one time axis, sharing the
   window's height (at least 220 px each; one dragged to a height keeps it), each with a

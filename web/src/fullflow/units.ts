@@ -3,7 +3,7 @@ import { QUANTITY_DIMENSIONS, type Quantity } from "../systemModels";
 import type { NetworkUnits } from "./network";
 
 // A network keeps its values in SI (Pa absolute, K, m, m², m³, kg/s), as Yorg's models do, and shows them in its unit
-// setup (diagram/units.ts), with pressures gauge (above its ambient) or absolute, as a run's settings read.
+// setup (diagram/units.ts), pressures always absolute.
 
 /** A quantity's unit as a linear map from SI, and what's written beside it; null where the number is what's shown. */
 function unitIn(quantity: Quantity, units: NetworkUnits): { label: string; scale: number; offset: number } | null {
@@ -33,29 +33,24 @@ function unitIn(quantity: Quantity, units: NetworkUnits): { label: string; scale
     const zero = unit.fromSI(0);
     let label = unit.symbol ?? unit.label;
     if (quantity === "pressure" || quantity === "pressure_abs") {
-        const gauge = quantity === "pressure" && units.gauge;
-        label = ["psi", "bar"].includes(label) ? `${label}${gauge ? "g" : "a"}` : `${label} (${gauge ? "g" : "a"})`;
+        label = ["psi", "bar"].includes(label) ? `${label}a` : `${label} (a)`;
     }
     return { label, scale: unit.fromSI(1) - zero, offset: zero };
 }
 
-/** The absolute pressure a gauge reading is from, for a quantity (0 for any other). */
-const gaugeOf = (quantity: Quantity, units: NetworkUnits) =>
-    quantity === "pressure" && units.gauge ? units.ambient : 0;
-
-/** What's written beside a quantity's value: "psig", "in²", "s"; "" for a number. */
+/** What's written beside a quantity's value: "psia", "in²", "s"; "" for a number. */
 export const unitLabel = (quantity: Quantity, units: NetworkUnits): string => unitIn(quantity, units)?.label ?? "";
 
 /** An SI value in the network's units. */
 export function toShown(quantity: Quantity, si: number, units: NetworkUnits): number {
     const unit = unitIn(quantity, units);
-    return unit ? (si - gaugeOf(quantity, units)) * unit.scale + unit.offset : si;
+    return unit ? si * unit.scale + unit.offset : si;
 }
 
 /** A value in the network's units, in SI. */
 export function fromShown(quantity: Quantity, value: number, units: NetworkUnits): number {
     const unit = unitIn(quantity, units);
-    return unit ? (value - unit.offset) / unit.scale + gaugeOf(quantity, units) : value;
+    return unit ? (value - unit.offset) / unit.scale : value;
 }
 
 /** An SI value as it's read: "300", in the network's units. */
@@ -69,7 +64,7 @@ export function typedValue(quantity: Quantity, typed: string, units: NetworkUnit
     return number === null ? null : Number(fromShown(quantity, number, units).toPrecision(12));
 }
 
-/** A difference of two values (an error, a spread) as it's read, with its unit: a pressure's without gauge or absolute,
+/** A difference of two values (an error, a spread) as it's read, with its unit: a pressure's without its "a",
  * a temperature's without its zero. */
 export function differenceText(quantity: Quantity, si: number, units: NetworkUnits): string {
     const of = quantity === "pressure" || quantity === "pressure_abs" ? "pressure_drop" : quantity;

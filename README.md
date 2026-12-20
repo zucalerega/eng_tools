@@ -296,7 +296,9 @@ the keys.
   datasets, at the foot of the list: Restore one, or check several and Restore them
   together, back in their folders.
 - **Plot:** click a channel to add it to the selected plot (click it again to take it
-  off), shift-click for a plot of its own, or drag it onto one. Each unit gets an axis
+  off), shift-click for a plot of its own, or drag it onto one. **Group by**, under the search
+  box, groups the channel list by part (or what they start with: PT, TC), value, or unit, and
+  the arrow beside it sorts A to Z or Z to A. Each unit gets an axis
   of its own, so thrust, pressures, and valves share a plot, each on its scale (psi on
   the left, lbf on the right, the valves further out); drag a channel in a legend onto
   another axis, a new one, or another plot. Plots share the window's height, the time
@@ -755,18 +757,21 @@ admins.
   **Deleted networks**, where whoever made one, or an admin, restores it). **Duplicate** makes a
   copy that keeps its links to Piper but not the Yorg folder its runs' results go to.
 - **The editor:** everything is drawn in black. Nodes are boxes (a boundary node, a box in a box)
-  and edges are circles; a thermosolid part's outline is thick, and an electrical one's box has
-  shaded corners. Drag a block from the library on the right (a column for each domain: Thermofluid,
-  Thermosolid, Electric, Custom; a row for interior node, boundary node, and edge) onto the canvas,
+  and edges are circles; a solid part's outline is thick, and an electrical one's box has
+  shaded corners. Node boxes are empty; an edge's circle shows its type. Drag a block from the library
+  on the right (a column for each domain: Fluid, Solid, Electric, Custom; a row for interior node,
+  boundary node, and edge) onto the canvas,
   or click it, then pick its **type** in the inspector below (a valve, a tank, ...), which decides
   its settings; a custom part has fields of your own (a name, a value, and a unit each) instead.
   **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
   onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
-  is its inlet, and the arrow shows the flow). To disconnect one, pick Not connected in the
-  inspector. A red dot marks a part with no type yet, or an edge that isn't connected at both ends.
+  is its inlet, and the arrow shows the flow); drag from one onto another node to put a new edge,
+  with no type yet, between them. Click a wire to select it, then Delete (or right-click > Delete)
+  disconnects it; the edge stays. A red dot marks a part with no type yet, or an edge that isn't connected at both ends.
   Click a part to set its name (no two can share one, as FullFlow needs), its settings, in the
-  network's units, and its description; with nothing selected, set the network's name, description,
-  and units. Drag to select several; Space or the middle button drags the view, the wheel scrolls,
+  network's units, and its description (hover over a field's name for what it is); with nothing
+  selected, set the network's name, description, and units (Piper's unit menu: a unit for each
+  quantity). Pressures are always absolute (psia, bara). Drag to select several; Space or the middle button drags the view, the wheel scrolls,
   and Ctrl or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all).
   Find a part by its name in the header's box (Ctrl+F). Right-click for Cut, Copy, Paste, Duplicate,
   Rotate, Flip, Bring to front, Send to back, Zoom to, Fit all, Select all, and Delete.
@@ -779,25 +784,27 @@ admins.
   where the run starts (the run's length is shaded), then **Use this start**; Escape goes back). **+** under the
   box adds a row, with a time column: the value ramps between rows. Hover over a row's cell under
   the arrow for its trash can, to take it out. A Yorg channel's unit comes from its name (PT-101
-  (psig)); a valve's position is 0 closed, 1 open, and its channel is its command, read with its
+  (psig)): psig, and plain psi or bar, are read as gauge, so the atmosphere is added; a valve's position is 0 closed, 1 open, and its channel is its command, read with its
   closed and open values.
-- **Running it:** **Properties** in the header switches between steady (one operating point) and
-  transient, and sets the run's length, time step, and solver residual (the most residual the
-  solver accepts at each step: 1e-6 by default; smaller is closer and slower). **Run**, the blue
-  button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
+- **Running it:** **Properties**, beside Run, has tabs: **Solver** switches between steady (one
+  operating point) and transient, and sets the run's length and time step (grayed for a steady run)
+  and solver residual (the most residual the solver accepts at each step: 1e-6 by default; smaller is
+  closer and slower); **Models** will hold each domain's assumptions (examples for now); **Units** is
+  the unit menu, laid out. **Run**, the blue button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
   file** (**New file** for a steady run). A transient run's results go to the network's Yorg folder
   (**Export > Set Yorg path**) as a test, "Feed system run 3"; overwriting replaces that test (the
   old one goes to Yorg's deleted datasets). A steady run stays in the network: its values are shown
   beside each part (pressure, and temperature where there is one, at nodes; mass flow at edges).
-  **History** lists every run, with its Yorg test or **Show its values**. A red dot on a part means
+  **History** lists every run, with its Yorg test or **Show its values**; its red × deletes a run,
+  once you say so, and its Yorg test with it (in Yorg's deleted datasets, where it can be restored). A red dot on a part means
   it keeps the network from running (no type, an end not connected, a setting past its limits); an
   orange one means Yorg isn't set (a channel not picked, or its test gone); Run shows them too, with
   its options grayed and the reason in its dropdown (no Yorg path is orange for a transient run).
   **Export > Export last run as .csv** saves the last run's results, steady or transient.
   **Export > Open Yorg** opens Yorg beside the network, at its last run (grayed until one's kept):
-  drag the divider to resize, **Close** at its top right. The row above Yorg's buttons lists the
-  network's runs: click one to plot it (the plots stay), shift-click another to draw it beside,
-  dashed. Selecting a part draws its traces bold, clicking a trace selects its part, and deleting a
+  drag the divider to resize. The row above Yorg's buttons lists the network's runs, with **Close** at
+  its end: click one to plot it (the plots stay), shift-click another to draw it beside, dashed;
+  right-click one to **Delete** it, as History does. Selecting a part draws its traces bold, clicking a trace selects its part, and deleting a
   part takes its traces off the plots (the test keeps them). Script's dock stays under FullFlow.
   Beside FullFlow, Yorg's channels are listed under its plots. A transient run opens Yorg as it
   starts and plots it as it goes, over the last run (dashed), then its test once it's kept.
@@ -809,7 +816,9 @@ admins.
   it changes as the network does. Yorg beside a network starts with a plot of its pressures and one
   of its flows (and of ΔPs and temperatures, where they're measured); what's measured is dashed, in
   the color of what it's compared with.
-- **Against a test:** the header's **Test** menu keeps a test config for each test of the system, to
+- **Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
+  Carlo.
+- **Against a test:** **Studies > Tests** keeps a test config for each test of the system, to
   compare several in one network: **Add a test config** (a copy of the picked one's channels), pick its
   Yorg test and where in it the run starts (**Pick test…**, **Change test…**), **Rename**, **Delete**, or
   None. The one picked is what runs and fits read. In the inspector, a part's **Measured by** rows pick
@@ -823,12 +832,13 @@ admins.
   every flow anchored, a ΔP held at both ends, a gas's temperature without its pressure). Each run writes
   what was measured beside its own channels ("Injector · Mass flow (measured)") and each anchored knob
   ("Injector · CdA (anchored)"), and **History** shows the test config, what each anchor found (**Apply**
-  sets it), and how far the run was from each channel (RMS). **Fit…**, beside Run, turns up to 8 knobs
+  sets it), and how far the run was from each channel (RMS). **Studies > Fit to Data** turns up to 8 knobs
   you tick until the model best matches what's measured and not anchored, run after run, as Properties
   say (up to 30 minutes; you can keep editing, and **Stop** keeps the best so far): it shows each knob's
   start and what it found, and how far the model was from each channel before and after. **Apply** sets
   them all at once (one undo), and its best run is kept as a run of its own ("Run 4 · fit"). A setting a
-  fit or an anchor found is marked **Fitted** (hover for which test config, and when) until you change it.
+  fit or an anchor found is marked **Fitted** (hover for which test config, and when) until you change it;
+  ↺ beside it puts back what it was before.
 - Every change is saved a moment later, and kept in the network's history. One person edits a
   network at a time: anyone else sees it, and an admin can take it over.
 

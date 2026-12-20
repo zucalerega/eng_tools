@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { usePopover } from "../components";
-import type { RunSettings } from "./network";
+import { UnitChoices } from "../diagram/UnitMenu";
+import type { NetworkUnits, RunSettings } from "./network";
 
-// The header's Properties: how the network runs. A switch between steady (one operating point: what the network
-// settles to with its boundary values at their run-start values) and transient (over time), the run's length and time
-// step, and the solver residual: FullFlow has one solver (backward Euler, each step solved by Newton's method), and
-// this is the most (scaled) residual it accepts at each step, typed in (1e-6, or 0.000001).
+// The header's Properties: how the network runs and what it's shown in, in tabs. Solver: a switch between steady (one
+// operating point: what the network settles to with its boundary values at their run-start values) and transient (over
+// time), the run's length and time step (a steady run has neither), and the solver residual: FullFlow has one solver
+// (backward Euler, each step solved by Newton's method), and this is the most (scaled) residual it accepts at each step,
+// typed in (1e-6, or 0.000001). Models: the assumptions a run makes, for each domain (examples only, for now). Units:
+// the network's, as the inspector's unit menu has them.
 
 /** The solver residual's limits, as the server takes them. */
 export const RESIDUAL = { low: 1e-10, high: 0.1 };
@@ -19,9 +22,11 @@ function NumberBox({
     disabled,
     unit = "s",
     show = String,
+    title,
     onSet,
 }: {
     label: string;
+    title?: string; // what it is, on hover
     value: number;
     low: number;
     high: number;
@@ -51,7 +56,7 @@ function NumberBox({
         }
     };
     return (
-        <label className="field ff-field">
+        <label className="field ff-field" title={title}>
             <span>{label}</span>
             <span className="ff-input">
                 <input
@@ -77,16 +82,54 @@ function NumberBox({
     );
 }
 
+type Tab = "solver" | "models" | "units";
+const TABS: [Tab, string][] = [
+    ["solver", "Solver"],
+    ["models", "Models"],
+    ["units", "Units"],
+];
+
+/** The models' assumptions, by domain: examples only, until each domain has its own. */
+const MODELS: [string, string[]][] = [
+    ["Fluid", ["Example assumption", "Another example"]],
+    ["Solid", ["Example assumption"]],
+    ["Electric", ["Example assumption"]],
+];
+
+/** Two choices in one pill, the chosen one under a white knob, as a mode switch: Steady | Transient. */
+function ModeSwitch({ steady, disabled, onChange }: { steady: boolean; disabled: boolean; onChange: () => void }) {
+    return (
+        <button
+            type="button"
+            role="switch"
+            className="ff-mode"
+            aria-checked={!steady}
+            aria-label="Transient"
+            disabled={disabled}
+            onClick={onChange}
+        >
+            <span className="ff-mode-knob" aria-hidden="true" />
+            <span className={`ff-mode-label${steady ? " ff-mode-chosen" : ""}`}>Steady</span>
+            <span className={`ff-mode-label${steady ? "" : " ff-mode-chosen"}`}>Transient</span>
+        </button>
+    );
+}
+
 export function PropertiesMenu({
     run,
+    units,
     readOnly,
     onChange,
+    onUnits,
 }: {
     run: RunSettings;
+    units: NetworkUnits;
     readOnly: boolean;
     onChange: (run: RunSettings) => void;
+    onUnits: (units: NetworkUnits) => void;
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
+    const [tab, setTab] = useState<Tab>("solver");
     const steady = run.mode === "steady";
     return (
         <div className="popover" ref={within}>
@@ -100,57 +143,89 @@ export function PropertiesMenu({
                 Properties
             </button>
             {open && (
-                <div className="menu ff-properties" role="dialog" aria-label="Properties">
-                    <div className="ff-switch-row">
-                        <span className={steady ? "ff-switch-on" : ""}>Steady</span>
-                        <button
-                            type="button"
-                            role="switch"
-                            className="ff-switch"
-                            aria-checked={!steady}
-                            aria-label="Transient"
-                            disabled={readOnly}
-                            onClick={() => onChange({ ...run, mode: steady ? "transient" : "steady" })}
-                        >
-                            <span className="ff-switch-knob" />
-                        </button>
-                        <span className={steady ? "" : "ff-switch-on"}>Transient</span>
+                <div className={`menu ff-properties ff-properties-${tab}`} role="dialog" aria-label="Properties">
+                    <div className="ff-tabs" role="tablist" aria-label="Properties">
+                        {TABS.map(([key, label]) => (
+                            <button
+                                key={key}
+                                type="button"
+                                role="tab"
+                                aria-selected={tab === key}
+                                className="ff-tab"
+                                onClick={() => setTab(key)}
+                            >
+                                {label}
+                            </button>
+                        ))}
                     </div>
-                    <p className="muted ff-small">
-                        {steady
-                            ? "One operating point: what the network settles to, with its boundary values at their values at the run's start."
-                            : "Over time: the network from its starting state, following its boundary values."}
-                    </p>
-                    <NumberBox
-                        label="Length"
-                        value={run.length}
-                        low={0.001}
-                        high={600}
-                        disabled={readOnly || steady}
-                        onSet={(length) => onChange({ ...run, length })}
-                    />
-                    <NumberBox
-                        label="Time step"
-                        value={run.dt}
-                        low={0.0005}
-                        high={1}
-                        disabled={readOnly}
-                        onSet={(dt) => onChange({ ...run, dt })}
-                    />
-                    <NumberBox
-                        label="Solver residual"
-                        value={run.rtol}
-                        low={RESIDUAL.low}
-                        high={RESIDUAL.high}
-                        disabled={readOnly}
-                        unit=""
-                        show={(value) => (value >= 0.001 ? String(value) : value.toExponential())}
-                        onSet={(rtol) => onChange({ ...run, rtol })}
-                    />
-                    <p className="muted ff-small">
-                        The most residual FullFlow&apos;s solver (backward Euler, Newton&apos;s method at each step)
-                        accepts at each step: smaller is closer and slower. 1e-6 is its own default.
-                    </p>
+                    {tab === "solver" && (
+                        <div role="tabpanel" aria-label="Solver">
+                            <div
+                                className="ff-mode-row"
+                                title={
+                                    steady
+                                        ? "One operating point: what the network settles to, with its boundary values at their values at the run's start"
+                                        : "Over time: the network from its starting state, following its boundary values"
+                                }
+                            >
+                                <ModeSwitch
+                                    steady={steady}
+                                    disabled={readOnly}
+                                    onChange={() => onChange({ ...run, mode: steady ? "transient" : "steady" })}
+                                />
+                            </div>
+                            <NumberBox
+                                label="Length"
+                                value={run.length}
+                                low={0.001}
+                                high={600}
+                                disabled={readOnly || steady}
+                                onSet={(length) => onChange({ ...run, length })}
+                            />
+                            <NumberBox
+                                label="Time step"
+                                value={run.dt}
+                                low={0.0005}
+                                high={1}
+                                disabled={readOnly || steady}
+                                onSet={(dt) => onChange({ ...run, dt })}
+                            />
+                            <NumberBox
+                                label="Solver residual"
+                                title="The most residual FullFlow's solver (backward Euler, Newton's method at each step) accepts at each step: smaller is closer and slower. 1e-6 is its own default."
+                                value={run.rtol}
+                                low={RESIDUAL.low}
+                                high={RESIDUAL.high}
+                                disabled={readOnly}
+                                unit=""
+                                show={(value) => (value >= 0.001 ? String(value) : value.toExponential())}
+                                onSet={(rtol) => onChange({ ...run, rtol })}
+                            />
+                        </div>
+                    )}
+                    {tab === "models" && (
+                        <div role="tabpanel" aria-label="Models" className="ff-models">
+                            {MODELS.map(([domain, assumptions]) => (
+                                <section key={domain} aria-label={domain}>
+                                    <h3>{domain}</h3>
+                                    {assumptions.map((one) => (
+                                        <label key={one} className="ff-check">
+                                            <input type="checkbox" disabled /> {one}
+                                        </label>
+                                    ))}
+                                </section>
+                            ))}
+                        </div>
+                    )}
+                    {tab === "units" && (
+                        <div role="tabpanel" aria-label="Units">
+                            <UnitChoices
+                                setup={units.setup}
+                                disabled={readOnly}
+                                onChoose={(setup) => onUnits({ ...units, setup })}
+                            />
+                        </div>
+                    )}
                 </div>
             )}
         </div>

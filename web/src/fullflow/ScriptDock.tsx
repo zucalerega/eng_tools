@@ -82,11 +82,8 @@ export function ScriptDock({
     return (
         <section className="ff-dock" aria-label="Script">
             <header className="ff-dock-head">
-                <h2>Script</h2>
-                <span className="muted ff-small">
-                    The FullFlow code a run of this network runs
-                    {problem && script ? ", as it last could be written" : ""}
-                </span>
+                <h2 title="The FullFlow code a run of this network runs">Script</h2>
+                {problem && script && <span className="muted ff-small">As it last could be written</span>}
                 <span className="ff-dock-tools">
                     <button
                         type="button"

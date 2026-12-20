@@ -158,8 +158,7 @@ function at(t: readonly number[], v: readonly number[], when: number): number {
 
 /** A difference's channel unit in SI: a pressure's scale without its gauge offset (a ΔP of psi, bar, kPa). */
 const dropToSI = (unit: string, value: number, network: Network): number =>
-    channelToSI("pressure", unit, value, { ...network.units, gauge: false }) -
-    channelToSI("pressure", unit, 0, { ...network.units, gauge: false });
+    channelToSI("pressure", unit, value, network.units) - channelToSI("pressure", unit, 0, network.units);
 
 /**
  * What the picked test config's parts are measured by, as a run's series by part.link: each channel read from its

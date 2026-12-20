@@ -28,7 +28,7 @@ import { channelNames, findChannel, plotLink, type Samples } from "./testdata";
 import { legendSheet, PAPERS, pdfOfPages, type Sheet } from "./pdf";
 import { TestPanel } from "./TestPanel";
 import { Toolbar, type ExportKind, type Panel, type PictureKind } from "./Toolbar";
-import { UnitMenu } from "./UnitMenu";
+import { UnitMenu } from "../diagram/UnitMenu";
 import { upgradeUnits, unreadValues } from "./upgrade";
 import { isCustomary, STANDARD_SETUP } from "../diagram/units";
 import { useUnitView, withUnits } from "./unitView";

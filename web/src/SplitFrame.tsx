@@ -1,7 +1,8 @@
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 
 // Two pages side by side (split.ts says what's in them), with a divider between them to drag, and Close at the right
-// side's top right. How wide the left is, this browser keeps.
+// side's top right, unless the right side has a Close of its own (as Yorg's, in its runs' row). How wide the left is,
+// this browser keeps.
 
 const KEY = "yjsp.split.left";
 const LEAST = 0.2; // of the width, either side
@@ -24,7 +25,7 @@ export function SplitFrame({
     left: ReactNode;
     right: ReactNode | null; // null: the left alone, where it was (so it isn't drawn afresh as the right comes and goes)
     rightLabel: string; // "Yorg"
-    onClose: () => void;
+    onClose?: () => void; // none: the right side closes itself
 }) {
     const [share, setShare] = useState(storedLeft);
     const frame = useRef<HTMLDivElement>(null);
@@ -77,15 +78,17 @@ export function SplitFrame({
                         }}
                     />
                     <section className="split-pane split-right" aria-label={rightLabel}>
-                        <button
-                            type="button"
-                            className="button-small split-close"
-                            aria-label={`Close ${rightLabel}`}
-                            title={`Close ${rightLabel}`}
-                            onClick={onClose}
-                        >
-                            Close
-                        </button>
+                        {onClose && (
+                            <button
+                                type="button"
+                                className="button-small split-close"
+                                aria-label={`Close ${rightLabel}`}
+                                title={`Close ${rightLabel}`}
+                                onClick={onClose}
+                            >
+                                Close
+                            </button>
+                        )}
                         {right}
                     </section>
                 </>

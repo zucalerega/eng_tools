@@ -9,6 +9,7 @@ import { split, useSplit, type SplitRun } from "../split";
 import { systemCatalog, type PartKind } from "../systemModels";
 import { fullflow, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
 import { fluidsOf, materialsOf } from "./fluids";
+import { withSolids } from "./solids";
 import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
 import { FIND_BOX, FindBox } from "./Find";
 import { LinkChannel } from "./Boundary";
@@ -284,16 +285,16 @@ export function EditorPage({ id }: { id: number }) {
     const stopped = useRef(false);
 
     const readOnly = hold.kind !== "yours" || status.kind === "stopped";
-    const byType = useMemo(() => new Map((kinds ?? []).map((kind) => [kind.type, kind] as const)), [kinds]);
+    const byType = useMemo(() => withSolids(kinds ?? []), [kinds]); // the catalog's parts, and FullFlow's solids
     const fluids = useMemo(() => fluidsOf(library), [library]);
     const materials = useMemo(() => materialsOf(library), [library]);
     const test = network ? activeTest(network) : undefined;
     const problems = useMemo(
         () =>
             network
-                ? new Map([...overConstrainedOf(network, byType), ...problemsOf(network, byType, fluids)])
+                ? new Map([...overConstrainedOf(network, byType), ...problemsOf(network, byType, fluids, materials)])
                 : new Map<string, string>(),
-        [network, byType, fluids],
+        [network, byType, fluids, materials],
     );
     const testChannels = testDetail && testDetail.id === test?.dataset ? testDetail.channels : null;
     const unset = useMemo(
@@ -1537,6 +1538,7 @@ export function EditorPage({ id }: { id: number }) {
                         network={network}
                         kinds={byType}
                         fluids={fluids}
+                        materials={materials}
                         onMix={(part, mix) => commit(setMix(network, part, mix))}
                         problems={problems}
                         unset={unset}

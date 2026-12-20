@@ -263,6 +263,57 @@ def gas_density(gas: str, real: bool, pressure: float, temperature: float) -> fl
     return float(IdealGas(gas, "mass", pressure=pressure, temperature=temperature).density)
 
 
+class NoProperty(Exception):
+    """A material without a property a run needs: the message says which, and of what."""
+
+
+def _curve_at(curve: dict[str, Any], temperature: float) -> float:
+    """A user-defined material's property at a temperature: its constant, or its rows ramped between (the first row's
+    below them, the last's above)."""
+    if curve.get("value") is not None:
+        return float(curve["value"])
+    rows = [(float(row[0]), float(row[1])) for row in curve.get("rows", [])]
+    if temperature <= rows[0][0]:
+        return rows[0][1]
+    for (t0, v0), (t1, v1) in zip(rows, rows[1:], strict=False):
+        if temperature <= t1:
+            return v0 + (v1 - v0) * (temperature - t0) / (t1 - t0)
+    return rows[-1][1]
+
+
+def material_at(ref: str, team: dict[str, dict[str, Any]], temperature: float) -> dict[str, Any]:
+    """A material's name, and its density (kg/m³), specific heat (J/kg/K), and conductivity (W/m/K) at a temperature
+    (K): FullFlow's from ThermoProp, the team's from what was typed. KeyError: it's gone; NoProperty: it hasn't one."""
+    kind, _, what = ref.partition(":")
+    if kind == "user":
+        entry = team[ref]
+        if entry["kind"] != "material":
+            raise KeyError(ref)
+        found = entry["properties"]
+        return {
+            "name": entry["name"],
+            "density": float(found["density"]),
+            "specific_heat": _curve_at(found["specific_heat"], temperature),
+            "conductivity": _curve_at(found["conductivity"], temperature),
+        }
+    if kind != "material" or not any(one["name"] == what for one in database()["materials"]):
+        raise KeyError(ref)
+    from thermoprop import Material, PropertyUnavailableError  # noqa: PLC0415 (slow: only when it's wanted)
+
+    material = Material(what, temperature=temperature)
+    found: dict[str, Any] = {"name": what}
+    for key, attribute in (
+        ("density", "density"),
+        ("specific_heat", "specific_heat"),
+        ("conductivity", "thermal_conductivity"),
+    ):
+        try:
+            found[key] = float(getattr(material, attribute))
+        except (PropertyUnavailableError, ValueError) as error:
+            raise NoProperty(f"{what} has no {_PROPERTY_WORDS[key][4:]} at {temperature:g} K ({error})") from None
+    return found
+
+
 def team_entries(db: Session) -> dict[str, dict[str, Any]]:
     """The team's entries as a run reads them, by reference ("user:<id>"): each one's kind, name, and properties."""
     return {f"user:{one.id}": {"kind": one.kind, "name": one.name, "properties": one.properties} for one in entries(db)}

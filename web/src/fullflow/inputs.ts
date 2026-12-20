@@ -31,7 +31,10 @@ export interface Followed {
 /** The values a part follows, that can change over time: a boundary node's (pressure, temperature) and a valve's
  * command, as its type is set up. */
 export function followedOf(part: Part, kind: PartKind | undefined): Followed[] {
-    if (!kind || part.domain !== "fluid" || (!isEdge(part) && part.role !== "boundary")) {
+    // A fluid part's: a boundary node's, and an edge's command; a solid's: a solid node's heat source, and a solid
+    // boundary's temperature (solids.ts).
+    const solid = part.domain === "thermal" && !isEdge(part);
+    if (!kind || !(solid || (part.domain === "fluid" && (isEdge(part) || part.role === "boundary")))) {
         return [];
     }
     const settings: Values = {

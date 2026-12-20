@@ -19,6 +19,7 @@ export type Quantity =
     | "mass"
     | "specific_heat"
     | "conductance" // hA, W/K
+    | "heat_transfer" // a convection coefficient, W/m²·K (FullFlow's solids)
     | "time"
     | "ratio"
     | "number"

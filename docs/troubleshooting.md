@@ -1097,6 +1097,17 @@ a number. A few codes come up in more than one place.
   those yet** (`unrunnable`): a fluid node runs as what it holds. Give it at least one fluid, with
   fractions that add up to 1. For now a node runs with one liquid and one gas at most (a tank with an
   ullage), and user-defined gases are kept but not run; a fluid someone deleted needs picking again.
+- **Pick ...'s material**, **...'s material isn't one of the network's**, **Set ...'s mass or its volume**,
+  **... is a solid boundary: it connects only to solids inside the network**, **...: convection is between
+  a solid and a fluid**, **...: conduction is between two solids** (`unrunnable`): a solid needs a
+  temperature, a material picked in Properties > Materials, and its mass or its volume; a heat edge needs
+  a solid at one end, and the type its nodes allow. A solid boundary holds a temperature for solids inside
+  the network: for heat to the surroundings, use a fluid boundary node and a convection or radiation edge.
+- **...: FullFlow's ... correlation needs a flow past the solid** (`unrunnable`): the correlations that
+  read a flow (Gnielinski, Dittus-Boelter, and the rest) aren't run yet, as a heat edge doesn't say which
+  flow passes the solid. Give the edge's coefficient, or use Natural convection or Churchill-Chu.
+  **...'s correlation needs the properties of what ... holds**: natural convection reads the fluid's
+  properties from FullFlow's database, which a user-defined liquid isn't in; give its coefficient.
 - **This network has no ... run to overwrite yet** (`no_last_run`): Overwrite last run file runs over the
   network's last run of the same mode (steady or transient), and it has none. Run it in a new file.
 - **It ran, but wasn't kept**: the run finished, but writing it to Yorg (or to the network's history)

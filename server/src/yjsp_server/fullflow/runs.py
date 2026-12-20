@@ -212,19 +212,202 @@ def _liquid_volume(
     return volume * liquid_part / (liquid_part + gas_part)
 
 
+# --- the solids ---------------------------------------------------------------------------------------------------
+# A network's solids (web/src/fullflow/solids.ts) aren't the catalog's parts: they go into the run's job beside its
+# system model, as FullFlow's own Solid, Conduction, Convection, and Radiation (simulation/script.py writes them). A solid
+# node inside the network holds heat (its temperature solved for, from its mass and its material's specific heat at its
+# starting temperature), with a heat source; one at the boundary holds a temperature. A heat edge moves heat between a
+# solid and another solid (conduction, through the two materials' conductivities, in series: each half the distance) or
+# a fluid node (convection, by a coefficient given or FullFlow's natural-convection correlations; radiation). Heat into
+# a fluid node warms its gas where the run keeps its gas's energy (a gas junction's, a tank's ullage); a liquid, a
+# boundary, and a node whose pressure is held stay at their temperature.
+
+HEAT_KINDS = ("conduction", "convection", "radiation")
+NATURAL = ("NaturalConvection", "ChurchillChu")  # correlations from the fluid's properties alone, which runs read
+FLOWING = ("Gnielinski", "Miropolskii", "Petukhov", "SiederTate", "DittusBoelter", "Bartz")  # these need a flow too
+
+
+def _number(
+    part: dict[str, Any], key: str, label: str, most: float | None = None, otherwise: float | None = None
+) -> float:
+    """A solid part's number, set and more than 0 (and at most `most`), or Unrunnable says what to set."""
+    value = part.get("settings", {}).get(key, otherwise)
+    if not isinstance(value, int | float) or isinstance(value, bool) or not math.isfinite(value):
+        raise Unrunnable(f"Set {part['name']}'s {label}")
+    if value <= 0 or (most is not None and value > most):
+        limit = f" and at most {most:g}" if most is not None else ""
+        raise Unrunnable(f"{part['name']}'s {label} has to be more than 0{limit}")
+    return float(value)
+
+
+def _series(key: str, name: str, label: str, series: SeriesIn) -> tuple[array, array]:
+    if len(series.t) != len(series.v):
+        raise Unrunnable(f"{name}'s {label} has {len(series.t)} times but {len(series.v)} values")
+    if not all(math.isfinite(one) for one in [*series.t, *series.v]):
+        raise Unrunnable(f"{name}'s {label} has a value that isn't a number")
+    if any(later < earlier for earlier, later in zip(series.t, series.t[1:], strict=False)):
+        raise Unrunnable(f"{name}'s {label}: its times have to go up, row by row")
+    return array("d", series.t), array("d", series.v)
+
+
+def thermal_of(
+    network: dict[str, Any],
+    body: NetworkRunIn,
+    team: dict[str, dict[str, Any]],
+    fluid_nodes: dict[str, dict[str, Any]],
+) -> tuple[dict[str, Any] | None, dict[str, tuple[array, array]]]:
+    """A network's solids as a run's job has them (None: it has none), and the series they follow by part.link (a
+    solid's heat source, a solid boundary's temperature); or Unrunnable says what keeps them from running.
+    fluid_nodes: the network's fluid nodes, by id, as they're run."""
+    nodes = {one["id"]: one for one in network.get("nodes", []) if one.get("domain") == "thermal"}
+    edges = [one for one in network.get("edges", []) if one.get("domain") == "thermal"]
+    if not nodes and not edges:
+        return None, {}
+    inputs: dict[str, tuple[array, array]] = {}
+    for key, series in body.series.items():
+        part_id, _, link = key.partition(".")
+        node = nodes.get(part_id)
+        if node is None:
+            continue
+        wanted = "temperature" if node.get("role") == "boundary" else "heat"
+        if link != wanted:
+            raise Unrunnable(f"{node['name']} has no {link} to set over time")
+        inputs[key] = _series(key, node["name"], "heat source" if link == "heat" else "temperature", series)
+    picked = set(network.get("materials", []))
+    solids: dict[str, dict[str, Any]] = {}
+    for node_id, node in nodes.items():
+        name, settings = node["name"], node.get("settings", {})
+        if node.get("role") == "boundary":
+            followed = f"{node_id}.temperature" in inputs
+            temperature = settings.get("temperature")
+            if not followed:
+                temperature = _number(node, "temperature", "temperature")
+            elif not isinstance(temperature, int | float):
+                temperature = float(inputs[f"{node_id}.temperature"][1][0])
+            solids[node_id] = {"name": name, "boundary": True, "temperature": float(temperature)}
+            continue
+        material = settings.get("material")
+        if not isinstance(material, str) or not material:
+            raise Unrunnable(f"Pick {name}'s material")
+        if material not in picked:
+            raise Unrunnable(f"{name}'s material isn't one of the network's: pick it in Properties > Materials")
+        temperature = _number(node, "temperature", "temperature")
+        try:
+            made = library.material_at(material, team, temperature)
+        except KeyError:
+            raise Unrunnable(f"{name}'s material is gone (someone deleted it): pick another") from None
+        except library.NoProperty as error:
+            raise Unrunnable(f"{name}: {error}") from None
+        if isinstance(settings.get("mass"), int | float):
+            mass = _number(node, "mass", "mass")
+        elif isinstance(settings.get("volume"), int | float):
+            mass = _number(node, "volume", "volume") * made["density"]
+        else:
+            raise Unrunnable(f"Set {name}'s mass or its volume")
+        heat = settings.get("heat", 0.0)
+        if not isinstance(heat, int | float) or isinstance(heat, bool) or not math.isfinite(heat):
+            raise Unrunnable(f"{name}'s heat source isn't a number")
+        solids[node_id] = {
+            "name": name,
+            "boundary": False,
+            "temperature": temperature,
+            "mass": mass,
+            "material": made["name"],
+            "specific_heat": made["specific_heat"],
+            "conductivity": made["conductivity"],
+            "heat": float(heat),
+        }
+    names = {one["id"]: one["name"] for one in network.get("nodes", [])}
+    heat_edges: dict[str, dict[str, Any]] = {}
+    for edge in edges:
+        name = edge["name"]
+        ends = []
+        for end, said in (("source", "first"), ("target", "second")):
+            attach = edge.get(end)
+            if not isinstance(attach, dict):
+                raise Unrunnable(f"Connect {name}'s {said} end to a node")
+            ends.append(attach["node"])
+        a, b = ends if ends[0] in solids else ends[::-1]
+        if a not in solids:
+            raise Unrunnable(f"{name} needs a solid at one end at least")
+        if b not in solids and b not in fluid_nodes:
+            raise Unrunnable(f"{name} is connected to {names.get(b, b)}, which isn't a node that's run")
+        boundary = next((one for one in (a, b) if one in solids and solids[one]["boundary"]), None)
+        other = b if boundary == a else a
+        if boundary is not None and not (other in solids and not solids[other]["boundary"]):
+            raise Unrunnable(
+                f"{solids[boundary]['name']} is a solid boundary: it connects only to solids inside the network"
+            )
+        kind = edge.get("type")
+        both = b in solids
+        if kind not in HEAT_KINDS:
+            raise Unrunnable(f"Pick {name}'s type")
+        if (kind == "conduction") != both:
+            raise Unrunnable(
+                f"{name}: conduction is between two solids"
+                if kind == "conduction"
+                else f"{name}: {kind} is between a solid and a fluid"
+            )
+        made: dict[str, Any] = {
+            "name": name,
+            "kind": kind,
+            "a": a,
+            "b": b,
+            "forward": edge["source"]["node"] == a,  # its heat, as reported, goes from its first node to its second
+            "area": _number(edge, "area", "area"),
+        }
+        if kind == "conduction":
+            made["length"] = _number(edge, "length", "distance")
+            conductivities = [solids[one]["conductivity"] for one in (a, b) if not solids[one]["boundary"]]
+            made["conductivity"] = len(conductivities) / sum(1.0 / one for one in conductivities)
+        elif kind == "radiation":
+            made["view_factor"] = _number(edge, "view_factor", "view factor", most=1.0, otherwise=1.0)
+            made["emissivity_solid"] = _number(edge, "emissivity_solid", "solid's emissivity", most=1.0)
+            made["emissivity_fluid"] = _number(edge, "emissivity_fluid", "fluid's emissivity", most=1.0)
+        else:
+            correlation = edge.get("settings", {}).get("correlation", "user")
+            made["correlation"] = correlation
+            if correlation == "user":
+                made["coefficient"] = _number(edge, "coefficient", "convection coefficient")
+            elif correlation in NATURAL:
+                made["characteristic_length"] = _number(edge, "characteristic_length", "characteristic length")
+            elif correlation in FLOWING:
+                raise Unrunnable(
+                    f"{name}: FullFlow's {correlation} correlation needs a flow past the solid, which a heat edge "
+                    "doesn't say yet: give its coefficient, or use natural convection, for now"
+                )
+            else:
+                raise Unrunnable(f"{name}'s coefficient can't come from {correlation}")
+        if not both:
+            temperature = network_temperature(network, b)
+            if temperature is not None:
+                made["fluid_temperature"] = temperature
+        heat_edges[edge["id"]] = made
+    return {"solids": solids, "edges": heat_edges}, inputs
+
+
+def network_temperature(network: dict[str, Any], node_id: str) -> float | None:
+    """A fluid node's temperature as the network has it (its setting), for a heat edge to read where the run has none
+    of its own: a junction's liquid, an outlet's."""
+    node = next((one for one in network.get("nodes", []) if one["id"] == node_id), None)
+    value = (node or {}).get("settings", {}).get("temperature")
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
 def model_of(
     body: NetworkRunIn, team: dict[str, dict[str, Any]] | None = None
-) -> tuple[Runnable, dict[str, tuple[array, array]], RunSettingsIn]:
-    """A network as a checked system model of its fluid parts (the rest are drawn, not run), the series it follows by
-    part.link, and how it runs; or Unrunnable (or BadModel, from the model's checks) says what keeps it from running.
-    team: the team's gases, liquids, and materials, by reference (library.team_entries), which its nodes may hold."""
+) -> tuple[Runnable, dict[str, tuple[array, array]], RunSettingsIn, dict[str, Any] | None]:
+    """A network as a checked system model of its fluid parts (custom and electric parts are drawn, not run), the
+    series it follows by part.link, how it runs, and its solids (thermal_of; None: it has none); or Unrunnable (or
+    BadModel, from the model's checks) says what keeps it from running. team: the team's gases, liquids, and
+    materials, by reference (library.team_entries), which its nodes may hold and its solids be made of."""
     network = body.network
     check_network(network)
     settings = settings_of(network)
     nodes = [node for node in network.get("nodes", []) if _fluid(node)]
     edges = [edge for edge in network.get("edges", []) if _fluid(edge)]
-    if not nodes and not edges:
-        raise Unrunnable("There's nothing to run: put fluid parts on the network, and connect them")
+    if not nodes and not edges and not any(one.get("domain") == "thermal" for one in network.get("nodes", [])):
+        raise Unrunnable("There's nothing to run: put fluid or solid parts on the network, and connect them")
     names = {part["id"]: part["name"] for part in [*network.get("nodes", []), *network.get("edges", [])]}
     fluid_nodes = {node["id"] for node in nodes}
     links: dict[str, dict[str, str]] = {}
@@ -250,10 +433,15 @@ def model_of(
                     )
         parts.append(made_of(part, team or {}) if kind.kind == "node" else part)
     known = {part["id"]: part for part in parts}
-    inputs: dict[str, tuple[array, array]] = {}
+    thermal, inputs = thermal_of(
+        network, body, team or {}, {one["id"]: one for one in parts if one["id"] in fluid_nodes}
+    )
+    solid = set(thermal["solids"]) if thermal else set()
     for key, series in body.series.items():
         part_id, _, link_key = key.partition(".")
         part = known.get(part_id)
+        if part_id in solid:
+            continue  # thermal_of's
         if part is None:
             raise Unrunnable(f"A boundary value is for {names.get(part_id, part_id)}, which isn't a fluid part to run")
         link = next((one for one in catalog.BY_TYPE[part["type"]].links if one.key == link_key), None)
@@ -300,17 +488,25 @@ def model_of(
         ) from None
     if settings.mode == "transient" and settings.length / settings.dt > MAX_STEPS:
         raise Unrunnable(f"That's more than {MAX_STEPS} time steps: make the time step longer, or the run shorter")
-    return runnable(model), inputs, settings
+    # Solids alone are a model of their own: no fluid to check.
+    checked = Runnable(nodes={}, edges={}) if not parts and thermal else runnable(model)
+    return checked, inputs, settings, thermal
 
 
-def job_of(checked: Runnable, settings: RunSettingsIn, anchors: list[AnchorIn] | None = None) -> dict[str, Any]:
+def job_of(
+    checked: Runnable,
+    settings: RunSettingsIn,
+    anchors: list[AnchorIn] | None = None,
+    thermal: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """A run's job: over the run's length in its time steps, or, steady, one step's operating point; with its anchors
-    (the knobs they move) and pins (the nodes' values they hold)."""
+    (the knobs they move), pins (the nodes' values they hold), and solids (thermal_of)."""
     steady = settings.mode == "steady"
     end = settings.dt if steady else settings.length
     job = window_job(checked, 0.0, end, settings.dt, "steady" if steady else "transient", settings.rtol)
     moved, pins = anchored(checked, anchors or [], end, steady)
-    return {**job, "origin": "fullflow", "anchors": moved, "pins": pins}  # a network's, on the run's own clock
+    job = {**job, "origin": "fullflow", "anchors": moved, "pins": pins}  # a network's, on the run's own clock
+    return {**job, "thermal": thermal} if thermal else job
 
 
 def _held(part: dict[str, Any], pins: set[tuple[str, str]], steady: bool) -> bool:
@@ -435,8 +631,8 @@ def fit_job_of(
 ) -> tuple[dict[str, Any], dict[str, tuple[array, array]]]:
     """A fit's job: the network's run, its anchors held in each try, and the knobs to turn until it best matches what
     was measured (but what the anchors hold it to)."""
-    checked, inputs, settings = model_of(body, team)
-    job = job_of(checked, settings, body.anchors)
+    checked, inputs, settings, thermal = model_of(body, team)
+    job = job_of(checked, settings, body.anchors, thermal)
     parts = {**checked.nodes, **checked.edges}
     knobs: list[dict[str, str]] = []
     for knob in body.knobs:
@@ -463,8 +659,8 @@ def fit_job_of(
 
 def script_of(body: NetworkRunIn, team: dict[str, dict[str, Any]] | None = None) -> str:
     """The FullFlow script a run of the network runs, as the server runs it."""
-    checked, _, settings = model_of(body, team)
+    checked, _, settings, thermal = model_of(body, team)
     try:
-        return script(job_of(checked, settings, body.anchors))
+        return script(job_of(checked, settings, body.anchors, thermal))
     except ScriptUnrunnable as error:
         raise Unrunnable(str(error)) from error

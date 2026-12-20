@@ -18,6 +18,7 @@ export interface MaterialInfo {
     ref: string;
     name: string;
     custom: boolean;
+    density: number | null; // kg/m³, which a solid's mass and volume are worked out with (null: not known)
 }
 
 /** Every fluid FullFlow and the team have, by reference: liquids, then gases, each FullFlow's first. */
@@ -46,10 +47,21 @@ export function materialsOf(library: Library | null): Map<string, MaterialInfo> 
         return found;
     }
     for (const one of library.database.materials) {
-        found.set(`material:${one.name}`, { ref: `material:${one.name}`, name: one.name, custom: false });
+        found.set(`material:${one.name}`, {
+            ref: `material:${one.name}`,
+            name: one.name,
+            custom: false,
+            density: one.density,
+        });
     }
     for (const entry of library.entries.filter((one) => one.kind === "material")) {
-        found.set(`user:${entry.id}`, { ref: `user:${entry.id}`, name: entry.name, custom: true });
+        const density = entry.properties.density;
+        found.set(`user:${entry.id}`, {
+            ref: `user:${entry.id}`,
+            name: entry.name,
+            custom: true,
+            density: typeof density === "number" ? density : null,
+        });
     }
     return found;
 }

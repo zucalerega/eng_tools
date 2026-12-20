@@ -1,7 +1,8 @@
 import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
 import { snapToGrid, type Point, type Rotation } from "../diagram/geometry";
 import { applies, type PartKind } from "../systemModels";
-import { phaseOf, type FluidInfo, type Phase } from "./fluids";
+import { phaseOf, type FluidInfo, type MaterialInfo, type Phase } from "./fluids";
+import { settleSolids, solidProblem } from "./solids";
 
 // A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where what flows is (an interior node, a
 // box; a boundary node, a double box), its edges, what it flows through from one node to another (circles: lines,
@@ -919,7 +920,7 @@ export function settle(
             fitted: keep(node.fitted, keys),
         };
     });
-    return changed ? { ...network, nodes } : network;
+    return settleSolids(changed ? { ...network, nodes } : network); // and the solids' types (solids.ts)
 }
 
 /** What a fluid node holds, changed. */
@@ -1342,10 +1343,28 @@ export function problemsOf(
     network: Network,
     kinds: ReadonlyMap<string, PartKind>,
     fluids: ReadonlyMap<string, FluidInfo> = new Map(),
+    materials: ReadonlyMap<string, MaterialInfo> = new Map(),
 ): Map<string, string> {
     const problems = new Map<string, string>();
     for (const part of partsOf(network)) {
         const kind = kinds.get(part.type);
+        if (part.domain === "thermal") {
+            const wrong = solidProblem(network, part, materials);
+            if (wrong) {
+                problems.set(part.id, wrong);
+            }
+            continue;
+        }
+        const solidEnd =
+            part.domain === "fluid" && isEdge(part)
+                ? [part.source, part.target]
+                      .map((end) => network.nodes.find((one) => one.id === end?.node))
+                      .find((one) => one?.domain === "thermal")
+                : undefined;
+        if (solidEnd) {
+            problems.set(part.id, `${solidEnd.name} is a solid: a fluid edge connects fluid nodes`);
+            continue;
+        }
         const nodeWrong =
             part.domain === "fluid" && !isEdge(part) && part.mix ? nodeProblem(network, part, fluids) : null;
         if (nodeWrong) {

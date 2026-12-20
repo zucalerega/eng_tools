@@ -341,6 +341,14 @@
     fill: currentColor;
 }
 
+/* A heat edge's letters (CD, CV, R). */
+.ff-glyph .ff-glyph-text {
+    fill: currentColor;
+    stroke: none;
+    font-size: 13px;
+    font-weight: 600;
+}
+
 /* Names read over the lines they sit on: haloed in the canvas's color. */
 .ff-label {
     fill: var(--text);
@@ -1695,4 +1703,10 @@
 
 .ff-curve {
     margin-bottom: 0.7rem;
+}
+
+/* A value worked out from another field (a solid's volume from its mass): grayed, not typed. */
+.ff-input input:disabled {
+    background: var(--bg);
+    color: var(--muted);
 }

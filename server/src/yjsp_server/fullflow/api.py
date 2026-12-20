@@ -266,8 +266,8 @@ def post_run(body: runs.NetworkRunIn, user: AdminUser, db: DB, model_runs: Netwo
     """Start running a network as it's drawn (its fluid parts), as its Properties say (network.run), with the boundary
     values it follows over time (series, by part.link, in SI units from the run's start): 422 `unrunnable` or
     `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going."""
-    checked, inputs, settings = runs.model_of(body, library.team_entries(db))
-    job = runs.job_of(checked, settings, body.anchors)
+    checked, inputs, settings, thermal = runs.model_of(body, library.team_entries(db))
+    job = runs.job_of(checked, settings, body.anchors, thermal)
     # Its own kind: a FullFlow run replaces your last FullFlow run still going, never a Yorg run.
     return {"id": model_runs.start(user.id, job, inputs, kind="fullflow").id}
 

@@ -177,11 +177,15 @@ class _Writer:
         self.gas_of: dict[str, str] = dict(job.get("gas_of", {}))
         self.gas_model_of: dict[str, str] = dict(job.get("gas_model_of", {}))
         parts = {**self.nodes, **self.edges}
+        # A FullFlow network's solids and heat edges (fullflow/runs.py, thermal_of), beside its system model.
+        thermal = job.get("thermal") or {}
+        self.solids: dict[str, dict[str, Any]] = thermal.get("solids", {})
+        self.heat_edges: dict[str, dict[str, Any]] = thermal.get("edges", {})
         self.names = _Names()
         # Each part's own name in the script, taken first: its variables' names start with it.
         self.base = {
             part_id: self.names.take(_identifier(part["name"]) or _identifier(part_id) or "part")
-            for part_id, part in parts.items()
+            for part_id, part in {**parts, **self.solids, **self.heat_edges}.items()
         }
         # The channels the model is linked to, by part.link: each one's name in the test, and what it measures.
         self.channels = {
@@ -210,6 +214,7 @@ class _Writer:
         self.scales: dict[str, str] = {}  # an anchored knob's scale, which its anchor moves, by part.key
         self.held: dict[str, str] = {}  # each tank's liquid kept through the run: its Volume
         self.heat: dict[str, str] = {}  # the heat into each walled gas (a tank's ullage, a vessel's gas), W
+        self.heated: dict[str, list[str]] = {}  # the heat edges' heat into each fluid node's gas, W (_thermal)
         self.probes: dict[str, str] = {}
 
     # --- writing ---------------------------------------------------------------------------------------------------
@@ -221,6 +226,7 @@ class _Writer:
             self._node(node)
         for edge in self.edges.values():
             self._edge(edge)
+        self._thermal()
         self._storage()
         self._guess_junctions()
         if self.job.get("origin") == "fullflow":
@@ -358,7 +364,8 @@ class _Writer:
             "The run: its window on the test's clock, its time step, each part's name (for what the run says), and "
             "the channels the model is linked to, by part.link (data's keys): each one's name, and what it measures."
         )
-        names = [f"{part_id!r}: {part['name']!r}" for part_id, part in {**self.nodes, **self.edges}.items()]
+        named = {**self.nodes, **self.edges, **self.solids, **self.heat_edges}
+        names = [f"{part_id!r}: {part['name']!r}" for part_id, part in named.items()]
         channels = [f"{key!r}: ({channel!r}, {quantity!r})" for key, (channel, quantity) in self.channels.items()]
         run = _call(
             "Run",
@@ -798,7 +805,7 @@ class _Writer:
                         else ""
                     )
                 )
-                heat = self._wall(node) if walled else None
+                heat = self._heated(node_id, self._wall(node) if walled else None)
                 if heat:
                     self.heat[node_id] = heat
                 self._gas_volume(node, _number(settings["volume"]), name=self.base[node_id], heat=heat)
@@ -828,7 +835,7 @@ class _Writer:
         )
         held = self.assign(f"{base}_liquid_node", held)
         self.held[tank_id] = held
-        heat = self._wall(tank) if walled else None
+        heat = self._heated(tank_id, self._wall(tank) if walled else None)
         if heat:
             self.heat[tank_id] = heat
         collapse = self.knob(tank, "collapse_factor")
@@ -852,6 +859,177 @@ class _Writer:
         )
         self.outputs[f"{tank_id}.liquid_volume"] = f"{held}.volume"
         self.outputs[f"{tank_id}.gas_temperature"] = self.temperature[tank_id]
+
+    def _heated(self, node_id: str, wall: str | None) -> str | None:
+        """The heat into a node's gas: its wall's, and the heat edges' (_thermal), as one expression (None: none)."""
+        terms = ([wall] if wall else []) + self.heated.get(node_id, [])
+        if len(terms) <= 1:
+            return terms[0] if terms else None
+        return self.assign(f"{self.base[node_id]}_heat", " + ".join(terms).replace("+ -", "- "), "W: into its gas")
+
+    # --- a FullFlow network's solids --------------------------------------------------------------------------------
+
+    def _thermal(self) -> None:
+        """Each solid's temperature (a boundary's held, one inside the network solved for), each heat edge's heat, and
+        each solid inside the network keeping what comes in (FullFlow's Solid). A heat edge's heat goes into its first
+        node (a solid) from its second, as FullFlow's components have it; what goes into a fluid node goes into its
+        gas, where the run keeps its gas's energy (_heated), and leaves a liquid's or a held one's temperature as it
+        is."""
+        if not self.solids:
+            return
+        self.emit("")
+        self.comment("The solids: each one's temperature, held at a boundary, solved for inside the network")
+        temperature: dict[str, str] = {}
+        for solid_id, solid in self.solids.items():
+            base = self.base[solid_id]
+            if solid["boundary"]:
+                temperature[solid_id] = self._solid_value(
+                    solid_id, "temperature", solid["temperature"], f"{base}_temperature", "K: held"
+                )
+            else:
+                temperature[solid_id] = self.assign(
+                    f"{base}_temperature", self.solved(_number(solid["temperature"])), "K, solved for"
+                )
+            self.outputs[f"{solid_id}.temperature"] = temperature[solid_id]
+        into: dict[str, list[str]] = {solid_id: [] for solid_id in self.solids}
+        for edge_id, edge in self.heat_edges.items():
+            self.emit("")
+            heat = self._heat_edge(edge_id, edge, temperature)
+            into[edge["a"]].append(heat)
+            gone = f"-{heat}"
+            if edge["b"] in self.solids:
+                into[edge["b"]].append(gone)
+            elif self._keeps_heat(edge["b"]):
+                self.heated.setdefault(edge["b"], []).append(gone)
+            else:
+                self.comment(
+                    f"{self.nodes[edge['b']]['name']} stays at its temperature: the run doesn't keep the energy of "
+                    "what it holds (a liquid, a boundary, or one held to what was measured)"
+                )
+            self.outputs[f"{edge_id}.heat_rate"] = self.assign(
+                f"{self.base[edge_id]}_heat",
+                _derived("0.0", f"-{heat}.value" if edge["forward"] else f"{heat}.value"),
+                "W: from its first node to its second",
+            )
+        for solid_id, solid in self.solids.items():
+            base = self.base[solid_id]
+            terms = list(into[solid_id])
+            if not solid["boundary"]:
+                source = self._solid_value(solid_id, "heat", solid["heat"], f"{base}_heat_source", "W: put into it")
+                terms.append(source)
+            values = " + ".join(f"{one}.value" for one in terms).replace("+ -", "- ") if terms else "0.0"
+            total = self.assign(f"{base}_heat_in", _derived("0.0", values), "W: all the heat into it")
+            self.outputs[f"{solid_id}.heat_rate"] = total
+            if solid["boundary"]:
+                continue
+            self.line(
+                _call(
+                    "Solid",
+                    repr(solid_id),
+                    "net",
+                    temperature=temperature[solid_id],
+                    mass=_number(solid["mass"]),
+                    specific_heat=_number(solid["specific_heat"]),
+                    heat_rate=total,
+                ).render(),
+                f"{solid['material']}: its specific heat at its starting temperature",
+            )
+
+    def _solid_value(self, solid_id: str, key: str, constant: float, wanted: str, note: str) -> str:
+        """A solid's value that follows its series through the run (data['id.key']), or, with none, stays at constant."""
+        return self.assign(wanted, _call("run.following", repr(f"{solid_id}.{key}"), otherwise=_number(constant)), note)
+
+    def _keeps_heat(self, node_id: str) -> bool:
+        """Whether the run keeps a fluid node's gas's energy, so heat into it warms it: a gas junction's, a tank's ullage's."""
+        node = self.nodes[node_id]
+        if node["type"] == "gas_junction":
+            return not self._holds(node)
+        return node["type"] == "tank" and self._stores(node)
+
+    def _fluid_temperature(self, node_id: str, edge: dict[str, Any]) -> str:
+        """A fluid node's temperature, as a heat edge reads it: its gas's, its liquid's, or, where the run has none of
+        its own (a junction's liquid, an outlet's), the network's setting, held."""
+        if node_id in self.temperature:
+            return self.temperature[node_id]
+        if node_id in self.liquid_temperature:
+            return self.liquid_temperature[node_id]
+        if "fluid_temperature" not in edge:
+            raise Unrunnable(f"Set {self.nodes[node_id]['name']}'s temperature, which {edge['name']} reads")
+        return self.assign(
+            f"{self.base[node_id]}_temperature", f"State({_number(edge['fluid_temperature'])})", "K: held"
+        )
+
+    def _heat_edge(self, edge_id: str, edge: dict[str, Any], temperature: dict[str, str]) -> str:
+        """A heat edge's component: its heat into its first node (a solid) from its second, as a State's code."""
+        a, b, kind = edge["a"], edge["b"], edge["kind"]
+        base = self.base[edge_id]
+        hot = temperature[b] if b in temperature else self._fluid_temperature(b, edge)
+        other = self.solids[b]["name"] if b in self.solids else self.nodes[b]["name"]
+        self.comment(f"{edge['name']}: {kind} between {self.solids[a]['name']} and {other}")
+        if kind == "conduction":
+            component = _call(
+                "Conduction",
+                repr(edge_id),
+                "net",
+                temperature1=temperature[a],
+                temperature2=hot,
+                thermal_conductivity=f"State({_number(edge['conductivity'])})",
+                length=_number(edge["length"]),
+                conductive_area=_number(edge["area"]),
+            )
+        elif kind == "radiation":
+            component = _call(
+                "Radiation",
+                repr(edge_id),
+                "net",
+                temperature1=temperature[a],
+                temperature2=hot,
+                emissivity1=_number(edge["emissivity_solid"]),
+                emissivity2=_number(edge["emissivity_fluid"]),
+                radiative_area1=_number(edge["area"]),
+                view_factor12=_number(edge["view_factor"]),
+            )
+        else:
+            coefficient = (
+                _number(edge["coefficient"])
+                if edge["correlation"] == "user"
+                else self._natural(edge_id, edge, temperature[a], hot)
+            )
+            component = _call(
+                "Convection",
+                repr(edge_id),
+                "net",
+                surface_temperature=temperature[a],
+                fluid_temperature=hot,
+                convective_area=_number(edge["area"]),
+                convection_coefficient=coefficient,
+            )
+        return f"{self.assign(base, component, own=True)}.heat_rate"
+
+    def _natural(self, edge_id: str, edge: dict[str, Any], wall: str, fluid: str) -> str:
+        """A natural-convection coefficient from FullFlow's correlation, with the fluid's properties at its node."""
+        node_id = edge["b"]
+        lookup = self.gas.get(node_id) or self.liquid.get(node_id)
+        if lookup is None:
+            raise Unrunnable(
+                f"{edge['name']}'s correlation needs the properties of what {self.nodes[node_id]['name']} holds, which "
+                "the run doesn't have (a user-defined liquid): give its coefficient instead"
+            )
+        correlation = _call(
+            edge["correlation"],
+            repr(f"{edge_id}:coefficient"),
+            "net",
+            wall_temperature=wall,
+            fluid_temperature=fluid,
+            characteristic_length=_number(edge["characteristic_length"]),
+            fluid_density=f"{lookup}.density",
+            fluid_specific_heat=f"{lookup}.specific_heat_cp",
+            fluid_dynamic_viscosity=f"{lookup}.dynamic_viscosity",
+            fluid_conductivity=f"{lookup}.thermal_conductivity",
+            thermal_expansion_coefficient=f"{lookup}.thermal_expansion_coefficient",
+        )
+        found = self.assign(f"{self.base[edge_id]}_correlation", correlation, f"FullFlow's {edge['correlation']}")
+        return f"{found}.convection_coefficient"
 
     def _walled(self, part: dict[str, Any]) -> bool:
         """Whether heat moves between a part's gas and its wall: its hA isn't 0, it's anchored, or the wall's

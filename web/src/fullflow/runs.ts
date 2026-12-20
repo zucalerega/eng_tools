@@ -129,13 +129,13 @@ export function measuredPart(
 
 /** What a part's outputs are, in the order they're shown: a node's pressure and temperature, an edge's mass flow. */
 function shownOutputs(kind: PartKind, edge: boolean): { key: string; quantity: Quantity; short: string }[] {
-    const wanted = edge ? ["mass_flow"] : ["pressure", "temperature", "gas_temperature"];
+    const wanted = edge ? ["mass_flow", "heat_rate"] : ["pressure", "temperature", "gas_temperature"];
     return kind.outputs
         .filter((one) => wanted.includes(one.key))
         .map((one) => ({
             key: one.key,
             quantity: one.quantity,
-            short: one.key === "mass_flow" ? "ṁ" : one.key === "pressure" ? "P" : "T",
+            short: one.key === "mass_flow" ? "ṁ" : one.key === "heat_rate" ? "Q" : one.key === "pressure" ? "P" : "T",
         }));
 }
 

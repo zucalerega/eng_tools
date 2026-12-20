@@ -774,11 +774,28 @@ admins.
   most, and user-defined gases are kept but not run. A network from before nodes held fluids is read
   with what each node held filled in (a junction's from upstream); give each the values it's missing.
   A custom part has fields of your own (a name, a value, and a unit each) instead.
+  **Solids** (the Solid column) hold and move heat. A solid node inside the network has a
+  **temperature** (at the start), a **material** (from those the network uses, Properties >
+  Materials), and its **mass** or its **volume**: type one, and the other's worked out from the
+  material's density and grayed (empty it to type the other instead); its **Heat source** is a
+  boundary value (watts put into it: a constant, rows, a CSV file, or a Yorg channel). A solid
+  boundary node holds a temperature. A heat edge's type is **Conduction** (between two solids,
+  picked for you: its area and the distance through), **Convection** (between a solid and a fluid:
+  its area, and a coefficient you give, or FullFlow's natural-convection correlations, Natural
+  convection or Churchill-Chu, with the surface's characteristic length), or **Radiation** (between
+  a solid and a fluid: its area, the view factor, 1 until you type one, and each side's
+  emissivity); the types its nodes rule out are grayed, and its circle shows CD, CV, or R. A solid
+  boundary connects only to solids inside the network; heat to the surroundings is a fluid boundary
+  node and a convection or radiation edge to it. Heat into a gas junction's gas, or a tank's ullage,
+  warms it; a liquid, a boundary, and a held node stay at their temperature. The correlations that
+  need a flow past the solid (Gnielinski, Dittus-Boelter, and the rest) are listed but not run yet,
+  and a solid's specific heat and conductivity are its material's at its starting temperature.
   **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
   onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
   is its inlet, and the arrow shows the flow); drag from one onto another node to put a new edge,
   with no type yet, between them. Click a wire to select it, then Delete (or right-click > Delete)
-  disconnects it; the edge stays. A red dot marks a part with no type yet, or an edge that isn't connected at both ends.
+  disconnects it; the edge stays. A wire between two solids, or a solid and a fluid node, is a heat
+  edge. A red dot marks a part with no type yet, or an edge that isn't connected at both ends.
   Click a part to set its name (no two can share one, as FullFlow needs), its settings, in the
   network's units, and its description (hover over a field's name for what it is); with nothing
   selected, set the network's name, description, and units (Piper's unit menu: a unit for each

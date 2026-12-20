@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { Domain, Note, NoteKind, Role } from "./network";
 import { BOX, HALF, RADIUS } from "./shapes";
+import { HEAT_GLYPHS } from "./solids";
 
 // How FullFlow's parts look, all in black: a node is a box (a boundary node, a box in a box), an edge a circle, and
 // the domain is in its outline: a fluid part's is plain, a thermal one's three times as thick, an electrical one's box
@@ -111,6 +112,15 @@ const GLYPHS: Record<string, ReactElement> = {
             <path d="M-9 -2v10l18 -10v10z" />
             <path d="M0 3v-8M-5 -5a5 4 0 0 1 10 0z" />
         </>
+    ),
+    // Heat edges: what moves the heat, in letters (solids.ts).
+    ...Object.fromEntries(
+        Object.entries(HEAT_GLYPHS).map(([type, letters]) => [
+            type,
+            <text x={0} y={0} className="ff-glyph-text" textAnchor="middle" dominantBaseline="central">
+                {letters}
+            </text>,
+        ]),
     ),
 };
 

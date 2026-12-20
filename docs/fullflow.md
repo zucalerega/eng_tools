@@ -22,7 +22,8 @@ on the right is a grid of blocks, a column for each domain (Fluid, Solid, Electr
 a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
 (a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
 part of the network. Below it, with a space between, the **inspector**: a part's name, then, for an
-edge, its **type** (a fluid edge: Yorg's 7 edge parts; thermal and electrical have none yet), which
+edge, its **type** (a fluid edge: Yorg's 7 edge parts; a heat edge: conduction, convection, or
+radiation; electrical has none yet), which
 decides its settings from the catalog, in the network's units; an edge's From (inlet), To (outlet),
 and Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
 the bottom.
@@ -50,6 +51,33 @@ nodes held fluids is read (`readNetwork`'s `converted`) with each node's concent
 settings (a tank's liquid and gas, by the volume each filled; a supply's gas) or from upstream (a
 junction's liquid, a gas junction's gas), a Custom liquid left to pick, and the fluids found added to
 the network's; volumes, pressures, and temperatures it didn't have are left for the user to type.
+
+**Solids** (the thermal domain, shown as Solid; `solids.ts`, `SolidPanel.tsx`; Luke's M3 notes) have no
+type to pick but a heat edge's: `settle` (`settleSolids`) types a solid node `solid` inside the network
+and `solid_boundary` at it, and a heat edge between two solids `conduction`, and clears a heat edge's
+type its nodes rule out (conduction is between two solids; convection and radiation between a solid
+and a fluid: the inspector grays them, with why). Their kinds (`SOLID_KINDS`) sit beside Yorg's
+catalog in the editor's (`withSolids`), so a solid's heat source and a solid boundary's temperature are
+boundary values (`followedOf`), and a run's channels and CSV file read them as the catalog's: a solid's
+temperature and the heat into it, an edge's heat (from its first node to its second; Q beside it in a
+steady run). A solid node's settings: `temperature` (at the start), `material` (from the network's
+`materials`), `mass` or `volume` (the one typed; the other's worked out from the material's density,
+`sizeOf`, and shown grayed), and `heat` (W). A heat edge's: `area`, then conduction's `length`;
+convection's `correlation` ("user" until another is picked) and `coefficient` (W/m²·K, a quantity of
+FullFlow's own, `heat_transfer`), `hydraulic_diameter` (the flow correlations), or
+`characteristic_length` (NaturalConvection, ChurchillChu); radiation's `view_factor` (1 until typed),
+`emissivity_solid`, and `emissivity_fluid`. They aren't the catalog's parts: the server checks them
+(`runs.py` `thermal_of`) and puts them in the run's job beside the system model (`thermal`), which the
+script writes as FullFlow's Solid (its mass, and its material's specific heat at its starting
+temperature, from ThermoProp's Material or the team's rows, `library.material_at`), Conduction (the two
+materials' conductivities in series, each over half the distance), Convection (a coefficient given, or
+FullFlow's NaturalConvection or ChurchillChu from ThermoProp's properties of the gas or liquid at the
+node), and Radiation; a solid boundary is a held temperature. Heat into a fluid node goes into its gas
+where the run keeps the gas's energy (a gas junction's Volume, a tank's ullage, `heat_rate` beside its
+wall's); a liquid, a boundary, and a held node stay at their temperature (a junction's or an outlet's
+from its setting). Solids alone make a run of their own. Not yet: the flow correlations (Gnielinski,
+Miropolskii, Petukhov, Sieder-Tate, Dittus-Boelter, Bartz), which need a flow past the solid that a heat
+edge doesn't name (the server says so), and properties that change with temperature as the run goes.
 
 **Fluids and materials** (`fluids.ts`): FullFlow's own (ThermoProp's liquids and gases, as the
 catalog lists them, and its 18 materials) and the team's, kept on the server (`fullflow/library.py`,
@@ -90,8 +118,8 @@ and time step, and the solver residual (FullFlow has one solver, backward Euler 
 each step; this is the most scaled residual it accepts at each step, typed in from 1e-10 to 0.1,
 1e-6 by default). **Run**, the header's first button (blue, as Piper's Edit), opens a dropdown:
 **Overwrite last run file** (over the network's last run of the same mode) or **Run in new Yorg
-file** (**New file**, steady). It runs the network's fluid parts on the site's runner (thermal,
-electrical, and custom parts are drawn, not run), and **Stop** stops it. A transient run's results
+file** (**New file**, steady). It runs the network's fluid parts and solids on the site's runner
+(electrical and custom parts are drawn, not run), and **Stop** stops it. A transient run's results
 are written, by the web app through Yorg's API, to the network's Yorg folder (**Export > Set Yorg
 path**) as a test, "<network> run <n>" (time, then each part's outputs in the network's units);
 overwriting uploads a new test of the same name and deletes the old one in Yorg (restorable there),
@@ -358,12 +386,11 @@ From Luke's drawings (December 2026):
    with From/To, the red dot for anchors that hold the model too tight, measured and anchored channels
    in each run's Yorg test, History's findings with Apply, Fit… with Fitted marks, and Yorg's starting
    plots.
-5. **More of FullFlow:** pumps and turbines with their maps, heat transfer and walls, a thrust
-   chamber and nozzle, relief valves, actuators, and controllers. The fluid domain is
-   **thermofluids** (what flows carries heat), and the thermal one **thermosolids** (Luke, December
-   2026): only thermal resistors and the connections between them. An edge between a thermofluid node
-   and a thermosolid one is convective, and a thermosolid boundary connects only to thermosolid
-   interior nodes.
+5. **More of FullFlow** (in progress, from Luke's M3 notes): fluid nodes that hold fluids by
+   concentration, Properties' Fluids and Materials, and User-defined (done); solids and heat edges
+   (done: conduction, convection by a coefficient or natural convection, radiation); then pumps and
+   turbines with their maps, a thrust chamber and nozzle, relief valves, actuators, and controllers
+   (sequences with aborts, PID).
 6. **Piper:** Piper beside FullFlow, its parts dragged in and linked; a Piper diagram's model
    opened as a network; Piper's Simulation mode on FullFlow's API.
 7. **Studies:** sweeps, Monte Carlo, linearization, runs side by side.

@@ -288,6 +288,46 @@ test("a fluid node has no type to pick: it runs as what it holds, once that and 
     });
 });
 
+test("a solid node has a temperature, a material the network uses, and its mass or its volume", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system", { ...FEED, materials: ["material:Inconel 718"] });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "LOX tank, Tank" });
+    await userEvent.click(screen.getByRole("button", { name: "Solid interior node" }));
+    const added = await screen.findByRole("img", { name: "Node 1, Solid" });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByText("Pick its material")).toBeTruthy();
+    const material = inspector.getByRole("combobox", { name: "Material" }) as HTMLSelectElement;
+    await waitFor(() =>
+        expect([...material.options].map((option) => option.textContent)).toEqual(["Pick a material", "Inconel 718"]),
+    );
+    await userEvent.selectOptions(material, "Inconel 718");
+    expect(inspector.getByText("Set its temperature")).toBeTruthy();
+    await userEvent.type(inspector.getByRole("textbox", { name: "Temperature (K)" }), "300{Enter}");
+    expect(inspector.getByText("Set its mass or its volume")).toBeTruthy();
+    // Its mass typed, its volume's worked out from Inconel's density, and grayed; emptied, both are typed again.
+    await userEvent.type(inspector.getByRole("textbox", { name: "Mass (lbm)" }), "1{Enter}");
+    const volume = inspector.getByRole("textbox", { name: "Volume (L)" }) as HTMLInputElement;
+    await waitFor(() => expect(volume.disabled).toBe(true));
+    await waitFor(() => expect(Number(volume.value)).toBeCloseTo(0.45359237 / 8190 / 1e-3, 4));
+    await waitFor(() => expect(added.querySelector(".ff-problem")).toBeNull());
+    // Its heat source is a boundary value, 0 until it's given.
+    expect((inspector.getByRole("textbox", { name: "Heat source (kW)" }) as HTMLInputElement).value).toBe("0");
+    await userEvent.clear(inspector.getByRole("textbox", { name: "Mass (lbm)" }));
+    await userEvent.tab();
+    await waitFor(() => expect(volume.disabled).toBe(false));
+    await userEvent.type(volume, "2{Enter}");
+    await waitFor(async () => {
+        const saved = await team.fullflowNetwork(team.chief, made.id);
+        const node = (saved.network as typeof FEED).nodes.find((one) => one.name === "Node 1")!;
+        expect(node).toMatchObject({
+            domain: "thermal",
+            type: "solid",
+            settings: { material: "material:Inconel 718", temperature: 300, volume: 0.002 },
+        });
+    });
+});
+
 test("a part is found by its name, and the right-click menu is Piper's", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Feed system", FEED);

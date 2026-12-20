@@ -20,6 +20,12 @@ function unitIn(quantity: Quantity, units: NetworkUnits): { label: string; scale
             ? { label: "BTU/lbm", scale: 1 / 2326, offset: 0 }
             : { label: "kJ/kg", scale: 1e-3, offset: 0 };
     }
+    // A convection coefficient has no unit of its own in a setup either: U.S. units with its specific heat's (BTU).
+    if (quantity === "heat_transfer") {
+        return unitOf("specificHeat", units.setup).label.startsWith("BTU")
+            ? { label: "BTU/hr·ft²·°F", scale: 1 / 5.678263337, offset: 0 }
+            : { label: "W/m²·K", scale: 1, offset: 0 };
+    }
     if (quantity === "velocity") {
         return ["in", "ft"].includes(unitOf("length", units.setup).label)
             ? { label: "ft/s", scale: 1 / 0.3048, offset: 0 }

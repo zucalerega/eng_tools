@@ -321,7 +321,7 @@ def drain(**run) -> dict:
     return drawn(
         node("tank", "tank", "Water tank", settings={"fluid": "Water", "pressure": 300 * PSI + ATMOSPHERE}),
         node("out", "outlet", "Atmosphere", role="boundary"),
-        node("heater", "", "Heater", domain="thermal"),
+        node("heater", "", "Heater", domain="electrical"),
         edges=(edge("inj", "tank", "out", "orifice", "Injector", settings={"cda": 3e-5}),),
         notes=[{"id": "n1", "text": "Drain test", "x": 0, "y": 0}],
         **({"run": run} if run else {}),
@@ -395,7 +395,11 @@ def unhook(network: dict, end: str) -> dict:
 @pytest.mark.parametrize(
     ("network", "series", "said"),
     [
-        (drawn(node("heater", "", domain="thermal")), {}, "There's nothing to run: put fluid parts on the network"),
+        (
+            drawn(node("heater", "", domain="electrical")),
+            {},
+            "There's nothing to run: put fluid or solid parts on the network",
+        ),
         (drawn(node("tank", ""), node("out", "outlet")), {}, "Pick TANK's type"),
         (unhook(drain(), "target"), {}, "Connect Injector's outlet to a node"),
         (unhook(drain(), "source"), {}, "Connect Injector's inlet to a node"),
@@ -989,3 +993,228 @@ def test_every_fluid_node_keeps_a_volume_pressure_and_temperature_its_part_reads
     response = start(team, chief, network)
     assert response.status_code == 201, response.text
     assert finished(team, chief, response.json()["id"])["series"]["inj.mass_flow"][-1] > 0
+
+
+# --- solids -------------------------------------------------------------------------------------------------------
+
+INCONEL = "material:Inconel 718"  # 8190 kg/m³, and 435 J/kg/K and 11.2 W/m/K at 300 K (ThermoProp's)
+
+
+def begun(response) -> str:
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def solid(id: str, name: str = "", **settings) -> dict:
+    return node(id, "solid", name, domain="thermal", role="interior", settings={"material": INCONEL, **settings})
+
+
+def heat(id: str, a: str, b: str, kind: str, **settings) -> dict:
+    return edge(id, a, b, kind, domain="thermal", settings=settings)
+
+
+def solids(*parts, length: float = 1.0) -> dict:
+    nodes = [one for one in parts if "source" not in one]
+    edges = tuple(one for one in parts if "source" in one)
+    return drawn(*nodes, edges=edges, materials=[INCONEL], run={"mode": "transient", "length": length, "dt": 0.05})
+
+
+def test_a_solid_holds_the_heat_put_into_it(team):
+    """A kilogram of Inconel 718 heated by 1 kW warms by 1000 / 435 K a second; one given by its volume is as heavy as
+    its density makes it, and a heat source can follow a value over time."""
+    chief = team.member("chief@x.test", admin=True)
+    network = solids(
+        solid("block", "Block", temperature=300.0, mass=1.0, heat=1000.0),
+        solid("plate", "Plate", temperature=300.0, volume=1.0 / 8190.0),
+    )
+    series = {"plate.heat": {"name": "Heater", "t": [0, 1], "v": [0, 2000]}}
+    result = finished(team, chief, begun(start(team, chief, network, series)))
+    assert result["series"]["block.temperature"][-1] == pytest.approx(300 + 1000 / 435, rel=1e-3)
+    assert result["series"]["block.heat_rate"][-1] == pytest.approx(1000)
+    # Ramped from 0 to 2 kW over the second: 1 kJ in all.
+    assert result["series"]["plate.temperature"][-1] == pytest.approx(300 + 1000 / 435, rel=0.03)
+
+
+def test_conduction_moves_heat_from_a_hot_solid_to_a_cold_one(team):
+    """Two blocks of Inconel, at 400 K and 300 K, 1 cm apart through 1 cm²: k A / L ΔT moves from one to the other, and
+    what one loses the other gains. A heat edge between two solids is conduction, and its heat goes from its first
+    node to its second."""
+    chief = team.member("chief@x.test", admin=True)
+    network = solids(
+        solid("hot", "Hot block", temperature=400.0, mass=0.1),
+        solid("cold", "Cold block", temperature=300.0, mass=0.1),
+        heat("path", "hot", "cold", "conduction", area=1e-4, length=0.01),
+    )
+    result = finished(team, chief, begun(start(team, chief, network)))
+    first = result["series"]["path.heat_rate"][0]
+    k = library_material(INCONEL, 400.0)["conductivity"], library_material(INCONEL, 300.0)["conductivity"]
+    assert first == pytest.approx(2 / (1 / k[0] + 1 / k[1]) * 1e-4 / 0.01 * 100, rel=0.05)
+    hot, cold = result["series"]["hot.temperature"], result["series"]["cold.temperature"]
+    assert hot[-1] < 400 and cold[-1] > 300
+    assert (400 - hot[-1]) == pytest.approx(cold[-1] - 300, rel=0.05)  # one specific heat for both, near enough
+
+
+def library_material(ref: str, temperature: float) -> dict:
+    from yjsp_server.fullflow import library as kept
+
+    return kept.material_at(ref, {}, temperature)
+
+
+def test_a_solid_held_at_a_boundary_and_a_fluid_take_heat_from_a_solid(team):
+    """A plate between a solid boundary at 300 K (conduction) and the atmosphere at 300 K (convection, by a coefficient
+    given, and radiation) cools from 500 K: the boundary and the outlet stay at their temperatures."""
+    chief = team.member("chief@x.test", admin=True)
+    network = drain(mode="transient", length=0.5, dt=0.05)
+    network["nodes"][1] |= {
+        "settings": {"temperature": 300.0},
+        "mix": {"basis": "mass", "rows": [{"fluid": "gas:Air", "x": 1}]},
+    }
+    network = {
+        **network,
+        "nodes": [
+            *network["nodes"],
+            solid("plate", "Plate", temperature=500.0, mass=0.2),
+            node(
+                "mount", "solid_boundary", "Mount", domain="thermal", role="boundary", settings={"temperature": 300.0}
+            ),
+        ],
+        "edges": [
+            *network["edges"],
+            heat("bolt", "mount", "plate", "conduction", area=1e-4, length=0.02),
+            heat("air", "plate", "out", "convection", area=0.01, coefficient=25.0),
+            heat("glow", "plate", "out", "radiation", area=0.01, emissivity_solid=0.8, emissivity_fluid=1.0),
+        ],
+        "materials": [INCONEL],
+    }
+    result = finished(team, chief, begun(start(team, chief, network)))
+    plate = result["series"]["plate.temperature"]
+    assert plate[-1] < 500
+    assert result["series"]["mount.temperature"][-1] == pytest.approx(300)
+    assert result["series"]["air.heat_rate"][0] == pytest.approx(25 * 0.01 * 200, rel=0.01)
+    sigma = 5.670374419e-8
+    assert result["series"]["glow.heat_rate"][0] == pytest.approx(0.8 * sigma * 0.01 * (500**4 - 300**4), rel=0.01)
+    assert result["series"]["bolt.heat_rate"][0] < 0  # from the mount to the plate, but the plate's hotter
+    text = script_text(team, chief, network)
+    for component in ("Solid(", "Conduction(", "Convection(", "Radiation("):
+        assert component in text
+
+
+def test_heat_into_a_gas_warms_it(team):
+    """A hot wall convecting into a closed gas junction's nitrogen: the gas warms, and the wall cools."""
+    chief = team.member("chief@x.test", admin=True)
+    network = drawn(
+        node("copv", "source", "Bottle", role="boundary", settings={"pressure": 2e6, "temperature": 300.0}),
+        node("vessel", "gas_junction", "Vessel", settings={"pressure": 2e6, "temperature": 300.0, "volume": 0.01}),
+        solid("wall", "Wall", temperature=600.0, mass=1.0),
+        edges=(
+            edge("valve", "copv", "vessel", "gas_valve", "Valve", settings={"cda": 1e-12}),
+            heat("film", "wall", "vessel", "convection", area=0.1, coefficient=200.0),
+        ),
+        materials=[INCONEL],
+        run={"mode": "transient", "length": 0.5, "dt": 0.05},
+    )
+    result = finished(team, chief, begun(start(team, chief, network)))
+    assert result["series"]["vessel.temperature"][-1] > 305
+    assert result["series"]["wall.temperature"][-1] < 600
+
+
+def test_natural_convection_comes_from_fullflows_correlation(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = drawn(
+        node("copv", "source", "Bottle", role="boundary", settings={"pressure": 2e5, "temperature": 300.0}),
+        node("vessel", "gas_junction", "Vessel", settings={"pressure": 2e5, "temperature": 300.0, "volume": 0.01}),
+        solid("wall", "Wall", temperature=400.0, mass=1.0),
+        edges=(
+            edge("valve", "copv", "vessel", "gas_valve", "Valve", settings={"cda": 1e-12}),
+            heat(
+                "film", "wall", "vessel", "convection", area=0.1, correlation="ChurchillChu", characteristic_length=0.3
+            ),
+        ),
+        materials=[INCONEL],
+        run={"mode": "transient", "length": 0.1, "dt": 0.05},
+    )
+    result = finished(team, chief, begun(start(team, chief, network)))
+    # Nitrogen at 2 bar on a 30 cm wall 100 K hotter: some 10 W/m²/K, so some 100 W from the wall through 0.1 m².
+    assert 20 < result["series"]["film.heat_rate"][0] < 300
+    assert "ChurchillChu(" in script_text(team, chief, network)
+
+
+@pytest.mark.parametrize(
+    ("parts", "said"),
+    [
+        ((solid("block", "Block", temperature=300.0, mass=1.0, material=""),), "Pick Block's material"),
+        (
+            (solid("block", "Block", temperature=300.0, mass=1.0, material="material:Graphite"),),
+            "Block's material isn't one of the network's",
+        ),
+        ((solid("block", "Block", temperature=300.0),), "Set Block's mass or its volume"),
+        ((solid("block", "Block", mass=1.0),), "Set Block's temperature"),
+        (
+            (solid("block", "Block", temperature=300.0, mass=1.0, material="user:999"), "user:999"),
+            "Block's material is gone",
+        ),
+        (
+            (
+                solid("a", "A", temperature=300.0, mass=1.0),
+                solid("b", "B", temperature=300.0, mass=1.0),
+                heat("h", "a", "b", "convection", area=1.0, coefficient=1.0),
+            ),
+            "H: convection is between a solid and a fluid",
+        ),
+        (
+            (
+                solid("a", "A", temperature=300.0, mass=1.0),
+                solid("b", "B", temperature=300.0, mass=1.0),
+                heat("h", "a", "b", "conduction", length=0.1),
+            ),
+            "Set H's area",
+        ),
+        (
+            (
+                node("m", "solid_boundary", "Mount", domain="thermal", role="boundary", settings={"temperature": 1.0}),
+                node("n", "solid_boundary", "Base", domain="thermal", role="boundary", settings={"temperature": 1.0}),
+                heat("h", "m", "n", "conduction", area=1.0, length=0.1),
+            ),
+            "Mount is a solid boundary: it connects only to solids inside the network",
+        ),
+    ],
+)
+def test_what_keeps_a_solid_from_running_is_said(team, parts, said):
+    chief = team.member("chief@x.test", admin=True)
+    network = solids(*(one for one in parts if isinstance(one, dict)))
+    if "user:999" in parts:
+        network["materials"] = [*network["materials"], "user:999"]
+    response = start(team, chief, network)
+    assert response.status_code == 422, response.text
+    assert response.json()["message"].startswith(said), response.json()["message"]
+
+
+def test_a_flow_correlation_and_a_boundary_on_a_fluid_are_refused(team):
+    chief = team.member("chief@x.test", admin=True)
+    network = drain()
+    network["nodes"][1] |= {
+        "settings": {"temperature": 300.0},
+        "mix": {"basis": "mass", "rows": [{"fluid": "gas:Air", "x": 1}]},
+    }
+    plate = solid("plate", "Plate", temperature=500.0, mass=0.2)
+    flowing = {
+        **network,
+        "nodes": [*network["nodes"], plate],
+        "edges": [
+            *network["edges"],
+            heat("air", "plate", "out", "convection", area=0.01, correlation="DittusBoelter", hydraulic_diameter=0.01),
+        ],
+        "materials": [INCONEL],
+    }
+    response = start(team, chief, flowing)
+    assert response.status_code == 422
+    assert "DittusBoelter correlation needs a flow" in response.json()["message"]
+    mount = node("mount", "solid_boundary", "Mount", domain="thermal", role="boundary", settings={"temperature": 300.0})
+    held = {
+        **network,
+        "nodes": [*network["nodes"], mount],
+        "edges": [*network["edges"], heat("air", "mount", "out", "convection", area=0.01, coefficient=10.0)],
+    }
+    response = start(team, chief, held)
+    assert response.status_code == 422
+    assert response.json()["message"].startswith("Mount is a solid boundary")

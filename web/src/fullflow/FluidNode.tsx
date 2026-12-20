@@ -20,8 +20,9 @@ const NODE_VALUES: { key: string; label: string; quantity: Quantity; help: strin
     { key: "temperature", label: "Temperature", quantity: "temperature", help: "At the start, of all it holds" },
 ];
 
-/** A number in the network's units, empty until it's typed, set when it's left or Enter is pressed. */
-function ValueBox({
+/** A number in the network's units, empty until it's typed, set when it's left or Enter is pressed: more than 0 (and
+ * at most `most`); emptied, it's let go, where it's clearable. Locked, it shows what it's worked out to, grayed. */
+export function ValueBox({
     label,
     quantity,
     value,
@@ -29,6 +30,9 @@ function ValueBox({
     help,
     disabled,
     onSet,
+    clearable = false,
+    most,
+    locked,
 }: {
     label: string;
     quantity: Quantity;
@@ -36,9 +40,13 @@ function ValueBox({
     units: NetworkUnits;
     help: string;
     disabled: boolean;
-    onSet: (value: number) => void;
+    onSet: (value: number | undefined) => void;
+    clearable?: boolean;
+    most?: number;
+    locked?: { value: number | null; why: string }; // worked out from another field: shown, not typed
 }) {
-    const text = value === undefined ? "" : shownText(quantity, value, units);
+    const shown = locked ? (locked.value ?? undefined) : value;
+    const text = shown === undefined ? "" : shownText(quantity, shown, units);
     const [typed, setTyped] = useState(text);
     const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
@@ -50,23 +58,34 @@ function ValueBox({
         if (typed === text) {
             return;
         }
+        if (clearable && typed.trim() === "") {
+            setProblem(null);
+            onSet(undefined);
+            return;
+        }
         const read = typedValue(quantity, typed, units);
-        if (read === null || read <= 0) {
-            setProblem(read === null ? "That isn't a number" : "More than 0");
+        if (read === null || read <= 0 || (most !== undefined && read > most)) {
+            setProblem(
+                read === null
+                    ? "That isn't a number"
+                    : most !== undefined
+                      ? `More than 0, at most ${most}`
+                      : "More than 0",
+            );
             return;
         }
         setProblem(null);
         onSet(read);
     };
     return (
-        <label className="field ff-field" title={help}>
+        <label className="field ff-field" title={locked ? `${help}. ${locked.why}` : help}>
             <span>{label}</span>
             <span className="ff-input">
                 <input
                     aria-label={unit ? `${label} (${unit})` : label}
                     value={typed}
-                    disabled={disabled}
-                    aria-invalid={problem !== null || value === undefined}
+                    disabled={disabled || locked !== undefined}
+                    aria-invalid={!locked && (problem !== null || value === undefined)}
                     onChange={(event) => setTyped(event.target.value)}
                     onBlur={commit}
                     onKeyDown={(event) => {
@@ -113,7 +132,7 @@ export function NodeValues({
                     units={units}
                     help={one.help}
                     disabled={disabled}
-                    onSet={(value) => onSet(one.key, value)}
+                    onSet={(value) => value !== undefined && onSet(one.key, value)}
                 />
             ))}
         </>

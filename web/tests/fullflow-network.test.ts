@@ -28,6 +28,7 @@ import {
     type NetworkEdge,
 } from "../src/fullflow/network";
 import { nearestAttach } from "../src/fullflow/shapes";
+import { heatChoices, sizeOf } from "../src/fullflow/solids";
 
 // A FullFlow network's changes (src/fullflow/network.ts): how wires connect an edge's ends, and what keeps one from
 // running.
@@ -474,4 +475,72 @@ test("a network from before nodes held fluids gets what each held from its setti
     expect(network.fluids).toEqual(["liquid:Ethanol", "gas:Helium", "gas:Nitrogen"]);
     // Read again (as it's saved), it's the same.
     expect(readNetwork(JSON.parse(JSON.stringify(network)))).toEqual(network);
+});
+
+test("solids: a heat edge between two solids is conduction, and its other types gray out by its nodes", () => {
+    let network = emptyNetwork();
+    network = addPart(network, { domain: "thermal", place: "interior" }, { x: 0, y: 0 }).network; // p1
+    network = addPart(network, { domain: "thermal", place: "boundary" }, { x: 200, y: 0 }).network; // p2
+    network = addPart(network, { domain: "fluid", place: "interior" }, { x: 0, y: 200 }).network; // p3
+    network = wire(network, { part: "p1", port: "e" }, { part: "p2", port: "w" }); // p4
+    network = wire(network, { part: "p1", port: "s" }, { part: "p3", port: "n" }); // p5
+    network = settle(network, new Map(), KINDS);
+    expect(network.nodes.map((one) => one.type)).toEqual(["solid", "solid_boundary", ""]);
+    expect(edge(network, "p4")).toMatchObject({ domain: "thermal", type: "conduction" });
+    expect(edge(network, "p5")).toMatchObject({ domain: "thermal", type: "" });
+    const grayed = (id: string) =>
+        heatChoices(network, edge(network, id))
+            .filter((one) => one.disabled)
+            .map((one) => one.type);
+    expect(grayed("p4")).toEqual(["convection", "radiation"]);
+    expect(grayed("p5")).toEqual(["conduction"]);
+    // A solid boundary connects only to solids inside the network.
+    network = connect(network, "p4", "source", { node: "p3", port: "e" });
+    network = settle(network, new Map(), KINDS);
+    expect(edge(network, "p4").type).toBe("");
+    expect(problemsOf(network, KINDS).get("p4")).toBe(
+        "Node 2 is a solid boundary: it connects only to solids inside the network",
+    );
+});
+
+test("solids: a solid's mass or volume is worked out from its material's density, and what it lacks is said", () => {
+    const steel = { ref: "material:Steel", name: "Steel", custom: false, density: 8000 };
+    const materials = new Map([[steel.ref, steel]]);
+    expect(sizeOf({ mass: 4 }, steel)).toEqual({ typed: "mass", mass: 4, volume: 0.0005 });
+    expect(sizeOf({ volume: 0.001 }, steel)).toEqual({ typed: "volume", mass: 8, volume: 0.001 });
+    expect(sizeOf({}, steel).typed).toBeNull();
+    let network = addPart(emptyNetwork(), { domain: "thermal", place: "interior" }, { x: 0, y: 0 }).network;
+    network = settle(network, new Map(), KINDS);
+    const said = () => problemsOf(network, KINDS, new Map(), materials).get("p1");
+    expect(said()).toBe("Pick its material");
+    network = setSetting(network, "p1", "material", steel.ref);
+    expect(said()).toBe("Steel isn't one of the network's materials: pick it in Properties > Materials");
+    network = { ...network, materials: [steel.ref] };
+    expect(said()).toBe("Set its temperature");
+    network = setSetting(network, "p1", "temperature", 300);
+    expect(said()).toBe("Set its mass or its volume");
+    network = setSetting(network, "p1", "volume", 0.001);
+    expect(said()).toBeUndefined();
+});
+
+test("solids: a heat edge's numbers are its type's, a convection edge's coefficient its correlation's", () => {
+    let network = emptyNetwork();
+    network = addPart(network, { domain: "thermal", place: "interior" }, { x: 0, y: 0 }).network;
+    network = addPart(network, { domain: "fluid", place: "interior" }, { x: 200, y: 0 }).network;
+    network = wire(network, { part: "p1", port: "e" }, { part: "p2", port: "w" });
+    network = settle(network, new Map(), KINDS);
+    const said = () => problemsOf(network, KINDS).get("p3");
+    expect(said()).toBe("Pick its type");
+    network = { ...network, edges: network.edges.map((one) => ({ ...one, type: "convection" })) };
+    expect(said()).toBe("Set its area");
+    network = setSetting(network, "p3", "area", 0.1);
+    expect(said()).toBe("Set its coefficient");
+    network = setSetting(network, "p3", "correlation", "ChurchillChu");
+    expect(said()).toBe("Set its characteristic length");
+    network = setSetting(network, "p3", "characteristic_length", 0.3);
+    expect(said()).toBeUndefined();
+    network = { ...network, edges: network.edges.map((one) => ({ ...one, type: "radiation" })) };
+    expect(said()).toBe("Set its solid's emissivity"); // its view factor is 1 until it's typed
+    network = setSetting(network, "p3", "emissivity_solid", 1.5);
+    expect(said()).toBe("Its solid's emissivity has to be more than 0 and at most 1");
 });

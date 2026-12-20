@@ -46,6 +46,15 @@ export function HelpPage() {
                         node flow only goes into an outlet. One liquid and one gas at most, for now.
                     </li>
                     <li>
+                        <strong>Solids</strong> hold and move heat. A solid node has a temperature, a material (from
+                        Properties &gt; Materials), and its mass or its volume (type one: the other&apos;s worked out
+                        from the material&apos;s density), and a heat source; a solid boundary holds a temperature. A
+                        wire between two solids is conduction; between a solid and a fluid node, pick convection (a
+                        coefficient, or natural convection) or radiation. A solid boundary connects only to solids
+                        inside the network; for heat to the surroundings, use a fluid boundary node and a convection or
+                        radiation edge. Heat into a gas junction or a tank&apos;s ullage warms its gas.
+                    </li>
+                    <li>
                         <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases, liquids, and
                         materials (all in SI): Add + under a column, click a name for its properties and Edit, and View
                         database for FullFlow&apos;s own. Admins delete one with its red ×. A network picks the ones it
@@ -130,7 +139,7 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>Solids: walls and thermal resistances, and the convection between them and what flows.</li>
+                    <li>Convection correlations that read a flow past the solid (Gnielinski, Dittus-Boelter...).</li>
                     <li>Linking a Piper diagram, and uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

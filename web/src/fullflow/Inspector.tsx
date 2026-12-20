@@ -27,11 +27,13 @@ import {
     type Values,
 } from "./network";
 import { BoundaryField } from "./Boundary";
-import type { FluidInfo } from "./fluids";
+import type { FluidInfo, MaterialInfo } from "./fluids";
 import { Concentration, NodeValues } from "./FluidNode";
 import { followedOf, type YorgChannel } from "./inputs";
 import { anchorsOf, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
+import { SolidPanel } from "./SolidPanel";
+import { SOLID_KINDS } from "./solids";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
 
@@ -383,6 +385,7 @@ export function Inspector({
     network,
     kinds,
     fluids,
+    materials,
     onMix,
     problems,
     unset,
@@ -412,6 +415,7 @@ export function Inspector({
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
     fluids: ReadonlyMap<string, FluidInfo>; // every fluid FullFlow and the team have
+    materials: ReadonlyMap<string, MaterialInfo>; // and every material
     onMix: (id: string, mix: Mix) => void;
     problems: ReadonlyMap<string, string>;
     unset: ReadonlyMap<string, string>; // what keeps a part from reading Yorg
@@ -536,7 +540,8 @@ export function Inspector({
     const followed = followedOf(only, kind);
     const hidden = new Set(followed.map((one) => one.setting));
     const holds = only.domain === "fluid" && !isEdge(only) && only.mix !== null ? only.mix : null;
-    const shown = (kind?.settings ?? []).filter(
+    const solid = only.domain === "thermal"; // its own fields (SolidPanel.tsx)
+    const shown = (solid ? [] : (kind?.settings ?? [])).filter(
         (setting) =>
             !(setting.key in fixed) &&
             !hidden.has(setting.key) &&
@@ -605,7 +610,25 @@ export function Inspector({
                     {runs ? `Runs as a ${runs.label[0]!.toLowerCase()}${runs.label.slice(1)}` : "Runs as what it holds"}
                 </p>
             )}
-            {only.domain !== "custom" && !holds && (
+            {solid && (
+                <SolidPanel
+                    network={network}
+                    part={only}
+                    materials={materials}
+                    units={network.units}
+                    disabled={readOnly}
+                    onSet={(key, value) => onSetting(only.id, key, value)}
+                    onType={(type) =>
+                        onType(
+                            only.id,
+                            type === null
+                                ? null
+                                : { type, label: SOLID_KINDS.find((one) => one.type === type)!.label, fixed: {} },
+                        )
+                    }
+                />
+            )}
+            {only.domain !== "custom" && !holds && !solid && (
                 <label className="field ff-field" title={kind?.help || undefined}>
                     <span>Type</span>
                     <select
@@ -647,7 +670,7 @@ export function Inspector({
             )}
             {kind && followed.length > 0 && (
                 <div className="ff-settings ff-bounds">
-                    <h3>{isEdge(only) ? "Command" : "Boundary values"}</h3>
+                    <h3>{isEdge(only) ? "Command" : solid && only.role === "interior" ? "Heat" : "Boundary values"}</h3>
                     {followed.map((one) => (
                         <BoundaryField
                             key={one.link.key}
@@ -669,7 +692,7 @@ export function Inspector({
                                       }
                                     : undefined
                             }
-                            blank={holds !== null}
+                            blank={holds !== null || (solid && one.setting === "temperature")}
                             onFollow={(channel) => onFollow(`${only.id}.${one.link.key}`, channel)}
                             onConstant={(value) => onSetting(only.id, one.setting, value)}
                             onInput={(input, constant) =>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ApiError } from "../api";
 import { Notice, usePopover } from "../components";
 import { union, type Point } from "../diagram/geometry";
-import { framing, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
+import { framing, resized, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
 import { useSession } from "../session";
 import { piperSplit, split, useSplit, type PiperSent, type SplitRun } from "../split";
@@ -752,8 +752,13 @@ export function EditorPage({ id }: { id: number }) {
     }
 
     const closeMenu = useCallback(() => setMenu(null), []);
+    // A canvas that changes size (Piper or Yorg opening beside it, or closing) keeps what was in its middle there.
     const onSize = useCallback((measured: Size) => {
+        const was = size.current;
         size.current = measured;
+        if (was.width !== measured.width || was.height !== measured.height) {
+            setView((now) => resized(now, was, measured));
+        }
     }, []);
 
     // Framed once it's first shown: all of it, at no more than its own size.

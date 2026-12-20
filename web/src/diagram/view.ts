@@ -68,3 +68,13 @@ export function zoomedAround(view: View, size: Size, zoom: number, around?: Poin
     const point = { x: view.x + at.x / view.zoom, y: view.y + at.y / view.zoom };
     return { x: point.x - at.x / next, y: point.y - at.y / next, zoom: next };
 }
+
+/** The view on a canvas that's changed size (another app opening beside it, say): what was in its middle stays there,
+ * at the same zoom. */
+export function resized(view: View, from: Size, to: Size): View {
+    return {
+        x: view.x + (from.width - to.width) / 2 / view.zoom,
+        y: view.y + (from.height - to.height) / 2 / view.zoom,
+        zoom: view.zoom,
+    };
+}

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { MAX_ZOOM, MIN_ZOOM, zoomToBox } from "../src/diagram/view";
+import { MAX_ZOOM, MIN_ZOOM, resized, zoomToBox } from "../src/diagram/view";
 
 // Zoom to, from the drawing's right-click menu: what's chosen in the middle of the view, a quarter of its height.
 
@@ -32,4 +32,12 @@ test("clusters too far apart to fit are centered at the least zoom", () => {
     const view = zoomToBox({ x0: -20000, y0: -100, x1: 20000, y1: 100 }, canvas);
     expect(view.zoom).toBe(MIN_ZOOM);
     expect(middle(view)).toEqual({ x: 0, y: 0 });
+});
+
+test("a canvas that changes size (another app opening beside it) keeps what was in its middle there", () => {
+    const view = { x: 100, y: 50, zoom: 2 };
+    const half = { width: 800, height: 700 };
+    const after = resized(view, canvas, half);
+    expect(after.zoom).toBe(2);
+    expect({ x: after.x + half.width / 4, y: after.y + half.height / 4 }).toEqual(middle(view));
 });

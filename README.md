@@ -748,9 +748,13 @@ Buildflow's top bar, has all of this on one page.
 ## FullFlow: fluid networks
 
 FullFlow (`/fullflow`) draws the team's fluid systems as networks of FullFlow's components, for
-the systems a P&ID can't say enough about, and simulates them. It's for admins while it's
-built, so only they see it in the switcher and on the site's own page; anyone else is told it's for
-admins.
+the systems a P&ID can't say enough about, and simulates them. It's everyone's: anyone signed in
+opens it from the switcher or the site's own page, and makes and edits networks. Only FullFlow's
+**analysts** run networks and fit them, as runs take the server's time; for anyone else **Run**
+and **Fit to Data** are grayed ("Only analysts can run networks. Ask an admin."). An admin makes
+analysts under **FullFlow analysts** on Admin > Vault Access (being an admin doesn't make you one),
+and Admin > People marks each with an "analyst" badge. An analyst runs one thing at a time: a run
+waits for their fit to finish or be stopped, and a fit for their run.
 
 - **Networks** are in folders, as Piper's diagrams are: **New folder**, **New network**, drag
   networks and folders onto a folder (or choose some and **Move to**), and **Delete** (they go to

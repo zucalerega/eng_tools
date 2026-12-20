@@ -84,6 +84,16 @@ test("a P&ID's parts are spread out as FullFlow draws them: none on top of anoth
     }
 });
 
+test("what the P&ID leaves at its default comes over at it, as Simulation mode runs it", () => {
+    const { model } = made(coldFlow());
+    const vent = model.parts.find((one) => one.type === "outlet")!;
+    expect(vent.settings).toEqual({ pressure: 101325, stiffness: 0 });
+    // A tank's only its liquid's settings: not a Custom liquid's.
+    const tank = model.parts.find((one) => one.type === "tank")!;
+    expect(tank.settings.fluid).toBe("Water");
+    expect(tank.settings).not.toHaveProperty("density");
+});
+
 test("added to a network, a diagram's parts are linked, connected, and added only once", () => {
     const { model, made: parts } = made(coldFlow());
     const first = addFromPiper(emptyNetwork(), parts, model, null, null);

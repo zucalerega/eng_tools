@@ -3,10 +3,10 @@ import type { PiperModel, PiperModelPart, PiperSymbolOf } from "../piperLink";
 import type { Catalog } from "../systemModels";
 import { piper } from "./api";
 import { LIGHT } from "./colors";
-import { newPart, readDocument, type Document, type Line, type Part } from "./drawing";
+import { newPart, readDocument, type Document, type Line, type Part, type SimValues } from "./drawing";
 import { PartIcon } from "./icons";
 import { pathOf } from "./ports";
-import { buildModel } from "./sim/model";
+import { buildModel, shownSettings, withDefaults } from "./sim/model";
 import { upgradeUnits } from "./upgrade";
 
 // A diagram's P&ID as FullFlow takes it (piperLink.ts): Simulation mode's model of it (sim/model.ts), with pumps, and
@@ -180,6 +180,18 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
         placed.set(id, { x: best.x, y: best.y, symbol: null });
     }
     const place = (id: string) => placed.get(id)!;
+    // What the P&ID leaves at its default is at it, as Simulation mode runs it: only the settings that matter for the
+    // part as it's set up (not a Custom liquid's density for water).
+    const kindOf = new Map(catalog.parts.map((kind) => [kind.type, kind]));
+    const settingsOf = (type: string, settings: SimValues): SimValues => {
+        const kind = kindOf.get(type);
+        if (!kind) {
+            return { ...settings };
+        }
+        const all = withDefaults(kind, settings);
+        const shown = new Set(shownSettings(kind, settings).map((setting) => setting.key));
+        return Object.fromEntries(Object.entries(all).filter(([key]) => shown.has(key) || key in settings));
+    };
     const fromOf = (id: string): string[] => {
         const origin = built.origins.get(id);
         return [...(origin?.part ? [origin.part] : []), ...(origin?.lines ?? [])];
@@ -190,7 +202,7 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
             place: "node" as const,
             type: node.type,
             name: node.name,
-            settings: { ...node.settings },
+            settings: settingsOf(node.type, node.settings),
             source: null,
             target: null,
             ...place(node.id),
@@ -202,7 +214,7 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
             place: "edge" as const,
             type: edge.type,
             name: edge.name,
-            settings: { ...edge.settings },
+            settings: settingsOf(edge.type, edge.settings),
             source: edge.source,
             target: edge.target,
             ...place(edge.id),

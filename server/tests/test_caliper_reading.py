@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from yjsp_server.db import utcnow
-from yjsp_server.vault import solidworks
+from yjsp_server.vault import solidworks, vault
 from yjsp_server.vault.reading import GRACE, Reader
 
 from .test_caliper import mesh, put_model
@@ -101,3 +101,42 @@ def test_a_version_whose_author_no_longer_sees_it_is_read_all_the_same(team, cli
 
     assert steps(app.state.caliper_reader) == 1
     assert models(client, chief, spline) == [(1, "view", "chief@x.test")]
+
+
+def test_a_file_the_server_died_reading_isnt_read_ahead_again(team, client, app, monkeypatch):
+    """A file that takes the server down with it (out of memory, killed) would be the first one read when it's back, and
+    take it down again: it's noted before it's read, so a server that finds the note leaves that file alone."""
+    chief = team.member("chief@x.test", admin=True)
+    part = (FIXTURES / "Embout.SLDPRT").read_bytes()
+    good = files(team.checkin(chief, {"Good.SLDPRT": part}))["Good.SLDPRT"]
+    bad = files(team.checkin(chief, {"Bad.SLDPRT": part + b"\0"}))["Bad.SLDPRT"]
+    read, reading = vault.read_ahead, []
+
+    def restarted() -> Reader:
+        return Reader(app.state.sessionmaker, app.state.vault_store)
+
+    def dies(db, store, file_id, version):
+        reading.append(file_id)
+        if file_id == bad["id"]:  # what a server started now, this one having died here, does
+            monkeypatch.setattr(vault, "read_ahead", read)
+            assert steps(restarted()) == 1
+        return read(db, store, file_id, version)
+
+    monkeypatch.setattr(vault, "read_ahead", dies)
+    assert app.state.caliper_reader.step(utcnow() + 2 * GRACE) is True
+    assert reading == [bad["id"]]  # the newest first
+    assert len(models(client, chief, good)) == 1  # the restarted server read the other one, and only that
+
+    # One read to its end leaves no note: nor does one a server that's told to stop was in the middle of.
+    assert steps(restarted()) == 0
+    third = files(team.checkin(chief, {"Third.SLDPRT": part + b"\0\0"}))["Third.SLDPRT"]
+
+    def stopped(db, store, file_id, version):
+        app.state.caliper_reader.stop()
+        monkeypatch.setattr(vault, "read_ahead", read)
+        assert steps(restarted()) == 1
+        return read(db, store, file_id, version)
+
+    monkeypatch.setattr(vault, "read_ahead", stopped)
+    assert app.state.caliper_reader.step(utcnow() + 2 * GRACE) is True
+    assert len(models(client, chief, third)) == 1

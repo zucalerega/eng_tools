@@ -33,10 +33,12 @@ A part's shape is a count of its bodies, then the bodies (uoTempBodyTessData_c).
 faces (uoTempFaceTessData_c), and its properties (uoBodyPropInfo_c), which name it. A face is a uint32 count of
 triangles, a uint32 count of strips, and arrays: the strips' lengths (uint32), their vertices (float32 x, y, z, in
 meters), and the vertices' normals. From SolidWorks 2024 on, 32 bytes come between the counts and the arrays: the
-uint32s 1, 0, and 0, a number that differs from face to face, and four 0s. Then come its edges; after 01 00 00 00 ff ff
-ff ff, which the edges' data can have in it too, the appearance (moVisualProperties_c) it has of its own, if any; and
-some numbers and, from SolidWorks 2019 on, the face's id (a string), up to the next face's tag, or for a body's last
-face, to 20 bytes before the body's properties. A strip of n vertices makes n - 2 triangles, each wound the other way
+uint32s 1, 0, and 0, a number that differs from face to face, and four 0s. A face SolidWorks found nothing to draw of
+has no triangles, no strips, and three empty arrays, and still counts as one of its body's (one of the team's parts has
+one, in the later layout, with 1 << 24 for the first of those four 0s). Then come its edges; after 01 00 00 00 ff ff ff
+ff, which the edges' data can have in it too, the appearance (moVisualProperties_c) it has of its own, if any; and some
+numbers and, from SolidWorks 2019 on, the face's id (a string), up to the next face's tag, or for a body's last face, to
+20 bytes before the body's properties. A strip of n vertices makes n - 2 triangles, each wound the other way
 from the one before. An appearance starts with its color (bytes red, green, blue, 0), and after two strings come its
 ambient, diffuse, specular, shininess, transparency, and emission (doubles). After the bodies comes the part's own
 appearance.
@@ -107,6 +109,7 @@ in its tree, and SolidWorks takes water's density for it.
 import re
 import struct
 import sys
+import time
 import unicodedata
 import zlib
 from array import array
@@ -124,9 +127,13 @@ MAX_STREAM = 1 << 29  # a stream unpacks to at most this: a big assembly's displ
 # a newer one is out, and the server reads the models an older one made again, as they're next wanted. STANDS has the
 # oldest reader whose models of each kind still stand: what changed an assembly's reading needn't have every part read
 # again. (4: an assembly's model lists the components whose files weren't in the vault, and where SolidWorks kept
-# them; a part's says whether it's its 3D view or its solid, which changes no part's model.)
-READER = 4
+# them; a part's says whether it's its 3D view or its solid, which changes no part's model. 5: a part whose 3D view has
+# a face with nothing in it is read from the view, not from its solid, which made a model of the same shape.)
+READER = 5
 STANDS: dict[str, int] = {"part": 3, "assembly": 4}
+# What making a part's triangles from its solid may take, in seconds of the server's own work (brep.solids). Those that
+# have been read took up to a minute; one that takes longer than this is Vault for SolidWorks' to make a model of.
+MOST_SECONDS = 180.0
 _MARKER = b"\x14\x00\x06\x00\x08\x00"
 _OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _ZLB = bytes.fromhex("231dd571da8148a2a85898b21b89ef99")  # what a packed stream of an OLE file starts with
@@ -458,7 +465,7 @@ def _strings(data: bytes, start: int, end: int) -> list[tuple[int, str]]:
 class _Face:
     start: int  # where its record starts: its count of triangles
     end: int  # just past its normals
-    lengths: tuple[int, ...]  # its strips'
+    lengths: tuple[int, ...]  # its strips': none, for a face with nothing in it
     vertices: memoryview  # float32 x, y, z, in meters
     normals: memoryview
 
@@ -498,9 +505,27 @@ def _face_at(data: bytes, at: int, gap: int = 0) -> _Face | None:
     return _Face(at, end, lengths, view[vertices_at + 16 : normals_at], view[normals_at + 16 : end])
 
 
+def _empty_face_at(data: bytes, at: int) -> _Face | None:
+    """A face with nothing in it, as SolidWorks 2024 and later write one."""
+    arrays = at + 40
+    end = arrays + 3 * _ARRAY.size
+    if at < 0 or end > len(data):
+        return None
+    counts = struct.unpack_from("<10I", data, at)
+    if counts[:5] != (0, 0, 1, 0, 0) or counts[6] not in (0, 1 << 24) or counts[7:] != (0, 0, 0):
+        return None
+    for i, size in enumerate((4, 12, 12)):  # its strips' lengths, its vertices, and its normals
+        element, _grow, two, count = _ARRAY.unpack_from(data, arrays + i * _ARRAY.size)
+        if (element, two, count) != (size, 2, 0):
+            return None
+    nothing = memoryview(b"")
+    return _Face(at, end, (), nothing, nothing)
+
+
 def _faces(data: bytes) -> list[_Face]:
     """Every face in a display list, in order."""
     found = []
+    empty = False
     hit = data.find(_STRIPS)
     while hit >= 0:
         face = None
@@ -508,12 +533,21 @@ def _faces(data: bytes) -> list[_Face]:
             face = _face_at(data, hit - 8 - gap, gap)
             if face is not None:
                 break
+        else:
+            face = _empty_face_at(data, hit - 40)
+            empty = empty or face is not None
         if face is None:
             hit = data.find(_STRIPS, hit + 1)
         else:
             found.append(face)
             hit = data.find(_STRIPS, face.end)
-    return found
+    if not empty:
+        return found
+    # An empty face is mostly zeros, which other data could pass for: only one with a face's tag before it, as the faces
+    # with triangles have, is a face.
+    tags = {_u16(data, face.start - 2) for face in [face for face in found if face.lengths][1:]}
+    number = next(iter(tags)) & 0x7FFF if len(tags) == 1 else None
+    return [face for face in found if face.lengths or _tag_before(data, face.start, _FACE, number) is not None]
 
 
 def _new_class(data: bytes, end: int, name: bytes) -> int | None:
@@ -873,6 +907,8 @@ def _mesh(data: bytes, shape: _Shape, end: int, first_face: int | None) -> list[
     for i, body in enumerate(shape.bodies):
         faces = []
         for face, color in zip(body.faces, face_colors[i], strict=True):
+            if not face.lengths:
+                continue
             positions, triangles = _triangles(face)
             faces.append(MeshFace(positions, triangles, color))
         if i + 1 < len(shape.bodies):  # its name is the last string before the next body
@@ -1035,6 +1071,8 @@ def _viewed(found: dict[str, bytes], display: bytes) -> Part:
     numbers = {_u16(display, face.start - 2) & 0x7FFF for face in faces[1:]}
     first_face = next(iter(numbers)) + 1 if len(numbers) == 1 else None
     bodies = _mesh(display, shape, len(display), first_face)
+    if not any(body.faces for body in bodies):
+        raise Unreadable(_ODD)  # not one of its faces has anything to draw
     tail = [text for _, text in _strings(display, faces[-1].end, len(display))]
     configuration = _part_configuration(_xml(found.get(_FEATURES)), tail)
     return Part(configuration=configuration, units=_units(found.get(_INFO)), bodies=bodies, source="view")
@@ -1162,13 +1200,13 @@ def _only_imported(resolved: bytes | None) -> bool:
     return bool(names & _IMPORTS) and names <= _QUIET
 
 
-def _bodies(stream: bytes | None) -> list[brep.Solid]:
+def _bodies(stream: bytes | None, by: float) -> list[brep.Solid]:
     """The solids in one of SolidWorks' streams of them: each transmit file's bodies (a partition's deltas, its undo,
-    left out)."""
+    left out), done by a time (brep.solids)."""
     out = []
     for transmit in parasolid.transmit_files(stream or b""):
         if "(deltas)" not in parasolid.header(transmit):
-            out += brep.solids(parasolid.read(transmit)[1])
+            out += brep.solids(parasolid.read(transmit)[1], by)
     return out
 
 
@@ -1195,10 +1233,11 @@ def _solid(
         raise refused or Unreadable("It isn't a SolidWorks part that Caliper can read")
     if chosen is not None and names[0] not in streams and names[1] not in streams:
         raise _not_saved(configuration, "part", marked=False)
+    by = time.thread_time() + MOST_SECONDS
     try:
-        solids = _bodies(streams.get(names[0]))
+        solids = _bodies(streams.get(names[0]), by)
         if not any(s.faces for s in solids) and _only_imported(streams.get(names[2])):
-            solids = _bodies(streams.get(names[1]))
+            solids = _bodies(streams.get(names[1]), by)
     except parasolid.XtError as e:
         if chosen is not None:
             raise Unreadable(

@@ -18,10 +18,19 @@ away from its spine, as a cylinder's does from its axis. Read this way, the 435 
 both a display list and a solid agree with SolidWorks' own triangles within a percent in area and volume (and to a
 few microns in size), but for those whose display list shows something their solid hasn't (a cosmetic thread, another
 configuration). A solid this can't follow is refused (XtError), never guessed at.
+
+It's Python's work, on the server the whole site runs on, so what one solid may take is bounded: its triangles
+(MAX_TRIANGLES), its time (the caller's to say: solids), and its memory, of which only the last few surfaces' grids are
+kept (_GRIDS). Before the last two, an engine of 1,100 spline surfaces ran the live server out of memory.
 """
 
+import heapq
 import math
-from collections.abc import Callable
+import time
+from array import array
+from collections import OrderedDict
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
@@ -39,6 +48,15 @@ _MOST = math.radians(12)  # the widest angle a chord may span on a curved surfac
 
 class Unfollowed(XtError):
     """A solid Caliper can't follow, and why."""
+
+
+_BY: ContextVar[float] = ContextVar("by", default=math.inf)  # when the solid being read must be done by (solids)
+
+
+def _in_time() -> None:
+    """Refuse the solid being read once its time is up. Whatever can go on for long asks, as it goes."""
+    if time.thread_time() > _BY.get():
+        raise Unfollowed("it takes the server too long to work out")
 
 
 # --- vectors -----------------------------------------------------------------------------------------------------
@@ -168,20 +186,43 @@ class SplineSurface:
         self.v0, self.v1 = self.vk[self.pv], self.vk[nv]
         self.u_spans, self.v_spans = len(set(self.uk)) - 1, len(set(self.vk)) - 1
 
-    def at(self, u: float, v: float) -> Vec:
+    def _within(self, u: float, v: float) -> UV:
+        """(u, v), where the surface is periodic, in its own period."""
         if self.u_periodic and self.u1 > self.u0:
             u = self.u0 + (u - self.u0) % (self.u1 - self.u0)
         if self.v_periodic and self.v1 > self.v0:
             v = self.v0 + (v - self.v0) % (self.v1 - self.v0)
+        return u, v
+
+    def _point(self, column: list[tuple[float, ...]], u: float) -> Vec:
+        """The point at u of a column: the rows' points at some v."""
+        h = _de_boor(column, self.uk, self.pu, u)
+        if self.rational:
+            return (h[0] / h[3], h[1] / h[3], h[2] / h[3])
+        return (h[0], h[1], h[2])
+
+    def at(self, u: float, v: float) -> Vec:
+        u, v = self._within(u, v)
         # Only the rows u's knot span weighs need evaluating along v (the rest would be multiplied by 0).
         k = _span(self.uk, self.pu, len(self.rows), u)
         column: list[tuple[float, ...]] = [()] * len(self.rows)
         for i in range(k - self.pu, k + 1):
             column[i] = tuple(_de_boor(self.rows[i], self.vk, self.pv, v))
-        h = _de_boor(column, self.uk, self.pu, u)
-        if self.rational:
-            return (h[0] / h[3], h[1] / h[3], h[2] / h[3])
-        return (h[0], h[1], h[2])
+        return self._point(column, u)
+
+    def points(self, us: list[float], vs: list[float]) -> Iterator[Vec]:
+        """The points at each u and, for each, at each v: at's, but each row's point at a v worked out once, not again
+        for every u."""
+        columns = []
+        for v in vs:
+            _in_time()
+            v = self._within(self.u0, v)[1]
+            columns.append([tuple(_de_boor(row, self.vk, self.pv, v)) for row in self.rows])
+        for u in us:
+            _in_time()
+            u = self._within(u, self.v0)[0]
+            for column in columns:
+                yield self._point(column, u)
 
 
 # --- surfaces ----------------------------------------------------------------------------------------------------
@@ -407,6 +448,7 @@ def newton_uv(surface: Surface, p: Vec, u: float, v: float, bounds: SplineSurfac
                 v = min(max(v, bounds.v0), bounds.v1)
         return u, v
 
+    _in_time()
     h = 1e-7
     u, v = clamp(u, v)
     q = surface.at(u, v)
@@ -468,38 +510,71 @@ def curvature_steps(surface: Surface, tol: float, uvs: list[UV]) -> tuple[float 
     return (math.sqrt(4 * tol / worst_u) if worst_u else None, math.sqrt(4 * tol / worst_v) if worst_v else None)
 
 
+@dataclass
+class _Grid:
+    """Points of a surface: at each u and, for each, at each v."""
+
+    us: list[float]
+    vs: list[float]
+    x: array  # float64s, as are the rest: 24 bytes a point, where tuples of floats took 12 times that
+    y: array
+    z: array
+
+    def near(self, p: Vec, count: int) -> list[UV]:
+        """The (u, v) of the points nearest p, nearest first."""
+        px, py, pz = p
+        gaps = [
+            (x - px) * (x - px) + (y - py) * (y - py) + (z - pz) * (z - pz)
+            for x, y, z in zip(self.x, self.y, self.z, strict=True)
+        ]
+        n = len(self.vs)
+        return [(self.us[i // n], self.vs[i % n]) for i in heapq.nsmallest(count, range(len(gaps)), gaps.__getitem__)]
+
+
+# The B-surfaces whose grids are kept, at most: 1 MB each. An edge needs its two surfaces', and a face its own and its
+# neighbors', so the last few are the ones wanted again.
+_GRIDS = 32
+
+
 class BSurface(Surface):
     follows = True
 
-    def __init__(self, spline: SplineSurface) -> None:
-        self.s = spline
+    def __init__(self, spline: SplineSurface, grids: "OrderedDict[BSurface, _Grid]") -> None:
+        self.s, self.grids = spline, grids
         self.u_period = spline.u1 - spline.u0 if spline.u_periodic else None
         self.v_period = spline.v1 - spline.v0 if spline.v_periodic else None
-        self._grid: list[tuple[UV, Vec]] | None = None
 
     def at(self, u: float, v: float) -> Vec:
         return self.s.at(u, v)
 
-    def grid(self) -> list[tuple[UV, Vec]]:
+    def grid(self) -> _Grid:
         # A few points for each knot span each way (a thread's surface winds many turns, and each needs its own), at
         # most about 40,000 in all.
-        if self._grid is None:
-            s = self.s
-            nu, nv = max(8, 3 * s.u_spans * s.pu), max(8, 3 * s.v_spans * s.pv)
-            if nu * nv > 40_000:
-                k = math.sqrt(40_000 / (nu * nv))
-                nu, nv = max(8, int(nu * k)), max(8, int(nv * k))
-            self._grid = [
-                ((u, v), self.at(u, v))
-                for u in (s.u0 + (s.u1 - s.u0) * i / nu for i in range(nu + 1))
-                for v in (s.v0 + (s.v1 - s.v0) * j / nv for j in range(nv + 1))
-            ]
-        return self._grid
+        grid = self.grids.get(self)
+        if grid is not None:
+            self.grids.move_to_end(self)
+            return grid
+        s = self.s
+        nu, nv = max(8, 3 * s.u_spans * s.pu), max(8, 3 * s.v_spans * s.pv)
+        if nu * nv > 40_000:
+            k = math.sqrt(40_000 / (nu * nv))
+            nu, nv = max(8, int(nu * k)), max(8, int(nv * k))
+        us = [s.u0 + (s.u1 - s.u0) * i / nu for i in range(nu + 1)]
+        vs = [s.v0 + (s.v1 - s.v0) * j / nv for j in range(nv + 1)]
+        grid = _Grid(us, vs, array("d"), array("d"), array("d"))
+        for x, y, z in s.points(us, vs):
+            grid.x.append(x)
+            grid.y.append(y)
+            grid.z.append(z)
+        self.grids[self] = grid
+        if len(self.grids) > _GRIDS:
+            self.grids.popitem(last=False)
+        return grid
 
     def from_grid(self, p: Vec) -> UV:
         """Newton from each of the three grid points nearest p: wherever comes closest."""
         best: tuple[float, UV] | None = None
-        for (u, v), _ in sorted(self.grid(), key=lambda g: dot(sub(g[1], p), sub(g[1], p)))[:3]:
+        for u, v in self.grid().near(p, 3):
             found = newton_uv(self, p, u, v, self.s)
             gap = norm(sub(self.at(*found), p))
             if best is None or gap < best[0]:
@@ -949,6 +1024,7 @@ class Intersection(Curve):
         for s in self.surfaces:
             if isinstance(s, _BlendBound):
                 return s.blend.contacts(s.blend.along_spine(x))[1][s.support]
+        _in_time()
         a, b = self.surfaces
         assert isinstance(a, Surface) and isinstance(b, Surface)
         for _ in range(16):
@@ -1047,6 +1123,7 @@ class Model:
         self.nodes, self.tol = nodes, tol
         self._surfaces: dict[int, Surface] = {}
         self._curves: dict[int, Curve] = {}
+        self._grids: OrderedDict[BSurface, _Grid] = OrderedDict()
 
     def node(self, index: int) -> Node:
         node = self.nodes.get(index)
@@ -1090,7 +1167,7 @@ class Model:
             v_knots, v_mults = self.knots(n["v_knots"], n["v_knot_mult"], n["n_v_knots"])
             verts = self.values(n["bspline_vertices"], "vertices")
             verts = verts[: n["n_u_vertices"] * n["n_v_vertices"] * n["vertex_dim"]]
-            made = BSurface(SplineSurface(n, verts, u_knots, v_knots, u_mults, v_mults))
+            made = BSurface(SplineSurface(n, verts, u_knots, v_knots, u_mults, v_mults), self._grids)
         elif node.name == "BLENDED_EDGE":
             self._surfaces[index] = _Pending()  # a blend's supports can't be the blend itself
             made = Blend(f, self)
@@ -1240,8 +1317,10 @@ def _colours(nodes: dict[int, Node]) -> dict[int, Rgb]:
     return out
 
 
-def solids(nodes: dict[int, Node]) -> list[Solid]:
-    """A transmit file's bodies, as triangles. Anything it can't follow is refused (Unfollowed)."""
+def solids(nodes: dict[int, Node], by: float = math.inf) -> list[Solid]:
+    """A transmit file's bodies, as triangles. Anything it can't follow is refused (Unfollowed), and so is one that
+    isn't done by a time: of this thread's own work (time.thread_time), so a busy server refuses nothing more."""
+    started = _BY.set(by)
     try:
         return _solids(nodes)
     except (KeyError, TypeError, IndexError, ValueError, AttributeError, AssertionError, ZeroDivisionError,
@@ -1249,6 +1328,13 @@ def solids(nodes: dict[int, Node]) -> list[Solid]:
         if isinstance(e, XtError):
             raise
         raise Unfollowed(f"Its solid doesn't fit together ({type(e).__name__})") from e
+    finally:
+        _BY.reset(started)
+
+
+def _few_enough(triangles: int) -> None:
+    if triangles > MAX_TRIANGLES:
+        raise Unfollowed(f"It makes over {MAX_TRIANGLES:,} triangles, more than Caliper shows")
 
 
 def _size(nodes: dict[int, Node]) -> float:
@@ -1299,14 +1385,14 @@ def _solids(nodes: dict[int, Node]) -> list[Solid]:
             face = _face(model, i, edge, tol)
             face.color = colours.get(i) or colours.get(b)
             triangles += len(face.triangles)
-            if triangles > MAX_TRIANGLES:
-                raise Unfollowed(f"It makes over {MAX_TRIANGLES:,} triangles, more than Caliper shows")
+            _few_enough(triangles)
             faces.append(face)
         out.append(Solid(faces, nodes[b].fields["body_type"] == 1))
     return out
 
 
 def _face(model: Model, index: int, edge: Callable[[int], Polyline], tol: float) -> Face:
+    _in_time()
     f = model.node(index).fields
     surface = model.surface(f["surface"])
     loops: list[tuple[list[Vec], list[UV | None]]] = []
@@ -1529,6 +1615,8 @@ def _strips(surface: Surface, loops3d: list[tuple[list[Vec], list[UV | None]]], 
         ua, ub = cuts_sorted[line], cuts_sorted[line + 1]
         if ub - ua < 1e-12:
             continue
+        _in_time()
+        _few_enough(len(triangles))  # as it goes: one face can make too many alone
         um = (ua + ub) / 2
         while taken < len(order) and min(segs[order[taken]][0][0], segs[order[taken]][1][0]) < ub:
             active.append(order[taken])

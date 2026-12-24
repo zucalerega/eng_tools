@@ -863,7 +863,9 @@ a number. A few codes come up in more than one place.
 - **SolidWorks saved no 3D view in it**, **Caliper can't make sense of the 3D view**,
   **... is over 256 MB, too big to read here**, or **It has no components: there's nothing to show**
   (`unreadable_file`): the server can't read a 3D view from that version of the file, and the
-  message says why. Open the file in SolidWorks and click *Make 3D view* on the Vault tab.
+  message says why (one that *takes the server too long to work out* has no 3D view saved in it, or
+  not one Caliper can follow, and a solid of too many curved faces to read instead). Open the file
+  in SolidWorks and click *Make 3D view* on the Vault tab.
 - **SolidWorks marked its ... configuration as needing a rebuild when it saved it**, or
   **SolidWorks kept no solid of its ... configuration in it** (`configuration_not_saved`): SolidWorks
   keeps a configuration's shape in the file only while it's up to date, and that version was saved

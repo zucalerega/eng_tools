@@ -6,6 +6,7 @@ import json
 import math
 import random
 import struct
+import tracemalloc
 import zlib
 from collections.abc import Callable
 from pathlib import Path
@@ -251,6 +252,35 @@ def with_false_anchors(display: bytes) -> bytes:
     for (edges, _), tag in reversed(list(zip(first, (b"\x00\x00", b"\x01\x00", b"\x33\x80"), strict=True))):
         changed[edges:edges] = struct.pack("<Ii", 1, -1) + tag
     return bytes(changed)
+
+
+def with_an_empty_face(display: bytes, which: int = 20) -> bytes:
+    """The case's display list as SolidWorks 2024 and later write it, one of its faces empty: no triangles, no strips,
+    and three empty arrays, as SolidWorks saves a face too thin to draw. The rest of its record stays."""
+    at, (edges, _) = strips(display)[which], face_records(display)[which]
+    counts = struct.pack("<10I", 0, 0, 1, 0, 0, 0x200886, 1 << 24, 0, 0, 0)
+    arrays = struct.pack("<12I", 4, 8, 2, 0, 12, 100, 2, 0, 12, 100, 2, 0)
+    return in_2024_layout(display[: at - 8] + counts + arrays + display[edges:])
+
+
+def test_a_part_with_an_empty_face_is_read_from_its_3d_view(team, client):
+    """A face SolidWorks found nothing to draw of is still one of its body's faces (vault/solidworks.py). Not counting
+    it, the server refused a rocket engine's whole 3D view for one such face in 1,381, and working the engine out from
+    its solid instead ran the live server out of memory, over and over."""
+    chief = team.member("chief@x.test", admin=True)
+    part = repacked(contents("Servomoteur.SLDPRT"), "Contents/DisplayLists", with_an_empty_face)
+    case = files(team.checkin(chief, {"Servomoteur.SLDPRT": part}))["Servomoteur.SLDPRT"]
+    made = make(client, chief, case)
+    assert made.status_code == 200, made.text
+    assert made.json()["source"] == "view"
+    shape = client.get(
+        f"/api/files/{case['id']}/caliper/mesh", params={"version": 1, "configuration": "Default"}, headers=chief
+    )
+    header, vertices, _ = unpack(shape.content)
+    [body] = header["bodies"]
+    assert (body["name"], len(body["faces"])) == ("Boss-Extrude1", 51)  # all but the empty one
+    assert box(vertices) == [-23.182, 0.0, -9.489, 31.118, 41.7, 11.211]
+    assert [0.7529, 0.7529, 0.7529] in [face["color"] for face in body["faces"]]
 
 
 def test_a_faces_own_appearance_is_found_past_its_edges(team, client):
@@ -1262,6 +1292,71 @@ def test_splines_are_read_as_their_shapes_need(team, client):
         headers=chief,
     )
     assert unpack(shape.content)[0]["triangles"] == 2
+
+
+def tiles(count: int, spans: int) -> dict[int, tuple[str, dict]]:
+    """A sheet body of flat 10 mm squares side by side, each on a spline surface of its own of so many spans each way."""
+    side, ends = 0.010, list(range(spans + 1))
+    knots = {"u_knots": 5, "v_knots": 5, "u_knot_mult": 4, "v_knot_mult": 4}
+    n = spans + 2  # the points each way of a spline of degree 2
+    along = [0.0, *((i + 0.5) * side / spans for i in range(spans)), side]
+    faces, nodes = [], {4: ("KNOT_MULT", {"mult": [3, *[1] * (spans - 1), 3]}), 5: ("KNOT_SET", {"knots": ends})}
+    for k in range(count):
+        at, x0 = 100 * (k + 1), 2 * side * k
+        faces.append(face(at, at + 40, "+", {at + 20: at + 30}))
+        corner = [(x0, 0, 0), (x0 + side, 0, 0), (x0 + side, side, 0), (x0, side, 0)]
+        surface = {"u_degree": 2, "v_degree": 2, "n_u_vertices": n, "n_v_vertices": n, "n_u_knots": spans + 1,
+                   "n_v_knots": spans + 1, "vertex_dim": 3, "bspline_vertices": at + 42} | knots  # fmt: skip
+        nodes |= {
+            at + 40: ("B_SURFACE", {"nurbs": at + 41, "sense": "+"}),
+            at + 41: ("NURBS_SURF", surface),
+            at + 42: ("BSPLINE_VERTICES", {"vertices": [c for x in along for y in along for c in (x0 + x, y, 0)]}),
+        }
+        for i in range(4):
+            a, b = corner[i], corner[(i + 1) % 4]
+            nodes |= {
+                at + 30 + i: ("FIN", {"loop": at + 20, "forward": at + 30 + (i + 1) % 4, "sense": "+",
+                                      "backward": at + 30 + (i - 1) % 4, "vertex": at + 70 + (i + 1) % 4,
+                                      "other": at + 35 + i, "edge": at + 50 + i}),
+                at + 35 + i: ("FIN", {"vertex": at + 70 + i, "other": at + 30 + i, "edge": at + 50 + i, "sense": "-"}),
+                at + 50 + i: ("EDGE", {"fin": at + 30 + i, "curve": at + 60 + i}),
+                at + 60 + i: ("LINE", {"pvec": a, "direction": tuple(q - p for p, q in zip(a, b, strict=True)),
+                                       "sense": "+"}),
+                at + 70 + i: ("VERTEX", {"point": at + 80 + i}),
+                at + 80 + i: ("POINT", {"pvec": a}),
+            }  # fmt: skip
+    return sheet(*faces) | nodes
+
+
+def test_a_solid_of_many_spline_surfaces_takes_little_memory(team, client):
+    """Finding points on a spline surface starts from a grid of up to 40,000 of its points. Keeping every surface's
+    would have taken some 12 GB for an engine of 1,100 of them: only the last few surfaces' are kept, and they're small."""
+    chief = team.member("chief@x.test", admin=True)
+    part = part_of(tiles(count=12, spans=16))
+    file = files(team.checkin(chief, {"Tiles.SLDPRT": part}))["Tiles.SLDPRT"]
+    tracemalloc.start()
+    try:
+        made = make(client, chief, file)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert made.status_code == 200, made.text
+    assert abs(measured(client, chief, file)[0] - 12 * 100) < 0.01  # mm2
+    assert peak < 16 << 20, f"{peak >> 20} MB"
+
+
+def test_a_solid_that_takes_too_long_is_refused(team, client, monkeypatch):
+    """However a solid is made, reading it ends: past its time, it's refused as one the server can't follow is, with
+    what to do instead. What SolidWorks drew takes a moment, and is read all the same."""
+    monkeypatch.setattr(solidworks, "MOST_SECONDS", 0.0)
+    chief = team.member("chief@x.test", admin=True)
+    case = contents("Servomoteur.SLDPRT")
+    checked = files(team.checkin(chief, {"Bare.SLDPRT": without_3d_view(case), "Viewed.SLDPRT": case}))
+    refused = make(client, chief, checked["Bare.SLDPRT"])
+    assert (refused.status_code, refused.json()["error"]) == (422, "unreadable_file")
+    assert "takes the server too long to work out" in refused.json()["message"]
+    assert "Make its 3D view in SolidWorks instead" in refused.json()["message"]
+    assert make(client, chief, checked["Viewed.SLDPRT"]).status_code == 200
 
 
 def readers(team, file: dict) -> dict[str, int | None]:

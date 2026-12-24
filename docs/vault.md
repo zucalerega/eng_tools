@@ -872,7 +872,13 @@ Where the 3D comes from:
       reads them only then. The 435 parts in the team's vault that have both a 3D view and a
       solid read this way agree with their 3D views within a percent in area and volume, and
       to a few microns in size (but for those whose 3D view shows something their solid
-      hasn't, a cosmetic thread, say).
+      hasn't, a cosmetic thread, say). Working a solid out is Python's work, on the server the
+      whole site runs on, so it's bounded: at most 3 million triangles, 3 minutes of the
+      server's own work (`solidworks.MOST_SECONDS`), and little memory (the grids of points it
+      looks for a spline surface's (u, v) from, of which it keeps the last 32 surfaces'). One
+      that takes more is refused, and Vault for SolidWorks can make its model. (An engine of
+      1,100 spline surfaces once ran the live server out of memory, at every start, until
+      reading ahead was turned off.)
     - **An assembly:** its components, from the XML it keeps of each configuration: each
       component's file, configuration, and place, and whether SolidWorks hid or suppressed
       it. A flexible sub-assembly's instance has its own layout there, as flexed. Each
@@ -996,8 +1002,12 @@ Where the 3D comes from:
   interpreter with every request. A version waits ten minutes after its check-in, since
   Vault for SolidWorks makes its own model a moment after it checks one in, and the
   server's would be thrown away. A file it can't read is tried once each time the server
-  starts. The first start after this ships works through the whole vault; after that, only
-  what's checked in. `YJSP_CALIPER_READ_AHEAD=0` turns it off, and models are then read
+  starts. What it's reading is noted on disk until it's done (`reading-ahead.json`, beside the
+  blobs), so that a file the server dies of (killed for running out of memory, say) isn't the
+  first one read again when it's back, and the site down again with it: the next server leaves
+  that version alone, and says so in its log, until a newer reader's out or someone opens it.
+  The first start after this ships works through the whole vault; after that, only what's
+  checked in. `YJSP_CALIPER_READ_AHEAD=0` turns it off, and models are then read
   when first opened, as they still are for older versions and other configurations.
 - **STEP and IGES files** are read as they are, in the browser, by OpenCascade compiled to
   WebAssembly (occt-import-js, LGPL-2.1: 7 MB, fetched the first time and cached), in a

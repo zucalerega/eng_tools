@@ -173,7 +173,7 @@ test("a network's values over time and its Properties are read back, and what's 
         },
         other: { source: "yorg", dataset: 3, channel: "PT", test: "CF", start: -1 },
     });
-    expect(read.run).toEqual({ mode: "steady", length: 1, dt: 0.02, rtol: 1e-6 }); // 900 s is past the most
+    expect(read.run).toEqual({ mode: "steady", length: 1, dt: 0.02, rtol: 1e-6, gas_model: "real" }); // 900 s is past the most
 });
 
 test("a setting out of its limits makes a part underdefined, and a Yorg channel not set or gone is said", () => {

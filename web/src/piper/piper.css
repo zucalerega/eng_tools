@@ -2196,30 +2196,23 @@
 
 /* Beside FullFlow (split.ts): over its header, what's selected to drag across, and Close; its inspector on its left,
    over its library, each with room, the drawing to their right. */
-.piper-beside-bar {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.35rem 0.6rem;
-    background: var(--accent-soft);
-    border-bottom: 1px solid var(--border);
-    font-size: 0.85rem;
-}
-
-.piper-beside-drag {
+/* What's lifted with the right button, on its way to FullFlow: a word at the pointer. */
+.piper-lifted {
+    position: fixed;
+    z-index: 60;
     padding: 0.2rem 0.55rem;
     border: 1px dashed var(--accent);
     border-radius: 6px;
-    color: var(--accent);
     background: var(--surface);
-    cursor: grab;
-    user-select: none;
+    color: var(--accent);
+    font-size: 0.8rem;
+    pointer-events: none;
+    transform: translate(12px, 12px);
 }
 
-.piper-beside-none {
-    border-color: var(--border-strong);
-    color: var(--muted);
-    cursor: default;
+/* Beside FullFlow, where it is has a row of its own, with Close at its end. */
+.piper-beside .piper-where {
+    flex-basis: 100%;
 }
 
 .piper-beside-close {

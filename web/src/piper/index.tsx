@@ -18,21 +18,24 @@ const Symbol = lazy(() => import("./linking").then((module) => ({ default: modul
 
 export const PIPER = "Piper";
 
-/** A diagram's editor beside FullFlow's network (split.ts): its parts sent across, its saves said, and closed. */
+/** A diagram's editor beside FullFlow's network (split.ts): its parts sent across (or let go at a point in
+ * the window), its saves said, and closed. */
 export function PiperBeside({
     diagram,
     onSend,
+    onDrop,
     onSaved,
     onClose,
 }: {
     diagram: number;
     onSend: (ids: string[]) => void;
+    onDrop: (ids: string[], at: { x: number; y: number }) => void;
     onSaved: () => void;
     onClose: () => void;
 }) {
     return (
         <Suspense fallback={<p className="muted piper-loading">Loading…</p>}>
-            <EditorPage key={diagram} id={diagram} beside={{ onSend, onSaved, onClose }} />
+            <EditorPage key={diagram} id={diagram} beside={{ onSend, onDrop, onSaved, onClose }} />
         </Suspense>
     );
 }

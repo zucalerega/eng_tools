@@ -1,5 +1,5 @@
 import { request } from "../api";
-import { fullflow, type RunDetails, type RunRecord } from "./api";
+import { fullflow, type Assumptions, type RunDetails, type RunRecord } from "./api";
 import { formatNumber } from "../diagram/units";
 import type { Output, PartKind, Quantity } from "../systemModels";
 import { seriesOf, yorg, type Series } from "./inputs";
@@ -80,18 +80,24 @@ export type RunStatus =
     | { state: "done"; elapsed: number; duration: number; result: RunResult; progress?: FitProgress }
     | { state: "failed"; elapsed: number; duration: number; message: string; progress?: FitProgress };
 
+/** A run (or a fit) started: its id, and what it takes for granted, kept with it in the history. */
+export interface Started {
+    id: string;
+    assumptions: Assumptions;
+}
+
 const BASE = "/api/fullflow";
 
 export const runsApi = {
     start: (network: Network, series: Record<string, Series>, anchors: AnchorIn[] = []) =>
-        request<{ id: string }>("POST", `${BASE}/runs`, { network, series, anchors }),
+        request<Started>("POST", `${BASE}/runs`, { network, series, anchors }),
     /** A fit of knobs (part.key, settings marked tunable) to what the network's measured by, its anchors held. */
     fit: (
         network: Network,
         series: Record<string, Series>,
         anchors: AnchorIn[],
         knobs: { part: string; key: string }[],
-    ) => request<{ id: string }>("POST", `${BASE}/fits`, { network, series, anchors, knobs }),
+    ) => request<Started>("POST", `${BASE}/fits`, { network, series, anchors, knobs }),
     status: (id: string, since?: number) =>
         request<RunStatus>("GET", `${BASE}/runs/${id}${since === undefined ? "" : `?since=${since}`}`),
     stop: (id: string) => request<void>("DELETE", `${BASE}/runs/${id}`),
@@ -414,6 +420,7 @@ export function detailsOf(
     kinds: ReadonlyMap<string, PartKind>,
     result: RunResult,
     measured: Record<string, Series>,
+    assumptions?: Assumptions,
 ): RunDetails {
     const found: NonNullable<RunDetails["found"]> = [
         ...(result.anchors ?? []).map((one) => ({
@@ -439,7 +446,7 @@ export function detailsOf(
             rms_start: (output && before.get(`${partId}.${output.key}`)) ?? null,
         };
     });
-    return { found, errors };
+    return { found, errors, ...(assumptions ? { assumptions } : {}) };
 }
 
 /**
@@ -462,6 +469,7 @@ export async function keepRun(
     result: RunResult,
     as: RunAs,
     measured: Record<string, Series> = {},
+    assumptions?: Assumptions,
 ): Promise<RunRecord> {
     const { mode, length, dt, rtol } = network.run;
     const method = result.fit ? "fit" : "run";
@@ -471,7 +479,7 @@ export async function keepRun(
         ...kept,
         method,
         test_name: Object.keys(measured).length > 0 ? (activeTest(network)?.name ?? "") : "",
-        details: detailsOf(network, kinds, result, measured),
+        details: detailsOf(network, kinds, result, measured, assumptions),
         elapsed: result.elapsed,
         overwrite: as === "overwrite",
     } as const;

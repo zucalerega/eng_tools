@@ -5,12 +5,14 @@ import {
     addTest,
     disconnectDiagram,
     emptyNetwork,
+    linkedValue,
     linkStateOf,
     partsOf,
     partsOfModel,
     readNetwork,
     refreshDiagram,
     revertToLink,
+    setInput,
     setSetting,
     type Network,
     type Part,
@@ -34,7 +36,7 @@ let kinds: Map<string, Catalog["parts"][number]>;
 const FLUIDS = new Map(); // FullFlow's own fluids are told apart by their references alone
 
 beforeAll(async () => {
-    catalog = await (await Team.create()).simCatalog();
+    catalog = await (await Team.create()).networkCatalog();
     kinds = withSolids(catalog.parts);
 });
 
@@ -92,6 +94,49 @@ test("what the P&ID leaves at its default comes over at it, as Simulation mode r
     const tank = model.parts.find((one) => one.type === "tank")!;
     expect(tank.settings.fluid).toBe("Water");
     expect(tank.settings).not.toHaveProperty("density");
+});
+
+test("an edge brings only what's set in Piper, and what FullFlow has no such setting for is said", () => {
+    const drawing = coldFlow();
+    const valve = drawing.parts.find((one) => one.tag === "MOV-01")!;
+    const tank = drawing.parts.find((one) => one.kind === "tank")!;
+    const set = (id: string, settings: Record<string, number | string>) => (one: Drawing["parts"][number]) =>
+        one.id === id ? { ...one, sim: { as: "", settings } } : one;
+    const { model } = made({
+        ...drawing,
+        parts: drawing.parts.map(set(valve.id, { cda: 5e-5 })).map(set(tank.id, { mode: "ullage", wall_mass: 9 })),
+    });
+    expect(model.parts.find((one) => one.name === "MOV-01")!.settings).toEqual({ cda: 5e-5, position: 0 }); // normally closed
+    const taken = model.parts.find((one) => one.type === "tank")!;
+    expect(Object.keys(taken.settings).filter((key) => key.includes("wall") || key === "gas_model")).toEqual([]);
+    expect(model.left).toEqual([
+        `${taken.name}'s wall isn't taken: draw it in FullFlow as a solid node, with a heat edge.`,
+    ]);
+});
+
+test("each value of a linked part says whether it's as in Piper, or changed here", () => {
+    const { model, made: parts } = made(coldFlow());
+    const network = addFromPiper(emptyNetwork(), parts, model, null, null).network;
+    const vent = network.nodes.find((one) => one.type === "outlet")!;
+    const at = (of: Network, key: string) => {
+        const part = partsOf(of).find((one) => one.id === vent.id)!;
+        return linkedValue(part, key, kinds.get(part.type));
+    };
+    expect([at(network, "name"), at(network, "pressure"), at(network, "mix")]).toEqual(["linked", "linked", "linked"]);
+    expect(at(network, "temperature")).toBeNull(); // Piper's vent has none
+    const changed = setSetting(network, vent.id, "pressure", 2e5);
+    expect([at(changed, "pressure"), at(changed, "name")]).toEqual(["edited", "linked"]);
+    // Over time, it isn't Piper's value either: the part says so too, until it's reverted.
+    const rows: [number, number][] = [
+        [0, 1e5],
+        [1, 2e5],
+    ];
+    const followed = setInput(network, vent.id, "pressure", { source: "table", rows });
+    expect(at(followed, "pressure")).toBe("edited");
+    const part = (of: Network) => partsOf(of).find((one) => one.id === vent.id)!;
+    expect(linkStateOf(part(followed), freshOf(parts), kinds.get("outlet"))?.edited).toBe(true);
+    const back = revertToLink(followed, vent.id);
+    expect([at(back, "pressure"), part(back).inputs]).toEqual(["linked", {}]);
 });
 
 test("added to a network, a diagram's parts are linked, connected, and added only once", () => {

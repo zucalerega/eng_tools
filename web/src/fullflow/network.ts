@@ -70,9 +70,10 @@ export interface RunSettings {
     length: number;
     dt: number;
     rtol: number;
+    gas_model: "real" | "ideal"; // how every gas in it is worked out: ThermoProp's properties, or pV = mRT
 }
 
-export const DEFAULT_RUN: RunSettings = { mode: "transient", length: 1, dt: 0.01, rtol: 1e-6 };
+export const DEFAULT_RUN: RunSettings = { mode: "transient", length: 1, dt: 0.01, rtol: 1e-6, gas_model: "real" };
 
 /**
  * What a part is measured by in a test: one of its channels (a ΔP's can be two pressure channels' difference instead:
@@ -127,8 +128,8 @@ export interface Mix {
 }
 
 export const EMPTY_MIX: Mix = { basis: "mass", rows: [] };
-// The settings every fluid node has, whatever it runs as (a junction's liquid doesn't compress, so its volume doesn't
-// change the run; an outlet takes what flows in at whatever temperature it comes).
+// The settings every fluid node has, whatever it runs as: its volume (a liquid's is what flows in mixes with), and its
+// pressure and temperature, at the start, or, at the boundary, held (an outlet's temperature is what flows back in at).
 export const NODE_SETTINGS = ["volume", "pressure", "temperature"] as const;
 
 /** A custom part's field: what it's called, its value, and its unit, as typed. */
@@ -370,7 +371,9 @@ function readInput(value: unknown): BoundaryInput | null {
         : { source: "table", rows };
 }
 
-function readRun(value: unknown): RunSettings {
+/** How a network runs, as saved; one from before the gases' model was the network's takes its nodes' (`ideal`: whether
+ * any was set to ideal gas). */
+function readRun(value: unknown, ideal: boolean): RunSettings {
     const found = isRecord(value) ? value : {};
     const within = (one: unknown, low: number, high: number, otherwise: number) =>
         typeof one === "number" && one >= low && one <= high ? one : otherwise;
@@ -379,6 +382,7 @@ function readRun(value: unknown): RunSettings {
         length: within(found.length, 1e-6, 600, DEFAULT_RUN.length),
         dt: within(found.dt, 0.0005, 1, DEFAULT_RUN.dt),
         rtol: within(found.rtol, 1e-10, 0.1, DEFAULT_RUN.rtol),
+        gas_model: oneOf(found.gas_model, ["real", "ideal"] as const, ideal ? "ideal" : DEFAULT_RUN.gas_model),
     };
 }
 
@@ -471,6 +475,28 @@ function readPiperDiagrams(value: unknown): PiperDiagram[] {
     );
 }
 
+// What nodes had once, and no longer do: a tank's wall, which every tank was given whether or not it had one (draw it
+// as a solid node, with a heat edge), and a gas model of each node's own (the network's now: RunSettings).
+const GONE = ["wall", "wall_mass", "wall_specific_heat", "wall_temperature", "heat_transfer", "gas_model"];
+
+const without = <T>(from: Record<string, T>, keys: readonly string[]): Record<string, T> =>
+    Object.fromEntries(Object.entries(from).filter(([key]) => !keys.includes(key)));
+
+/** A node as saved, without what nodes no longer have. */
+function readNode(value: Record<string, unknown>): PartBase {
+    const part = readPart(value);
+    if (part.domain !== "fluid") {
+        return part;
+    }
+    const taken = part.piper && { ...part.piper.taken, settings: without(part.piper.taken.settings, GONE) };
+    return {
+        ...part,
+        settings: without(part.settings, GONE),
+        fitted: without(part.fitted, GONE),
+        piper: part.piper && taken && { ...part.piper, taken },
+    };
+}
+
 function readPart(value: Record<string, unknown>): PartBase {
     const links: Record<string, string> = {};
     if (isRecord(value.links)) {
@@ -550,7 +576,7 @@ export function readNetwork(raw: unknown): Network {
     return converted({
         format: 1,
         nodes: listed(found.nodes).map((one) => ({
-            ...readPart(one),
+            ...readNode(one),
             role: oneOf(one.role, ["interior", "boundary"] as const, "interior"),
         })),
         edges: listed(found.edges).map((one) => ({
@@ -570,7 +596,10 @@ export function readNetwork(raw: unknown): Network {
             flip: one.flip === true,
         })),
         units: { setup: readSetup(units.setup) ?? STANDARD_SETUP },
-        run: readRun(found.run),
+        run: readRun(
+            found.run,
+            listed(found.nodes).some((one) => values(one.settings).gas_model === "ideal"),
+        ),
         ...readTests(found),
         fluids: refs(found.fluids),
         materials: refs(found.materials),
@@ -938,9 +967,41 @@ export function setType(network: Network, id: string, choice: TypeChoice | null,
     });
 }
 
+/** Whether another node says what's in the lines that reach a boundary node: following its edges, one at the boundary
+ * that an edge points out of, or one inside holding a gas (a tank's ullage, or a gas alone). */
+function fedByAnother(network: Network, node: NetworkNode, fluids: ReadonlyMap<string, FluidInfo>): boolean {
+    const byId = new Map(network.nodes.map((one) => [one.id, one]));
+    const seen = new Set([node.id]);
+    const next = [node.id];
+    while (next.length > 0) {
+        const at = next.pop()!;
+        for (const edge of network.edges) {
+            const ends = [edge.source?.node, edge.target?.node];
+            const other = byId.get(ends[0] === at ? (ends[1] ?? "") : ends[1] === at ? (ends[0] ?? "") : "");
+            if (!other || other.domain !== "fluid" || seen.has(other.id)) {
+                continue;
+            }
+            seen.add(other.id);
+            if (other.role === "boundary") {
+                if (network.edges.some((one) => one.source?.node === other.id)) {
+                    return true;
+                }
+                continue; // held, as this one is: the lines past it are its own to say
+            }
+            if ((other.mix?.rows ?? []).some((row) => row.fluid && phaseOf(row.fluid, fluids) === "gas")) {
+                return true;
+            }
+            next.push(other.id);
+        }
+    }
+    return false;
+}
+
 /** What a fluid node runs as, from what it holds and where it is: the catalog's part and the setup it holds (a tank's
  * mode), or none ("") while what it holds can't be told (a fluid not picked yet, or not known: a user-defined one
- * before the library's read). At the boundary, a node flow only goes into is an outlet. */
+ * before the library's read). It's only how the server works the node out, and changes nothing it's asked for or can do:
+ * flow goes both ways through every one, at the temperature it holds. At the boundary, a node the edges only point into
+ * is an outlet, unless nothing else says what's in the lines that reach it. */
 export function runsAs(network: Network, node: NetworkNode, fluids: ReadonlyMap<string, FluidInfo>): TypeChoice | null {
     const phases = (node.mix?.rows ?? []).map((row) => (row.fluid ? phaseOf(row.fluid, fluids) : undefined));
     if (phases.length === 0 || phases.some((one) => one === undefined)) {
@@ -957,7 +1018,7 @@ export function runsAs(network: Network, node: NetworkNode, fluids: ReadonlyMap<
     }
     const into = network.edges.some((edge) => edge.target?.node === node.id);
     const outOf = network.edges.some((edge) => edge.source?.node === node.id);
-    if (into && !outOf) {
+    if (into && !outOf && fedByAnother(network, node, fluids)) {
         return { type: "outlet", label: "Outlet", fixed: {} };
     }
     return liquid
@@ -987,7 +1048,11 @@ export function settle(
         changed = true;
         const kind = kinds.get(type);
         const keys = new Set<string>([...NODE_SETTINGS, ...(kind?.settings ?? []).map((one) => one.key)]);
-        const links = new Set((kind?.links ?? []).map((one) => one.key));
+        // A boundary node's pressure and temperature may follow values over time whatever it runs as.
+        const links = new Set([
+            ...(kind?.links ?? []).map((one) => one.key),
+            ...(node.role === "boundary" ? ["pressure", "temperature"] : []),
+        ]);
         const keep = <T>(from: Record<string, T>, allowed: ReadonlySet<string>) =>
             Object.fromEntries(Object.entries(from).filter(([key]) => allowed.has(key)));
         return {
@@ -1239,6 +1304,9 @@ const sameValue = (a: number | string | undefined, b: number | string | undefine
         ? Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-30)
         : a === b;
 
+/** Whether a setting's value over time stands in for it: a boundary value's, or a valve's position, by its command. */
+const overTime = (part: Part, key: string): boolean => part.inputs[key === "position" ? "command" : key] !== undefined;
+
 /**
  * Whether a part is what it was taken as: its name, an edge's type, a node's concentration, and its settings, but for
  * what the editor settles for itself (a node's type and its tank's mode, which follow what it holds and how it's
@@ -1258,7 +1326,7 @@ export function sameAsTaken(part: Part, taken: Taken, kind: PartKind | undefined
         if ((node && key === "mode") || (kind && !has.has(key))) {
             continue;
         }
-        if (!sameValue(now.settings[key], taken.settings[key])) {
+        if (!sameValue(now.settings[key], taken.settings[key]) || (key in taken.settings && overTime(part, key))) {
             return false;
         }
     }
@@ -1447,6 +1515,25 @@ export function linkStateOf(
     return { edited, changed, broken: fresh !== undefined && now === undefined };
 }
 
+/** One of a linked part's values, against what it was taken as: its name, an edge's type, a node's concentration
+ * ("mix"), or a setting by its key. Null for one that isn't Piper's: it didn't come over, and hasn't been set here. */
+export function linkedValue(part: Part, key: string, kind?: PartKind): "linked" | "edited" | null {
+    if (!part.piper) {
+        return null;
+    }
+    const { taken } = part.piper;
+    if (key === "name" || key === "type" || key === "mix") {
+        return JSON.stringify(part[key]) === JSON.stringify(taken[key]) ? "linked" : "edited";
+    }
+    if (taken.settings[key] === undefined) {
+        // Piper leaves it at its default, or doesn't have it: only an edge's setting has a default to be changed from.
+        const byDefault = isEdge(part) ? kind?.settings.find((one) => one.key === key)?.default : undefined;
+        const now = part.settings[key];
+        return now === undefined || byDefault === undefined || sameValue(now, byDefault) ? null : "edited";
+    }
+    return !overTime(part, key) && sameValue(part.settings[key], taken.settings[key]) ? "linked" : "edited";
+}
+
 const sameTaken = (a: Taken, b: Taken): boolean =>
     a.name === b.name &&
     a.type === b.type &&
@@ -1456,7 +1543,8 @@ const sameTaken = (a: Taken, b: Taken): boolean =>
     );
 
 /** A linked part made what its Piper part is (fresh: as it is now; else as it was taken): its name (unless another
- * part has it), an edge's type, a node's concentration, and its settings, which are no longer what a fit found. */
+ * part has it), an edge's type, a node's concentration, and its settings, which are no longer what a fit found, nor
+ * values over time. */
 export function revertToLink(network: Network, id: string, fresh?: Taken): Network {
     return changeItems(network, new Set([id]), (part) => {
         if (!part.piper) {
@@ -1469,6 +1557,7 @@ export function revertToLink(network: Network, id: string, fresh?: Taken): Netwo
             name,
             type: isEdge(part) ? to.type : part.type,
             settings: { ...to.settings },
+            inputs: without(part.inputs, [...Object.keys(to.settings), "position" in to.settings ? "command" : ""]),
             mix: part.mix === null ? null : to.mix,
             fitted: {},
             piper: { ...part.piper, taken: { ...to, name } },

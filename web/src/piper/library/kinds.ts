@@ -44,7 +44,7 @@ export interface Option {
 export interface Field {
     key: string;
     label: string;
-    type: "text" | "select" | "fluid" | "channel" | "long" | "color";
+    type: "text" | "select" | "fluid" | "material" | "channel" | "long" | "color";
     options?: Option[];
     placeholder?: string; // an example, with its unit
     prefix?: string; // how it reads under the tag: "Cv " for "Cv 1.2"
@@ -193,7 +193,7 @@ export const MAWP: Field = {
     quantity: "pressure",
 };
 export const MODEL: Field = { key: "model", label: "Model", type: "text", placeholder: "Swagelok SS-45S8" };
-export const MATERIAL: Field = { key: "material", label: "Material", type: "text", placeholder: "316 SS" };
+export const MATERIAL: Field = { key: "material", label: "Material", type: "material" };
 export const NOTES: Field = { key: "notes", label: "Notes", type: "long" };
 export const CHANNEL: Field = { key: "channel", label: "Test channel", type: "channel" };
 export const DAQ: Field = { key: "daq", label: "DAQ channel", type: "text", placeholder: "AI3" };

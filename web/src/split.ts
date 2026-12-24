@@ -2,9 +2,10 @@ import { useSyncExternalStore } from "react";
 
 // The split screen: one app beside another, put together by App.tsx: FullFlow's network on the left, Yorg's plots of
 // its runs on the right; or Piper's diagram on the left, FullFlow's network on the right (piperSplit), its parts
-// dragged across, as plain data: which diagram, and which of its parts and lines (PIPER_DRAG). One at a time. The apps don't import each other (CLAUDE.md), so they talk through this, in plain data: the
-// left says what's plotted and what's picked out, the right says which run is chosen, which channel was clicked, and
-// which run someone asked to delete (the left asks them, and deletes it).
+// dragged across, as plain data: which diagram, and which of its parts and lines. One at a time. The apps don't import
+// each other (CLAUDE.md), so they talk through this, in plain data: the left says what's plotted and what's picked out,
+// the right says which run is chosen, which channel was clicked, and which run someone asked to delete (the left asks
+// them, and deletes it).
 
 /** One of the left side's runs, as the right shows it: a test in Yorg. */
 export interface SplitRun {
@@ -109,6 +110,28 @@ export function useSplit(): YorgSplit | null {
     return useSyncExternalStore(split.subscribe, split.get, split.get);
 }
 
+// --- whose keys they are ----------------------------------------------------------------------------------------
+
+// Two editors side by side both have keys (Delete, R, Ctrl+C): they're for the side last clicked or typed in.
+let used: Element | null = null; // its pane (SplitFrame.tsx)
+
+export const paneKeys = {
+    /** What's in this pane was just used: the keys are its editor's. */
+    take(element: Element | null) {
+        used = element?.closest(".split-pane") ?? null;
+    },
+    /** Whether the keys are for the editor an element's in: alone on the page, or on the side last used (before either
+     * has been, the page's own). */
+    mine(element: Element | null): boolean {
+        const pane = element?.closest(".split-pane");
+        const panes = pane?.parentElement?.querySelectorAll(":scope > .split-pane");
+        if (!pane || !panes || panes.length < 2) {
+            return true;
+        }
+        return used && [...panes].includes(used) ? used === pane : pane.classList.contains("split-page");
+    },
+};
+
 // --- Piper beside FullFlow --------------------------------------------------------------------------------------
 
 /** Piper's diagram beside FullFlow's network: whose (the network's key, "fullflow-12"), and which diagram. */
@@ -117,17 +140,16 @@ export interface PiperSplit {
     diagram: number;
 }
 
-/** What a drag from Piper carries (as JSON, under PIPER_DRAG): its diagram, and its parts' and lines' ids. */
+/** What Piper sends across: its diagram, and its parts' and lines' ids. */
 export interface PiperSent {
     diagram: number;
     ids: string[];
 }
 
-export const PIPER_DRAG = "application/x-yjsp-piper";
-
 let piperState: PiperSplit | null = null;
 const piperListeners = new Set<Listener>();
 const senders = new Set<(sent: PiperSent) => void>();
+const droppers = new Set<(sent: PiperSent, at: { x: number; y: number }) => void>();
 const savers = new Set<(diagram: number) => void>();
 
 function setPiper(next: PiperSplit | null) {
@@ -146,7 +168,17 @@ export const piperSplit = {
         piperListeners.add(listener);
         return () => piperListeners.delete(listener);
     },
-    /** Piper's parts sent across without a drag (its Add to FullFlow button): the right side places them. */
+    /** Piper's parts dragged with the right mouse button and let go at a point in the window: the right side places
+     * them there, if it's on its canvas (let go over Piper, or anywhere else, nothing comes of it). */
+    drop(sent: PiperSent, at: { x: number; y: number }) {
+        droppers.forEach((dropper) => dropper(sent, at));
+    },
+    onDrop(dropper: (sent: PiperSent, at: { x: number; y: number }) => void): () => void {
+        droppers.add(dropper);
+        return () => droppers.delete(dropper);
+    },
+    /** Piper's parts sent across without a drag (Add to FullFlow, in its right-click menu): the right side places
+     * them. */
     send(sent: PiperSent) {
         senders.forEach((sender) => sender(sent));
     },

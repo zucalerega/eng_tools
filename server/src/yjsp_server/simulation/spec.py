@@ -116,10 +116,11 @@ def _ullage(node: dict[str, Any]) -> bool:
     return node["type"] == "tank" and node["settings"]["mode"] == "ullage"
 
 
-def runnable(model: SystemModelIn) -> Runnable:
+def runnable(model: SystemModelIn, holding: dict[str, str] | None = None) -> Runnable:
     """Check a model can be simulated: each part set up within its limits; liquid paths between tanks, junctions,
     and outlets, and gas paths between gas supplies, gas junctions, tanks' ullages, and outlets; every liquid path
-    reaching a tank (whose liquid it carries), and every gas path a gas supply or an ullage (whose gas it carries)."""
+    reaching a tank (whose liquid it carries), and every gas path a gas supply or an ullage (whose gas it carries).
+    holding: the gas each other node says it holds (a FullFlow network's), which a gas path with neither carries."""
     check_shape(model)
     if not model.nodes:
         raise BadModel("Draw the system first: tanks, lines, valves, and where they lead")
@@ -174,7 +175,7 @@ def runnable(model: SystemModelIn) -> Runnable:
         ends[target["id"]].append(edge["id"])
     checked = Runnable(nodes, edges)
     _liquids(checked, liquid_edges)
-    _gases(checked, gas_edges)
+    _gases(checked, gas_edges, holding or {})
     return checked
 
 
@@ -213,14 +214,23 @@ def _liquids(checked: Runnable, ends: dict[str, list[str]]) -> None:
             checked.liquid_of[part_id] = tanks[0]
 
 
-def _gases(checked: Runnable, ends: dict[str, list[str]]) -> None:
-    """Each connected run of gas parts carries one gas: its supplies' and ullages'."""
+def _gases(checked: Runnable, ends: dict[str, list[str]], holding: dict[str, str]) -> None:
+    """Each connected run of gas parts carries one gas: its supplies' and ullages', or, with neither, what the nodes
+    in it hold (those inside before those at its ends)."""
     for node_id, node in checked.nodes.items():
         if node_id in checked.gas_of or not (node["type"] in ("source", "gas_junction") or ends[node_id]):
             continue
         circuit, found = _circuit(checked, node_id, ends)
         holders = [one for one in found if checked.nodes[one]["type"] == "source" or _ullage(checked.nodes[one])]
         if not holders:
+            inside = sorted(
+                (one for one in found if one in holding), key=lambda one: checked.nodes[one]["type"] == "outlet"
+            )
+            if inside:
+                for part_id in circuit:
+                    checked.gas_of[part_id] = holding[inside[0]]
+                    checked.gas_model_of[part_id] = "real"
+                continue
             raise BadModel(
                 f"{node['name']} isn't connected to a gas supply or a tank's ullage, so nothing says what gas is there"
             )

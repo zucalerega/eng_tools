@@ -5,10 +5,10 @@ import {
     choiceOf,
     isEdge,
     nameProblem,
+    linkedValue,
     noteById,
     partById,
     placeOf,
-    runsAs,
     SHAPE_LABELS,
     typeChoices,
     wireOf,
@@ -33,6 +33,7 @@ import { Concentration, NodeValues } from "./FluidNode";
 import { followedOf, type YorgChannel } from "./inputs";
 import { anchorsOf, edgeKnob, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
+import { ValueDot } from "./PiperLinks";
 import { SolidPanel } from "./SolidPanel";
 import { SOLID_KINDS } from "./solids";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
@@ -41,8 +42,8 @@ import { shownText, typedValue, unitLabel } from "./units";
 // The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then, for an
 // edge, its type, picked from those of its domain, which decides its settings: its nodes, and its settings from Yorg's
 // catalog, in the network's units, those that matter for it as it's set up. A fluid node has no type to pick: its
-// volume, pressure, and temperature, and what it holds (FluidNode.tsx), decide what it runs as, whose other settings
-// follow. A fitted value shows it, and goes back to what it was before the fit. A custom part has fields of its own
+// volume, pressure, and temperature, and what it holds (FluidNode.tsx), are the same fields for every one, with the
+// little else one can have folded under More. A value linked to Piper has a dot: blue as in Piper, gray changed here. A fitted value shows it, and goes back to what it was before the fit. A custom part has fields of its own
 // instead. Its description is at the bottom. A note: its text, or its size. Nothing: the network's name, description,
 // and units.
 
@@ -53,6 +54,7 @@ const HELD_LABELS: Record<string, string> = { pressure: "Pressure", temperature:
 const HELD = new Set([
     "fluid",
     "gas",
+    "gas_model", // the network's, in its Properties
     "density",
     "vapor_pressure",
     "liquid_volume",
@@ -75,6 +77,7 @@ function CommitField({
     onCommit,
     multiline = false,
     after,
+    mark,
 }: {
     label: string;
     value: string;
@@ -84,6 +87,7 @@ function CommitField({
     onCommit: (typed: string) => void;
     multiline?: boolean;
     after?: ReactNode; // in line with the box, after its unit: a tag, a button
+    mark?: ReactNode; // after its name: the dot of a value linked to Piper
 }) {
     const [typed, setTyped] = useState(value);
     const [problem, setProblem] = useState<string | null>(null);
@@ -112,7 +116,10 @@ function CommitField({
     };
     return (
         <label className="field ff-field">
-            <span>{label}</span>
+            <span>
+                {label}
+                {mark}
+            </span>
             <span className="ff-input">
                 {multiline ? (
                     <textarea
@@ -153,6 +160,7 @@ function SettingField({
     anchored,
     onSet,
     onRevert,
+    mark,
 }: {
     setting: Setting;
     settings: Values;
@@ -162,6 +170,7 @@ function SettingField({
     anchored?: string; // what it's anchored to in the picked test config, moving in a run
     onSet: (value: number | string | undefined) => void;
     onRevert: () => void; // a fitted value back to what it was before
+    mark?: ReactNode; // the dot of one linked to Piper
 }) {
     const set = setting.key in settings;
     const tag = anchored ? (
@@ -200,7 +209,10 @@ function SettingField({
         return (
             <div className={`ff-setting${set ? " ff-setting-set" : ""}`} title={setting.help || undefined}>
                 <label className="field ff-field">
-                    <span>{setting.label}</span>
+                    <span>
+                        {setting.label}
+                        {mark}
+                    </span>
                     <span className="ff-input">
                         <select
                             value={String(value)}
@@ -228,6 +240,7 @@ function SettingField({
         <div className={`ff-setting${set ? " ff-setting-set" : ""}`} title={setting.help || undefined}>
             <CommitField
                 label={setting.label}
+                mark={mark}
                 value={shownText(setting.quantity, si, units)}
                 suffix={unitLabel(setting.quantity, units)}
                 disabled={disabled}
@@ -528,6 +541,14 @@ export function Inspector({
                 <p className="muted ff-small">
                     {network.nodes.length} nodes and {network.edges.length} edges
                 </p>
+                <div className="ff-welcome">
+                    <h3>Welcome to FullFlow, YJSP&apos;s fluid network software!</h3>
+                    <p>
+                        Start by adding nodes &amp; edges, or import a Piper diagram. Once every part is defined, you
+                        can perform a simulation run or an advanced network study.
+                    </p>
+                    <p className="ff-welcome-by">Powered by YVP &amp; FullFlow 5.0.1.</p>
+                </div>
             </section>
         );
     }
@@ -540,9 +561,12 @@ export function Inspector({
         ...Object.fromEntries((kind?.settings ?? []).map((one) => [one.key, one.default])),
         ...only.settings,
     };
-    const followed = followedOf(only, kind);
-    const hidden = new Set(followed.map((one) => one.setting));
+    // A fluid boundary node's pressure and temperature may follow values over time before what it holds is picked too.
     const holds = only.domain === "fluid" && !isEdge(only) && only.mix !== null ? only.mix : null;
+    const bounds = kind ?? (holds && !isEdge(only) && only.role === "boundary" ? kinds.get("outlet") : undefined);
+    const followed = followedOf(only, bounds);
+    const mark = (key: string) => <ValueDot look={linkedValue(only, key, kind)} />;
+    const hidden = new Set(followed.map((one) => one.setting));
     const solid = only.domain === "thermal"; // its own fields (SolidPanel.tsx)
     const shown = (solid ? [] : (kind?.settings ?? [])).filter(
         (setting) =>
@@ -551,7 +575,6 @@ export function Inspector({
             !(holds && HELD.has(setting.key)) &&
             applies(setting.only_when, all),
     );
-    const runs = holds && !isEdge(only) ? runsAs(network, only, fluids) : null;
     // The knob an anchor on this part moves (an edge's CdA, a line's fittings' K), and what it's anchored to.
     const anchoredKnobs = new Map<string, string>();
     for (const anchor of anchorsOf(network, kinds).filter((one) => one.part === only.id && isEdge(only))) {
@@ -560,6 +583,21 @@ export function Inspector({
             anchoredKnobs.set(edgeKnob(only.type), `its ${linkWords(row)} is what was measured`);
         }
     }
+    const changedFrom = (setting: Setting) => (only.settings[setting.key] ?? setting.default) !== setting.default;
+    const field = (setting: Setting) => (
+        <SettingField
+            key={setting.key}
+            setting={setting}
+            settings={only.settings}
+            units={network.units}
+            disabled={readOnly}
+            fitted={only.fitted[setting.key]}
+            anchored={anchoredKnobs.get(setting.key)}
+            mark={mark(setting.key)}
+            onSet={(value) => onSetting(only.id, setting.key, value)}
+            onRevert={() => onRevert(only.id, setting.key)}
+        />
+    );
     const wrong = problems.get(only.id);
     const unread = unset.get(only.id);
     const nodeChoices = (end: End) => {
@@ -601,16 +639,12 @@ export function Inspector({
             {unread && <p className="ff-field-problem ff-unset-text">{unread}</p>}
             <CommitField
                 label="Name"
+                mark={mark("name")}
                 value={only.name}
                 disabled={readOnly}
                 problemOf={(typed) => nameProblem(network, only.id, typed)}
                 onCommit={(typed) => onRename(only.id, typed)}
             />
-            {holds && (
-                <p className="muted ff-small ff-runs-as" title={kind?.help || undefined}>
-                    {runs ? `Runs as a ${runs.label[0]!.toLowerCase()}${runs.label.slice(1)}` : "Runs as what it holds"}
-                </p>
-            )}
             {solid && (
                 <SolidPanel
                     network={network}
@@ -631,7 +665,10 @@ export function Inspector({
             )}
             {only.domain !== "custom" && !holds && !solid && (
                 <label className="field ff-field" title={kind?.help || undefined}>
-                    <span>Type</span>
+                    <span>
+                        Type
+                        {mark("type")}
+                    </span>
                     <select
                         value={choice ? String(choices.indexOf(choice)) : ""}
                         disabled={readOnly || choices.length === 0}
@@ -669,7 +706,7 @@ export function Inspector({
                     onChange={(fields) => onFields(only.id, fields)}
                 />
             )}
-            {kind && followed.length > 0 && (
+            {bounds && followed.length > 0 && (
                 <div className="ff-settings ff-bounds">
                     <h3>{isEdge(only) ? "Command" : solid && only.role === "interior" ? "Heat" : "Boundary values"}</h3>
                     {followed.map((one) => (
@@ -677,7 +714,8 @@ export function Inspector({
                             key={one.link.key}
                             followed={holds ? { ...one, label: HELD_LABELS[one.setting] ?? one.label } : one}
                             settings={only.settings}
-                            kind={kind}
+                            kind={bounds}
+                            mark={mark(one.setting)}
                             input={only.inputs[one.link.key]}
                             units={network.units}
                             length={network.run.length}
@@ -717,6 +755,7 @@ export function Inspector({
                             skip={hidden}
                             units={network.units}
                             disabled={readOnly}
+                            mark={mark}
                             onSet={(key, value) => onSetting(only.id, key, value)}
                         />
                     </div>
@@ -725,28 +764,31 @@ export function Inspector({
                         picked={network.fluids}
                         fluids={fluids}
                         disabled={readOnly}
+                        mark={(index) => {
+                            const taken = only.piper?.taken.mix;
+                            const same =
+                                taken?.basis === holds.basis &&
+                                JSON.stringify(taken.rows[index]) === JSON.stringify(holds.rows[index]);
+                            return <ValueDot look={!only.piper ? null : same ? "linked" : "edited"} />;
+                        }}
                         onChange={(mix) => onMix(only.id, mix)}
                     />
                 </>
             )}
-            {shown.length > 0 && (
-                <div className="ff-settings">
-                    <h3>Settings</h3>
-                    {shown.map((setting) => (
-                        <SettingField
-                            key={setting.key}
-                            setting={setting}
-                            settings={only.settings}
-                            units={network.units}
-                            disabled={readOnly}
-                            fitted={only.fitted[setting.key]}
-                            anchored={anchoredKnobs.get(setting.key)}
-                            onSet={(value) => onSetting(only.id, setting.key, value)}
-                            onRevert={() => onRevert(only.id, setting.key)}
-                        />
-                    ))}
-                </div>
-            )}
+            {shown.length > 0 &&
+                (holds ? (
+                    // What a node may add to its state (an injector's stiffness, an ullage's collapse), each nothing
+                    // until it's set: folded away, so every node has the same fields.
+                    <details className="ff-more" key={only.id} open={shown.some(changedFrom)}>
+                        <summary>More</summary>
+                        {shown.map(field)}
+                    </details>
+                ) : (
+                    <div className="ff-settings">
+                        <h3>Settings</h3>
+                        {shown.map(field)}
+                    </div>
+                ))}
             <MeasuredSection
                 part={only}
                 kind={kind}

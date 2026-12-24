@@ -48,6 +48,7 @@ export interface Setting {
     tunable: boolean;
     choices: string[];
     choice_labels: string[]; // how each choice reads, if not as it is
+    network_only?: boolean; // a FullFlow network's alone (a junction's volume): Piper leaves it out
     only_when: Conditions;
     help: string;
 }

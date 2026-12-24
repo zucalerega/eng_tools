@@ -5,7 +5,8 @@ import type { Point } from "./drawing";
 
 // The menu a right-click on the drawing opens, at the pointer: for what was right-clicked (and what's selected with
 // it), or, on nothing, for the drawing. What can't be done there is grayed out: Copy with nothing under the pointer,
-// Paste with nothing copied. A drawing only looked at has only what doesn't change it.
+// Paste with nothing copied. A drawing only looked at has only what doesn't change it. Beside FullFlow, Add to FullFlow
+// comes first.
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = MAC ? "⌘" : "Ctrl+";
@@ -18,6 +19,7 @@ export interface ContextMenuProps {
     items: number; // how many parts and lines it's for: 0 on nothing
     parts: boolean; // whether any of them is a part (what turns, flips, and goes to the front)
     readOnly: boolean;
+    onSend: (() => void) | null; // beside FullFlow: what's selected added to its network
     close(): void;
 }
 
@@ -102,6 +104,12 @@ export function ContextMenu(props: ContextMenuProps) {
             ref={menu}
             onContextMenu={(event) => event.preventDefault()}
         >
+            {props.onSend && (
+                <>
+                    {item("Add to FullFlow", props.onSend, some)}
+                    <hr />
+                </>
+            )}
             {props.readOnly ? (
                 <>
                     {item("Copy", copy, some, `${MOD}C`)}

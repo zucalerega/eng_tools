@@ -10,7 +10,7 @@ import { Switch } from "./Switch";
 // operating point: what the network settles to with its boundary values at their run-start values) and transient (over
 // time), the run's length and time step (a steady run has neither), and the solver residual: FullFlow has one solver
 // (backward Euler, each step solved by Newton's method), and this is the most (scaled) residual it accepts at each step,
-// typed in (1e-6, or 0.000001). Models: the assumptions a run makes, for each domain (examples only, for now). Fluids
+// typed in (1e-6, or 0.000001). Models: how its gases are worked out, real or ideal, all of them alike. Fluids
 // and Materials: those the network uses, from FullFlow's and the team's (User-defined); a node's lists offer only
 // these. Units: the network's, as the inspector's unit menu has them.
 
@@ -141,11 +141,10 @@ function Picker({
     );
 }
 
-/** The models' assumptions, by domain: examples only, until each domain has its own. */
-const MODELS: [string, string[]][] = [
-    ["Fluid", ["Example assumption", "Another example"]],
-    ["Solid", ["Example assumption"]],
-    ["Electric", ["Example assumption"]],
+/** How the network's gases are worked out: every gas in it, the same way. */
+const GASES: [RunSettings["gas_model"], string, string][] = [
+    ["real", "Real gas", "ThermoProp's properties, at each node's pressure and temperature"],
+    ["ideal", "Ideal gas", "pV = mRT: it overstates a gas's mass at bottle pressures"],
 ];
 
 /** Two choices in one pill, the chosen one under a white knob, as a mode switch: Steady | Transient. */
@@ -252,16 +251,24 @@ export function PropertiesMenu({
                     )}
                     {tab === "models" && (
                         <div role="tabpanel" aria-label="Models" className="ff-models">
-                            {MODELS.map(([domain, assumptions]) => (
-                                <section key={domain} aria-label={domain}>
-                                    <h3>{domain}</h3>
-                                    {assumptions.map((one) => (
-                                        <label key={one} className="ff-check">
-                                            <input type="checkbox" disabled /> {one}
-                                        </label>
-                                    ))}
-                                </section>
-                            ))}
+                            <section role="radiogroup" aria-label="Gas properties">
+                                <h3>Gas properties</h3>
+                                {GASES.map(([model, label, help]) => (
+                                    <label key={model} className="ff-check" title={help}>
+                                        <input
+                                            type="radio"
+                                            name="ff-gas-model"
+                                            checked={run.gas_model === model}
+                                            disabled={readOnly}
+                                            onChange={() => onChange({ ...run, gas_model: model })}
+                                        />{" "}
+                                        {label}
+                                    </label>
+                                ))}
+                            </section>
+                            <p className="muted ff-small">
+                                Everything else a run takes for granted is in History, under its Assumptions.
+                            </p>
                         </div>
                     )}
                     {tab === "fluids" && (

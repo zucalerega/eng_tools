@@ -62,6 +62,9 @@ class RunSettingsIn(BaseModel):
     length: float = Field(default=1.0, gt=0, le=MAX_DURATION)
     dt: float = Field(default=0.01, ge=0.0005, le=1.0)
     rtol: float = Field(default=1e-6, ge=1e-10, le=0.1)
+    # Every gas's properties (Properties > Models): None in a network from before it had them, whose tanks and gas
+    # supplies each have their own.
+    gas_model: Literal["real", "ideal"] | None = None
 
 
 class SeriesIn(BaseModel):
@@ -118,10 +121,12 @@ def _fluid(part: dict[str, Any]) -> bool:
 # A fluid node has no type to pick: it holds fluids (its concentration: each a fluid and its fraction, by mass or by
 # volume), and the web app runs it as the catalog's part that holds them (web/src/fullflow/network.ts, settle): inside
 # the network, a tank with an ullage (a liquid and a gas: the liquid at the bottom), a gas junction (a gas), or a
-# junction (a liquid, which doesn't compress, so its volume doesn't change the run); at its boundary, an outlet (where
-# flow only leaves to), a gas supply (a gas), or a tank at a fixed pressure (a liquid). What it holds is filled in here,
-# as the catalog's part takes it: a user-defined liquid as FullFlow's Custom one, and a tank's liquid at the start from
-# its fractions.
+# junction (a liquid, which doesn't compress: its volume is of the liquid whose temperature what flows in changes); at
+# its boundary, an outlet (where the edges point only into it), a gas supply (a gas), or a tank at a fixed pressure (a
+# liquid). Which it is changes nothing it's asked for or can do: each holds its pressure and its temperature, constant
+# or over time, and gives what flows out of it at that temperature, whichever way its edges point. What it holds is
+# filled in here, as the catalog's part takes it: a user-defined liquid as FullFlow's Custom one, and a tank's liquid at
+# the start from its fractions.
 
 
 def _held_fluid(ref: Any, team: dict[str, dict[str, Any]], name: str) -> tuple[str, str, dict[str, Any]]:
@@ -185,12 +190,35 @@ def made_of(part: dict[str, Any], team: dict[str, dict[str, Any]]) -> dict[str, 
         if not gases:
             raise Unrunnable(f"{name} holds no gas, so it can't supply one")
         settings.update(gases[0][1])
-    # Every fluid node has a volume, a pressure, and a temperature; the part it runs as reads those it has (a junction's
-    # liquid doesn't compress, and an outlet takes what flows in at whatever temperature it comes).
+    # Every fluid node has a volume, a pressure, and a temperature; the part it runs as reads those it has (what's at a
+    # boundary has no volume, and a liquid junction's starting pressure is settled by the pressures around it).
     known = catalog.BY_TYPE.get(str(kind))
     if known is not None:
         settings = {key: value for key, value in settings.items() if any(one.key == key for one in known.settings)}
-    return {**part, "settings": settings}
+    # What it says it holds, by phase: a gas path with no supply and no ullage carries what its nodes hold.
+    holds = {"gas": gases[0][0] if gases else None, "liquid": liquids[0][0] if liquids else None}
+    return {**part, "settings": settings, "holds": holds}
+
+
+def _in_network(part: dict[str, Any], run: RunSettingsIn) -> dict[str, Any]:
+    """A part with every setting it has in a network, those not set at a network's defaults (catalog.NETWORK_DEFAULTS),
+    and no wall around its gas; its gas's properties the network's, where its Properties have them."""
+    given = part.get("settings", {})
+    known = {one.key for one in catalog.BY_TYPE[part["type"]].settings}
+    settings = catalog.network_settings(part["type"], given)
+    if run.gas_model is not None and "gas_model" in settings:
+        settings["gas_model"] = run.gas_model
+    # One it doesn't have stays, for the model's check to refuse.
+    return {**part, "settings": {**{key: value for key, value in given.items() if key not in known}, **settings}}
+
+
+def _warmed(checked: Runnable, parts: list[dict[str, Any]], given: dict[str, dict[str, Any]]) -> None:
+    """Each liquid node with no temperature of its own (typed by hand, in a network from before every node had one) at
+    its tank's."""
+    for part in parts:
+        tank = checked.liquid_of.get(part["id"])
+        if part["type"] in ("junction", "outlet") and tank is not None and "temperature" not in given[part["id"]]:
+            checked.nodes[part["id"]]["settings"]["temperature"] = checked.nodes[tank]["settings"]["temperature"]
 
 
 def _liquid_volume(
@@ -423,6 +451,7 @@ def model_of(
         part_id, _, link = key.partition(".")
         links.setdefault(part_id, {})[link] = series.name
     parts: list[dict[str, Any]] = []
+    given: dict[str, dict[str, Any]] = {}  # what each part's settings are, before a network's defaults fill them in
     for part in [*nodes, *edges]:
         if not part.get("type"):
             raise Unrunnable(f"Pick {part['name']}'s type")
@@ -439,7 +468,9 @@ def model_of(
                         f"{part['name']}'s {said} is connected to {names.get(attach['node'], attach['node'])}, which "
                         "isn't a fluid node"
                     )
-        parts.append(made_of(part, team or {}) if kind.kind == "node" else part)
+        made = made_of(part, team or {}) if kind.kind == "node" else part
+        given[part["id"]] = made.get("settings", {})
+        parts.append(_in_network(made, settings))
     known = {part["id"]: part for part in parts}
     thermal, inputs = thermal_of(
         network, body, team or {}, {one["id"]: one for one in parts if one["id"] in fluid_nodes}
@@ -452,7 +483,7 @@ def model_of(
             continue  # thermal_of's
         if part is None:
             raise Unrunnable(f"A boundary value is for {names.get(part_id, part_id)}, which isn't a fluid part to run")
-        link = next((one for one in catalog.BY_TYPE[part["type"]].links if one.key == link_key), None)
+        link = next((one for one in catalog.IN_NETWORK[part["type"]].links if one.key == link_key), None)
         settings_now = catalog.settings_of(part["type"], part.get("settings", {}))
         if link is None or not (
             catalog.link_role(link, settings_now) in FOLLOWED
@@ -497,7 +528,11 @@ def model_of(
     if settings.mode == "transient" and settings.length / settings.dt > MAX_STEPS:
         raise Unrunnable(f"That's more than {MAX_STEPS} time steps: make the time step longer, or the run shorter")
     # Solids alone are a model of their own: no fluid to check.
-    checked = Runnable(nodes={}, edges={}) if not parts and thermal else runnable(model)
+    holding = {part["id"]: part["holds"]["gas"] for part in parts if part.get("holds", {}).get("gas")}
+    checked = Runnable(nodes={}, edges={}) if not parts and thermal else runnable(model, holding)
+    if settings.gas_model is not None:
+        checked.gas_model_of = dict.fromkeys(checked.gas_model_of, settings.gas_model)
+    _warmed(checked, parts, given)
     return checked, inputs, settings, thermal
 
 
@@ -572,7 +607,7 @@ def anchored(
             raise Unrunnable(f"{part['name']} can't be anchored by its {anchor.link}")
         if part["type"] == "junction" and anchor.link == "temperature":
             raise Unrunnable(
-                f"{part['name']}'s temperature can't be held: a junction's liquid is its tank's, at its temperature"
+                f"{part['name']}'s temperature can't be held: its liquid takes the temperature of what flows in"
             )
         if part["type"] == "tank" and anchor.link == "temperature":
             continue  # a tank's liquid follows the temperature it's measured at, anchored or not

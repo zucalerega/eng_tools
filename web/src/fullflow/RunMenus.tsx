@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "../router";
 import { Dialog, Notice, usePopover } from "../components";
 import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
-import type { RunRecord } from "./api";
+import type { Assumptions, RunRecord } from "./api";
 import { yorg, type YorgFolder, type YorgTest } from "./inputs";
 import { channelName, outputsOf, type RunAs } from "./runs";
 import type { PartKind } from "../systemModels";
@@ -305,6 +305,73 @@ function RunFound({
     );
 }
 
+/** What a run took for granted (server: fullflow/assumptions.py), in a list: each setting nobody set, at the default it
+ * ran at, and what the model leaves out or simplifies, by what it's about. */
+function AssumptionsDialog({
+    run,
+    assumptions,
+    network,
+    kinds,
+    onClose,
+}: {
+    run: RunRecord;
+    assumptions: Assumptions;
+    network: Network;
+    kinds: ReadonlyMap<string, PartKind>;
+    onClose: () => void;
+}) {
+    const settings = [...kinds.values()].flatMap((kind) => kind.settings);
+    const defaults = assumptions.defaults.map((one) => {
+        // By its part's type; one deleted (or changed) since, by any part's setting of that key.
+        const kind = kinds.get(partById(network, one.part)?.type ?? "");
+        const setting =
+            kind?.settings.find((each) => each.key === one.key) ?? settings.find((each) => each.key === one.key);
+        const value =
+            typeof one.value === "string"
+                ? (setting?.choice_labels[setting.choices.indexOf(one.value)] ?? one.value)
+                : setting
+                  ? `${shownText(setting.quantity, one.value, network.units)} ${unitLabel(setting.quantity, network.units)}`.trim()
+                  : String(one.value);
+        return { id: `${one.part}.${one.key}`, name: `${one.name} · ${setting?.label ?? one.key}`, value };
+    });
+    const about = [...new Set(assumptions.model.map((one) => one.about))];
+    return (
+        <Dialog title={`What run ${run.number} assumed`} cancel="Close" onCancel={onClose} tall>
+            <div className="ff-assumptions">
+                <section aria-label="Settings left at their defaults">
+                    <h3>Settings left at their defaults</h3>
+                    {defaults.length === 0 ? (
+                        <p className="muted">None: every setting this run read was set.</p>
+                    ) : (
+                        <table className="ff-values">
+                            <tbody>
+                                {defaults.map((one) => (
+                                    <tr key={one.id}>
+                                        <td>{one.name}</td>
+                                        <td className="ff-values-value">{one.value}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                </section>
+                {about.map((topic) => (
+                    <section key={topic} aria-label={topic}>
+                        <h3>{topic}</h3>
+                        <ul>
+                            {assumptions.model
+                                .filter((one) => one.about === topic)
+                                .map((one) => (
+                                    <li key={one.text}>{one.text}</li>
+                                ))}
+                        </ul>
+                    </section>
+                ))}
+            </div>
+        </Dialog>
+    );
+}
+
 export function HistoryMenu({
     history,
     shown,
@@ -326,8 +393,18 @@ export function HistoryMenu({
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
     const [listed, setListed] = useState<number | null>(null); // the steady run whose every value is listed
+    const [assumed, setAssumed] = useState<RunRecord | null>(null); // the run whose assumptions are listed
     return (
         <div className="popover" ref={within}>
+            {assumed?.details.assumptions && (
+                <AssumptionsDialog
+                    run={assumed}
+                    assumptions={assumed.details.assumptions}
+                    network={network}
+                    kinds={kinds}
+                    onClose={() => setAssumed(null)}
+                />
+            )}
             <button
                 type="button"
                 className="ff-menu-button"
@@ -406,7 +483,23 @@ export function HistoryMenu({
                                             <Link to={`/yorg/datasets/${run.yorg_dataset_id}`}>{run.yorg_name}</Link>
                                         ) : (
                                             <span className="muted">No Yorg test</span>
-                                        )}
+                                        )}{" "}
+                                        <button
+                                            type="button"
+                                            className="button-small"
+                                            disabled={!run.details.assumptions}
+                                            title={
+                                                run.details.assumptions
+                                                    ? "What this run took for granted: settings left at their defaults, and what the model leaves out"
+                                                    : "Run before assumptions were kept: run it again to list them"
+                                            }
+                                            onClick={() => {
+                                                setOpen(false);
+                                                setAssumed(run);
+                                            }}
+                                        >
+                                            Assumptions
+                                        </button>
                                     </div>
                                     <RunFound
                                         run={run}

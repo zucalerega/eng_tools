@@ -1089,6 +1089,17 @@ a number. A few codes come up in more than one place.
 - **The simulation didn't settle**, in a steady run: a steady run looks for the one point the network
   holds at, and a tank with an ullage being filled or drained may have none. Run it transient, or make the
   tank a boundary node (a tank at a fixed pressure) for a steady run.
+- **... starts at ... K, not its ... K**, a note on a run: the node's liquid would be a gas (or solid) at the temperature you
+  gave it, as a warm manifold ahead of a cryogenic liquid is. A node holds one phase, so it starts at its tank's
+  temperature, and chilling it down isn't modeled.
+- **...'s outlet was above its inlet's pressure from ...**, a note on a run: the pressures would push flow back through a
+  turbine or a nozzle, which FullFlow only runs forward. Don't trust its flow from then on. **... flowed back through
+  ..., where ... is a gas**: a boundary in liquid lines flowed back at a temperature where its liquid boils; take what follows
+  as rough, or give the boundary a temperature it's liquid at.
+- **A run's results changed since an older run of the same network**: before History listed a run's assumptions, a network's tanks and
+  vessels had a wall nobody drew, gas valves and regulators stopped flow back, and gas came back from an outlet at 293 K.
+  None of that is so now. Add a solid and a convection edge for a wall, and set Check valve to yes where there is one.
+  History > Assumptions lists what a run takes for granted.
 - **FullFlow already has a ... called ...**, **There's already a user-defined ... called ...**
   (`library_name_taken`): Properties > User-defined keeps one entry of each name for each kind (gas,
   liquid, material), and none named as one of FullFlow's own. Pick FullFlow's in the Fluids or Materials

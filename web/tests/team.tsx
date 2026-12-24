@@ -444,6 +444,11 @@ export class Team {
         return call<Catalog>("GET", "/api/yorg/models/catalog", this.chief.token);
     }
 
+    /** The parts a FullFlow network can have. */
+    async networkCatalog(): Promise<Catalog> {
+        return call<Catalog>("GET", "/api/fullflow/catalog", this.chief.token);
+    }
+
     /** A Piper color scheme of this test's own (named to be unique to it): not the team's default, which every
      * test's new diagrams start with. */
     async scheme(who: Member, name: string, fluids: Scheme["fluids"]): Promise<Scheme> {

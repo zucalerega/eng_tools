@@ -32,6 +32,9 @@ const FIELDS: Record<Kind, { key: string; label: string; unit: string; curve?: b
     ],
 };
 
+// How each kind is taken to behave, said after its title.
+const ASSUMED: Partial<Record<Kind | "edge", string>> = { gas: " - assumed ideal" };
+
 const COLUMNS: { kind: Kind | "edge"; label: string; one: string }[] = [
     { kind: "gas", label: "Gases", one: "gas" },
     { kind: "liquid", label: "Liquids", one: "liquid" },
@@ -291,7 +294,10 @@ function EntryDialog({
         return (
             <Dialog title={entry.name} cancel="Close" onCancel={onClose}>
                 <div className="ff-entry-head">
-                    <span className="muted">A user-defined {one}</span>
+                    <span className="muted">
+                        A user-defined {one}
+                        {ASSUMED[kind]}
+                    </span>
                     <button type="button" className="button-small" onClick={() => setEditing(true)}>
                         Edit
                     </button>
@@ -325,7 +331,7 @@ function EntryDialog({
     }
     return (
         <Dialog
-            title={entry ? `Edit ${entry.name}` : `A new ${one}`}
+            title={entry ? `Edit ${entry.name}` : `A new ${one}${ASSUMED[kind] ?? ""}`}
             confirm="Save"
             busy={busy}
             disabled={!properties || !typed.name.trim()}
@@ -468,7 +474,10 @@ export function LibraryPage() {
                             className={`ff-userdef-column${edges ? " ff-userdef-off" : ""}`}
                             aria-label={column.label}
                         >
-                            <h2>{column.label}</h2>
+                            <h2>
+                                {column.label}
+                                {ASSUMED[column.kind]}
+                            </h2>
                             <ul>
                                 {entries.map((entry) => (
                                     <li key={entry.id}>

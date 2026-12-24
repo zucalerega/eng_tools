@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { Notice, usePopover } from "../components";
-import { union, type Point } from "../diagram/geometry";
+import { union, type Box, type Point } from "../diagram/geometry";
 import { framing, resized, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { piperSplit, split, useSplit, type PiperSent, type SplitRun } from "../split";
+import { paneKeys, piperSplit, split, useSplit, type PiperSent, type SplitRun } from "../split";
 import { piperLink } from "../piperLink";
 import type { Catalog, PartKind } from "../systemModels";
-import { fullflow, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
+import { fullflow, type Assumptions, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
 import { fluidsOf, materialsOf } from "./fluids";
 import { withSolids } from "./solids";
 import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
@@ -281,8 +281,11 @@ export function EditorPage({ id }: { id: number }) {
         as: RunAs;
         status: Extract<RunStatus, { state: "running" }> | null;
         measured: Record<string, Series>; // what the picked test config measured, kept with its results
+        assumptions: Assumptions; // and what it takes for granted
     } | null>(null);
-    const [fitting, setFitting] = useState<(Fitting & { measured: Record<string, Series> }) | null>(null);
+    const [fitting, setFitting] = useState<
+        (Fitting & { measured: Record<string, Series>; assumptions?: Assumptions }) | null
+    >(null);
     const [fitOpen, setFitOpen] = useState(false);
     const [choosingTest, setChoosingTest] = useState<string | null>(null); // the test config whose test is picked
     const [testDetail, setTestDetail] = useState<YorgTestDetail | null>(null); // the picked config's test
@@ -302,6 +305,9 @@ export function EditorPage({ id }: { id: number }) {
     const beside = splitState?.key === splitKey ? splitState : null;
     const size = useRef<Size>({ width: 800, height: 500 });
     const framed = useRef(false);
+    const root = useRef<HTMLElement>(null);
+    // The parts just added from Piper, and the views that framed them: until the view's moved, they stay framed.
+    const added = useRef<{ box: Box; views: WeakSet<View> } | null>(null);
     // What saving needs between renders: the version the server has, the network to save, and whether a save is out.
     const version = useRef(0);
     const unsaved = useRef<Network | null>(null);
@@ -757,7 +763,15 @@ export function EditorPage({ id }: { id: number }) {
         const was = size.current;
         size.current = measured;
         if (was.width !== measured.width || was.height !== measured.height) {
-            setView((now) => resized(now, was, measured));
+            // What was just added stays whole in view as Piper opens beside it.
+            setView((now) => {
+                if (!added.current?.views.has(now)) {
+                    return resized(now, was, measured);
+                }
+                const whole = framedAround(added.current.box);
+                added.current.views.add(whole);
+                return whole;
+            });
         }
     }, []);
 
@@ -779,10 +793,13 @@ export function EditorPage({ id }: { id: number }) {
         ...of.notes.filter((one) => !only || only.has(one.id)).map(noteBox),
     ];
 
+    const framedAround = (box: Box): View =>
+        framing({ x0: box.x0 - 40, y0: box.y0 - 40, x1: box.x1 + 40, y1: box.y1 + 40 }, size.current, 1);
+
     function fit(of: Network | null = network) {
         const box = of ? union(boxesOf(of)) : null;
         if (box) {
-            setView(framing({ x0: box.x0 - 40, y0: box.y0 - 40, x1: box.x1 + 40, y1: box.y1 + 40 }, size.current, 1));
+            setView(framedAround(box));
         } else {
             setView({ x: -size.current.width / 2, y: -size.current.height / 2, zoom: 1 });
         }
@@ -870,6 +887,9 @@ export function EditorPage({ id }: { id: number }) {
     // and the zoom's.
     useEffect(() => {
         const key = (event: KeyboardEvent) => {
+            if (piperSplit.get() !== null && !paneKeys.mine(root.current)) {
+                return; // Piper's, beside it
+            }
             const mod = event.ctrlKey || event.metaKey;
             const letter = event.key.toLowerCase();
             const handled = () => event.preventDefault();
@@ -965,7 +985,13 @@ export function EditorPage({ id }: { id: number }) {
                                 at: new Date(),
                                 result: status.result,
                             });
-                            void keep(running.network, status.result, running.as, running.measured);
+                            void keep(
+                                running.network,
+                                status.result,
+                                running.as,
+                                running.measured,
+                                running.assumptions,
+                            );
                         } else {
                             setRunProblem(`The run didn't go: ${status.message}`);
                         }
@@ -1010,13 +1036,15 @@ export function EditorPage({ id }: { id: number }) {
                             now?.id === fitting.id ? { ...now, progress, result: status.result } : now,
                         );
                         setFitOpen(true);
-                        void keep(fitting.network, status.result, "new", fitting.measured).then((kept) => {
-                            if (kept) {
-                                setFitting((now) =>
-                                    now?.id === fitting.id ? { ...now, kept: `Run ${kept.number} · fit` } : now,
-                                );
-                            }
-                        });
+                        void keep(fitting.network, status.result, "new", fitting.measured, fitting.assumptions).then(
+                            (kept) => {
+                                if (kept) {
+                                    setFitting((now) =>
+                                        now?.id === fitting.id ? { ...now, kept: `Run ${kept.number} · fit` } : now,
+                                    );
+                                }
+                            },
+                        );
                     } else {
                         setFitting((now) =>
                             now?.id === fitting.id ? { ...now, progress, failed: status.message } : now,
@@ -1039,7 +1067,13 @@ export function EditorPage({ id }: { id: number }) {
     }, [fitting?.id]);
 
     /** A run, done, kept: in Yorg as a test (transient), and in the history. */
-    async function keep(ran: Network, result: RunResult, as: RunAs, measured: Record<string, Series>) {
+    async function keep(
+        ran: Network,
+        result: RunResult,
+        as: RunAs,
+        measured: Record<string, Series>,
+        assumptions?: Assumptions,
+    ) {
         if (!info) {
             return null;
         }
@@ -1057,6 +1091,7 @@ export function EditorPage({ id }: { id: number }) {
                 result,
                 as,
                 measured,
+                assumptions,
             );
             setHistory((now) => [kept, ...(now ?? []).filter((one) => one.number !== kept.number)]);
             if (kept.yorg_dataset_id !== null) {
@@ -1149,7 +1184,15 @@ export function EditorPage({ id }: { id: number }) {
             const series = await runSeries(network, byType);
             const started = await runsApi.start(network, series, anchorsOf(network, byType));
             const measured = measuredPart(network, byType, series);
-            setRunning({ id: started.id, network, run: network.run, as, status: null, measured });
+            setRunning({
+                id: started.id,
+                network,
+                run: network.run,
+                as,
+                status: null,
+                measured,
+                assumptions: started.assumptions,
+            });
             if (network.run.mode === "transient") {
                 startLive(as, network);
             }
@@ -1186,6 +1229,7 @@ export function EditorPage({ id }: { id: number }) {
                 failed: null,
                 kept: null,
                 measured: measuredPart(network, byType, series),
+                assumptions: started.assumptions,
             });
         } catch (error) {
             setFitting({
@@ -1259,6 +1303,15 @@ export function EditorPage({ id }: { id: number }) {
             { ...linkLook(state), symbol: partById(network, partId)?.piper?.symbol ?? null },
         ]),
     );
+    /** The view on what was just added, whole, at no more than its own size. */
+    const showAdded = (of: Network, ids: ReadonlySet<string>) => {
+        const box = union(boxesOf(of, ids));
+        if (box) {
+            const whole = framedAround(box);
+            added.current = { box, views: new WeakSet([whole]) };
+            setView(whole);
+        }
+    };
     /** A diagram's parts added to the network: all of them, laid out as on the P&ID, to the right of what's there. */
     const addAllOf = async (diagram: number) => {
         const now = fresh.get(diagram);
@@ -1269,6 +1322,7 @@ export function EditorPage({ id }: { id: number }) {
         }
         const added = addFromPiper(network, found.made, found.model, null, null);
         commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
+        showAdded(added.network, added.ids);
     };
     /** Parts sent from Piper beside it (dragged, or Add to FullFlow), with the lines between them, at a point. */
     const addSent = async (sent: PiperSent, at: Point) => {
@@ -1290,7 +1344,13 @@ export function EditorPage({ id }: { id: number }) {
     };
     fromPiper.current = readOnly
         ? null
-        : { send: (sent) => void addSent(sent, middle()), saved: (diagram) => void readDiagram(diagram) };
+        : {
+              send: (sent) => {
+                  paneKeys.take(root.current); // what's added is selected here: the keys are for it
+                  void addSent(sent, middle());
+              },
+              saved: (diagram) => void readDiagram(diagram),
+          };
     const openBeside = (diagram: number) => piperSplit.open({ key: splitKey, diagram });
     const refreshOf = (diagram: PiperDiagram) => {
         const now = fresh.get(diagram.diagram);
@@ -1358,9 +1418,20 @@ export function EditorPage({ id }: { id: number }) {
                   : "Not saved";
 
     return (
-        <section className="ff-editor">
+        <section className="ff-editor" ref={root}>
             <header className="ff-toolbar">
                 <div className="ff-where">
+                    <ImportMenu
+                        diagrams={network.piper}
+                        fresh={fresh}
+                        counts={linkCounts}
+                        readOnly={readOnly || !catalog || !library}
+                        onConnect={() => setConnecting(true)}
+                        onOpen={(diagram) => openBeside(diagram.diagram)}
+                        onAddAll={(diagram) => void addAllOf(diagram.diagram)}
+                        onRefresh={refreshOf}
+                        onDisconnect={(diagram) => commit(disconnectDiagram(network, diagram.diagram))}
+                    />
                     <Link to={folderUrl(info.folder_id)} className="ff-back" title="Back to the networks">
                         {info.folder ? info.folder.split("/").at(-1) : "Networks"}
                     </Link>
@@ -1373,17 +1444,6 @@ export function EditorPage({ id }: { id: number }) {
                             {said}
                         </span>
                     )}
-                    <ImportMenu
-                        diagrams={network.piper}
-                        fresh={fresh}
-                        counts={linkCounts}
-                        readOnly={readOnly || !catalog || !library}
-                        onConnect={() => setConnecting(true)}
-                        onOpen={(diagram) => openBeside(diagram.diagram)}
-                        onAddAll={(diagram) => void addAllOf(diagram.diagram)}
-                        onRefresh={refreshOf}
-                        onDisconnect={(diagram) => commit(disconnectDiagram(network, diagram.diagram))}
-                    />
                 </div>
                 <div className="ff-menus">
                     <RunMenu
@@ -1558,6 +1618,7 @@ export function EditorPage({ id }: { id: number }) {
                         if (addAll) {
                             const added = addFromPiper(connected, found.made, found.model, null, null);
                             commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
+                            showAdded(added.network, added.ids);
                         } else {
                             commit(connected);
                         }

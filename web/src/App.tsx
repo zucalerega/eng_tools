@@ -297,6 +297,7 @@ export function App() {
                                 <PiperBeside
                                     diagram={piperSide.diagram}
                                     onSend={(ids) => piperSplit.send({ diagram: piperSide.diagram, ids })}
+                                    onDrop={(ids, at) => piperSplit.drop({ diagram: piperSide.diagram, ids }, at)}
                                     onSaved={() => piperSplit.saved(piperSide.diagram)}
                                     onClose={piperSplit.close}
                                 />

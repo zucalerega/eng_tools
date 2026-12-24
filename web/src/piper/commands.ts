@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, type RefObject } from "react";
+import { paneKeys } from "../split";
 import type { Point } from "./drawing";
 import {
     alignParts,
@@ -224,15 +225,20 @@ function typing(target: EventTarget | null): boolean {
 /**
  * The editor's keys, while its page is open and nothing's being typed: Delete, undo and redo, select all, duplicate,
  * find (Ctrl+F), turn (R), flip (F), nudge (arrows, Shift for five steps), zoom (+, -, 0 to fit), and copy, cut, and
- * paste.
+ * paste. Beside another editor (split.ts), only when its side was the last one used.
  */
-export function useEditorKeys(store: EditorStore, commands: Commands, enabled: boolean): void {
+export function useEditorKeys(
+    store: EditorStore,
+    commands: Commands,
+    enabled: boolean,
+    root: RefObject<Element | null>,
+): void {
     useEffect(() => {
         if (!enabled) {
             return;
         }
         const keydown = (event: KeyboardEvent) => {
-            if (typing(event.target) || event.defaultPrevented) {
+            if (typing(event.target) || event.defaultPrevented || !paneKeys.mine(root.current)) {
                 return;
             }
             const mod = event.ctrlKey || event.metaKey;
@@ -300,7 +306,7 @@ export function useEditorKeys(store: EditorStore, commands: Commands, enabled: b
             }
         };
         const copy = (event: ClipboardEvent) => {
-            if (typing(event.target)) {
+            if (typing(event.target) || !paneKeys.mine(root.current)) {
                 return;
             }
             const text = event.type === "cut" ? commands.cut() : commands.copy();
@@ -310,7 +316,10 @@ export function useEditorKeys(store: EditorStore, commands: Commands, enabled: b
             }
         };
         const paste = (event: ClipboardEvent) => {
-            if (!typing(event.target) && commands.paste(event.clipboardData?.getData("text/plain") ?? "")) {
+            if (typing(event.target) || !paneKeys.mine(root.current)) {
+                return;
+            }
+            if (commands.paste(event.clipboardData?.getData("text/plain") ?? "")) {
                 event.preventDefault();
             }
         };
@@ -324,5 +333,5 @@ export function useEditorKeys(store: EditorStore, commands: Commands, enabled: b
             document.removeEventListener("cut", copy);
             document.removeEventListener("paste", paste);
         };
-    }, [store, commands, enabled]);
+    }, [store, commands, enabled, root]);
 }

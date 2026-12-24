@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Quantity } from "../systemModels";
 import { labelOf, type FluidInfo } from "./fluids";
 import type { Mix, NetworkUnits, Values } from "./network";
@@ -14,9 +14,14 @@ const NODE_VALUES: { key: string; label: string; quantity: Quantity; help: strin
         key: "volume",
         label: "Volume",
         quantity: "volume",
-        help: "What it holds fits in: a tank's, a vessel's, the tubing's. A liquid alone doesn't compress, so it doesn't change the run",
+        help: "What it holds fits in: a tank's, a vessel's, the tubing's. A gas's pressure moves with what's in it; a liquid alone doesn't compress, so its volume only sets how fast what flows in changes its temperature",
     },
-    { key: "pressure", label: "Pressure", quantity: "pressure", help: "At the start (absolute)" },
+    {
+        key: "pressure",
+        label: "Pressure",
+        quantity: "pressure",
+        help: "At the start (absolute). A liquid alone doesn't compress: its pressure is worked out from those around it",
+    },
     { key: "temperature", label: "Temperature", quantity: "temperature", help: "At the start, of all it holds" },
 ];
 
@@ -33,6 +38,7 @@ export function ValueBox({
     clearable = false,
     most,
     locked,
+    mark,
 }: {
     label: string;
     quantity: Quantity;
@@ -44,6 +50,7 @@ export function ValueBox({
     clearable?: boolean;
     most?: number;
     locked?: { value: number | null; why: string }; // worked out from another field: shown, not typed
+    mark?: ReactNode; // after its name: the dot of a value linked to Piper
 }) {
     const shown = locked ? (locked.value ?? undefined) : value;
     const text = shown === undefined ? "" : shownText(quantity, shown, units);
@@ -79,7 +86,10 @@ export function ValueBox({
     };
     return (
         <label className="field ff-field" title={locked ? `${help}. ${locked.why}` : help}>
-            <span>{label}</span>
+            <span>
+                {label}
+                {mark}
+            </span>
             <span className="ff-input">
                 <input
                     aria-label={unit ? `${label} (${unit})` : label}
@@ -112,6 +122,7 @@ export function NodeValues({
     units,
     disabled,
     onSet,
+    mark,
 }: {
     settings: Values;
     interior: boolean; // a boundary node has no volume
@@ -119,6 +130,7 @@ export function NodeValues({
     units: NetworkUnits;
     disabled: boolean;
     onSet: (key: string, value: number) => void;
+    mark: (key: string) => ReactNode;
 }) {
     const shown = NODE_VALUES.filter((one) => (interior || one.key !== "volume") && !skip.has(one.key));
     return (
@@ -132,6 +144,7 @@ export function NodeValues({
                     units={units}
                     help={one.help}
                     disabled={disabled}
+                    mark={mark(one.key)}
                     onSet={(value) => value !== undefined && onSet(one.key, value)}
                 />
             ))}
@@ -191,12 +204,14 @@ export function Concentration({
     fluids,
     disabled,
     onChange,
+    mark,
 }: {
     mix: Mix;
     picked: readonly string[]; // the network's fluids (Properties > Fluids)
     fluids: ReadonlyMap<string, FluidInfo>;
     disabled: boolean;
     onChange: (mix: Mix) => void;
+    mark: (index: number) => ReactNode; // a row's: the dot of one linked to Piper
 }) {
     const byVolume = mix.basis === "volume";
     const offered = (phase: "liquid" | "gas") =>
@@ -228,6 +243,7 @@ export function Concentration({
                 const unpicked = row.fluid !== "" && !picked.includes(row.fluid);
                 return (
                     <div key={index} className="ff-mix-row">
+                        {mark(index)}
                         <select
                             aria-label={`Fluid ${index + 1}`}
                             value={row.fluid}

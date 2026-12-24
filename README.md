@@ -494,7 +494,9 @@ the keys.
   **Fitting** (a block at its middle), a **Screw-in** (no fitting), a **Flange** (two flanges,
   a gasket, and a bolt set), or a **Weld** (a wavy line, nothing listed), and it's left off the tubing. A tube on a
   **Weld** port is welded straight in, with no fitting; any weld has a **Filler** to set. Each fitting has a **Material**, the
-  line's until it's set, and **Totals** counts materials apart.
+  line's until it's set, and **Totals** counts materials apart. Materials are picked from FullFlow's and the
+  team's (FullFlow > User-defined); one typed before
+  stays as it was.
 - **Parts**: drag one from the library on the left (search it: valve, PT, COPV, cav, 3x2...), or
   click it and click where it goes. Valves (ball, solenoid, pneumatic, motorized, needle,
   check, relief, regulators, burst discs, quick disconnects, 3/2 and 5/2 solenoid valves...),
@@ -773,11 +775,15 @@ waits for their fit to finish or be stopped, and a fit for their run.
   **pressure** (absolute), and a **temperature**, which a new node starts without, and what it
   holds, its **Fluid concentration**: **+** adds a row, a fluid (from those the network uses,
   Properties > Fluids) and its fraction, from 0 to 1, adding up to 1; the switch beside the title
-  says whether they're by mass or by volume. It runs as what it holds, as the inspector says: inside
-  the network, a liquid and a gas make a tank (the liquid at the bottom, the gas its ullage), a gas
-  alone a gas junction, a liquid alone a junction (a liquid doesn't compress, so its volume doesn't
-  change the run); at the boundary, a node flow only goes into is an outlet, else a liquid makes a
-  tank at a fixed pressure and a gas a gas supply. For now a node runs with one liquid and one gas at
+  says whether they're by mass or by volume. Every fluid node has the same
+  fields, whatever it holds and wherever it came from. What it holds decides how it's worked out: a gas
+  stores its mass and energy, a liquid with a gas over it is a tank (the liquid at the bottom, the gas its
+  ullage), and a liquid alone doesn't compress, so what flows in flows out, mixed with what its volume
+  holds. **Flow goes either way** through every edge, at the temperature and density of the end it comes
+  from, so an outlet whose pressure rises above what's upstream flows back in, at the outlet's own
+  temperature. To stop it, set a gas valve's or a regulator's **Check valve** to yes. (A turbine and a nozzle only run
+  forward in FullFlow; a run says when one was pushed backwards.) No node has a wall: draw a solid
+  and a convection edge for one. For now a node runs with one liquid and one gas at
   most, and user-defined gases are kept but not run. A network from before nodes held fluids is read
   with what each node held filled in (a junction's from upstream); give each the values it's missing.
   A custom part has fields of your own (a name, a value, and a unit each) instead.
@@ -834,14 +840,15 @@ waits for their fit to finish or be stopped, and a fit for their run.
 - **Running it:** **Properties**, beside Run, has tabs: **Solver** switches between steady (one
   operating point) and transient, and sets the run's length and time step (grayed for a steady run)
   and solver residual (the most residual the solver accepts at each step: 1e-6 by default; smaller is
-  closer and slower); **Models** will hold each domain's assumptions (examples for now); **Fluids**
+  closer and slower); **Models** picks real gases (the default) or ideal ones; **Fluids**
   and **Materials** pick the ones the network uses, from FullFlow's and the team's (tagged
   [custom]): a node's lists offer only these; **Units** is the unit menu, laid out. **Run**, the blue button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
   file** (**New file** for a steady run). A transient run's results go to the network's Yorg folder
   (**Export > Set Yorg path**) as a test, "Feed system run 3"; overwriting replaces that test (the
   old one goes to Yorg's deleted datasets). A steady run stays in the network: its values are shown
   beside each part (pressure, and temperature where there is one, at nodes; mass flow at edges).
-  **History** lists every run, with its Yorg test or **Show its values**; its red × deletes a run,
+  **History** lists every run, with its Yorg test or **Show its values**, and **Assumptions**: every
+  setting the run took at its default, and what its model leaves out or simplifies; its red × deletes a run,
   once you say so, and its Yorg test with it (in Yorg's deleted datasets, where it can be restored). A red dot on a part means
   it keeps the network from running (no type, an end not connected, a setting past its limits); an
   orange one means Yorg isn't set (a channel not picked, or its test gone); Run shows them too, with
@@ -864,7 +871,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   the color of what it's compared with.
 - **Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
   Carlo.
-- **User-defined** (beside Networks): the team's own gases (gamma and molecular weight), liquids
+- **User-defined** (beside Networks): the team's own gases (assumed ideal: gamma and molecular weight), liquids
   (density and vapor pressure), and materials (density, ultimate and yield strengths, and Cp and K,
   each a value or, with **+**, rows of temperature and value, or a CSV file's from the arrow), every
   value in SI. **Add +** under a column adds one, saved once each value is typed; click a name for its
@@ -893,17 +900,20 @@ waits for their fit to finish or be stopped, and a fit for their run.
   ↺ beside it puts back what it was before.
 - **Piper diagrams:** **From Piper diagram**, beside New network, makes a network of a whole P&ID,
   laid out as it's drawn. In the editor, **Import** (at the top left) lists the Piper diagrams the
-  network uses, each with **Open beside**, **Add all its parts**, **Refresh**, and **Disconnect**
+  network uses, each with **Show**, **Add all parts**, **Refresh**, and **Disconnect**
   (its parts stay, no longer linked); **Connect Piper diagram** picks another from Piper's folders.
-  **Open beside** puts Piper on the network's left, to edit as in Piper (its header, its inspector over
-  its library), with a bar to drag what's selected into the network (or **Add to FullFlow**) and
-  **Close**. FullFlow sees what each part is as Piper's Simulation mode does (a pump in liquid lines is
+  **Show** puts Piper on the network's left, to edit as in Piper (its header, with **Close**; its inspector over
+  its library). Drag a part (or several, selected) with the right mouse button from Piper into the network, or
+  right-click it > **Add to FullFlow**; dropped on Piper, nothing happens. The keyboard goes to the side you
+  last clicked. Import lists what FullFlow can't take as it's drawn, under the diagram. FullFlow sees what
+  each part is as Piper's Simulation mode does (a pump in liquid lines is
   a pump here), with its settings; lines meeting are one node, a liquid line with a length is a line
   edge, and an edge brings the nodes it goes between, joining those already there. An instrument's
   channel is what its node is measured by in the picked test config (a new test config takes them
   too). Each part taken stays linked to its Piper part, at the diagram's latest save, with Piper's
-  symbol over it and a small dot at its top right: blue while it's as Piper has it, gray once it's
-  changed here (the inspector's **Revert to link** puts it back), ringed when Piper's changed since
+  symbol over it and a small dot at its top right: blue while it's as Piper has it, gray once it's changed
+  here (the inspector's **Revert to link** puts it back, and each of its values has a dot of its own),
+  ringed when Piper's changed since
   (**Refresh** takes the change into the parts not changed here), and hollow when its Piper part is
   gone. A change here never changes Piper; in Piper, a part a network uses has FullFlow's mark at its
   top left (hover for which networks).

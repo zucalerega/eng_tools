@@ -73,6 +73,14 @@ export interface RunRecord {
 export interface RunDetails {
     found?: { part: string; key: string; value: number | null; start: number | null; how: "anchor" | "fit" }[];
     errors?: { name: string; key: string; rms: number | null; rms_start: number | null }[];
+    assumptions?: Assumptions; // none kept for a run from before they were
+}
+
+/** What a run took for granted (server: fullflow/assumptions.py): the settings nobody set, each at its default (SI), and
+ * what the model of the network leaves out or simplifies, each about something. */
+export interface Assumptions {
+    defaults: { part: string; name: string; key: string; value: number | string }[];
+    model: { about: string; text: string }[];
 }
 
 export type RunRecordIn = Pick<

@@ -15,6 +15,7 @@ from ..models import User
 from ..simulation import catalog
 from ..simulation.runs import Runs
 from . import folders, history, library, networks, runs
+from .assumptions import assumptions_of
 from .models import Network
 from .schemas import (
     DuplicateIn,
@@ -67,7 +68,7 @@ def get_about(user: ActiveUser) -> dict[str, str]:
 def get_catalog(user: ActiveUser) -> dict[str, Any]:
     """The parts a network can have (the site's catalog, as Yorg's system models have): their settings (SI units),
     links, and outputs; and the liquids and gases."""
-    return catalog.as_json()
+    return catalog.as_json(network=True)
 
 
 # --- networks -----------------------------------------------------------------------------------------------------
@@ -281,24 +282,32 @@ NetworkRuns = Annotated[Runs, Depends(get_runs)]
 
 
 @router.post("/runs", status_code=201)
-def post_run(body: runs.NetworkRunIn, user: AnalystUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
+def post_run(body: runs.NetworkRunIn, user: AnalystUser, db: DB, model_runs: NetworkRuns) -> dict[str, Any]:
     """Start running a network as it's drawn (its fluid parts), as its Properties say (network.run), with the boundary
     values it follows over time (series, by part.link, in SI units from the run's start): 422 `unrunnable` or
-    `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going."""
-    checked, inputs, settings, thermal = runs.model_of(body, library.team_entries(db))
+    `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going. assumptions: what it takes for
+    granted (its settings left at their defaults, and what the model simplifies), to keep with it in the history."""
+    team = library.team_entries(db)
+    checked, inputs, settings, thermal = runs.model_of(body, team)
     job = runs.job_of(checked, settings, body.anchors, thermal)
     # Its own kind: a FullFlow run replaces your last FullFlow run still going, never a Yorg run.
-    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow", alone=ONE_AT_A_TIME).id}
+    assumptions = assumptions_of(body, checked, settings, thermal, team)
+    started = model_runs.start(user.id, job, inputs, kind="fullflow", alone=ONE_AT_A_TIME)
+    return {"id": started.id, "assumptions": assumptions}
 
 
 @router.post("/fits", status_code=201)
-def post_fit(body: runs.NetworkFitIn, user: AnalystUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
+def post_fit(body: runs.NetworkFitIn, user: AnalystUser, db: DB, model_runs: NetworkRuns) -> dict[str, Any]:
     """Start fitting a network's knobs (settings marked tunable, up to 8) to what it's measured by (series of its
     measured links, but those its anchors hold it to, which hold in each try): it runs again and again, the knobs
     turned until it matches best, for up to 30 minutes. Ask GET /runs/{id} how it's going (its tries, and the best so
     far); its result is the best run, with what the fit found ("fit")."""
-    job, inputs = runs.fit_job_of(body, library.team_entries(db))
-    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow-fit", alone=ONE_AT_A_TIME).id}
+    team = library.team_entries(db)
+    job, inputs = runs.fit_job_of(body, team)
+    checked, _, settings, thermal = runs.model_of(body, team)
+    assumptions = assumptions_of(body, checked, settings, thermal, team)
+    started = model_runs.start(user.id, job, inputs, kind="fullflow-fit", alone=ONE_AT_A_TIME)
+    return {"id": started.id, "assumptions": assumptions}
 
 
 @router.get("/runs/{run_id}")

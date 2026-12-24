@@ -366,7 +366,10 @@ what it is, `data-hit`).
   own, by its name, so nothing said is lost. Every kind that holds pressure
   has a MAWP (`mawp`); drawings from before it called a valve's or line's "Pressure rating"
   `rating`, which `readDrawing` reads as its MAWP (a filter's `rating` is its microns, and
-  stays). Any part or line can have
+  stays). A material is picked
+  from FullFlow's and the team's own (`materials.tsx`, read from FullFlow's library API, by name, so a
+  drawing keeps text as before); one typed before that list is kept, shown as it was. A weld's
+  filler stays typed. Any part or line can have
   more, named as the team likes. Anything that is a value with a unit (a pressure, a size, a flow...) is a
   **quantity** (`quantity` on its `Field`, `web/src/diagram/units.ts`): it's kept as an SI number in `props` ("1378951"), and
   shown and typed in the diagram's unit setup (see Units), the unit beside the box. Ranges, probes, and
@@ -844,7 +847,9 @@ they wait for Edit, as every change does (the box's fields are only read, and Ap
   `piperLink.ts`, so neither app imports the other), with pumps (`buildModel`'s `pumps`: a pump in liquid
   lines is the catalog's pump there, though Simulation mode still ends the lines at it), where each part
   is on the P&ID, and its symbol. Beside a FullFlow network (`EditorPage`'s `beside`, in the split
-  frame), the editor sends what's selected across, leaves the address alone, and says when it saves.
+  frame), a right-button drag of a part (or of the selection it's in) or Add to FullFlow in the right-click
+  menu sends it across, the address is left alone, the header has Close, and it says when it saves.
+  Keys go to the side last clicked (`split.ts`'s `paneKeys`).
   A part a network was made of has FullFlow's mark at its top left (`fullflowUses.tsx`, read through
   FullFlow's `GET /api/fullflow/piper/{id}/uses`, anyone's) ([fullflow.md](fullflow.md)).
 

@@ -117,6 +117,8 @@ const TOPICS: Topic[] = [
                 <li>
                     A part a FullFlow network was made of has FullFlow&apos;s mark at its top left: hover it for which
                     networks. Changing the part changes nothing there, but marks the network&apos;s part to refresh.
+                    Beside FullFlow, drag a part with the right mouse button into the network, or right-click it &gt;{" "}
+                    <em>Add to FullFlow</em>.
                 </li>
                 <li>
                     An instrument is a bubble with the letter of what it measures in it, whatever its tag says (
@@ -371,7 +373,8 @@ const TOPICS: Topic[] = [
                     Each fitting has a <em>Material</em>: the line&apos;s, until you set it at the fitting (a tee&apos;s
                     in its own panel); a joint&apos;s is only what you set at it. B-nuts and sleeves are their
                     fitting&apos;s, and flanges the joint&apos;s; gaskets and bolt sets have none. <em>Totals</em>{" "}
-                    counts different materials apart.
+                    counts different materials apart. Every <em>Material</em> is picked from FullFlow&apos;s and the
+                    team&apos;s (FullFlow &gt; User-defined); one typed before stays as it was.
                 </li>
             </ul>
         ),

@@ -74,6 +74,8 @@ def record(db: Session, user: User, network_id: int, body: RunRecordIn) -> Netwo
     run.method = body.method
     run.test_name = body.test_name
     run.details = body.details.model_dump()
+    if body.details.assumptions is None:  # kept by a web app from before runs said them
+        del run.details["assumptions"]
     run.ran_at = utcnow()
     run.runner = user
     db.commit()

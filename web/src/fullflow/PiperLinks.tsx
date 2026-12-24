@@ -19,7 +19,7 @@ import { withSolids } from "./solids";
 // diagrams it's connected to, each marked when parts taken from it have changed in Piper since, to refresh; Connect
 // Piper diagram picks another from Piper's folders. A part taken from one has a dot at its top right (blue: as in
 // Piper; gray: changed here; ringed: changed in Piper, to refresh; hollow: its Piper part is gone), and the inspector
-// says which Piper part it's linked to, with Revert to link.
+// says which Piper part it's linked to, with Revert to link, and marks each value that came from Piper the same way.
 
 /** A diagram as it is in Piper now: its model, its parts as the network's (partsOfModel), and each one's values, by
  * its id in the model; or why it couldn't be read. */
@@ -52,6 +52,17 @@ export function linkLook(state: LinkState): { look: "linked" | "edited" | "chang
         return { look: "changed", said: "Its Piper part has changed since: refresh it from Import or the inspector" };
     }
     return { look: "linked", said: "Linked to its Piper part" };
+}
+
+/** The dot on a line of a linked part's: blue where it's as it was taken from Piper, gray where it's been changed. */
+export function ValueDot({ look }: { look: "linked" | "edited" | null }) {
+    return look === null ? null : (
+        <span
+            className={`ff-link-dot ff-value-dot ff-link-${look}`}
+            aria-hidden="true"
+            title={look === "linked" ? "As in Piper" : "Changed here since it was taken from Piper"}
+        />
+    );
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -127,15 +138,31 @@ export function ImportMenu({
                                     <strong>{name}</strong>
                                     <span className="muted ff-small">{state}</span>
                                 </div>
+                                {now && "model" in now && now.model.findings.length + now.model.left.length > 0 && (
+                                    <details className="ff-import-said ff-small">
+                                        <summary>
+                                            {plural(
+                                                now.model.findings.length + now.model.left.length,
+                                                "thing FullFlow can't take as drawn",
+                                                "things FullFlow can't take as drawn",
+                                            )}
+                                        </summary>
+                                        <ul>
+                                            {[...now.model.left, ...now.model.findings].map((one, index) => (
+                                                <li key={index}>{one}</li>
+                                            ))}
+                                        </ul>
+                                    </details>
+                                )}
                                 <div className="ff-import-actions">
                                     <button
                                         type="button"
                                         role="menuitem"
                                         className="button-small"
-                                        title="Piper beside the network, on its left: drag its parts in"
+                                        title="Show it in Piper beside the network, on its left: drag its parts in with the right mouse button"
                                         onClick={act(() => onOpen(one))}
                                     >
-                                        Open beside
+                                        Show
                                     </button>
                                     <button
                                         type="button"
@@ -145,7 +172,7 @@ export function ImportMenu({
                                         title="Add every part of it not in the network yet, laid out as on the P&ID"
                                         onClick={act(() => onAddAll(one))}
                                     >
-                                        Add all its parts
+                                        Add all parts
                                     </button>
                                     <button
                                         type="button"
@@ -305,7 +332,7 @@ export function ConnectPiperDialog({
             {addChoice && (
                 <label className="ff-check">
                     <input type="checkbox" checked={addAll} onChange={(event) => setAddAll(event.target.checked)} />
-                    Add all its parts now, laid out as on the P&amp;ID
+                    Add all parts now, laid out as on the P&amp;ID
                 </label>
             )}
             {failed && <Notice tone="error">{failed}</Notice>}

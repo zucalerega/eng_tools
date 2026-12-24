@@ -35,6 +35,8 @@ class Setting:
     choice_labels: tuple[str, ...] = ()  # how each choice reads, if not as it is
     only_when: Conditions = ()
     help: str = ""
+    # A FullFlow network's alone, which a P&ID has no field for (as_json leaves it out, and a run has its default).
+    network_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -306,6 +308,28 @@ PARTS: tuple[Part, ...] = (
         "liquid",
         "A point in the liquid lines between parts: a tee, a manifold, where a pressure transducer sits. Its pressure "
         "is whatever makes what flows in flow out.",
+        settings=(
+            Setting(
+                "volume",
+                "Volume",
+                "volume",
+                1e-4,
+                1e-8,
+                1000.0,
+                help="Of the liquid it holds, whose heat the run keeps",
+                network_only=True,
+            ),
+            Setting(
+                "temperature",
+                "Temperature at the start",
+                "temperature",
+                293.15,
+                1.0,
+                2000.0,
+                help="Then what flows in mixes with what it holds",
+                network_only=True,
+            ),
+        ),
         links=(
             Link("pressure", "Pressure transducer", "pressure", "sensor"),
             Link(
@@ -313,7 +337,7 @@ PARTS: tuple[Part, ...] = (
                 "Temperature sensor",
                 "temperature",
                 "sensor",
-                "Compared with its liquid's temperature, which is its tank's",
+                "Compared with its liquid's temperature",
                 network_only=True,
             ),
         ),
@@ -392,6 +416,16 @@ PARTS: tuple[Part, ...] = (
                 help="An engine's: the drop across its injector over its chamber's pressure (absolute). Flow reaches "
                 "it at its pressure times one plus this, its injector manifold's. 0: none (a vent)",
             ),
+            Setting(
+                "temperature",
+                "Temperature",
+                "temperature",
+                293.15,
+                1.0,
+                2000.0,
+                help="Of what flows back in from it, when its pressure is above what's upstream",
+                network_only=True,
+            ),
         ),
         links=(
             Link("pressure", "Pressure", "pressure", "boundary", "The outlet's pressure follows it (chamber pressure)"),
@@ -401,6 +435,14 @@ PARTS: tuple[Part, ...] = (
                 "pressure",
                 "sensor",
                 "Compared with where flow reaches it: its pressure, times one plus its injector stiffness",
+            ),
+            Link(
+                "temperature",
+                "Temperature",
+                "temperature",
+                "boundary",
+                "What flows back in from it comes at this temperature",
+                network_only=True,
             ),
         ),
         outputs=(
@@ -503,7 +545,7 @@ PARTS: tuple[Part, ...] = (
         "edge",
         "gas",
         "A pressure regulator: it opens as the pressure where it flows to falls below its set pressure, fully open "
-        "at its droop below it, and closes above it. No flow goes back through it.",
+        "at its droop below it, and closes above it.",
         settings=(
             Setting(
                 "setpoint",
@@ -526,6 +568,7 @@ PARTS: tuple[Part, ...] = (
                 help="How far below its set pressure it's fully open",
             ),
             Setting("cda", "CdA fully open", "area", 1e-5, 0.0, 1.0, tunable=True),
+            replace(_CHECK, network_only=True),
         ),
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
@@ -667,6 +710,7 @@ DETAILS: dict[str, tuple[Output, ...]] = {
     ),
     "source": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE),
     "junction": (Output("temperature", "Temperature", "temperature"), *_LIQUID_HERE),
+    "outlet": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE),
     "gas_junction": (*_GAS_HERE, Output("gas_mass", "Gas mass", "mass"), Output("heat", "Heat into the gas", "power")),
     "line": (
         *_LIQUID_THROUGH,
@@ -687,6 +731,37 @@ DETAILS: dict[str, tuple[Output, ...]] = {
 PARTS = tuple(replace(part, details=DETAILS.get(part.type, ())) for part in PARTS)
 
 BY_TYPE = {part.type: part for part in PARTS}
+
+
+# What a FullFlow network's parts are, where they differ from a P&ID's: no wall around a gas (a network draws its own,
+# as a solid and a heat edge, so none is ever there unseen), and gas flows back through a valve or a regulator unless
+# it's set not to.
+WALL = frozenset({"wall", "wall_mass", "wall_specific_heat", "wall_temperature", "heat_transfer"})
+NETWORK_DEFAULTS: dict[str, dict[str, float | str]] = {"gas_valve": {"check": "no"}, "regulator": {"check": "no"}}
+
+
+def _in_a_network(part: Part) -> Part:
+    defaults = NETWORK_DEFAULTS.get(part.type, {})
+    return replace(
+        part,
+        settings=tuple(
+            replace(one, default=defaults.get(one.key, one.default)) for one in part.settings if one.key not in WALL
+        ),
+        links=tuple(one for one in part.links if one.key not in WALL),
+        outputs=tuple(one for one in part.outputs if one.key not in WALL),
+    )
+
+
+NETWORK_PARTS = tuple(_in_a_network(part) for part in PARTS)
+IN_NETWORK = {part.type: part for part in NETWORK_PARTS}
+
+
+def network_settings(part_type: str, given: dict[str, Any]) -> dict[str, Any]:
+    """A network's part's settings, as the simulation takes them: what's given of those a network's part has, each
+    missing one at a network's default, and no wall."""
+    settings = {setting.key: given.get(setting.key, setting.default) for setting in IN_NETWORK[part_type].settings}
+    walled = {setting.key for setting in BY_TYPE[part_type].settings} & WALL
+    return {**settings, **{key: value for key, value in (("wall", "tubing"), ("heat_transfer", 0.0)) if key in walled}}
 
 
 def settings_of(part_type: str, given: dict[str, Any]) -> dict[str, Any]:
@@ -710,5 +785,11 @@ def compared(link: Link, settings: dict[str, Any]) -> bool:
     return applies(link.only_when, settings) and link_role(link, settings) in ("start", "sensor")
 
 
-def as_json() -> dict[str, Any]:
-    return {"parts": [asdict(part) for part in PARTS], "liquids": list(LIQUIDS), "gases": list(GASES)}
+def as_json(network: bool = False) -> dict[str, Any]:
+    """The catalog as the web app reads it: a P&ID's parts, or a FullFlow network's."""
+    parts = (
+        NETWORK_PARTS
+        if network
+        else [replace(part, settings=tuple(one for one in part.settings if not one.network_only)) for part in PARTS]
+    )
+    return {"parts": [asdict(part) for part in parts], "liquids": list(LIQUIDS), "gases": list(GASES)}

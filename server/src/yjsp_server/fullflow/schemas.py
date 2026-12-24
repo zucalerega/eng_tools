@@ -378,9 +378,31 @@ class ErrorIn(BaseModel):
     rms_start: float | None = None
 
 
+class DefaultIn(BaseModel):
+    """A setting a run read that nobody set: the part's, and the default it ran at (in SI)."""
+
+    part: str = Field(max_length=64)
+    name: str = Field(max_length=300)
+    key: str = Field(max_length=40)
+    value: float | Annotated[str, StringConstraints(max_length=100)]
+
+
+class AssumedIn(BaseModel):
+    about: str = Field(max_length=100)
+    text: str = Field(max_length=2000)
+
+
+class AssumptionsIn(BaseModel):
+    """What a run took for granted, as POST /runs said it (assumptions.py)."""
+
+    defaults: list[DefaultIn] = Field(default_factory=list, max_length=5000)
+    model: list[AssumedIn] = Field(default_factory=list, max_length=200)
+
+
 class RunDetailsIn(BaseModel):
     found: list[FoundIn] = Field(default_factory=list, max_length=400)
     errors: list[ErrorIn] = Field(default_factory=list, max_length=400)
+    assumptions: AssumptionsIn | None = None
 
 
 class RunRecordIn(BaseModel):

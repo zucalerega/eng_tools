@@ -18,6 +18,7 @@ import {
     revertFit,
     reverse,
     setMeasured,
+    setInput,
     setMix,
     setSetting,
     settle,
@@ -372,13 +373,46 @@ test("a fluid node runs as what it holds, where it is", () => {
     expect(typeOf(settled(["user:3"]), "p1")).toBe("junction");
     expect(typeOf(settled(["liquid:Water"]), "p2")).toBe("tank (fixed)");
     expect(typeOf(settled(["gas:Helium"], ["gas:Nitrogen"]), "p2")).toBe("source");
-    // A boundary flow only goes into is an outlet, whatever it holds.
-    const network = reverse(holding(["liquid:Water"], ["liquid:Water"]), "p3");
-    expect(typeOf(settle(network, FLUIDS, NODE_KINDS), "p2")).toBe("outlet");
+    // A boundary the edges only point into is an outlet, whatever it holds, where another node says what's in the
+    // lines; else it's what they're filled from, whichever way they're drawn.
+    const into = (inside: string[]) => settle(reverse(holding(inside), "p3"), FLUIDS, NODE_KINDS);
+    expect(typeOf(into(["liquid:Water", "gas:Nitrogen"]), "p2")).toBe("outlet");
+    expect(typeOf(into(["liquid:Water"]), "p2")).toBe("tank (fixed)");
     // Not known yet (a user-defined fluid before the library's read): no type, and nothing changed.
     expect(typeOf(settle(holding(["user:3"]), new Map(), NODE_KINDS), "p1")).toBe("");
     const blank = three();
     expect(settle(blank, FLUIDS, NODE_KINDS)).toBe(blank);
+});
+
+test("a boundary's pressure and temperature over time are kept, whatever it holds or runs as", () => {
+    const over = (value: number) => ({
+        source: "table" as const,
+        rows: [
+            [0, value],
+            [1, value * 2],
+        ] as [number, number][],
+    });
+    let network = settle(holding(["liquid:Water"], ["liquid:Water"]), FLUIDS, NODE_KINDS);
+    network = setInput(setInput(network, "p2", "pressure", over(2e6)), "p2", "temperature", over(250));
+    // What it holds cleared, for another fluid to be picked; then a gas instead of a liquid.
+    for (const rows of [[], [{ fluid: "gas:Helium", x: 1 }]]) {
+        network = settle(setMix(network, "p2", { basis: "volume", rows }), FLUIDS, NODE_KINDS);
+        expect(Object.keys(network.nodes.find((one) => one.id === "p2")!.inputs)).toEqual(["pressure", "temperature"]);
+    }
+});
+
+test("a node saved with a wall, or a gas model of its own, is read without them", () => {
+    const network = holding(["liquid:Water", "gas:Nitrogen"]);
+    const wall = { wall: "vessel", wall_mass: 5, wall_specific_heat: 900, wall_temperature: 293, heat_transfer: 20 };
+    const settings = { volume: 0.02, pressure: 2e6, temperature: 290 };
+    const saved = {
+        ...network,
+        run: { mode: "transient", length: 2, dt: 0.01, rtol: 1e-6 },
+        nodes: network.nodes.map((one) => ({ ...one, settings: { ...settings, ...wall, gas_model: "ideal" } })),
+    };
+    const read = readNetwork(JSON.parse(JSON.stringify(saved)));
+    expect(read.nodes.map((one) => one.settings)).toEqual([settings, settings]);
+    expect(read.run.gas_model).toBe("ideal"); // the network's now, as its nodes were
 });
 
 test("what a fluid node can't hold, or hasn't been given, makes it underdefined", () => {

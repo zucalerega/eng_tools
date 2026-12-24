@@ -42,9 +42,11 @@ in groups) and its fraction (0 to 1, adding up to 1), with a gold Mass | Volume 
 Steady | Transient's too). It runs as the catalog's part that holds what it holds (`network.ts`
 `runsAs`; `settle` sets its `type` after every change, and as a network's read, keeping its
 settings, values over time, and fits where the new part has them): interior, a liquid and a gas make
-a tank with an ullage, a gas alone a gas junction, a liquid alone a junction (massless: a liquid
-doesn't compress, so its volume doesn't change the run); boundary, a node that flow only goes into
-is an outlet, else a liquid makes a tank at a fixed pressure and a gas a gas supply. The server fills
+a tank with an ullage, a gas alone a gas junction, a liquid alone a junction (a liquid doesn't compress:
+its volume only holds heat); boundary, a node that flow is drawn only into is an outlet, else a liquid makes a
+tank at a fixed pressure and a gas a gas supply. The type is the server's business, never a limit on the
+node (Luke's M5 notes): every fluid node shows the same fields, a boundary's pressure and temperature
+take values over time whatever its type, and flow goes both ways through all of them. The server fills
 what it holds into the part's settings at run time (`fullflow/runs.py` `made_of`): the liquid and
 gas, a user-defined liquid as the catalog's Custom (its density and vapor pressure), a tank's
 ullage temperature as its one temperature, and its liquid at the start from its fractions (by volume
@@ -57,6 +59,28 @@ nodes held fluids is read (`readNetwork`'s `converted`) with each node's concent
 settings (a tank's liquid and gas, by the volume each filled; a supply's gas) or from upstream (a
 junction's liquid, a gas junction's gas), a Custom liquid left to pick, and the fluids found added to
 the network's; volumes, pressures, and temperatures it didn't have are left for the user to type.
+
+**What a run models** (Luke's M5 notes: nothing hidden). A network's job (`origin` `fullflow`) runs differently from
+a P&ID's, which is as it was; the catalog's network parts are `catalog.IN_NETWORK`:
+
+- **No walls.** A tank's or vessel's wall (5 kg, 900 J/kg·K, hA 20 W/K by default in a P&ID's model) isn't in a
+  network. A wall is a solid and a convection edge, drawn. Old networks' wall settings are dropped as they're read.
+- **Flow both ways.** Each gas restriction takes R, gamma, enthalpy, and temperature from the end the flow comes
+  from, as each liquid edge does its density (`script._carried`). A gas valve's and a regulator's `check` is "no" by default in
+  a network (yes in a P&ID's model, where a regulator is always one-way). An outlet has a temperature, for what
+  comes back from it; it was a fixed 293.15 K before. FullFlow's GasTurbine and IsentropicNozzle only flow forward, and
+  a run notes when their outlet was above their inlet (`library.Run.look_back`).
+- **Each liquid node has its own temperature.** A junction's starts at its setting and mixes what flows in with
+  what its volume holds (`liquid_heat`; steady, `mixed`), a pump's losses and heat edges included. Where its liquid
+  wouldn't be liquid at its starting temperature it starts at its tank's, with a note (`liquid_start`): a node holds one phase.
+- **Real or ideal gases** is the network's choice (`run.gas_model`, Properties > Models), real by default.
+- **Assumptions.** `fullflow/assumptions.py` lists what a run takes for granted, from the run asked for: each setting
+  left at its default (`defaults`), and what the model leaves out (`model`, `{about, text}`). `POST /runs` and `/fits` return it with
+  the run's id, the web app keeps it with the run (`details.assumptions`), and History > Assumptions shows it. A
+  change to what `simulation/` assumes belongs there in the same PR.
+
+Still so, and listed there: one phase at each node (no flashing, no chilldown), one liquid and one gas in each connected set
+of lines, a tank's liquid at its starting temperature, and no elevation.
 
 **Solids** (the thermal domain, shown as Solid; `solids.ts`, `SolidPanel.tsx`; Luke's M3 notes) have no
 type to pick but a heat edge's: `settle` (`settleSolids`) types a solid node `solid` inside the network
@@ -79,9 +103,7 @@ temperature, from ThermoProp's Material or the team's rows, `library.material_at
 materials' conductivities in series, each over half the distance), Convection (a coefficient given, or
 FullFlow's NaturalConvection or ChurchillChu from ThermoProp's properties of the gas or liquid at the
 node), and Radiation; a solid boundary is a held temperature. Heat into a fluid node goes into its gas
-where the run keeps the gas's energy (a gas junction's Volume, a tank's ullage, `heat_rate` beside its
-wall's); a liquid, a boundary, and a held node stay at their temperature (a junction's or an outlet's
-from its setting). Solids alone make a run of their own. Not yet: the flow correlations (Gnielinski,
+where the run keeps the gas's energy (a gas junction's Volume, a tank's ullage) or a liquid junction's; a tank's liquid, a boundary, and a held node stay at their temperature. Solids alone make a run of their own. Not yet: the flow correlations (Gnielinski,
 Miropolskii, Petukhov, Sieder-Tate, Dittus-Boelter, Bartz), which need a flow past the solid that a heat
 edge doesn't name (the server says so), and properties that change with temperature as the run goes.
 
@@ -131,7 +153,7 @@ holds the network while it's open (`locked`, as Piper's editing lock).
 
 **Runs** (roadmap 3, first version): the header's **Properties**, beside Run, has tabs: Solver
 (a gold Steady | Transient switch, the run's length and time step, both grayed for a steady run,
-and the solver residual), Models (each domain's assumptions: examples, unchecked, for now), Fluids
+and the solver residual), Models (real gases or ideal), Fluids
 and Materials (what the network uses), and Units. Solver sets: a switch between steady (one operating point) and transient, the run's length
 and time step, and the solver residual (FullFlow has one solver, backward Euler with Newton's method at
 each step; this is the most scaled residual it accepts at each step, typed in from 1e-10 to 0.1,
@@ -187,8 +209,7 @@ script and Copy diagram image are grayed out until their milestones. **Script** 
 as the server writes it, colored as an editor colors Python, with Copy and Download, written again
 a moment after each change.
 
-**Boundary values:** a boundary node's pressure and temperature (those its type follows: an
-outlet only its pressure) and a valve's position (its command) are in the inspector's Boundary
+**Boundary values:** a boundary node's pressure and temperature (whatever its type) and a valve's position (its command) are in the inspector's Boundary
 values (Command, for a valve), each a box for a constant with a dropdown arrow at its right:
 **Upload a .csv** (two columns, time in s and the value in the field's unit, a header row or not;
 at most 5000 rows, kept in the network), **Link a Yorg channel** (Yorg's tests in their folders,
@@ -221,9 +242,7 @@ named follows the channel it was linked to, by name, as a test's channels usuall
 **Tests**, a submenu that adds one (a copy of the picked one's channels), picks its test (the Link a Yorg
 channel dialog, its channel only to view), renames, deletes, or picks None. A boundary linked to Yorg
 reads its test config's test, from its start. The inspector's **Measured by** rows (`measured.ts`,
-`MeasuredBy.tsx`) are the catalog's links a test is compared with, as the part's set up (a junction's
-pressure and temperature, an ullage tank's pressure, ullage and wall temperatures, and its liquid's,
-which its liquid follows; a gas junction's; an outlet's manifold; each edge's flow and ΔP, the last
+`MeasuredBy.tsx`) are the catalog's links a test is compared with, as the part's set up (a junction's pressure and temperature, an ullage tank's pressure and ullage temperature, and its liquid's, which its liquid follows; a gas junction's; an outlet's manifold; each edge's flow and ΔP, the last
 two FullFlow's alone, `network_only`, so Piper leaves them out). A measured part has a small gauge at
 its top left, filled when anchored. The web app reads each channel through Yorg's API over the run, in
 SI (flows in kg/s, g/s, lbm/s, lbm/min; a ΔP's channel without a gauge offset; two pressures' as the
@@ -276,13 +295,12 @@ A network takes a P&ID's parts as Piper's Simulation mode models them (`piper/si
 `buildModel`, with `pumps`: a pump in liquid lines is the catalog's `pump`, which Simulation mode still
 leaves out). The apps don't import each other: Piper offers a diagram's model, as plain data, through
 the site's `piperLink.ts` (App.tsx hands Piper's `piperLinker` to it), with each node's and edge's
-place on the P&ID (its pages side by side; a point lines meet at halfway along its longest line), the
+place on the P&ID (its pages side by side; a point lines meet at halfway along its longest line), what a network can't take as it's drawn (`left`, said in Import), the
 Piper parts and lines it's made of (`from`), its Piper symbol, and the channels its instruments read.
 FullFlow (`network.ts` `partsOfModel`) makes network parts of it, settled as the editor settles them
 (a node's concentration worked out as an old network's is), names made unique, each linked:
 `part.piper` = `{diagram, id, from, symbol, taken}`, `taken` being its name, type, settings, and
-concentration when it was taken. Changed here, a part no longer matches `taken` (its dot gray; Revert
-to link takes Piper's); its diagram's model now no longer matching `taken` marks it to refresh (Refresh
+concentration when it was taken. Changed here, a part no longer matches `taken` (its dot gray, as is each changed value's in the inspector, `linkedValue`; Revert to link takes Piper's); its diagram's model now no longer matching `taken` marks it to refresh (Refresh
 takes it into the parts not changed here); not in the model at all, its link's broken. A node's type
 and its tank's mode, which the editor settles, and settings its type doesn't have, don't count as
 changes. The network's `piper` lists the diagrams it's connected to (`{diagram, name, version}`),
@@ -291,8 +309,10 @@ saves. Instruments' channels are kept on their parts (`links`) and become what t
 the picked test config (`measured.ts` `measuredFromPiper`), where nothing's said.
 
 Piper beside FullFlow is the split frame's (`split.ts` `piperSplit`, `SplitFrame`'s `side`): Piper's
-editor (`EditorPage`'s `beside`) on the left, the address left alone, its parts sent as `PIPER_DRAG`
-(`{diagram, ids}`) and mapped to the model's parts whose `from` has any of them. Yorg beside it and
+editor (`EditorPage`'s `beside`) on the left, the address left alone. A right-button drag from it, let go over the network, or its Add to FullFlow,
+sends its parts through `piperSplit` (`drop`, `onDrop`: `{diagram, ids}`), mapped to the model's parts whose `from`
+has any of them; Import's Add all parts then shows them all. Each side reads the window's keys only while it was the last clicked
+(`paneKeys`), so Delete goes to one of them. Yorg beside it and
 Piper beside it take turns. The server keeps, in each network's summary, the Piper parts and lines its
 parts came from (`piper_uses`); Piper reads them (`GET /piper/{id}/uses`) to put FullFlow's mark on
 them, for admins (anyone else is refused, and sees none).
@@ -314,7 +334,7 @@ them, for admins (anyone else is refused, and sees none).
             "rotation": 0, "flip": false}],
  "units": {"setup": {"pressure": "psi", ...}},
  "fluids": ["liquid:Oxygen", "gas:Nitrogen"], "materials": [],
- "run": {"mode": "transient", "length": 1, "dt": 0.01, "rtol": 1e-6},
+ "run": {"mode": "transient", "length": 1, "dt": 0.01, "rtol": 1e-6, "gas_model": "real"},
  "tests": [{"id": "t1", "name": "Cold flow 3", "dataset": 12, "test": "CF3", "start": 3.0,
             "measured": {"p2.flow": {"channel": "FM-1", "less": "", "anchor": true, "from": null, "to": null}},
             "follows": {}}],

@@ -1,0 +1,243 @@
+"""What a run takes for granted, for whoever reads its results (History's Assumptions): each setting left at its default,
+and what the model of each part of the network leaves out or simplifies. Worked out from the run as it's asked for, so
+it says only what bears on this network, and kept with the run.
+
+A change to what simulation/ assumes belongs here too, in the same change: nothing that moves a result goes unsaid.
+"""
+
+from typing import Any
+
+from ..simulation import catalog
+from ..simulation.spec import Runnable
+from .runs import NetworkRunIn, RunSettingsIn, made_of
+
+COMMAND = {"opening_time", "closed_value", "open_value"}  # read only where a valve follows a command
+RESTRICTIONS = {"valve", "orifice", "venturi", "gas_valve", "gas_orifice", "regulator"}
+
+
+def _named(names: list[str], most: int = 4) -> str:
+    """Parts by name, in words: "A, B, and C", or "A, B, C, D, and 3 more"."""
+    if len(names) > most + 1:
+        names = [*names[:most], f"{len(names) - most} more"]
+    if len(names) < 3:
+        return " and ".join(names)
+    return f"{', '.join(names[:-1])}, and {names[-1]}"
+
+
+def _defaults(body: NetworkRunIn, checked: Runnable, team: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The settings this run read that nobody set: each part's, by key, with the default it ran at (in SI units)."""
+    left = []
+    for part in [*body.network.get("nodes", []), *body.network.get("edges", [])]:
+        ran = checked.nodes.get(part["id"]) or checked.edges.get(part["id"])
+        if ran is None:
+            continue
+        kind = catalog.IN_NETWORK[ran["type"]]
+        given = (made_of(part, team) if kind.kind == "node" else part).get("settings", {})
+        followed = {key for key, channel in ran["links"].items() if channel}
+        for setting in kind.settings:
+            if setting.key in given or setting.key == "gas_model" or setting.key in followed:
+                continue
+            if not catalog.applies(setting.only_when, ran["settings"]):
+                continue
+            commanded = "command" in followed
+            if (setting.key in COMMAND and not commanded) or (setting.key == "position" and commanded):
+                continue
+            left.append(
+                {"part": part["id"], "name": part["name"], "key": setting.key, "value": ran["settings"][setting.key]}
+            )
+    return left
+
+
+def assumptions_of(
+    body: NetworkRunIn,
+    checked: Runnable,
+    settings: RunSettingsIn,
+    thermal: dict[str, Any] | None,
+    team: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """What a run takes for granted: its settings left at their defaults, and the model's own assumptions, each about
+    something (about) in words (text)."""
+    nodes, edges = checked.nodes, checked.edges
+    said: list[dict[str, str]] = []
+
+    def say(about: str, text: str) -> None:
+        said.append({"about": about, "text": text})
+
+    def nodes_of(*types: str) -> list[dict[str, Any]]:
+        return [one for one in nodes.values() if one["type"] in types]
+
+    def edges_of(*types: str) -> list[dict[str, Any]]:
+        return [one for one in edges.values() if one["type"] in types]
+
+    def names(parts: list[dict[str, Any]]) -> str:
+        return _named([one["name"] for one in parts])
+
+    steady = settings.mode == "steady"
+    holds = {
+        one["id"]: made_of(one, team).get("holds", {}) for one in body.network.get("nodes", []) if one["id"] in nodes
+    }
+    ullages = [one for one in nodes_of("tank") if one["settings"]["mode"] == "ullage"]
+
+    if nodes:
+        say("Nodes", "Each node is well mixed: one pressure and one temperature all through it, with no layers.")
+        say(
+            "Nodes",
+            "A node's pressure is a total pressure: how fast the fluid moves through the node isn't taken off it.",
+        )
+        say("Nodes", "Elevation isn't modeled: no line or tank has a head of liquid from gravity.")
+        say(
+            "Nodes",
+            "No node has a wall: no heat comes in or goes out but through the solids and heat edges drawn.",
+        )
+
+    junctions = nodes_of("junction")
+    liquid_edges = [one for one in edges.values() if catalog.BY_TYPE[one["type"]].phase == "liquid"]
+    if junctions:
+        say(
+            "Liquids",
+            f"Liquid doesn't compress in {names(junctions)}: what flows in flows out at once, so their starting "
+            "pressures are worked out from the pressures around them, not read from the nodes.",
+        )
+        custom = [one for one in junctions if nodes[checked.liquid_of[one["id"]]]["settings"]["fluid"] == "Custom"]
+        if len(custom) < len(junctions) and not steady:
+            say(
+                "Liquids",
+                "Their temperatures start at the nodes' own, then follow what flows in, mixed with the volume each "
+                "holds. That volume's mass is its liquid's, whether or not it starts full.",
+            )
+    if liquid_edges:
+        say(
+            "Liquids",
+            "Liquid stays liquid: where a pressure falls below its vapor pressure, it's read as liquid just above "
+            "boiling, with no flashing"
+            + (" (a cavitating venturi's throat is the exception)." if edges_of("venturi") else "."),
+        )
+        tanks = sorted({checked.liquid_of[one["id"]] for one in liquid_edges})
+        for tank in tanks:
+            fluid = nodes[tank]["settings"]["fluid"]
+            others = [
+                nodes[one]["name"]
+                for one, held in holds.items()
+                if one != tank
+                and checked.liquid_of.get(one) == tank
+                and one not in checked.gas_of
+                and fluid != "Custom"
+                and (held.get("liquid") or held.get("gas"))
+                and held.get("liquid") != fluid
+            ]
+            if others:
+                say(
+                    "Liquids",
+                    f"Connected liquid lines carry one liquid: {_named(others)} "
+                    f"{'runs' if len(others) == 1 else 'run'} as holding {nodes[tank]['name']}'s {fluid}, not what "
+                    f"{'its' if len(others) == 1 else 'their'} concentration says, flow back included.",
+                )
+    custom_tanks = [one for one in nodes_of("tank") if one["settings"]["fluid"] == "Custom"]
+    if custom_tanks:
+        say(
+            "Liquids",
+            f"The user-defined liquid in {names(custom_tanks)} has one density at every pressure and temperature, and "
+            "the lines it's in have no temperature of their own.",
+        )
+    if ullages:
+        say(
+            "Tanks",
+            f"In {names(ullages)}, the liquid stays at its starting temperature, and it and the gas over it trade no "
+            "heat and no mass: nothing evaporates or condenses"
+            + (
+                "."
+                if all(one["settings"]["collapse_factor"] == 1.0 for one in ullages)
+                else ", but for the collapse factor's share of the pressurant that flows in."
+            ),
+        )
+        if steady:
+            say("Tanks", f"Steady, {names(ullages)} {'holds' if len(ullages) == 1 else 'hold'} the starting pressure.")
+
+    gas_nodes = [one for one in nodes.values() if one["id"] in checked.gas_of]
+    if gas_nodes:
+        models = {checked.gas_model_of.get(one["id"], "real") for one in gas_nodes}
+        say(
+            "Gases",
+            "Gases are real: ThermoProp's properties at each node's pressure and temperature."
+            if models == {"real"}
+            else "Gases are ideal: pV = mRT, which overstates a gas's mass at bottle pressures."
+            if models == {"ideal"}
+            else "Some gases are real (ThermoProp's properties), and some ideal, as each supply and tank is set.",
+        )
+        others = [
+            f"{one['name']} ({holds[one['id']]['gas']}, run as {checked.gas_of[one['id']]})"
+            for one in gas_nodes
+            if holds.get(one["id"], {}).get("gas") not in (None, checked.gas_of[one["id"]])
+        ]
+        if others:
+            say(
+                "Gases",
+                f"Connected gas lines carry one gas, which isn't what the concentration says in {_named(others)}, flow "
+                "back included.",
+            )
+    low = [one for one in nodes_of("gas_junction") + ullages if one["settings"]["pressure"] < 1000.0]
+    if low and not steady:
+        say("Gases", f"{names(low)} {'starts' if len(low) == 1 else 'start'} at 1,000 Pa, the least a gas starts at.")
+
+    if edges:
+        one_way = [one for one in edges_of("gas_valve", "regulator") if one["settings"]["check"] == "yes"]
+        forward = edges_of("turbine", "nozzle")
+        exceptions = []
+        if one_way:
+            exceptions.append(f"{names(one_way)}, set as {'a check valve' if len(one_way) == 1 else 'check valves'}")
+        if forward:
+            exceptions.append(f"{names(forward)}, which FullFlow only runs forward")
+        say(
+            "Flow direction",
+            "Flow goes either way through every edge, whichever way its arrow points, at the temperature and density of "
+            "the end it comes from" + (f", except {'; and '.join(exceptions)}." if exceptions else "."),
+        )
+    if any(one["type"] in RESTRICTIONS for one in edges.values()):
+        say(
+            "Edges",
+            "Within about 500 Pa (0.07 psi) of no pressure drop, a restriction's flow is eased to a straight line, so "
+            "the solver can settle it.",
+        )
+    if edges_of("line", "gas_line"):
+        say("Edges", "A line's friction factor stays what it's set to, whatever its Reynolds number.")
+    regulators = edges_of("regulator")
+    if regulators:
+        say(
+            "Edges",
+            f"{names(regulators)} {'opens and closes' if len(regulators) == 1 else 'open and close'} at once, in "
+            "proportion to how far the outlet's pressure is below the set pressure: no lag, and no inlet effect.",
+        )
+    commanded = [one for one in edges_of("valve", "gas_valve") if one["links"].get("command")]
+    if commanded:
+        say("Edges", f"The command of {names(commanded)} is read to the nearest 1% open.")
+    if edges_of("pump"):
+        say(
+            "Edges",
+            f"{names(edges_of('pump'))} turns at a set speed, on its curve, with no cavitation or inducer limits.",
+        )
+    if edges_of("turbine"):
+        say(
+            "Edges",
+            f"{names(edges_of('turbine'))} is always choked: its flow doesn't change with its outlet's pressure.",
+        )
+    if edges_of("nozzle"):
+        say("Edges", f"{names(edges_of('nozzle'))} expands an ideal gas isentropically, with no losses.")
+    stiff = [one for one in nodes_of("outlet") if one["settings"]["stiffness"] > 0]
+    for one in stiff:
+        say(
+            "Edges",
+            f"Flow into {one['name']} meets {1 + one['settings']['stiffness']:g} times its pressure: its injector "
+            f"stiffness, {one['settings']['stiffness']:.0%}, on top of the edges drawn.",
+        )
+    if thermal and any(not one["boundary"] for one in thermal["solids"].values()):
+        say(
+            "Solids",
+            "Each solid is at one temperature all through, and keeps the specific heat and conductivity its material "
+            "has at its starting temperature.",
+        )
+    say(
+        "Solver",
+        f"{'Steady: nothing is stored, and the run is one operating point' if steady else f'Time steps of {settings.dt:g} s'}"
+        f", each solved until its equations are met to within {settings.rtol:g} of their size.",
+    )
+    return {"defaults": _defaults(body, checked, team), "model": said}

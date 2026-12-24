@@ -42,10 +42,18 @@ export function HelpPage() {
                     <li>
                         <strong>A fluid node</strong> has no type: give it a volume (inside the network), a pressure, a
                         temperature, and what it holds (Fluid concentration: + adds a fluid, from those Properties &gt;
-                        Fluids picks, and its fraction; the switch says by mass or by volume). It runs as what it holds:
-                        a liquid and a gas make a tank (the liquid at the bottom), a gas a gas junction, a liquid a
-                        junction; at the boundary, a liquid makes a tank at a fixed pressure, a gas a gas supply, and a
-                        node flow only goes into an outlet. One liquid and one gas at most, for now.
+                        Fluids picks, and its fraction; the switch says by mass or by volume). Every fluid node has the
+                        same fields, whatever it holds. A liquid with a gas is a tank (the liquid at the bottom); a
+                        liquid alone doesn&apos;t compress, so what flows in flows out, mixed with what its volume
+                        holds. One liquid and one gas at most, for now. No node has a wall: draw a solid and a
+                        convection edge for one.
+                    </li>
+                    <li>
+                        <strong>Flow goes either way</strong> through every edge, at the temperature and density of the
+                        end it comes from: if an outlet&apos;s pressure rises above what&apos;s upstream, it flows back
+                        in at the outlet&apos;s temperature. A gas valve or a regulator whose Check valve is yes stops
+                        it. FullFlow&apos;s turbine and nozzle only run forward; a run says when one was pushed
+                        backwards.
                     </li>
                     <li>
                         <strong>Solids</strong> hold and move heat. A solid node has a temperature, a material (from
@@ -64,10 +72,11 @@ export function HelpPage() {
                         Speeds stay as set through a run.
                     </li>
                     <li>
-                        <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases, liquids, and
-                        materials (all in SI): Add + under a column, click a name for its properties and Edit, and View
-                        database for FullFlow&apos;s own. Admins delete one with its red ×. A network picks the ones it
-                        uses in Properties &gt; Fluids and Materials, where the team&apos;s are tagged [custom].
+                        <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases (assumed ideal),
+                        liquids, and materials (all in SI), which Piper&apos;s Material fields list too: Add + under a
+                        column, click a name for its properties and Edit, and View database for FullFlow&apos;s own.
+                        Admins delete one with its red ×. A network picks the ones it uses in Properties &gt; Fluids and
+                        Materials, where the team&apos;s are tagged [custom].
                     </li>
                     <li>
                         Hover over a node for its 8 points: drag from one onto an edge to connect them, or from an
@@ -99,14 +108,16 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and
-                        time step, and the solver residual: 1e-6 by default; smaller is closer and slower), Models,
-                        Fluids, Materials, and Units. Run, the blue button first in the header, runs the network&apos;s
-                        fluid parts on the server, over the last run or in a new file. A transient run goes to the
-                        network&apos;s Yorg folder (Export &gt; Set Yorg path) as a test; a steady run stays in the
-                        network, its pressures, temperatures, and mass flows shown beside each part. History lists every
-                        run; its red × deletes one, and its Yorg test, once you say so. A red dot means a part keeps it
-                        from running; an orange one, Yorg isn&apos;t set; Run shows them too. Export saves the last run
-                        as a CSV file, and Script shows the FullFlow code a run runs, to copy or download.
+                        time step, and the solver residual: 1e-6 by default; smaller is closer and slower), Models (real
+                        gases, or ideal ones), Fluids, Materials, and Units. Run, the blue button first in the header,
+                        runs the network&apos;s fluid parts on the server, over the last run or in a new file. A
+                        transient run goes to the network&apos;s Yorg folder (Export &gt; Set Yorg path) as a test; a
+                        steady run stays in the network, its pressures, temperatures, and mass flows shown beside each
+                        part. History lists every run; its Assumptions are every setting it took at its default and what
+                        its model leaves out or simplifies, and its red × deletes it, and its Yorg test, once you say
+                        so. A red dot means a part keeps it from running; an orange one, Yorg isn&apos;t set; Run shows
+                        them too. Export saves the last run as a CSV file, and Script shows the FullFlow code a run
+                        runs, to copy or download.
                     </li>
                     <li>
                         <strong>Yorg beside it:</strong> Export &gt; Open Yorg opens the last run in Yorg, beside the
@@ -142,16 +153,17 @@ export function HelpPage() {
                     <li>
                         <strong>Piper diagrams:</strong> Networks &gt; From Piper diagram makes a network of a whole
                         P&amp;ID, laid out as it&apos;s drawn. In the editor, <strong>Import</strong> (top left) lists
-                        the Piper diagrams the network uses, and Connect Piper diagram adds one. Open beside puts Piper
-                        on the left, to edit as in Piper: select parts there and drag them in (or Add to FullFlow), and
-                        the nodes they go between and the lines modeled come with them. FullFlow sees what each part is,
-                        as Piper&apos;s Simulation mode does (a pump in liquid lines is a pump here), with its settings,
-                        and an instrument&apos;s channel is what its node is measured by once there&apos;s a test
-                        config. Each part taken stays linked to its Piper part: a small dot at its top right, blue while
-                        it&apos;s as Piper has it, gray once it&apos;s changed here (the inspector&apos;s Revert to link
-                        puts it back), ringed when Piper has changed since (Import&apos;s Refresh takes the change),
-                        hollow when its Piper part is gone. A change here never changes Piper, and Piper marks the parts
-                        a network uses with FullFlow&apos;s mark.
+                        the Piper diagrams the network uses, and Connect Piper diagram adds one. Show puts Piper on the
+                        left, to edit as in Piper: drag parts in with the right mouse button (or right-click &gt; Add to
+                        FullFlow), or Add all parts from Import, and the nodes they go between and the lines modeled
+                        come with them. FullFlow sees what each part is, as Piper&apos;s Simulation mode does (a pump in
+                        liquid lines is a pump here), with its settings, and an instrument&apos;s channel is what its
+                        node is measured by once there&apos;s a test config. Each part taken stays linked to its Piper
+                        part: a small dot at its top right, blue while it&apos;s as Piper has it, gray once it&apos;s
+                        changed here (the inspector&apos;s Revert to link puts it back; each value there has its own
+                        dot), ringed when Piper has changed since (Import&apos;s Refresh takes the change), hollow when
+                        its Piper part is gone. The keyboard goes to the side you last clicked. A change here never
+                        changes Piper, and Piper marks the parts a network uses with FullFlow&apos;s mark.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,

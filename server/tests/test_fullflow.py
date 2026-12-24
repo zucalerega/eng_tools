@@ -1048,7 +1048,7 @@ def test_a_user_defined_gas_isnt_run_yet(team):
 
 
 def test_every_fluid_node_keeps_a_volume_pressure_and_temperature_its_part_reads_as_it_can(team):
-    """A junction's liquid doesn't compress, and an outlet takes flow at whatever temperature it comes: the settings
+    """A junction's starting pressure is worked out from those around it, and a boundary has no volume: the settings
     every fluid node has that the part it runs as doesn't read are let go, not refused."""
     chief = team.member("chief@x.test", admin=True, analyst=True)
     water = {"basis": "mass", "rows": [{"fluid": "liquid:Water", "x": 1}]}
@@ -1066,6 +1066,262 @@ def test_every_fluid_node_keeps_a_volume_pressure_and_temperature_its_part_reads
     response = start(team, chief, network)
     assert response.status_code == 201, response.text
     assert finished(team, chief, response.json()["id"])["series"]["inj.mass_flow"][-1] > 0
+
+
+# --- every node alike, flow either way, and nothing assumed unsaid -----------------------------------------------------
+
+HOLDS_NITROGEN = {"basis": "mass", "rows": [{"fluid": "gas:Nitrogen", "x": 1}]}
+HOLDS_WATER = {"basis": "mass", "rows": [{"fluid": "liquid:Water", "x": 1}]}
+HOLDS_OXYGEN = {"basis": "mass", "rows": [{"fluid": "liquid:Oxygen", "x": 1}]}
+
+
+def vented(
+    kind: str = "gas_valve", pressure: float = 3e6, temperature: float = 300.0, drawn_back=False, **more
+) -> dict:
+    """A 1 L bottle of nitrogen at the atmosphere, 300 K, connected to a boundary above its pressure: drawn from the
+    bottle to the boundary, or (drawn_back) from the boundary to the bottle."""
+    bottle = node("bottle", "gas_junction", "Bottle", role="interior", mix=HOLDS_NITROGEN)
+    vent = node("vent", "source" if drawn_back else "outlet", "Vent", role="boundary", mix=HOLDS_NITROGEN)
+    bottle["settings"] = {"volume": 1e-3, "pressure": ATMOSPHERE, "temperature": 300.0}
+    vent["settings"] = {"pressure": pressure, "temperature": temperature}
+    ends = ("vent", "bottle") if drawn_back else ("bottle", "vent")
+    return drawn(
+        bottle,
+        vent,
+        edges=(edge("v", *ends, kind, "Vent valve", settings={"cda": 1e-6, **more}),),
+        run={"mode": "transient", "length": 0.5, "dt": 0.01},
+    )
+
+
+def test_gas_flows_back_from_a_boundary_at_its_temperature(team):
+    """A boundary above what's upstream of it flows back, at its own temperature (once a hidden 293 K, and only through
+    a valve set to let it), whichever way the edge is drawn: the flow goes as 1/√T, and the bottle fills hotter."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    cold, hot, back = (
+        ran(team, chief, vented(temperature=t, drawn_back=way), {})["series"]
+        for t, way in ((300.0, False), (600.0, False), (600.0, True))
+    )
+    assert cold["v.mass_flow"][-1] < 0
+    # At 3 MPa and 300 K, choked nitrogen: CdA P √(γ/(RT)) (2/(γ + 1))^((γ + 1)/(2(γ − 1))), ideal, within a few %.
+    assert -cold["v.mass_flow"][-1] == pytest.approx(1e-6 * 3e6 * 0.6847 / (296.8 * 300.0) ** 0.5, rel=0.03)
+    assert hot["v.mass_flow"][-1] / cold["v.mass_flow"][-1] == pytest.approx(0.5**0.5, rel=0.03)
+    # Filling from a supply at T, a bottle with no heat in or out heads for γT.
+    assert 300.0 < cold["bottle.temperature"][-1] < 1.45 * 300.0
+    assert 600.0 < hot["bottle.temperature"][-1] < 1.45 * 600.0
+    assert back["v.mass_flow"][-1] == pytest.approx(-hot["v.mass_flow"][-1], rel=1e-6)
+    assert back["bottle.temperature"][-1] == pytest.approx(hot["bottle.temperature"][-1], rel=1e-6)
+    assert hot["vent.temperature"][-1] == 600.0
+
+
+def test_a_boundarys_temperature_follows_a_series_whatever_it_runs_as(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    series = {"vent.temperature": {"name": "Vent TC", "t": [0, 0.5], "v": [300.0, 900.0]}}
+    for drawn_back in (False, True):
+        result = ran(team, chief, vented(drawn_back=drawn_back), series)["series"]
+        assert result["vent.temperature"][-1] == pytest.approx(900.0)
+        flows = [abs(one) for one in result["v.mass_flow"]]
+        assert flows[-1] / flows[1] == pytest.approx((300 / 900) ** 0.5, rel=0.05)
+
+
+@pytest.mark.parametrize(("kind", "more"), [("gas_valve", {}), ("regulator", {"setpoint": 5e6}), ("gas_line", {})])
+def test_only_a_check_valve_stops_flow_back(team, kind, more):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = vented(kind, **more)
+    if kind == "gas_line":
+        del network["edges"][0]["settings"]["cda"]
+    if kind == "regulator":  # flowing to a node: from the bottle into a second one, already above it
+        network["nodes"][1] = node("vent", "gas_junction", "Vent", role="interior", mix=HOLDS_NITROGEN)
+        network["nodes"][1]["settings"] = {"volume": 1e-3, "pressure": 3e6, "temperature": 300.0}
+    assert ran(team, chief, network, {})["series"]["v.mass_flow"][1] < 0
+    if kind != "gas_line":
+        network["edges"][0]["settings"]["check"] = "yes"
+        assert ran(team, chief, network, {})["series"]["v.mass_flow"][1] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_liquid_junctions_temperature_is_what_flows_in_mixed(team):
+    """A junction's own temperature and volume count: it starts at its temperature, takes its tank's as the tank's
+    water replaces its own, and the boundary's once that flows back."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = drawn(
+        node(
+            "tank",
+            "tank",
+            role="boundary",
+            mix=HOLDS_WATER,
+            settings={"mode": "fixed", "pressure": 2e6, "temperature": 290.0},
+        ),
+        node(
+            "feed",
+            "junction",
+            role="interior",
+            mix=HOLDS_WATER,
+            settings={"volume": 2e-4, "pressure": 1e5, "temperature": 320.0},
+        ),
+        node(
+            "out", "outlet", role="boundary", mix=HOLDS_WATER, settings={"pressure": ATMOSPHERE, "temperature": 350.0}
+        ),
+        edges=(
+            edge("mov", "tank", "feed", "valve", "MOV", settings={"cda": 3e-5}),
+            edge("inj", "feed", "out", "orifice", "Injector", settings={"cda": 3e-5}),
+        ),
+        run={"mode": "transient", "length": 2.0, "dt": 0.02},
+    )
+    series = {"out.pressure": {"name": "Pc", "t": [0, 1.0, 1.1, 2.0], "v": [ATMOSPHERE, ATMOSPHERE, 4e6, 4e6]}}
+    result = ran(team, chief, network, series)
+    times, feed = result["times"], result["series"]["feed.temperature"]
+    middle = next(i for i, t in enumerate(times) if t >= 1.0)
+    assert feed[0] == pytest.approx(320.0)
+    assert feed[middle] == pytest.approx(290.0, abs=1.0) and feed[-1] == pytest.approx(350.0, abs=1.5)
+    # And it mixes as a volume of water does: T − T_in falls as exp(−ṁt/ρV).
+    early = next(i for i, t in enumerate(times) if t >= 0.1)
+    flow = result["series"]["mov.mass_flow"][early]
+    share = (feed[early] - 290.0) / 30.0
+    assert share == pytest.approx(math.exp(-flow * times[early] / (990.0 * 2e-4)), abs=0.05)
+    # Flowing back, the density is what flows: the boundary's hot water's.
+    assert result["series"]["inj.mass_flow"][-1] < 0
+    assert abs(result["series"]["inj.mass_flow"][-1] / result["series"]["inj.volume_flow"][-1]) == pytest.approx(
+        975, rel=0.01
+    )
+    # Steady, it's what flows in, mixed.
+    network["run"] = {"mode": "steady", "dt": 0.01}
+    assert ran(team, chief, network, {})["series"]["feed.temperature"][-1] == pytest.approx(290.0, abs=0.5)
+
+
+def test_a_line_flows_either_way_steady(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = through()
+    network["edges"][0] = edge("mov", "tank", "feed", "line", "Feed line", settings={"diameter": 0.0127, "length": 1.0})
+    network["nodes"][2]["settings"] = {"pressure": 5e6, "temperature": 340.0}
+    result = ran(team, chief, network, {})["series"]
+    assert result["mov.mass_flow"][-1] == pytest.approx(result["inj.mass_flow"][-1], rel=1e-5)
+    assert result["mov.mass_flow"][-1] < 0 and result["feed.temperature"][-1] == pytest.approx(340.0, abs=1.0)
+
+
+def test_a_pump_warms_what_it_pumps(team):
+    """The work a pump's shaft puts in goes on with the liquid: over an efficiency of 50%, half its head's work is
+    heat, so water pumped up 1000 m warms by g·H·(1/η − 1)/cp, a couple of kelvin, and what its pressure does."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    settings = {"shutoff_head": 1200.0, "rated_head": 1000.0, "rated_flow": 1e-3, "efficiency": 0.5}
+    network = through()
+    network["edges"][0] = edge("mov", "tank", "feed", "pump", "Pump", settings=settings)
+    result = ran(team, chief, network, {})["series"]
+    warmed = result["feed.temperature"][-1] - 293.15
+    head = result["mov.head"][-1]
+    assert warmed == pytest.approx(9.80665 * head / 4180.0, rel=0.1)
+
+
+def test_a_warm_manifold_starts_cold_and_the_run_says_so(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = drawn(
+        node(
+            "tank",
+            "tank",
+            role="boundary",
+            mix=HOLDS_OXYGEN,
+            settings={"mode": "fixed", "pressure": 2e6, "temperature": 90.0},
+        ),
+        node(
+            "feed",
+            "junction",
+            "LOX manifold",
+            role="interior",
+            mix=HOLDS_OXYGEN,
+            settings={"volume": 1e-4, "temperature": 293.0},
+        ),
+        node(
+            "out", "outlet", role="boundary", mix=HOLDS_OXYGEN, settings={"pressure": ATMOSPHERE, "temperature": 293.0}
+        ),
+        edges=(edge("mov", "tank", "feed"), edge("inj", "feed", "out", "orifice")),
+        run={"mode": "transient", "length": 0.2, "dt": 0.01},
+    )
+    result = ran(team, chief, network, {})
+    assert result["series"]["feed.temperature"][0] == pytest.approx(90.0)
+    assert any("LOX manifold starts at 90.0 K, not its 293.0 K" in note for note in result["notes"])
+    network["nodes"][2]["settings"]["pressure"] = 4e6
+    assert any("where Oxygen at 293 K is a gas" in note for note in ran(team, chief, network, {})["notes"])
+
+
+def test_a_turbine_pushed_back_says_its_flow_isnt_right(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = vented("turbine")
+    network["edges"][0]["settings"] = {}
+    assert any("only flows forward" in note for note in ran(team, chief, network, {})["notes"])
+
+
+def test_no_node_has_a_wall_nobody_drew(team):
+    """An ullage blowing down is alone with its liquid: no wall warms it, not the defaults a P&ID's tank has, nor one
+    an older network carries."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    half = {"basis": "volume", "rows": [{"fluid": "liquid:Water", "x": 0.5}, {"fluid": "gas:Nitrogen", "x": 0.5}]}
+    settings = {"mode": "ullage", "volume": 0.01, "pressure": 4e6, "temperature": 300.0}
+    network = drawn(
+        node("tank", "tank", "Tank", role="interior", mix=half, settings=settings),
+        node(
+            "out", "outlet", role="boundary", mix=HOLDS_WATER, settings={"pressure": ATMOSPHERE, "temperature": 300.0}
+        ),
+        edges=(edge("inj", "tank", "out", "orifice", settings={"cda": 5e-5}),),
+        run={"mode": "transient", "length": 0.5, "dt": 0.01},
+    )
+    result = ran(team, chief, network, {})["series"]
+    assert "tank.wall_temperature" not in result
+    # Isentropic: T falls as P^((γ − 1)/γ), near enough for nitrogen at 40 bar.
+    ratio = result["tank.pressure"][-1] / result["tank.pressure"][0]
+    assert ratio < 0.8
+    assert result["tank.gas_temperature"][-1] / 300.0 == pytest.approx(ratio ** (0.4 / 1.4), rel=0.02)
+    network["nodes"][0]["settings"] = {**settings, "heat_transfer": 20.0, "wall_mass": 5.0}
+    assert "Convection" not in script_text(team, chief, network)
+    assert ran(team, chief, network, {})["series"]["tank.gas_temperature"] == result["tank.gas_temperature"]
+
+
+def test_the_catalog_of_a_networks_parts_is_its_own(team):
+    """What a network's part has that a P&ID's doesn't (a boundary's temperature, a regulator's check valve), and the
+    other way round (a wall): each catalog has its own, and neither has the other's."""
+    who = team.member("a@x.test", admin=True)
+    ours, yorgs = (
+        {
+            one["type"]: {setting["key"]: setting["default"] for setting in one["settings"]}
+            for one in team.client.get(path, headers=who).json()["parts"]
+        }
+        for path in (f"{API}/catalog", "/api/yorg/models/catalog")
+    )
+    assert ours["outlet"]["temperature"] == 293.15 and "temperature" not in yorgs["outlet"]
+    assert ours["regulator"]["check"] == "no" and "check" not in yorgs["regulator"]
+    assert ours["gas_valve"]["check"] == "no" and yorgs["gas_valve"]["check"] == "yes"
+    assert "heat_transfer" not in ours["tank"] and yorgs["tank"]["heat_transfer"] == 20.0
+    assert not {"wall", "wall_mass"} & set(ours["gas_junction"]) and yorgs["gas_junction"]["wall"] == "tubing"
+
+
+def test_a_networks_gases_are_real_or_ideal_together(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = vented()
+    assert "IdealGas,\n" not in script_text(team, chief, network)
+    network["run"]["gas_model"] = "ideal"
+    text = script_text(team, chief, network)
+    assert text.count("IdealGas,\n") == 2 and "    Fluid,\n" not in text
+
+
+def test_a_run_says_what_it_takes_for_granted_and_its_history_keeps_it(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = vented(check="yes")
+    network["nodes"][1]["mix"] = {"basis": "mass", "rows": [{"fluid": "gas:Air", "x": 1}]}
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    said = response.json()["assumptions"]
+    finished(team, chief, response.json()["id"])
+    # Nobody set the valve's position; its opening time moves nothing, as it follows no command.
+    assert {"part": "v", "name": "Vent valve", "key": "position", "value": 1.0} in said["defaults"]
+    assert not {"opening_time", "cda", "check", "volume", "temperature"} & {one["key"] for one in said["defaults"]}
+    words = " ".join(one["text"] for one in said["model"])
+    assert "Vent (Air, run as Nitrogen)" in words
+    assert "except Vent valve, set as a check valve" in words
+    assert "No node has a wall" in words and "Liquid stays liquid" not in words
+    made = make(team, chief)
+    record = {"mode": "steady", "length": 1.0, "dt": 0.01, "rtol": 1e-6, "revision": 1}
+    kept = team.client.post(
+        f"{API}/networks/{made['id']}/history", json={**record, "details": {"assumptions": said}}, headers=chief
+    )
+    assert kept.status_code == 201, kept.text
+    assert kept.json()["details"]["assumptions"] == said
 
 
 # --- solids -------------------------------------------------------------------------------------------------------

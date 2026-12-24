@@ -5,7 +5,6 @@ import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrow
 import { formatTime } from "../format";
 import { navigate, usePathname, useSearch } from "../router";
 import { useSession } from "../session";
-import { PIPER_DRAG, type PiperSent } from "../split";
 import { piper, type Diagram, type DiagramFolder, type RevisionDetail, type Scheme } from "./api";
 import { monochrome } from "./fluids";
 import { Canvas } from "./Canvas";
@@ -54,11 +53,12 @@ import type { LiveValue } from "./DiagramView";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The editor beside FullFlow's network (split.ts): its parts sent across, by a drag or Add to FullFlow; its saves
- * said, so FullFlow reads it again; and closed. Beside it, the address is FullFlow's: a test or Simulation mode isn't
+/** The editor beside FullFlow's network (split.ts): its parts sent across, by a right-button drag (let go at
+ * a point in the window) or Add to FullFlow in the right-click menu; its saves said, so FullFlow reads it again; and closed. Beside it, the address is FullFlow's: a test or Simulation mode isn't
  * read from it, nor kept in it. */
 export interface Beside {
     onSend: (ids: string[]) => void;
+    onDrop: (ids: string[], at: Point) => void;
     onSaved: () => void;
     onClose: () => void;
 }
@@ -258,7 +258,8 @@ export function EditorPage({ id, beside }: { id: number; beside?: Beside }) {
     // The drawing takes changes exactly while the page says it's being edited: set as the page shows it, not after,
     // so there's no moment of Done editing on a drawing that won't take a part, a line, or a picture.
     useLayoutEffect(() => store.setReadOnly(!editing), [store, editing]);
-    useEditorKeys(store, commands, live && !renaming && !takingOver);
+    const root = useRef<HTMLDivElement>(null);
+    useEditorKeys(store, commands, live && !renaming && !takingOver, root);
 
     if (problem) {
         return <Notice tone="error">{problem}</Notice>;
@@ -443,8 +444,7 @@ export function EditorPage({ id, beside }: { id: number; beside?: Beside }) {
         : [];
 
     return (
-        <div className={`piper-editor${beside ? " piper-beside" : ""}`}>
-            {beside && <BesideBar diagram={id} store={store} beside={beside} />}
+        <div className={`piper-editor${beside ? " piper-beside" : ""}`} ref={root}>
             <Toolbar
                 diagram={diagram}
                 store={store}
@@ -465,6 +465,7 @@ export function EditorPage({ id, beside }: { id: number; beside?: Beside }) {
                 onExport={(as) => void exportAs(as)}
                 simulating={simulating}
                 onSimulate={canSimulate && !beside ? simulate : null}
+                onClose={beside?.onClose}
                 units={
                     <UnitMenu
                         setup={unitView.setup}
@@ -600,6 +601,7 @@ export function EditorPage({ id, beside }: { id: number; beside?: Beside }) {
                             used={used}
                             onEdit={edit}
                             onPicture={(file, at) => void dropPicture(file, at)}
+                            beside={beside}
                         />
                     ) : (
                         <StillDrawing
@@ -801,47 +803,6 @@ const PAPER = "piper.paper"; // the paper last chosen for a PDF, in this browser
 const SHEET = "piper.sheet"; // and whether it was on a sheet ("no": it wasn't)
 const MONO = "piper.mono"; // and whether it was in black and white ("yes": it was)
 const LEGEND = "piper.legend"; // and whether an export last had a legend ("yes": it did)
-
-/** Beside FullFlow, over the editor's header: the parts selected, to drag into FullFlow (or add with a click), and
- * Close. */
-function BesideBar({ diagram, store, beside }: { diagram: number; store: EditorStore; beside: Beside }) {
-    const selection = useEditor(store, (state) => state.selection);
-    const count = selection.length;
-    return (
-        <div className="piper-beside-bar">
-            <span
-                className={`piper-beside-drag${count === 0 ? " piper-beside-none" : ""}`}
-                draggable={count > 0}
-                role="button"
-                aria-disabled={count === 0}
-                tabIndex={-1}
-                title={count > 0 ? "Drag into FullFlow, where it's let go" : undefined}
-                onDragStart={(event) => {
-                    const sent: PiperSent = { diagram, ids: selection };
-                    event.dataTransfer.setData(PIPER_DRAG, JSON.stringify(sent));
-                    event.dataTransfer.effectAllowed = "copy";
-                }}
-            >
-                <span aria-hidden="true">⠿</span>{" "}
-                {count === 0
-                    ? "Select parts, then drag them into FullFlow"
-                    : `Drag ${count === 1 ? "1 item" : `${count} items`} into FullFlow`}
-            </span>
-            <button
-                type="button"
-                className="button-small"
-                disabled={count === 0}
-                title="Add what's selected to FullFlow's network, in the middle of its view, with the lines between"
-                onClick={() => beside.onSend(selection)}
-            >
-                Add to FullFlow
-            </button>
-            <button type="button" className="button-small piper-beside-close" onClick={beside.onClose}>
-                Close
-            </button>
-        </div>
-    );
-}
 
 function remembered(key: string, fallback: string): string {
     try {

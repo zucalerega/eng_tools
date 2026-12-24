@@ -38,6 +38,7 @@ export interface PiperModel {
     version: number;
     parts: PiperModelPart[];
     findings: string[];
+    left: string[]; // what's set in Piper that FullFlow doesn't take, as text
 }
 
 /** What Piper offers: a diagram's model (the latest saved drawing), and a part's symbol, in black. */

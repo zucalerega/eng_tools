@@ -72,6 +72,10 @@ const symbolOf = (part: Part): PiperSymbolOf => ({
     props: Object.fromEntries(Object.entries(part.props).filter(([key]) => key === "normal" || key === "type")),
 });
 
+// What a P&ID can set of a node that a FullFlow network's node doesn't have: a tank's wall, and a gas model of its own.
+const WALL = ["wall", "wall_mass", "wall_specific_heat", "wall_temperature", "heat_transfer"];
+const GAS_MODEL = "gas_model";
+
 /** A drawing's model, as FullFlow takes it. */
 export function modelOf(document: Document, catalog: Catalog, diagram: { id: number; name: string; version: number }) {
     const built = buildModel(document, catalog, null, { pumps: true });
@@ -180,17 +184,27 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
         placed.set(id, { x: best.x, y: best.y, symbol: null });
     }
     const place = (id: string) => placed.get(id)!;
-    // What the P&ID leaves at its default is at it, as Simulation mode runs it: only the settings that matter for the
-    // part as it's set up (not a Custom liquid's density for water).
+    // An edge brings the settings the P&ID says, and those alone: the rest are at their defaults, which FullFlow lists
+    // with each run's assumptions. A node brings those at their defaults too, as Simulation mode runs it, since a
+    // FullFlow node has none to fall back on: only the ones that matter for it as it's set up (not a Custom liquid's
+    // density for water), and none Piper doesn't have (a junction's volume), which are left to be typed. What FullFlow
+    // has no such setting for stays behind, and is said.
     const kindOf = new Map(catalog.parts.map((kind) => [kind.type, kind]));
-    const settingsOf = (type: string, settings: SimValues): SimValues => {
+    const settingsOf = (type: string, settings: SimValues, edge: boolean): SimValues => {
         const kind = kindOf.get(type);
         if (!kind) {
             return { ...settings };
         }
-        const all = withDefaults(kind, settings);
+        const has = new Map(kind.settings.map((setting) => [setting.key, setting]));
+        const taken = Object.fromEntries(Object.entries(settings).filter(([key]) => has.has(key) && key !== GAS_MODEL));
+        if (edge) {
+            return taken;
+        }
         const shown = new Set(shownSettings(kind, settings).map((setting) => setting.key));
-        return Object.fromEntries(Object.entries(all).filter(([key]) => shown.has(key) || key in settings));
+        const defaults = Object.entries(withDefaults(kind, settings)).filter(
+            ([key]) => shown.has(key) && key !== GAS_MODEL && !has.get(key)?.network_only,
+        );
+        return { ...Object.fromEntries(defaults), ...taken };
     };
     const fromOf = (id: string): string[] => {
         const origin = built.origins.get(id);
@@ -202,7 +216,7 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
             place: "node" as const,
             type: node.type,
             name: node.name,
-            settings: settingsOf(node.type, node.settings),
+            settings: settingsOf(node.type, node.settings, false),
             source: null,
             target: null,
             ...place(node.id),
@@ -214,7 +228,7 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
             place: "edge" as const,
             type: edge.type,
             name: edge.name,
-            settings: settingsOf(edge.type, edge.settings),
+            settings: settingsOf(edge.type, edge.settings, true),
             source: edge.source,
             target: edge.target,
             ...place(edge.id),
@@ -228,6 +242,18 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
         version: diagram.version,
         parts,
         findings: built.findings.filter((one) => one.problem).map((one) => one.text),
+        left: built.model.nodes.flatMap((node) => {
+            const part = built.origins.get(node.id)?.part;
+            const set = (part && partAt.get(part)?.part.sim?.settings) || {}; // as typed in Piper
+            return [
+                ...(WALL.some((key) => key in set && set[key] !== "tubing")
+                    ? [`${node.name}'s wall isn't taken: draw it in FullFlow as a solid node, with a heat edge.`]
+                    : []),
+                ...(set[GAS_MODEL] === "ideal"
+                    ? [`${node.name}'s ideal gas isn't taken: a network's gases are set in Properties > Models.`]
+                    : []),
+            ];
+        }),
     };
     return model;
 }

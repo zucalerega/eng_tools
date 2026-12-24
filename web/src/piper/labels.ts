@@ -12,7 +12,7 @@ import { isKept, quantityText, shownNumber, STANDARD_SETUP, symbolOf, unitOf, ty
 export const LINE_FIELDS: Field[] = [
     TUBE_SIZE,
     { key: "wall", label: "Wall", type: "text", placeholder: "0.035 in", quantity: "length" },
-    { key: "material", label: "Material", type: "text", placeholder: "316 SS" },
+    { key: "material", label: "Material", type: "material" },
     { key: "length", label: "Length", type: "text", placeholder: "36 in", quantity: "length" },
     MAWP,
     MASS,

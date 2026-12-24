@@ -287,8 +287,9 @@ test("a fluid node has no type to pick: it runs as what it holds, once that and 
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
     expect(inspector.getByText("Pick what it holds: add a fluid to its concentration")).toBeTruthy();
     expect(inspector.queryByRole("combobox", { name: "Type" })).toBeNull();
-    // Its pressure and temperature start empty: no values it wasn't given.
+    // Its pressure and temperature start empty: no values it wasn't given; either can follow a value over time.
     expect((inspector.getByRole("textbox", { name: "Pressure (psia)" }) as HTMLInputElement).value).toBe("");
+    expect(inspector.getByRole("button", { name: "Add a row to temperature" })).toBeTruthy();
 
     // What it holds: the network's fluids (Properties > Fluids), liquids and gases apart.
     await userEvent.click(inspector.getByRole("button", { name: "Add a fluid" }));
@@ -300,7 +301,7 @@ test("a fluid node has no type to pick: it runs as what it holds, once that and 
     await userEvent.selectOptions(fluid, "Oxygen");
     expect((inspector.getByRole("textbox", { name: "Fluid 1's fraction" }) as HTMLInputElement).value).toBe("1");
     expect(await screen.findByRole("img", { name: "Node 1, Tank" })).toBeTruthy();
-    expect(inspector.getByText("Runs as a tank, at a fixed pressure")).toBeTruthy();
+    expect(inspector.queryByText(/Runs as/)).toBeNull(); // every node's the same
     expect(inspector.getByText("Set its pressure")).toBeTruthy();
     await userEvent.type(inspector.getByRole("textbox", { name: "Pressure (psia)" }), "300{Enter}");
     expect(inspector.getByText("Set its temperature")).toBeTruthy();
@@ -631,6 +632,10 @@ test("Properties run it steady, its values are shown beside each part, and its s
         "Materials",
         "Units",
     ]);
+    // Models: the network's gases, real unless it's set otherwise.
+    await userEvent.click(properties.getByRole("tab", { name: "Models" }));
+    expect((properties.getByRole("radio", { name: "Real gas" }) as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(properties.getByRole("tab", { name: "Solver" }));
     // The solver residual, typed in: one out of its limits is refused.
     const residual = properties.getByRole("textbox", { name: "Solver residual" }) as HTMLInputElement;
     expect(residual.value).toBe("1e-6");
@@ -685,7 +690,14 @@ test("Properties run it steady, its values are shown beside each part, and its s
     const runs = within(screen.getByRole("dialog", { name: "Run history" }));
     expect(runs.getByText("Run 1")).toBeTruthy();
     expect(runs.getByRole("button", { name: "Shown beside the parts" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "History" }));
+    // What the run took for granted, listed: settings nobody set, and what the model leaves out.
+    await userEvent.click(runs.getByRole("button", { name: "Assumptions" }));
+    const assumed = within(screen.getByRole("dialog", { name: "What run 1 assumed" }));
+    expect(assumed.getByRole("region", { name: "Settings left at their defaults" })).toBeTruthy();
+    expect(assumed.getByRole("region", { name: "Flow direction" }).textContent).toMatch(/Flow goes either way/);
+    expect(assumed.getByRole("region", { name: "Nodes" }).textContent).toMatch(/No node has a wall/);
+    await userEvent.click(assumed.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "What run 1 assumed" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
     expect((screen.getByRole("menuitem", { name: "Export last run as .csv" }) as HTMLButtonElement).disabled).toBe(
         false,
@@ -949,7 +961,7 @@ test("User-defined keeps the team's own gases, liquids, and materials, which a n
     // An admin deletes one, for the whole team.
     const argon = `Argon ${team.folder}`;
     await userEvent.click(column("Gases").getByRole("button", { name: "Add +" }));
-    dialog = within(screen.getByRole("dialog", { name: "A new gas" }));
+    dialog = within(screen.getByRole("dialog", { name: "A new gas - assumed ideal" }));
     await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), argon);
     await userEvent.type(dialog.getByRole("textbox", { name: "Gamma" }), "1.67");
     await userEvent.type(dialog.getByRole("textbox", { name: "Molecular weight (kg/kmol)" }), "39.9");
@@ -1051,7 +1063,6 @@ test("a network made of a Piper diagram keeps its parts linked, marked when Pipe
 test("Piper opens beside a network on its left, and its parts drag in, with the lines between them", async () => {
     const team = await Team.create();
     const { coldFlow } = await import("../src/piper/sim/examples");
-    const { drag } = await import("./drag");
     const diagram = await team.diagram(team.chief, "Cold flow", coldFlow());
     const made = await team.network(team.chief, "Feed system");
     const user = userEvent.setup();
@@ -1070,15 +1081,26 @@ test("Piper opens beside a network on its left, and its parts drag in, with the 
         within(screen.getByRole("dialog", { name: "Connect Piper diagram" })).getByRole("button", { name: "Connect" }),
     );
 
-    // Piper, on the left, with what's selected to drag across.
+    // Piper, on the left: a valve lifted with the right button, and let go on the network.
     const piper = within(await screen.findByRole("region", { name: "Piper" }));
     const drawing = await piper.findByRole("application", { name: "Drawing" });
-    expect(piper.getByText("Select parts, then drag them into FullFlow")).toBeTruthy();
-    const pointer = { clientX: 0, clientY: 0, pointerId: 1, button: 0 };
-    fireEvent.pointerDown(within(drawing).getByRole("button", { name: "MOV-01" }), pointer);
-    fireEvent.pointerUp(drawing, pointer);
-    const chip = await piper.findByText(/^Drag 1 item into FullFlow/);
-    drag(chip.closest("[draggable]")!, () => network);
+    const lift = (tag: string, to: { clientX: number; clientY: number }) => {
+        const pointer = { pointerId: 1, button: 2 };
+        fireEvent.pointerDown(within(drawing).getByRole("button", { name: tag }), {
+            ...pointer,
+            clientX: 50,
+            clientY: 50,
+        });
+        fireEvent.pointerMove(drawing, { ...pointer, ...to });
+        expect(piper.getByText("1 item to FullFlow")).toBeTruthy();
+        fireEvent.pointerUp(drawing, { ...pointer, ...to });
+        fireEvent.contextMenu(drawing, to); // Windows asks for the menu as the button's let go: not after a drag
+        expect(screen.queryByRole("menu", { name: /Right-click menu/ })).toBeNull();
+    };
+    // Let go anywhere but on the network (which jsdom draws as a point, at 0, 0), nothing comes of it.
+    lift("MOV-01", { clientX: 500, clientY: 90 });
+    expect(within(network).queryByRole("img", { name: "MOV-01, Valve" })).toBeNull();
+    lift("MOV-01", { clientX: 0, clientY: 0 });
     // The valve, and the nodes it goes between, linked.
     const valve = await screen.findByRole("img", { name: "MOV-01, Valve" });
     expect(valve.querySelector(".ff-link-linked")).toBeTruthy();
@@ -1092,16 +1114,56 @@ test("Piper opens beside a network on its left, and its parts drag in, with the 
         expect(saved.piper.map((one) => one.diagram)).toEqual([diagram.id]);
     });
 
-    // Add to FullFlow, the same without a drag: the orifice after it joins the node already there.
-    fireEvent.pointerDown(within(drawing).getByRole("button", { name: "INJ" }), pointer);
-    fireEvent.pointerUp(drawing, pointer);
-    await user.click(piper.getByRole("button", { name: "Add to FullFlow" }));
+    // Add to FullFlow, in the right-click menu, the same without a drag: the orifice after it joins the node already
+    // there. (A Mac asks for the menu as the button goes down: it opens once it's let go.)
+    const injector = within(drawing).getByRole("button", { name: "INJ" });
+    const still = { pointerId: 1, button: 2, clientX: 50, clientY: 50 };
+    fireEvent.pointerDown(injector, still);
+    fireEvent.contextMenu(injector, still);
+    expect(screen.queryByRole("menu", { name: /Right-click menu/ })).toBeNull();
+    fireEvent.pointerUp(drawing, still);
+    await user.click(
+        within(screen.getByRole("menu", { name: /Right-click menu/ })).getByRole("menuitem", {
+            name: "Add to FullFlow",
+        }),
+    );
     expect(await screen.findByRole("img", { name: "INJ, Orifice" })).toBeTruthy();
     await waitFor(async () => {
         const saved = (await team.fullflowNetwork(team.chief, made.id)).network as { nodes: unknown[] };
         expect(saved.nodes).toHaveLength(3);
     });
 
-    await user.click(piper.getByRole("button", { name: "Close" }));
+    // The keys are for the side last used: Delete takes out the network's part, not Piper's.
+    fireEvent.pointerDown(valve.querySelector("circle")!, { pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerUp(network, { pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+    fireEvent.keyDown(document.body, { key: "Delete" });
+    expect(within(network).queryByRole("img", { name: "MOV-01, Valve" })).toBeNull();
+    expect(within(drawing).getByRole("button", { name: "MOV-01" })).toBeTruthy();
+    // And in Piper, looked at, it does nothing to the network's: what's selected there stays.
+    fireEvent.pointerDown(within(network).getByRole("img", { name: "INJ, Orifice" }).querySelector("circle")!, {
+        pointerId: 1,
+        button: 0,
+        clientX: 0,
+        clientY: 0,
+    });
+    fireEvent.pointerUp(network, { pointerId: 1, button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerDown(drawing, { pointerId: 1, button: 0, clientX: 900, clientY: 900 });
+    fireEvent.pointerUp(drawing, { pointerId: 1, button: 0, clientX: 900, clientY: 900 });
+    fireEvent.keyDown(document.body, { key: "Delete" });
+    expect(within(network).getByRole("img", { name: "INJ, Orifice" })).toBeTruthy();
+
+    await user.click(piper.getByRole("button", { name: "Close Piper" }));
     expect(screen.queryByRole("region", { name: "Piper" })).toBeNull();
+});
+
+test("with nothing selected, the inspector says how to start, and a new network's Import comes first", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system");
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    expect(
+        await screen.findByRole("heading", { name: "Welcome to FullFlow, YJSP's fluid network software!" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Powered by YVP & FullFlow 5.0.1.")).toBeTruthy();
+    const where = document.querySelector(".ff-where")!;
+    expect(where.querySelector("button, a")!.textContent).toBe("Import");
 });

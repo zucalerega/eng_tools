@@ -85,7 +85,7 @@ export function measuredLinksOf(part: Part, kind: PartKind | undefined): Measure
         if (liquid) {
             return [{ ...base, anchorable: false, note: "Its liquid follows it, anchored or not" }];
         }
-        if (part.type === "outlet" || link.key === "wall_temperature") {
+        if (part.type === "outlet") {
             return [
                 { ...base, anchorable: false, note: "Compared with the model, and fitted to: it can't be anchored" },
             ];
@@ -95,7 +95,7 @@ export function measuredLinksOf(part: Part, kind: PartKind | undefined): Measure
                 {
                     ...base,
                     anchorable: false,
-                    note: "A junction's liquid is its tank's, at its temperature: compared, not anchored",
+                    note: "Its temperature follows what flows in: compared, not anchored",
                 },
             ];
         }

@@ -279,8 +279,8 @@ in `web/src/yorg/index.tsx`).
   it's a part in a million off at 0.25 MPa. A regulator opens as far as the pressure where
   it flows to puts it (fully open at its droop below set pressure), solved with the rest in
   each step: FullFlow's `Actuator` moves once a step, a step behind the little volume of
-  tubing after a regulator. A liquid junction is a `Volume` with no room: what flows in
-  flows out. A gas junction is a `Volume` of gas, whose mass and energy FullFlow keeps as
+  tubing after a regulator. A liquid junction is a `Volume` with no room: what flows in flows out. (This is a P&ID's model; a FullFlow network's differs where
+  [fullflow.md](fullflow.md), What a run models, says: no walls, flow back from any node, and a temperature of its own at each.) A gas junction is a `Volume` of gas, whose mass and energy FullFlow keeps as
   it iterates its pressure and temperature, gas flowing in bringing the enthalpy of where
   it came from. It holds its gas in tubing, or in a vessel (a COPV, a bottle) with a wall
   like an ullage's, below. A tank under an ullage is two `Volume`s, its liquid and its

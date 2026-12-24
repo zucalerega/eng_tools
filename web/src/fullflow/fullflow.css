@@ -664,6 +664,15 @@
     min-width: 0;
 }
 
+/* A long text's box: as tall as its rows, its text from the top, where the cursor starts. */
+.ff-input textarea {
+    height: auto;
+    min-height: 4.6rem;
+    padding: 0.4rem 0.6rem;
+    line-height: 1.4;
+    resize: vertical;
+}
+
 .ff-unit {
     flex: 0 0 auto;
     min-width: 3rem;
@@ -796,7 +805,8 @@
 .ff-properties {
     left: 0;
     right: auto;
-    width: 19rem;
+    width: 24rem;
+    max-width: calc(100vw - 1rem);
     padding: 0.7rem 0.8rem;
 }
 
@@ -807,14 +817,16 @@
 
 .ff-tabs {
     display: flex;
-    gap: 0.2rem;
+    justify-content: space-between;
     margin: -0.2rem 0 0.7rem;
     border-bottom: 1px solid var(--border);
 }
 
 .ff-tab {
+    flex: 0 1 auto;
+    min-width: 0;
     margin-bottom: -1px;
-    padding: 0.3rem 0.65rem;
+    padding: 0.3rem 0.5rem;
     border: none;
     border-bottom: 2px solid transparent;
     border-radius: 0;
@@ -831,6 +843,10 @@
 
 .ff-models section {
     margin-bottom: 0.6rem;
+}
+
+.ff-models p {
+    margin: 0.4rem 0 0;
 }
 
 .ff-models h3 {
@@ -1565,6 +1581,7 @@
 }
 
 .ff-mix-row {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 4.2rem 1.6rem;
     gap: 0.3rem;
@@ -1720,8 +1737,26 @@
 /* Parts taken from Piper (PiperLinks.tsx): a subtle dot just off the top right corner, blue as in Piper, gray once
    changed here, ringed when Piper's changed since (to refresh), hollow when its Piper part is gone; and the Piper
    part's symbol, small, at its top middle. */
+.ff-editor {
+    --ff-link-gray: color-mix(in srgb, var(--muted) 60%, var(--surface));
+}
+
 .ff-link-dot {
     stroke-width: 1.2;
+}
+
+/* A linked part's value's: smaller, after its name; a fluid's row's, just left of it. */
+span.ff-value-dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    margin-left: 0.35rem;
+    vertical-align: middle;
+}
+
+.ff-mix-row > .ff-value-dot {
+    position: absolute;
+    left: -0.6rem;
+    margin: 0;
 }
 
 .ff-link-linked {
@@ -1730,8 +1765,8 @@
 }
 
 .ff-link-edited {
-    fill: var(--muted);
-    stroke: var(--muted);
+    fill: var(--ff-link-gray);
+    stroke: var(--ff-link-gray);
 }
 
 .ff-link-changed {
@@ -1760,7 +1795,7 @@ span.ff-link-linked {
 }
 
 span.ff-link-edited {
-    color: var(--muted);
+    color: var(--ff-link-gray);
 }
 
 span.ff-link-changed {
@@ -1828,4 +1863,76 @@ span.ff-link-broken {
     border-radius: 50%;
     border: 1.5px solid var(--accent);
     vertical-align: middle;
+}
+
+/* A node's settings past its state, folded away. */
+.ff-more {
+    margin-bottom: 0.6rem;
+}
+
+.ff-more summary {
+    margin-bottom: 0.4rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+/* With nothing selected, what to do first, under the network's own fields. */
+.ff-welcome {
+    margin-top: 1.4rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--border);
+}
+
+.ff-inspector .ff-welcome h3 {
+    color: var(--text);
+    letter-spacing: normal;
+    text-transform: none;
+    margin: 0 0 0.6rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.ff-welcome p {
+    font-size: 0.92rem;
+    line-height: 1.45;
+}
+
+.ff-welcome .ff-welcome-by {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+/* What a run took for granted: its defaults in a table, and the model's, by what they're about. */
+.ff-assumptions h3 {
+    margin: 0 0 0.35rem;
+    font-size: 0.92rem;
+}
+
+.ff-assumptions section {
+    margin-bottom: 1rem;
+}
+
+.ff-assumptions ul {
+    margin: 0;
+    padding-left: 1.1rem;
+}
+
+.ff-assumptions li {
+    margin-bottom: 0.3rem;
+    line-height: 1.4;
+}
+
+/* Under a connected diagram: what of it FullFlow can't take as it's drawn. */
+.ff-import-said summary {
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.ff-import-said ul {
+    max-width: 26rem;
+    margin: 0.3rem 0 0;
+    padding-left: 1.1rem;
 }

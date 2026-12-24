@@ -40,7 +40,8 @@ import { useEditor, type Aim, type EditorStore } from "./store";
 
 // The drawing, to work on: click to select (Shift adds), drag to move (snapped; Alt for free), drag from a port to draw
 // a line, drag a line's segment to move it or its end to another port, drag on nothing to select what's in a box, and
-// the wheel to scroll (with Ctrl or ⌘ to zoom). Space or the middle button drags the view.
+// the wheel to scroll (with Ctrl or ⌘ to zoom). Space or the middle button drags the view. Beside FullFlow, dragging a
+// part with the right button lifts it (and what's selected with it), to let go on the network.
 
 /**
  * The canvas, for a part dragged from the library (with the pointer, as the browser's own drag-and-drop doesn't start
@@ -91,7 +92,10 @@ type Drag =
     | { kind: "resize"; part: string; start: Point; base: Drawing; moved: boolean }
     | { kind: "stretch"; part: string; side: StretchSide; base: Drawing; moved: boolean }
     | { kind: "scale"; part: string; middle: Point; reach: number; scale: number; base: Drawing; moved: boolean }
-    | { kind: "marquee"; start: Point; before: string[]; moved: boolean };
+    | { kind: "marquee"; start: Point; before: string[]; moved: boolean }
+    // With the right button, beside FullFlow: what's lifted to let go there. A Mac asks for the right-click menu as the
+    // button goes down: it waits (menu) until the button's let go without a drag.
+    | { kind: "lift"; client: Point; ids: string[]; moved: boolean; menu: (() => void) | null };
 
 /** What's under the pointer: the data-hit of the nearest thing drawn there that says what it is ("part:p1"). */
 function hitOf(target: EventTarget | null): string[] | null {
@@ -158,6 +162,7 @@ export function Canvas({
     used,
     onEdit,
     onPicture,
+    beside,
 }: {
     store: EditorStore;
     commands: Commands;
@@ -167,6 +172,8 @@ export function Canvas({
     used?: ReadonlyMap<string, string[]>; // parts FullFlow networks were made of (fullflowUses.tsx)
     onEdit: (id: string) => void; // a part double-clicked: its tag (or words) to type in
     onPicture: (file: File, at: Point) => void; // a file dropped on the drawing: a picture, there
+    // Beside FullFlow (split.ts): the parts and lines sent to its network, or let go at a point in the window.
+    beside?: { onSend: (ids: string[]) => void; onDrop: (ids: string[], at: Point) => void };
 }) {
     const state = useEditor(store, (all) => all);
     const svg = useRef<SVGSVGElement>(null);
@@ -180,6 +187,8 @@ export function Canvas({
         parts: boolean;
     } | null>(null);
     const closeMenu = useCallback(() => setMenu(null), []);
+    const [lifted, setLifted] = useState<{ count: number; at: Point } | null>(null); // over to FullFlow, at the pointer
+    const lifting = useRef(false); // a right-button drag just ended: Windows asks for its menu then, and gets none
     const { view, size, shown } = state;
 
     // The canvas's size, for the view's box.
@@ -331,8 +340,20 @@ export function Canvas({
      */
     function openMenu(event: MouseEvent<SVGSVGElement>) {
         const now = store.getState();
-        const hit = hitOf(event.target);
-        const id = hit?.[1];
+        const ids = new Set(pickUnder(event.target));
+        setMenu({
+            at: { left: event.clientX, top: event.clientY },
+            point: snapPoint(pointAt(event)),
+            items: ids.size,
+            parts: now.drawing.parts.some((part) => ids.has(part.id)),
+        });
+    }
+
+    /** What the right button takes, made the selection: what's selected, if what's under the pointer is one of them,
+     * else it alone, or nothing. */
+    function pickUnder(target: EventTarget | null): string[] {
+        const now = store.getState();
+        const id = hitOf(target)?.[1];
         let chosen: string[] = [];
         if (
             id &&
@@ -344,17 +365,23 @@ export function Canvas({
             store.setTool({ mode: "select" });
         }
         store.select(chosen);
-        const ids = new Set(chosen);
-        setMenu({
-            at: { left: event.clientX, top: event.clientY },
-            point: snapPoint(pointAt(event)),
-            items: chosen.length,
-            parts: now.drawing.parts.some((part) => ids.has(part.id)),
-        });
+        return chosen;
     }
 
     function onPointerDown(event: PointerEvent<SVGSVGElement>) {
+        lifting.current = false;
         if (event.button === 2) {
+            const ids = beside && hitOf(event.target) ? pickUnder(event.target) : [];
+            if (ids.length > 0) {
+                // Not captured until it's dragged: a capture would make the right-click menu's target the whole canvas.
+                drag.current = {
+                    kind: "lift",
+                    client: { x: event.clientX, y: event.clientY },
+                    ids,
+                    moved: false,
+                    menu: null,
+                };
+            }
             return;
         }
         const now = store.getState();
@@ -527,6 +554,18 @@ export function Canvas({
         }
         const far = (start: Point) => Math.hypot(at.x - start.x, at.y - start.y) * zoom >= 3;
         switch (current.kind) {
+            case "lift":
+                if (
+                    current.moved ||
+                    Math.hypot(event.clientX - current.client.x, event.clientY - current.client.y) >= 4
+                ) {
+                    if (!current.moved) {
+                        svg.current?.setPointerCapture?.(event.pointerId);
+                    }
+                    current.moved = true;
+                    setLifted({ count: current.ids.length, at: { x: event.clientX, y: event.clientY } });
+                }
+                break;
             case "look":
                 if (
                     !current.moved &&
@@ -682,6 +721,15 @@ export function Canvas({
         }
         const now = store.getState();
         switch (current.kind) {
+            case "lift":
+                setLifted(null);
+                if (current.moved) {
+                    lifting.current = true;
+                    beside?.onDrop(current.ids, { x: event.clientX, y: event.clientY });
+                } else {
+                    current.menu?.();
+                }
+                return;
             case "pan":
                 return;
             case "look": {
@@ -776,6 +824,7 @@ export function Canvas({
                 onPointerUp={onPointerUp}
                 onPointerCancel={() => {
                     drag.current = null;
+                    setLifted(null);
                     store.cancel();
                 }}
                 onPointerLeave={() => {
@@ -785,8 +834,13 @@ export function Canvas({
                 }}
                 onContextMenu={(event) => {
                     event.preventDefault();
-                    if (drag.current) {
-                        return; // mid-drag: the drag goes on
+                    if (drag.current?.kind === "lift" && !drag.current.moved) {
+                        drag.current.menu = () => openMenu(event); // once it's let go where it was
+                        return;
+                    }
+                    if (drag.current || lifting.current) {
+                        lifting.current = false;
+                        return; // mid-drag: the drag goes on; or the end of one
                     }
                     openMenu(event);
                 }}
@@ -893,8 +947,14 @@ export function Canvas({
                     items={menu.items}
                     parts={menu.parts}
                     readOnly={state.readOnly}
+                    onSend={beside ? () => beside.onSend(store.getState().selection) : null}
                     close={closeMenu}
                 />
+            )}
+            {lifted && (
+                <div className="piper-lifted" style={{ left: lifted.at.x, top: lifted.at.y }} role="status">
+                    {lifted.count === 1 ? "1 item" : `${lifted.count} items`} to FullFlow
+                </div>
             )}
         </>
     );

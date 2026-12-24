@@ -46,6 +46,7 @@ import { Link } from "../router";
 import { PartIcon } from "./icons";
 import { keptAcross, LINE_FIELDS, setupOf } from "./labels";
 import { PartLinks } from "./links";
+import { MaterialSelect } from "./materials";
 import { isListable } from "./parts";
 import { massShortOf, showMass } from "./mass";
 import { lineHasMass, weighSelection } from "./weigh";
@@ -178,6 +179,8 @@ function FieldInput({
             );
         case "fluid":
             return <FluidSelect id={id} drawing={drawing} value={value} onChange={onChange} none="Nothing" />;
+        case "material":
+            return <MaterialSelect id={id} value={value} none="Not set" onChange={onChange} />;
         case "long":
             return <textarea id={id} value={value} rows={3} onChange={(event) => onChange(event.target.value)} />;
         case "color":

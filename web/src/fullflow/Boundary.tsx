@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, usePopover } from "../components";
 import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import { formatDate } from "../format";
@@ -111,6 +111,7 @@ export function BoundaryField({
     onInput,
     onFollow,
     blank = false,
+    mark,
 }: {
     followed: Followed;
     settings: Values;
@@ -124,6 +125,7 @@ export function BoundaryField({
     onInput: (input: BoundaryInput | null, constant?: number) => void; // constant: its setting, with it let go
     onFollow?: (channel: string) => void; // the channel it follows in the picked test config
     blank?: boolean; // shown empty while it's not set (a fluid node's: no default, red until it's typed)
+    mark?: ReactNode; // after its name: the dot of a value linked to Piper
 }) {
     const input: BoundaryInput | undefined =
         kept?.source === "yorg" && test
@@ -353,7 +355,10 @@ export function BoundaryField({
     return (
         <div className={`ff-bound${input ? " ff-bound-over-time" : ""}`} title={followed.link.help || undefined}>
             <div className="ff-bound-label">
-                <span>{label}</span>
+                <span>
+                    {label}
+                    {mark}
+                </span>
                 {followed.link.role === "command" && <span className="muted ff-bound-hint">0 closed · 1 open</span>}
             </div>
             {body}

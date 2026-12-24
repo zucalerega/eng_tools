@@ -27,18 +27,21 @@ from .components import Anchor, Recorder
 
 __all__ = [
     "ATMOSPHERE",
-    "OUTSIDE",
     "Anchor",
     "ModelError",
     "Recorder",
     "Run",
     "above",
+    "carried",
     "cavitating",
     "eased",
     "effective_cda",
     "enthalpy_in",
     "entering",
     "leaving",
+    "liquid_at",
+    "liquid_heat",
+    "mixed",
     "properties",
     "pump_head",
     "reynolds",
@@ -48,10 +51,10 @@ __all__ = [
 
 ATMOSPHERE = 101325.0  # Pa
 PSI = 6894.757  # Pa
-OUTSIDE = 293.15  # K: gas that flows back in from an outlet
 MAX_POINTS = 2000  # results per output: plenty to plot, small to send
 BOILING = 1.0001  # a liquid's properties are read this much above where it would boil, if its node's pressure is below
 EASE = 500.0  # Pa (0.07 psi): within this pressure drop of none, a restriction's flow turns linear (see eased)
+TRICKLE = 1e-6  # kg/s: what flows into a liquid node in a steady run is mixed with this much of what it held
 RECORDER = "results"  # the component whose attributes are a run's outputs
 KNOB = "knob:"  # what an anchored knob is recorded under, before its part.key
 ON = "on:"  # and whether its anchor held it
@@ -113,6 +116,44 @@ def above(pressure: Any, boiling: Any) -> State:
         return max(pressure.value, floor * BOILING)
 
     return State(value()).derive_from(value)
+
+
+def liquid_at(kind: Any) -> Callable[..., Any]:
+    """A ThermoProp class (kind) for a Lookup of a node's liquid at its own temperature, read just above where it would
+    boil there if its pressure is below that (see above)."""
+
+    def state(fluid: str, pressure: float, temperature: float) -> Any:
+        found = kind(fluid, pressure=pressure, temperature=temperature)
+        boiling = found.saturation_pressure
+        if boiling is None or not math.isfinite(boiling) or pressure >= boiling * BOILING:
+            return found
+        return kind(fluid, pressure=boiling * BOILING, temperature=temperature)
+
+    return state
+
+
+def liquid_heat(edges: list[tuple[Any, float, Any]], own: Any) -> float:
+    """The heat what flows into a liquid node brings, over what it holds (own: its enthalpy), W: what flows out leaves
+    at its own, which changes nothing. edges: as a gas node's."""
+    heat = 0.0
+    for flow, sign, enthalpy in edges:
+        inflow = max(sign * flow.value, 0.0)
+        if inflow > 0.0:
+            heat += inflow * (enthalpy.value - own.value)
+    return heat
+
+
+def mixed(edges: list[tuple[Any, float, Any]], liquid: Any, start: float, added: Any) -> State:
+    """How far a liquid node (liquid: its Lookup) is in a steady run from the temperature of what flows in, mixed, and
+    of the heat added to it (W), in K. With next to nothing flowing, any temperature would do: it's where it starts."""
+
+    def value() -> float:
+        cp = liquid.specific_heat_cp.value
+        inflow = sum(max(sign * flow.value, 0.0) for flow, sign, _ in edges)
+        heat = liquid_heat(edges, liquid.enthalpy) + added.value
+        return (heat / cp + TRICKLE * (start - liquid.temperature.value)) / (inflow + TRICKLE)
+
+    return State(0.0).derive_from(value)
 
 
 def eased(coefficient: Any, upstream: Any, downstream: Any) -> State:
@@ -203,6 +244,11 @@ def properties(
                 cache[(p, t)] = math.nan
         found[index] = cache[(p, t)]
     return found
+
+
+def carried(flow: np.ndarray, source: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """A property of what an edge carries: its inlet node's, or, flowing back, its outlet node's."""
+    return np.where(flow >= 0.0, source, target)
 
 
 def share(part: np.ndarray, whole: np.ndarray) -> np.ndarray:
@@ -416,6 +462,23 @@ class Run:
             self.liquids[tank]["temperatures"] = [min(temperatures), max(temperatures)]
             densities = [float(state.density) for state in states[1:]]
             self.liquids[tank]["densities"] = [min(densities), max(densities)]
+
+    def liquid_start(self, node: str, liquid: Any, temperature: float, tank: Any) -> float:
+        """The temperature a liquid node inside a network starts at: its own; or, where its liquid (liquid: its tank's
+        Lookup) wouldn't be liquid there, its tank's, which the run says. A warm manifold a cryogenic liquid chills as
+        it fills holds two phases, which FullFlow's nodes don't."""
+        fluid = str(liquid.args[0])
+        try:
+            phase = str(liquid.callable(fluid, pressure=liquid.pressure.value, temperature=temperature).phase)
+        except Exception as error:  # out of ThermoProp's range: frozen, or too hot
+            phase = f"out of range ({error})"
+        if "liquid" in phase.lower():
+            return temperature
+        self.notes.append(
+            f"{self.names.get(node, node)} starts at {tank.value:.1f} K, not its {temperature:.1f} K: {fluid} isn't "
+            "liquid there, and a node holds one phase, so chilling it down isn't modeled."
+        )
+        return float(tank.value)
 
     def custom_liquid(
         self, tank: str, density: float, vapor_pressure: float, temperature: float
@@ -700,6 +763,37 @@ class Run:
             series[name] = [_finite(float(value)) for value in values]
         for name in [name for name in series if name.split(".", 1)[-1].startswith("_")]:
             del series[name]
+
+    def look_back(self, result: dict[str, Any], one_way: list[str], ends: list[tuple[str, str, float, Any]]) -> None:
+        """Say where flow went a way the model has only roughly: a turbine or a nozzle (one_way) with the pressure
+        higher past it than before it, which FullFlow's components don't have; and what's no liquid flowing back into
+        liquid lines from a boundary (ends: each edge there, the boundary, the sign of flow out of it, its Lookup)."""
+        series = result["series"]
+
+        def first(times: list[bool]) -> float | None:
+            return next((t for t, here in zip(result["times"], times, strict=True) if here), None)
+
+        for edge in one_way:
+            inlet, outlet = (series.get(f"{edge}.{key}", []) for key in ("inlet_pressure", "outlet_pressure"))
+            pairs = zip(inlet, outlet, strict=True)
+            since = first([a is not None and b is not None and b > a * (1 + 1e-6) for a, b in pairs])
+            if since is not None:
+                result["notes"].append(
+                    f"{self.names.get(edge, edge)}'s outlet was above its inlet's pressure from "
+                    f"{self.start + since:.3g} s: FullFlow's component only flows forward, so its flow isn't right then."
+                )
+        for edge, node, sign, liquid in ends:
+            flows = series.get(f"{edge}.mass_flow", [])
+            since = first([one is not None and sign * one > 1e-9 for one in flows])
+            if since is None:
+                continue
+            state = liquid.callable(*liquid.args, pressure=liquid.pressure.value, temperature=liquid.temperature.value)
+            if "liquid" not in str(state.phase).lower():
+                result["notes"].append(
+                    f"{self.names.get(node, node)} flowed back through {self.names.get(edge, edge)} from "
+                    f"{self.start + since:.3g} s, where {liquid.args[0]} at {liquid.temperature.value:.0f} K is a gas: "
+                    "it's in liquid lines, which hold one phase, so take what follows as rough."
+                )
 
     # --- saying what happened -------------------------------------------------------------------------------------
 

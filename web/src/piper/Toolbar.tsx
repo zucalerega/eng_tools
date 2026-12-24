@@ -81,6 +81,7 @@ export function Toolbar({
     simulating,
     onSimulate,
     units,
+    onClose,
 }: {
     diagram: Diagram;
     store: EditorStore;
@@ -97,6 +98,7 @@ export function Toolbar({
     simulating: boolean;
     onSimulate: ((on: boolean) => void) | null; // null: not yours to turn on
     units: ReactNode; // the unit menu
+    onClose?: () => void; // beside FullFlow: closes it
 }) {
     const { canUndo, canRedo, tool, view } = useEditor(store, (state) => state);
     const folders = diagram.folder ? diagram.folder.split("/") : [];
@@ -148,6 +150,16 @@ export function Toolbar({
                         {STATUS[status]}
                         {status === "offline" && `: ${problem ?? "trying again…"}`}
                     </span>
+                )}
+                {onClose && (
+                    <button
+                        type="button"
+                        className="button-small piper-beside-close"
+                        aria-label="Close Piper"
+                        onClick={onClose}
+                    >
+                        Close
+                    </button>
                 )}
             </nav>
             <div className="piper-tools" role="toolbar" aria-label="Tools">

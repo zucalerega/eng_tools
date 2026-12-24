@@ -1,4 +1,5 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useRef, useState, type PointerEvent, type ReactNode, type SyntheticEvent } from "react";
+import { paneKeys } from "./split";
 
 // Two pages side by side (split.ts says what's in them), with a divider between them to drag, and Close at the other
 // side's top right, unless it has a Close of its own (as Yorg's, in its runs' row). The other side is on the right
@@ -50,13 +51,16 @@ export function SplitFrame({
             }
         }
     };
+    const use = (event: SyntheticEvent) => paneKeys.take(event.currentTarget); // the keys go to the side last used
     return (
         <div
             className={`split-frame${right !== null && side === "left" ? " split-other-left" : ""}`}
             ref={frame}
             style={{ gridTemplateColumns: right === null ? "1fr" : `${share}fr 6px ${1 - share}fr` }}
         >
-            <div className="split-pane split-page">{left}</div>
+            <div className="split-pane split-page" onPointerDownCapture={use} onFocusCapture={use}>
+                {left}
+            </div>
             {right !== null && (
                 <>
                     <div
@@ -80,7 +84,12 @@ export function SplitFrame({
                             }
                         }}
                     />
-                    <section className="split-pane split-right" aria-label={rightLabel}>
+                    <section
+                        className="split-pane split-right"
+                        aria-label={rightLabel}
+                        onPointerDownCapture={use}
+                        onFocusCapture={use}
+                    >
                         {onClose && (
                             <button
                                 type="button"

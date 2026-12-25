@@ -29,13 +29,16 @@ import {
     wireKey,
     wireOf,
 } from "./network";
+import { clumpsOf, wholeOf, wholesOf } from "./segments";
 import { endHandle, HALF, nearestPort, noteBox, outlineOf, PORT_LABELS, portLocal, portPoint, RADIUS } from "./shapes";
 
 // The network drawn, all in black: its nodes as boxes (a boundary node's, a box in a box) and its edges as circles,
 // nodes empty, an edge with its type's glyph once it has one, each with its name under it; the wires from each edge to the nodes it's
 // connected to, straight from a node's point to the edge's middle at any angle, a small arrowhead where the flow
 // leaves it; and the notes (text and
-// shapes) under them. A part that keeps the network from running has a red dot at its top right.
+// shapes) under them. A part that keeps the network from running has a red dot at its top right. The network's spread out
+// (segments.ts): a segmentized node is its segments, numbered, in a dotted box with its name over it, as are the edges to
+// them. A segment is selected by a click, and has its own name then; its box, or a drag from any of it, is the whole.
 //
 // The pointer: a click selects (Shift, Ctrl, or ⌘ adds to what's selected), dragging what's selected moves it on the
 // grid, and dragging on nothing selects what's in the box. A node's 8 points, and an edge's free ends, show on hover:
@@ -72,7 +75,8 @@ export interface CanvasMenu {
 
 /** The places a wire is drawn on: an edge's end, as its points are now. */
 interface Wire {
-    key: string;
+    id: string;
+    key: string; // what it's selected by
     points: Point[];
     outlet: boolean;
 }
@@ -81,6 +85,7 @@ const NONE: ReadonlyMap<string, string> = new Map();
 
 export function Canvas({
     network,
+    names,
     kinds,
     problems,
     unset = NONE,
@@ -100,7 +105,8 @@ export function Canvas({
     links,
     onDropPiper,
 }: {
-    network: Network;
+    network: Network; // spread out (segments.ts)
+    names: ReadonlyMap<string, string>; // each segmentized part's, by its id
     kinds: ReadonlyMap<string, PartKind>;
     problems: ReadonlyMap<string, string>; // what keeps each part from running (its red dot: underdefined)
     unset?: ReadonlyMap<string, string>; // what keeps each part from reading Yorg (its orange dot)
@@ -228,18 +234,18 @@ export function Canvas({
     // Where each part and note is drawn, moved by the drag under way.
     const moving = offset && drag.current?.kind === "move" ? drag.current.ids : null;
     const shown = <T extends { id: string; x: number; y: number }>(one: T): T =>
-        moving?.has(one.id) && offset ? { ...one, x: one.x + offset.x, y: one.y + offset.y } : one;
+        moving?.has(wholeOf(one.id).whole) && offset ? { ...one, x: one.x + offset.x, y: one.y + offset.y } : one;
 
     /** What a wire let go at `at` connects to: from a node, the edge it's on, or else another node's point within
      * reach, or the nearest point of the node it's on; from an edge, a node's point or node in the same way. */
     function hookNear(at: Point, from: Hook): Hook | null {
         if ("port" in from) {
-            const edge = network.edges.find((one) => inBox(at, grow(outlineOf(shown(one)), 6)));
+            const edge = network.edges.find((one) => !one.segment && inBox(at, grow(outlineOf(shown(one)), 6)));
             if (edge) {
                 return { part: edge.id, end: null };
             }
         }
-        const nodes = network.nodes.map(shown).filter((node) => node.id !== from.part);
+        const nodes = network.nodes.map(shown).filter((node) => wholeOf(node.id).whole !== wholeOf(from.part).whole);
         let best: Hook | null = null;
         let least = CATCH;
         for (const node of nodes) {
@@ -300,7 +306,10 @@ export function Canvas({
             return;
         }
         let chosen = new Set(selection);
-        if (additive) {
+        const whole = wholeOf(hit).whole;
+        if (!additive && chosen.size > 1 && chosen.has(whole)) {
+            // A segment of one of several selected: they're dragged together.
+        } else if (additive) {
             if (chosen.has(hit)) {
                 chosen.delete(hit);
             } else {
@@ -311,8 +320,8 @@ export function Canvas({
             chosen = new Set([hit]);
             onSelect([hit]);
         }
-        if (!readOnly && chosen.has(hit)) {
-            drag.current = { kind: "move", start: at, ids: chosen, moved: false };
+        if (!readOnly && (chosen.has(hit) || chosen.has(whole))) {
+            drag.current = { kind: "move", start: at, ids: wholesOf(chosen), moved: false };
         }
     }
 
@@ -347,7 +356,7 @@ export function Canvas({
             setMarquee(box);
             const inside = [...network.notes, ...parts]
                 .filter((one) => one.x >= box.x0 && one.x <= box.x1 && one.y >= box.y0 && one.y <= box.y1)
-                .map((one) => one.id);
+                .map((one) => wholeOf(one.id).whole);
             onSelect([...new Set([...now.before, ...inside])]);
         }
     }
@@ -381,7 +390,7 @@ export function Canvas({
         if (hit && wireOf(hit)) {
             chosen = [hit];
             onSelect(chosen);
-        } else if (hit && !selection.has(hit)) {
+        } else if (hit && !selection.has(hit) && !(selection.size > 1 && selection.has(wholeOf(hit).whole))) {
             chosen = [hit];
             onSelect(chosen);
         } else if (!hit) {
@@ -417,7 +426,13 @@ export function Canvas({
                 const at = { x: edge.x, y: edge.y }; // its middle: the circle's drawn over it
                 const there = portPoint(node as NetworkNode, attach.port);
                 const points = end === "target" ? [at, there] : [there, at];
-                drawn.push({ key: wireKey(edge.id, end), points, outlet: end === "target" });
+                drawn.push({
+                    id: wireKey(edge.id, end),
+                    // Between two segments, it's the edge's; of the edges to a node's segments, all theirs together.
+                    key: edge.segment?.kind === "edge" ? edge.id : wireKey(wholeOf(edge.id).whole, end),
+                    points,
+                    outlet: end === "target",
+                });
             }
         }
         return drawn;
@@ -456,6 +471,7 @@ export function Canvas({
         });
     };
 
+    const clumps = clumpsOf(placed);
     const grid = GRID * view.zoom;
     return (
         <svg
@@ -544,11 +560,30 @@ export function Canvas({
                         </g>
                     );
                 })}
+                {clumps.map(({ whole, edges, box }) => (
+                    <g
+                        key={whole}
+                        data-item={whole}
+                        className={`ff-clump${edges ? " ff-clump-edges" : ""}${selection.has(whole) ? " ff-selected" : ""}`}
+                        role="img"
+                        aria-label={`${names.get(whole) ?? ""}, its segments`}
+                    >
+                        <title>{[names.get(whole), problems.get(whole)].filter(Boolean).join(": ")}</title>
+                        <rect
+                            className="ff-clump-box"
+                            x={box.x0}
+                            y={box.y0}
+                            width={box.x1 - box.x0}
+                            height={box.y1 - box.y0}
+                            rx={6}
+                        />
+                    </g>
+                ))}
                 {wires.map((one) => {
                     const points = one.points.map((point) => `${point.x},${point.y}`).join(" ");
                     return (
                         <g
-                            key={one.key}
+                            key={one.id}
                             data-item={one.key}
                             className={`ff-wire${selection.has(one.key) ? " ff-selected" : ""}`}
                         >
@@ -577,11 +612,15 @@ export function Canvas({
                     const unread = unset.get(part.id);
                     const said = [problem, unread].filter(Boolean).join("; ");
                     const kind = kinds.get(part.type);
+                    const { segment } = part;
+                    const chosen = selection.has(part.id);
+                    // The edges between segments have their values over them: under, they'd run into the segments'.
+                    const over = segment?.kind === "edge";
                     return (
                         <g
                             key={part.id}
                             data-item={part.id}
-                            className={`ff-part${selection.has(part.id) ? " ff-selected" : ""}${
+                            className={`ff-part${chosen ? " ff-selected" : ""}${
                                 wiring?.to?.part === part.id && "end" in wiring.to ? " ff-wire-target" : ""
                             }`}
                             role="img"
@@ -593,15 +632,26 @@ export function Canvas({
                                 {isEdge(part) && <PartGlyph type={part.type} size={glyphSize(place)} />}
                                 {ports(part)}
                             </g>
-                            <text className="ff-label" x={part.x} y={part.y + half + 14}>
-                                {part.name}
-                            </text>
-                            {results?.get(part.id)?.map((line, index) => (
+                            {segment && !isEdge(part) && (
+                                <text className="ff-segment-number" x={part.x} y={part.y + 4}>
+                                    {segment.index}
+                                </text>
+                            )}
+                            {(!segment || chosen) && (
+                                <text className="ff-label" x={part.x} y={over ? part.y - half - 6 : part.y + half + 14}>
+                                    {part.name}
+                                </text>
+                            )}
+                            {results?.get(part.id)?.map((line, index, lines) => (
                                 <text
                                     key={index}
                                     className="ff-label ff-result"
                                     x={part.x}
-                                    y={part.y + half + 27 + index * 12}
+                                    y={
+                                        over
+                                            ? part.y - half - (chosen ? 19 : 6) - (lines.length - 1 - index) * 12
+                                            : part.y + half + (segment && !chosen ? 14 : 27) + index * 12
+                                    }
                                 >
                                     {line}
                                 </text>
@@ -621,7 +671,14 @@ export function Canvas({
                                     <line x1={0} y1={1.5} x2={2.2} y2={-1.6} />
                                 </g>
                             )}
-                            {links?.has(part.id) && <PiperMark part={part} half={half} mark={links.get(part.id)!} />}
+                            {links?.has(part.id) && (
+                                <PiperMark
+                                    x={part.x}
+                                    right={part.x + half}
+                                    top={part.y - half}
+                                    mark={links.get(part.id)!}
+                                />
+                            )}
                             {problem && (
                                 <circle
                                     className="ff-problem"
@@ -638,6 +695,29 @@ export function Canvas({
                                     r={3.5}
                                 />
                             )}
+                        </g>
+                    );
+                })}
+                {clumps.map(({ whole, edges, box }) => {
+                    const middle = (box.x0 + box.x1) / 2;
+                    const mark = links?.get(whole);
+                    const dots = [
+                        ...(problems.has(whole) ? ["ff-problem"] : []),
+                        ...(unset.has(whole) ? ["ff-unset"] : []),
+                    ];
+                    return (
+                        <g key={whole} className={`ff-clump-name${selection.has(whole) ? " ff-selected" : ""}`}>
+                            <text
+                                className="ff-label"
+                                x={edges ? box.x1 + 6 : box.x0 + 2}
+                                y={edges ? (box.y0 + box.y1) / 2 + 4 : box.y0 - 6}
+                            >
+                                {names.get(whole)}
+                            </text>
+                            {mark && <PiperMark x={middle} right={box.x1} top={box.y0} mark={mark} />}
+                            {dots.map((dot, index) => (
+                                <circle key={dot} className={dot} cx={box.x1 - 3 - index * 9} cy={box.y0 + 1} r={3.5} />
+                            ))}
                         </g>
                     );
                 })}
@@ -663,20 +743,20 @@ export interface LinkMark {
 }
 
 /** A part taken from Piper: its Piper symbol, small, at its top middle, and a dot just off its top right corner. */
-function PiperMark({ part, half, mark }: { part: Part; half: number; mark: LinkMark }) {
+function PiperMark({ x, right, top, mark }: { x: number; right: number; top: number; mark: LinkMark }) {
     const size = 16;
     return (
         <g className="ff-linked">
             {mark.symbol && (
                 <g
                     className="ff-piper-symbol"
-                    transform={`translate(${part.x - size / 2} ${part.y - half - size - 3})`}
+                    transform={`translate(${x - size / 2} ${top - size - 3})`}
                     aria-hidden="true"
                 >
                     {piperLink.symbol(mark.symbol, size)}
                 </g>
             )}
-            <circle className={`ff-link-dot ff-link-${mark.look}`} cx={part.x + half + 4} cy={part.y - half - 4} r={3}>
+            <circle className={`ff-link-dot ff-link-${mark.look}`} cx={right + 4} cy={top - 4} r={3}>
                 <title>{mark.said}</title>
             </circle>
         </g>

@@ -60,9 +60,23 @@ export function HelpPage() {
                         Properties &gt; Materials), and its mass or its volume (type one: the other&apos;s worked out
                         from the material&apos;s density), and a heat source; a solid boundary holds a temperature. A
                         wire between two solids is conduction; between a solid and a fluid node, pick convection (a
-                        coefficient, or natural convection) or radiation. A solid boundary connects only to solids
-                        inside the network; for heat to the surroundings, use a fluid boundary node and a convection or
-                        radiation edge. Heat into a gas junction or a tank&apos;s ullage warms its gas.
+                        coefficient, natural convection, or, along a segmentized node, a correlation of its flow) or
+                        radiation. A solid boundary connects only to solids inside the network; for heat to the
+                        surroundings, use a fluid boundary node and a convection or radiation edge. Heat into a gas
+                        junction or a tank&apos;s ullage warms its gas.
+                    </li>
+                    <li>
+                        <strong>Auto Segmentize</strong>, on a node inside the network, cuts it into segments: a long
+                        tube, or its wall. Say how many, and its length (and a fluid&apos;s friction factor). A
+                        fluid&apos;s share its volume, joined by lines as wide as its volume and length make them; a
+                        solid&apos;s share its mass and heat source, joined by conduction. A dotted box holds them and
+                        moves as one; click a segment for its name (Tube-segment-1, which runs, Yorg, and the script
+                        use), its share, and the test channel it&apos;s measured by. What flows in goes to the first and
+                        leaves the last, unless you drag a wire to another. A solid connected to a segmentized fluid
+                        node is segmentized with it, with an edge between each two, set up as one by its total area.
+                        Linked nodes have as many segments: of two that differ, the one the wire&apos;s drawn from
+                        decides. Gnielinski, Petukhov, Sieder-Tate, and Dittus-Boelter then work out the coefficient
+                        from the flow. A node with a liquid and a gas can&apos;t be segmentized yet.
                     </li>
                     <li>
                         <strong>FullFlow&apos;s edges</strong>, besides Yorg&apos;s: a pump (liquid: its speed, shutoff
@@ -131,19 +145,20 @@ export function HelpPage() {
                         default and what its model leaves out or simplifies, and its red × deletes it, and its Yorg
                         test, once you say so. A red dot means a part keeps it from running; an orange one, Yorg
                         isn&apos;t set; Run shows them too. Export saves the last run as a CSV file, and Script shows
-                        the FullFlow code a run runs, to copy or download.
+                        the FullFlow code a run runs, to copy or download (what&apos;s downloaded runs on its own, with
+                        only FullFlow installed).
                     </li>
                     <li>
                         <strong>Water hammer:</strong> tick Compressible liquids in Properties &gt; Models for a
                         transient run in which each liquid node stores compressed liquid, so a valve that closes fast
-                        sends a pressure wave up its line. Draw a long line as several line edges with a node between
-                        each (5 to 10), each node&apos;s volume its share of the line&apos;s, and shorten the time step
-                        (down to 0.00001 s): a run warns when it&apos;s too long to follow the wave. Without it, a fast
-                        valve&apos;s spike can come out far too high. Properties &gt; Solver then has Start from: the
-                        steady solution, or the pressures typed. History lists each liquid node&apos;s highest and
-                        lowest pressure. The run stops where a liquid falls to its boiling pressure, and keeps its
-                        results up to there: vapor in a line isn&apos;t modeled, nor the spike as it collapses. A
-                        user-defined liquid needs a bulk modulus.
+                        sends a pressure wave up its line. Make a long line a node with Auto Segmentize on (5 to 10
+                        segments), its volume and length the line&apos;s, and shorten the time step (down to 0.00001 s):
+                        a run warns when it&apos;s too long to follow the wave. Without it, a fast valve&apos;s spike
+                        can come out far too high. Properties &gt; Solver then has Start from: the steady solution, or
+                        the pressures typed. History lists each liquid node&apos;s highest and lowest pressure. The run
+                        stops where a liquid falls to its boiling pressure, and keeps its results up to there: vapor in
+                        a line isn&apos;t modeled, nor the spike as it collapses. A user-defined liquid needs a bulk
+                        modulus.
                     </li>
                     <li>
                         <strong>Yorg beside it:</strong> Export &gt; Open Yorg opens the last run in Yorg, beside the
@@ -187,14 +202,14 @@ export function HelpPage() {
                         at FullFlow&apos;s default on an edge (History&apos;s assumptions list those); what you fill in
                         is the network&apos;s own, and kept when Piper&apos;s changes are taken. A relief valve comes
                         over with its Set field&apos;s pressure (one with a Test data channel, as a valve that follows
-                        it). A bottle comes over at a given pressure: set its Node to Interior for one that blows down.
-                        An instrument&apos;s channel is what its node is measured by once there&apos;s a test config.
-                        Each part taken stays linked to its Piper part: a small dot at its top right, blue while
-                        it&apos;s as Piper has it, gray once it&apos;s changed here (the inspector&apos;s Revert to link
-                        puts it back; each value there has its own dot), ringed when Piper has changed since
-                        (Import&apos;s Refresh takes the change), hollow when its Piper part is gone. The keyboard goes
-                        to the side you last clicked. A change here never changes Piper, and Piper marks the parts a
-                        network uses with FullFlow&apos;s mark.
+                        it). A bottle comes over at a given pressure: click Convert to interior node, at the bottom of
+                        its inspector, for one that blows down. An instrument&apos;s channel is what its node is
+                        measured by once there&apos;s a test config. Each part taken stays linked to its Piper part: a
+                        small dot at its top right, blue while it&apos;s as Piper has it, gray once it&apos;s changed
+                        here (the inspector&apos;s Revert to link puts it back; each value there has its own dot),
+                        ringed when Piper has changed since (Import&apos;s Refresh takes the change), hollow when its
+                        Piper part is gone. The keyboard goes to the side you last clicked. A change here never changes
+                        Piper, and Piper marks the parts a network uses with FullFlow&apos;s mark.
                     </li>
                     <li>
                         <strong>Vault files:</strong> a solid node&apos;s <strong>Link Vault file</strong> takes its
@@ -219,7 +234,7 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>Convection correlations that read a flow past the solid (Gnielinski, Dittus-Boelter...).</li>
+                    <li>Segments for nodes with a liquid and a gas, and correlations for boiling and for chambers.</li>
                     <li>A rotor that couples a turbine to a pump, and sequences with aborts.</li>
                     <li>Uploading a FullFlow script to make a network of it.</li>
                 </ul>

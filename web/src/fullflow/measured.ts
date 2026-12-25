@@ -13,6 +13,7 @@ import {
     type Values,
 } from "./network";
 import { outputsOf } from "./runs";
+import { spread } from "./segments";
 
 /** The setting an anchored edge moves (server: runs.EDGE_KNOB), and what it's called: its CdA, but for those that have
  * none (a line's fittings' K, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area). */
@@ -57,7 +58,7 @@ export const outputOf = (link: Link): string => (link.quantity === "mass_flow" ?
  * temperature with it, anchors as a pin.
  */
 export function measuredLinksOf(part: Part, kind: PartKind | undefined): MeasuredLink[] {
-    if (!kind || part.domain !== "fluid") {
+    if (!kind || (part.domain !== "fluid" && (part.domain !== "thermal" || isEdge(part)))) {
         return [];
     }
     const settings = settingsOf(part, kind);
@@ -73,6 +74,12 @@ export function measuredLinksOf(part: Part, kind: PartKind | undefined): Measure
             return [];
         }
         const base = { link, label: link.key === "pressure_drop" ? "ΔP" : link.label, quantity: link.quantity };
+        if (part.domain === "thermal") {
+            return [{ ...base, anchorable: false, note: "Compared with the model, and fitted to" }];
+        }
+        if (part.segment?.kind === "edge") {
+            return [{ ...base, anchorable: false, note: "Between two segments: compared, not anchored" }];
+        }
         if (edge) {
             return [
                 {
@@ -136,7 +143,7 @@ export function measuredOf(
     const found = [];
     for (const [key, measured] of Object.entries(test.measured)) {
         const [partId = "", linkKey = ""] = key.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const link = part && measuredLinksOf(part, kinds.get(part.type)).find((one) => one.link.key === linkKey);
         if (part && link && measured.channel) {
             found.push({ key, part, link, measured });
@@ -249,7 +256,7 @@ export function errorsOf(
     const end = result.times.at(-1) ?? 0;
     for (const [key, one] of Object.entries(measured)) {
         const [partId = "", linkKey = ""] = key.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const link = part && kinds.get(part.type)?.links.find((each) => each.key === linkKey);
         const modeled = link && result.series[`${partId}.${outputOf(link)}`];
         if (!modeled || result.times.length === 0) {
@@ -283,9 +290,10 @@ const NAMED: Record<string, string> = { flow: "flow", pressure_drop: "ΔP" };
  * What holds the model tighter than it can be, part by part (the red dot), as the server's runs refuse it: a gas's
  * temperature anchored without its pressure; a ΔP anchored between two nodes that hold their pressures, which no CdA
  * moves; a junction (any node that balances, in a steady run) whose every edge's flow is anchored, as what flows in has
- * to flow out. And an anchor whose span ends before it starts.
+ * to flow out. And an anchor whose span ends before it starts. A segment's is said of the segment (segments.ts).
  */
-export function overConstrainedOf(network: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
+export function overConstrainedOf(whole: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
+    const network = spread(whole);
     const problems = new Map<string, string>();
     const anchored = measuredOf(network, kinds).filter((one) => one.measured.anchor && one.link.anchorable);
     const steady = network.run.mode === "steady";
@@ -367,7 +375,7 @@ export function testUnsetOf(
     }
     for (const [key, measured] of Object.entries(test.measured)) {
         const [partId = "", linkKey = ""] = key.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const link = part && measuredLinksOf(part, kinds.get(part.type)).find((one) => one.link.key === linkKey);
         if (!part || !link) {
             continue;

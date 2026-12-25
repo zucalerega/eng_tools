@@ -107,8 +107,8 @@ job's `compressible`):
 
 - **Each liquid junction stores mass and energy**: a FullFlow Volume (`script._compressed_volume`), solved for pressure
   and temperature. Energy matters: held at one temperature, a wave goes at the isothermal speed, 30% slow in warm
-  LOX. A line edge has its liquid's inertia already, so the wave goes from node to node, and a long line is several
-  drawn by hand (cutting one into segments for you comes later). Against the method of characteristics (a 3 m, 1/2 in
+  LOX. A line edge has its liquid's inertia already, so the wave goes from node to node, and a long line is a
+  node in segments (Auto Segmentize, below). Against the method of characteristics (a 3 m, 1/2 in
   line, 10 nodes, 0.1 to 0.2 ms), the first spike is within 1% for water, LOX, and a user-defined liquid.
 - **Start from** (`run.start_from`, Properties > Solver): `steady` solves the settled pressures and flows, then the
   temperatures, with every store (ullages, gas junctions, solids) held at its own values (`library.Run.settle`), and a
@@ -136,7 +136,7 @@ steady run). A solid node's settings: `temperature` (at the start), `material` (
 `materials`), `mass` or `volume` (the one typed; the other's worked out from the material's density,
 `sizeOf`, and shown grayed), and `heat` (W). A heat edge's: `area`, then conduction's `length`;
 convection's `correlation` ("user" until another is picked) and `coefficient` (W/m²·K, a quantity of
-FullFlow's own, `heat_transfer`), `hydraulic_diameter` (the flow correlations), or
+FullFlow's own, `heat_transfer`), or
 `characteristic_length` (NaturalConvection, ChurchillChu); radiation's `view_factor` (1 until typed),
 `emissivity_solid`, and `emissivity_fluid`. They aren't the catalog's parts: the server checks them
 (`runs.py` `thermal_of`) and puts them in the run's job beside the system model (`thermal`), which the
@@ -144,11 +144,38 @@ script writes as FullFlow's Solid (its mass, and its material's specific heat at
 temperature, from ThermoProp's Material, the site's rows where ThermoProp's are wrong, or the team's rows,
 `library.material_at`), Conduction (the two
 materials' conductivities in series, each over half the distance), Convection (a coefficient given, or
-FullFlow's NaturalConvection or ChurchillChu from ThermoProp's properties of the gas or liquid at the
+FullFlow's NaturalConvection or ChurchillChu, or a flow correlation, below, from ThermoProp's properties of the gas or liquid at the
 node), and Radiation; a solid boundary is a held temperature. Heat into a fluid node goes into its gas
-where the run keeps the gas's energy (a gas junction's Volume, a tank's ullage) or a liquid junction's; a tank's liquid, a boundary, and a held node stay at their temperature. Solids alone make a run of their own. Not yet: the flow correlations (Gnielinski,
-Miropolskii, Petukhov, Sieder-Tate, Dittus-Boelter, Bartz), which need a flow past the solid that a heat
-edge doesn't name (the server says so), and properties that change with temperature as the run goes.
+where the run keeps the gas's energy (a gas junction's Volume, a tank's ullage) or a liquid junction's; a tank's liquid, a boundary, and a held node stay at their temperature. Solids alone make a run of their own. Not yet: properties that change with temperature as the run goes. In a steady run, a solid that touches a fluid starts
+from the fluid's temperature, not its own: it's only the solver's first guess, and a far one often didn't settle.
+
+**Auto Segmentize** (`segments.ts`, `SegmentsPanel.tsx`): an interior node, fluid or solid, cut into 2 to 100 segments in a row
+(5 until changed). The network keeps it whole (`segments`, with its totals, `length`, and a fluid's `friction_factor`), and
+`spread` works out what's drawn and run: ids `p3-s1` and `p3-e1`, names "Tube-segment-1" and "Tube-edge-1", each saying what
+it's of (`segment: {of, kind, index, count}`). Everything that runs, plots, measures, or writes a script spreads the network
+first; everything that changes one changes the whole.
+
+- **A fluid's** segments share its volume, joined by n − 1 lines whose lengths add up to its length, as wide as a round tube
+  of its volume and length, with its friction factor and no fittings' losses. **A solid's** share its mass and heat source,
+  joined by conduction, each its length / n, through its volume / its length (the server's, `through: "solid"`).
+- **Shared values:** starting pressure and temperature, and the coefficient, are the whole's: none is a segment's own (Luke).
+- **Wires:** what flows in goes to segment 1, and out of the last, or to the segment it's drawn to (`source.segment`). A
+  heat edge is one to each segment, its (total) area shared, edited as one, in a dotted box of its own; a solid boundary, or
+  a node in one piece, stays one node.
+- **Counts agree** across heat edges. A plain solid connected to a segmentized fluid is segmentized with it; of two with
+  different counts, the one the wire's drawn from decides; a new count goes to all that's linked, after asking where a
+  test's channels would be lost. Turning it off on a fluid turns it off on the solids only it is linked to; on a solid, only
+  there.
+- **Tests:** a channel is one segment's (`measured` by `p3-s2.pressure`); a solid's Thermocouple is compared, and fitted to,
+  not anchored; the lines between segments can't be anchored either. A fit has one knob for a whole's friction factor, and one for its heat edges'
+  coefficient (`also`: the parts that turn together).
+- **A node with a liquid and a gas** can't be segmentized yet. Over 15 segments, the inspector says runs over time get slow
+  (a second of 20 gas segments with a wall took about 3 minutes; 10, 3 seconds).
+
+**Flow correlations** (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter: `runs.FLOWING`, `script._forced`) read the flow past a
+segment of a fluid node: that of the line after it (the last's, before it), through the lines' diameter. Laminar flow's
+coefficient (Nu 3.66) is used where it's more, as they're for turbulent flow and fall to nothing as it stops. A node in one piece
+has no such flow, so they need Auto Segmentize. Miropolskii (film boiling) and Bartz (a chamber's gas) are listed, grayed, with why.
 
 **FullFlow's other edges** (M4; the catalog's `pump`, `gas_line`, `turbine`, `nozzle`, which Piper draws
 none of yet): a **pump** (liquid) is FullFlow's ConstantDensityPump, its head a parabola through its
@@ -252,9 +279,12 @@ its iterations, three times slower. A steady run shows P, T and ṁ beside the p
 values** lists every one. Export's FullFlow
 script and Copy diagram image are grayed out until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
 as the server writes it, colored as an editor colors Python, with Copy and Download, written again
-a moment after each change.
+a moment after each change. **Download** gives one that runs on its own (`simulation/standalone.py`): with the site's own code
+(`library.py`, `components.py`) and the data it follows in it, it needs only Python and FullFlow, and writes its results as a
+CSV file beside itself. Copy copies what's shown, which imports the site's code.
 
-**Boundary or interior:** a fluid node's **Node** says which it is, and can be changed: its pressure given, or worked
+**Boundary or interior:** a button at the bottom of a fluid node's inspector converts it to the other (grayed while it's
+segmentized): its pressure given, or worked
 out as the network runs (a bottle from Piper comes over as given; one that blows down is made interior).
 
 **Boundary values:** a boundary node's pressure and temperature (whatever its type) and a valve's position (its command) are in the inspector's Boundary
@@ -442,7 +472,7 @@ or boundary), rotation and flip, a custom part's fields, a description, notes, a
 end is connected (`node`, at its point `port`), each part's values over time (`inputs`, by link:
 `{"source": "table" | "csv", "rows": [[t, SI value], ...]}`, a CSV file's with its `file` name, or
 `{"source": "yorg", "dataset", "test", "channel", "start"}`), and how it runs (`run`, its
-Properties). A run makes a system model of its fluid parts, each edge's end as its node's id
+Properties). A segmentized node has `segments`, how many, and an end wired to one of them its number (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
 (`fullflow/runs.py`). A part's `type` is ""
 until it's picked. A setting that isn't there is at its default. The server checks only that ids
 are unique, that names are unique (FullFlow refuses a network where two components share one),
@@ -466,12 +496,12 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `POST /networks/move`, `/delete`, `/restore` | Several at once. |
 | `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
 | `POST /runs` | (Analysts.) Run a network as sent (`network`, as its Properties say), with its values over time and what it's measured by (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start), and `anchors` (`[{part, link, start, end}]`): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. Its result has `anchors` (what each found) and `anchored` (each knob's value at its times). |
-| `POST /fits` | (Analysts.) Fit `knobs` (`[{part, key}]`, 1 to 8 tunable settings) to what's measured and not anchored, the rest as `POST /runs`: `{id}`. Its status has `progress` (`tries`, `cost_start`, `cost`, `values`); its result is the best run, with `fit` (each knob's `start` and `value`, each compared output's `rms_start` and `rms`, `tries`, `stopped`). |
+| `POST /fits` | (Analysts.) Fit `knobs` (`[{part, key, also}]`, 1 to 8 tunable settings; `also`, parts that turn with it) to what's measured and not anchored, the rest as `POST /runs`: `{id}`. Its status has `progress` (`tries`, `cost_start`, `cost`, `values`); its result is the best run, with `fit` (each knob's `start` and `value`, each compared output's `rms_start` and `rms`, `tries`, `stopped`). |
 | `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. `?since=N`: a transient run's steps so far from N on (`live`: names, rows, count). |
 | `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `method` (`run` or `fit`), `test_name` (its test config), `details` (`found`: `[{part, key, value, start, how}]`; `errors`: `[{name, key, rms, rms_start}]`), `ran_at`, `ran_by`, `overwrites`. |
 | `POST /networks/{id}/history` | (Analysts.) A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
 | `DELETE /networks/{id}/history/{number}` | A run out of its history (its Yorg test stays in Yorg). |
-| `POST /script` | The FullFlow script that run runs, as the server writes it. |
+| `POST /script` | The FullFlow script that run runs, as the server writes it; `standalone`: one that runs without the site. |
 | `GET /library` | FullFlow's own gases, liquids, and materials (`database`, from ThermoProp), the team's (`entries`), and `can_delete` (admins). |
 | `POST /library`; `PATCH`, `DELETE /library/{id}` | A user-defined gas, liquid, or material (`kind`, `name`, `properties`, SI): 409 `library_name_taken`, 422 `invalid_library_entry`; deleting is admins' (403 `library_admins_delete`). |
 
@@ -552,7 +582,8 @@ From Luke's drawings (December 2026):
    plots.
 5. **More of FullFlow** (in progress, from Luke's M3 notes): fluid nodes that hold fluids by
    concentration, Properties' Fluids and Materials, and User-defined (done); solids and heat edges
-   (done: conduction, convection by a coefficient or natural convection, radiation); FullFlow's other
+   (done: conduction, convection by a coefficient, natural convection, or a flow correlation, radiation); Auto
+   Segmentize (done); FullFlow's other
    edges (done: a pump, a gas line, a gas turbine, and a nozzle). Left for later: the polytropic pump
    (it needs the liquid's density where it leaves), the diffuser (meaningless between two volumes at
    rest), a rotor coupling a turbine to a pump (speeds are held instead), actuators (valves already

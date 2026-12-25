@@ -115,7 +115,7 @@ function feed(): Network {
         mix: null,
         piper: null,
     };
-    const node = { ...part, vault: null };
+    const node = { ...part, vault: null, segments: null };
     return {
         ...emptyNetwork(),
         nodes: [

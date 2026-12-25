@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api";
-import { Notice, usePopover } from "../components";
+import { Dialog, Notice, usePopover } from "../components";
 import { union, type Box, type Point } from "../diagram/geometry";
 import { framing, resized, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
@@ -11,11 +11,12 @@ import { vaultLink, type VaultSolid } from "../vaultLink";
 import type { Catalog, PartKind } from "../systemModels";
 import { fullflow, type Assumptions, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
 import { fluidsOf, materialsOf } from "./fluids";
+import { channelsLost, setSegments, spread, wholeOf, wholesOf } from "./segments";
 import { withSolids } from "./solids";
 import { Canvas, CanvasContextMenu, type CanvasMenu, type MenuCommand } from "./Canvas";
 import { FIND_BOX, FindBox } from "./Find";
 import { LinkChannel } from "./Boundary";
-import { FitDialog, type Fitting, type Knob } from "./Fit";
+import { FitDialog, knobAt, knobSent, type Fitting, type Knob } from "./Fit";
 import { yorg, type Series, type YorgTestDetail } from "./inputs";
 import { anchorsOf, measuredFromPiper, overConstrainedOf, testUnsetOf } from "./measured";
 import { StudiesMenu } from "./Studies";
@@ -317,6 +318,7 @@ export function EditorPage({ id }: { id: number }) {
     const [shownRun, setShownRun] = useState<number | null>(null); // the steady run beside the parts, from the history
     const [yorgTests, setYorgTests] = useState<ReadonlySet<number> | null>(null);
     const [settingPath, setSettingPath] = useState(false);
+    const [losing, setLosing] = useState<{ changed: Network; names: string[] } | null>(null); // a change asked about
     const [deleting, setDeleting] = useState<RunRecord | null>(null); // the run asked to be deleted, until it's answered
     const [ranAs, setRanAs] = useState<{ revision: number; network: Network } | null>(null); // the plotted run's
     // Yorg beside the network (split.ts), plotting its runs: this network's, while it's open for it.
@@ -436,10 +438,12 @@ export function EditorPage({ id }: { id: number }) {
         if (!beside || !network) {
             return;
         }
-        const present = new Set(partsOf(network).map((part) => part.id));
+        const present = new Set(partsOf(spread(network)).map((part) => part.id));
         split.update({
             runs: besideRuns,
-            highlight: [...channels.all].filter(([, part]) => selection.has(part)).map(([name]) => name),
+            highlight: [...channels.all]
+                .filter(([, part]) => selection.has(part) || selection.has(wholeOf(part).whole))
+                .map(([name]) => name),
             hidden: [...channels.then].filter(([, part]) => !present.has(part)).map(([name]) => name),
         });
     }, [beside, network, selection, besideRuns, channels]);
@@ -809,6 +813,17 @@ export function EditorPage({ id }: { id: number }) {
         [network, readOnly, fluids, byType],
     );
 
+    /** A change to how many segments a node has (segments.ts): asked about first, where it would leave a test's channels with no
+     * segment to measure. */
+    function commitCut(changed: Network) {
+        const lost = network ? channelsLost(network, settle(changed, fluids, byType)) : [];
+        if (lost.length > 0) {
+            setLosing({ changed, names: lost });
+        } else {
+            commit(changed);
+        }
+    }
+
     function step(back: boolean) {
         if (!network || readOnly) {
             return;
@@ -821,7 +836,7 @@ export function EditorPage({ id }: { id: number }) {
         (back ? setUndo : setRedo)(from.slice(0, -1));
         (back ? setRedo : setUndo)((list) => [...list, network]);
         setNetwork(to);
-        const ids = new Set(itemsOf(to).map((one) => one.id));
+        const ids = new Set([...itemsOf(to), ...itemsOf(spread(to))].map((one) => one.id));
         setSelection((chosen) => new Set([...chosen].filter((one) => ids.has(one))));
         unsaved.current = to;
         setStatus({ kind: "waiting" });
@@ -858,8 +873,8 @@ export function EditorPage({ id }: { id: number }) {
 
     /** Where everything chosen is, names and all. */
     const boxesOf = (of: Network, only?: ReadonlySet<string>) => [
-        ...partsOf(of)
-            .filter((one) => !only || only.has(one.id))
+        ...partsOf(spread(of))
+            .filter((one) => !only || only.has(one.id) || (one.segment && only.has(one.segment.of)))
             .map(boxOf),
         ...of.notes.filter((one) => !only || only.has(one.id)).map(noteBox),
     ];
@@ -885,14 +900,15 @@ export function EditorPage({ id }: { id: number }) {
         if (!network) {
             return;
         }
-        const some = selection.size > 0;
+        const chosen = wholesOf(selection); // a segment's whole
+        const some = chosen.size > 0;
         switch (command) {
             case "copy":
             case "cut":
                 if (some) {
-                    clipboard = copyItems(network, selection);
+                    clipboard = copyItems(network, chosen);
                     if (command === "cut") {
-                        commit(removeItems(network, selection), []);
+                        commit(removeItems(network, chosen), []);
                     }
                 }
                 return;
@@ -904,29 +920,29 @@ export function EditorPage({ id }: { id: number }) {
                 return;
             case "duplicate":
                 if (some) {
-                    const copied = duplicateItems(network, selection, DUPLICATE_BY);
+                    const copied = duplicateItems(network, chosen, DUPLICATE_BY);
                     commit(copied.network, copied.ids);
                 }
                 return;
             case "rotate":
                 if (some) {
-                    commit(rotateItems(network, selection));
+                    commit(rotateItems(network, chosen));
                 }
                 return;
             case "flip":
                 if (some) {
-                    commit(flipItems(network, selection));
+                    commit(flipItems(network, chosen));
                 }
                 return;
             case "front":
             case "back":
                 if (some) {
-                    commit(reorder(network, selection, command === "front"));
+                    commit(reorder(network, chosen, command === "front"));
                 }
                 return;
             case "delete":
                 if (some) {
-                    commit(removeItems(network, selection), []);
+                    commit(removeItems(network, chosen), []);
                 }
                 return;
             case "selectAll":
@@ -947,10 +963,10 @@ export function EditorPage({ id }: { id: number }) {
 
     /** A part found: selected, and the view on it. */
     function goTo(id: string) {
-        const part = network && partById(network, id);
-        if (part) {
+        const box = network && union(boxesOf(network, new Set([id])));
+        if (box) {
             setSelection(new Set([id]));
-            setView(zoomToBox(boxOf(part), size.current));
+            setView(zoomToBox(box, size.current));
         }
     }
 
@@ -1290,7 +1306,12 @@ export function EditorPage({ id }: { id: number }) {
         setFitting(null);
         try {
             const series = await runSeries(network, byType);
-            const started = await runsApi.fit(network, series, anchorsOf(network, byType), knobs);
+            const started = await runsApi.fit(
+                network,
+                series,
+                anchorsOf(network, byType),
+                knobs.map((knob) => knobSent(network, knob)),
+            );
             setFitting({
                 id: started.id,
                 network,
@@ -1356,7 +1377,7 @@ export function EditorPage({ id }: { id: number }) {
             ? null
             : partId === ""
               ? (why ?? null)
-              : `${partById(network, partId)?.name ?? partId}: ${why}`;
+              : `${partById(spread(network), partId)?.name ?? partById(network, partId)?.name ?? partId}: ${why}`;
     };
     const steadyMode = network.run.mode === "steady";
     // How each part taken from Piper stands with its Piper part (its dot), and how many of each diagram's do.
@@ -1455,6 +1476,7 @@ export function EditorPage({ id }: { id: number }) {
             );
         }
     };
+    const names = new Map(partsOf(network).map((one) => [one.id, one.name]));
     // A gauge on each part the picked test config measures: filled where it's anchored.
     const gauges = new Map<string, "measured" | "anchored">();
     for (const [key, measured] of Object.entries(test?.measured ?? {})) {
@@ -1473,7 +1495,7 @@ export function EditorPage({ id }: { id: number }) {
             : unset.size > 0
               ? `Yorg channel not set: ${[...unset.keys()]
                     .slice(0, 1)
-                    .map((partId) => partById(network, partId)?.name ?? partId)
+                    .map((partId) => (partById(network, partId) ?? partById(spread(network), partId))?.name ?? partId)
                     .join("")}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
               : !steadyMode && info.yorg_folder_id === null
                 ? "Yorg path not set"
@@ -1623,7 +1645,7 @@ export function EditorPage({ id }: { id: number }) {
                         onDelete={setDeleting}
                         onApply={(record) => {
                             const found = (record.details.found ?? []).flatMap((one) =>
-                                one.value === null || !partById(network, one.part)
+                                one.value === null || !knobAt(network, byType, one).setting
                                     ? []
                                     : [{ part: one.part, key: one.key, value: one.value }],
                             );
@@ -1891,7 +1913,8 @@ export function EditorPage({ id }: { id: number }) {
                 <div className="ff-main">
                     <div className="ff-stage">
                         <Canvas
-                            network={network}
+                            network={spread(network)}
+                            names={names}
                             kinds={byType}
                             problems={problems}
                             unset={unset}
@@ -1900,7 +1923,7 @@ export function EditorPage({ id }: { id: number }) {
                             readOnly={readOnly}
                             onSelect={(ids) => setSelection(new Set(ids))}
                             onMove={(ids, dx, dy) => commit(moveItems(network, ids, dx, dy))}
-                            onWire={(from, to) => commit(wire(network, from, to))}
+                            onWire={(from, to) => commitCut(wire(network, from, to))}
                             onView={setView}
                             onSize={onSize}
                             onDropBlock={(block, at) => {
@@ -1946,6 +1969,8 @@ export function EditorPage({ id }: { id: number }) {
                         materials={materials}
                         onMix={(part, mix) => commit(setMix(network, part, mix))}
                         onRole={(part, role) => commit(setRole(network, part, role))}
+                        onSegments={(part, count) => commitCut(setSegments(network, part, count))}
+                        onSelect={(part) => setSelection(new Set([part]))}
                         problems={problems}
                         unset={unset}
                         selection={selection}
@@ -1958,7 +1983,7 @@ export function EditorPage({ id }: { id: number }) {
                         }
                         onSetting={(part, key, value) => commit(setSetting(network, part, key, value))}
                         onRevert={(part, key) => commit(revertFit(network, part, key))}
-                        onConnect={(edge, end, attach) => commit(connect(network, edge, end, attach))}
+                        onConnect={(edge, end, attach) => commitCut(connect(network, edge, end, attach))}
                         onReverse={(edge) => commit(reverse(network, edge))}
                         onDescribe={(part, text) => commit(describe(network, part, text))}
                         onFields={(part, fields) => commit(setFields(network, part, fields))}
@@ -2040,6 +2065,24 @@ export function EditorPage({ id }: { id: number }) {
                     />
                 </aside>
             </div>
+            {losing && (
+                <Dialog
+                    title="Segments with test channels"
+                    confirm="Change it anyway"
+                    danger
+                    onConfirm={() => {
+                        commit(losing.changed);
+                        setLosing(null);
+                    }}
+                    onCancel={() => setLosing(null)}
+                >
+                    <p>
+                        {losing.names.join(", ")} {losing.names.length === 1 ? "is" : "are"} measured by a test, and{" "}
+                        {losing.names.length === 1 ? "goes" : "go"} with this change: what{" "}
+                        {losing.names.length === 1 ? "it's" : "they're"} measured by would be cleared.
+                    </p>
+                </Dialog>
+            )}
             {deleting && <DeleteRunDialog run={deleting} onDelete={deleteRun} onDone={() => setDeleting(null)} />}
             {menu && (
                 <CanvasContextMenu

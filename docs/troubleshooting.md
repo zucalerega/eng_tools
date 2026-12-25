@@ -1116,9 +1116,18 @@ a number. A few codes come up in more than one place.
   a solid at one end, and the type its nodes allow. A solid boundary holds a temperature for solids inside
   the network: for heat to the surroundings, use a fluid boundary node and a convection or radiation edge.
 - **...: FullFlow's ... correlation needs a flow past the solid** (`unrunnable`): the correlations that
-  read a flow (Gnielinski, Dittus-Boelter, and the rest) aren't run yet, as a heat edge doesn't say which
-  flow passes the solid. Give the edge's coefficient, or use Natural convection or Churchill-Chu.
-  **...'s correlation needs the properties of what ... holds**: natural convection reads the fluid's
+  read a flow (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter) need a fluid node cut into segments, whose lines say how
+  fast it flows: tick Auto Segmentize on it. Or give the edge's coefficient, or use Natural convection or Churchill-Chu.
+  Miropolskii and Bartz don't run yet: they're for a boiling liquid and a chamber's gas.
+- **Set its length, to segmentize it**, **Set its friction factor, to segmentize it**, **Its segments are too short, or too
+  long**, **Its volume and its length make a line 0.1 mm across at least, and 2 m at most**: a node with Auto Segmentize on
+  needs its length from end to end, and, for a fluid, its friction factor. Its diameter is worked out from its volume and length,
+  so a diameter that looks wrong means one of those is.
+- **... has no coefficient of its own to fit**, **...'s ... can't be fitted as one with ...'s** (`unrunnable`): a fit turns a
+  convection edge's coefficient only where you give it (User-specified), not where a correlation works it out.
+- **Segments with test channels**: fewer segments (or none) would leave a channel with no segment to measure. Cancel, or
+  change it anyway, and pick that channel on another segment.
+- **...'s correlation needs the properties of what ... holds**: a correlation reads the fluid's
   properties from FullFlow's database, which a user-defined liquid isn't in; give its coefficient.
 - **This network has no ... run to overwrite yet** (`no_last_run`): Overwrite last run file runs over the
   network's last run of the same mode (steady or transient), and it has none. Run it in a new file.

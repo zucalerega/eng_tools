@@ -54,6 +54,12 @@ class _Knob:
         return min(max((u - self.low) / (self.high - self.low), 0.0), 1.0)
 
 
+def _heat_knob(edge_id: str, edge: dict[str, Any], key: str) -> _Knob:
+    """A heat edge's convection coefficient (a FullFlow network's, in job["thermal"]): more than 0, and no other limit."""
+    start = float(edge[key])
+    return _Knob(edge_id, key, start, math.log(start / SPREAD), math.log(start * SPREAD), True)
+
+
 def _knob(part: dict[str, Any], key: str) -> _Knob:
     setting = next(one for one in BY_TYPE[part["type"]].settings if one.key == key)
     start = float(part["settings"][key])
@@ -97,14 +103,21 @@ def _compared(output: str, series: Series, start: float, end: float) -> _Compare
 
 
 def fit(job: dict[str, Any], inputs: dict[str, Series], report: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
-    """Fit job["fit"]["knobs"] ([{part, key}]) so the model's outputs match job["fit"]["compared"] ([{output,
+    """Fit job["fit"]["knobs"] ([{part, key, also}]; also, the parts that turn with it, if any) so the model's outputs
+    match job["fit"]["compared"] ([{output,
     input}]: an output, and the input holding the channel it's compared with), within job["deadline"] seconds. The
     result: the best try's run, with what the fit found under "fit"."""
     started = time.monotonic()
     deadline = started + float(job["deadline"])
     model = job["model"]
     parts = {**model["nodes"], **model["edges"]}
-    knobs = [_knob(parts[one["part"]], one["key"]) for one in job["fit"]["knobs"]]
+    heat_edges = (job.get("thermal") or {}).get("edges", {})
+    knobs = [
+        _knob(parts[one["part"]], one["key"])
+        if one["part"] in parts
+        else _heat_knob(one["part"], heat_edges[one["part"]], one["key"])
+        for one in job["fit"]["knobs"]
+    ]
     compared = [
         found
         for one in job["fit"]["compared"]
@@ -121,7 +134,13 @@ def fit(job: dict[str, Any], inputs: dict[str, Series], report: Callable[[dict[s
     if not compared:
         raise ModelError("None of the channels the model is compared with has samples in the run's window")
     trial = copy.deepcopy(job)
-    trial_parts = {**trial["model"]["nodes"], **trial["model"]["edges"]}
+    # Where each part's settings are turned: a heat edge's are its own.
+    turned = {
+        **{part_id: part["settings"] for part_id, part in trial["model"]["nodes"].items()},
+        **{part_id: part["settings"] for part_id, part in trial["model"]["edges"].items()},
+        **(trial.get("thermal") or {}).get("edges", {}),
+    }
+    together = [(one["part"], *one.get("also", [])) for one in job["fit"]["knobs"]]
     best: dict[str, Any] = {"cost": math.inf, "z": None, "result": None, "errors": None}
     first: dict[str, Any] = {}
     tries = 0
@@ -140,8 +159,9 @@ def fit(job: dict[str, Any], inputs: dict[str, Series], report: Callable[[dict[s
         nonlocal tries
         if time.monotonic() > deadline:
             raise Stop
-        for knob, value in zip(knobs, z, strict=True):
-            trial_parts[knob.part]["settings"][knob.key] = knob.value(float(value))
+        for knob, moved, value in zip(knobs, together, z, strict=True):
+            for part_id in moved:
+                turned[part_id][knob.key] = knob.value(float(value))
         tries += 1
         try:
             result = run(trial, inputs, lambda t: None, max_points=1000)

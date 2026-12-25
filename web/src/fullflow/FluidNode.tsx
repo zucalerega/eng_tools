@@ -27,7 +27,7 @@ const NODE_VALUES: { key: string; label: string; quantity: Quantity; help: strin
 
 // A liquid's, where the network's liquids compress (Properties > Models), in place of those above.
 const COMPRESSED: Record<string, string> = {
-    volume: "What it holds fits in: a tank's, a vessel's, the tubing's. A liquid alone compresses in it, so give each node its share of the line's volume: too much, and a spike comes out low",
+    volume: "What it holds fits in: a tank's, a vessel's, the tubing's. A liquid alone compresses in it, so give it the line's own volume (a node of several drawn by hand, its share): too much, and a spike comes out low",
 };
 const COMPRESSED_PRESSURE: Record<RunSettings["start_from"], string> = {
     steady: "At the start (absolute). For a liquid alone it's only a first guess, as the run starts from the steady solution (Properties > Solver), unless the node's closed off on all sides then: that one starts at it",

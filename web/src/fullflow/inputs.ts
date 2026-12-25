@@ -12,6 +12,7 @@ import {
     type Part,
     type Values,
 } from "./network";
+import { spread } from "./segments";
 import { fromShown } from "./units";
 
 // A network's boundary values: what a boundary node follows (a gas supply's, an outlet's, a fixed tank's pressure and
@@ -334,15 +335,18 @@ export function followedIn(
  * that isn't in its test any more says so.
  */
 export async function seriesOf(
-    network: Network,
+    whole: Network,
     kinds: ReadonlyMap<string, PartKind>,
     channels = true, // false: a Yorg channel as one point, for the script (its data doesn't change it), reading no test
 ): Promise<Record<string, Series>> {
+    const network = spread(whole);
     const series: Record<string, Series> = {};
     const tests = new Map<number, Promise<YorgTestDetail>>();
     const length = network.run.mode === "steady" ? network.run.dt : network.run.length;
     for (const part of partsOf(network)) {
         const kind = kinds.get(part.type);
+        // A segmentized node's heat source is shared between its segments.
+        const share = (quantity: Quantity) => (part.segment && quantity === "power" ? 1 / part.segment.count : 1);
         for (const followed of followedOf(part, kind)) {
             const key = `${part.id}.${followed.link.key}`;
             const kept = part.inputs[followed.link.key];
@@ -358,7 +362,9 @@ export async function seriesOf(
                 series[key] = {
                     name: inputName(input),
                     t: input.rows.map((row) => row[0]),
-                    v: input.rows.map((row) => (command ? commandOf(part.settings, kind, row[1]) : row[1])),
+                    v: input.rows.map((row) =>
+                        command ? commandOf(part.settings, kind, row[1]) : row[1] * share(followed.link.quantity),
+                    ),
                 };
                 continue;
             }
@@ -376,8 +382,13 @@ export async function seriesOf(
                     `${part.name}'s ${followed.label.toLowerCase()}: ${detail.name} has no channel ${input.channel}`,
                 );
             }
-            const read = windowOf(await yorg.samples(detail, channel), input.start, length, (value) =>
-                channelToSI(followed.link.quantity, channel.unit, value, network.units),
+            const read = windowOf(
+                await yorg.samples(detail, channel),
+                input.start,
+                length,
+                (value) =>
+                    channelToSI(followed.link.quantity, channel.unit, value, network.units) *
+                    share(followed.link.quantity),
             );
             if (read.t.length === 0) {
                 throw new Error(`${part.name}'s ${followed.label.toLowerCase()}: ${input.channel} has no values then`);

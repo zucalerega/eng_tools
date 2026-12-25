@@ -1,6 +1,7 @@
 import type { Link, Output, PartKind, Quantity, Setting } from "../systemModels";
 import type { MaterialInfo } from "./fluids";
 import type { Network, NetworkEdge, NetworkNode, Part, Values } from "./network";
+import { diameterOf } from "./segments";
 
 // A network's solids (the Solid domain): solid nodes, the walls and parts that hold heat, and heat edges between them
 // and the fluid nodes they touch. Neither has a type to pick but a heat edge's. A solid node inside the network has a
@@ -27,21 +28,33 @@ export const HEAT_LABELS: Record<HeatKind, string> = {
 // What a heat edge's circle shows, once its type is picked.
 export const HEAT_GLYPHS: Record<HeatKind, string> = { conduction: "CD", convection: "CV", radiation: "R" };
 
-/** A convection edge's coefficient: given, or one of FullFlow's correlations, and the length it needs. */
+/** A convection edge's coefficient: given, or one of FullFlow's correlations, and what it needs: a length, or a flow past the
+ * solid (as fast, and through as wide a tube, as a segmentized node's lines have it). */
 export interface Correlation {
     key: string;
     label: string;
-    needs: "coefficient" | "hydraulic_diameter" | "characteristic_length";
+    needs: "coefficient" | "flow" | "characteristic_length";
+    unread?: string; // why a run can't use it yet
 }
 
 export const CORRELATIONS: Correlation[] = [
     { key: "user", label: "User-specified", needs: "coefficient" },
-    { key: "Gnielinski", label: "Gnielinski", needs: "hydraulic_diameter" },
-    { key: "Miropolskii", label: "Miropolskii", needs: "hydraulic_diameter" },
-    { key: "Petukhov", label: "Petukhov", needs: "hydraulic_diameter" },
-    { key: "SiederTate", label: "Sieder-Tate", needs: "hydraulic_diameter" },
-    { key: "DittusBoelter", label: "Dittus-Boelter", needs: "hydraulic_diameter" },
-    { key: "Bartz", label: "Bartz", needs: "hydraulic_diameter" },
+    { key: "Gnielinski", label: "Gnielinski", needs: "flow" },
+    {
+        key: "Miropolskii",
+        label: "Miropolskii",
+        needs: "flow",
+        unread: "It's for a liquid boiling under a film of its vapor, and FullFlow runs one phase in a node for now",
+    },
+    { key: "Petukhov", label: "Petukhov", needs: "flow" },
+    { key: "SiederTate", label: "Sieder-Tate", needs: "flow" },
+    { key: "DittusBoelter", label: "Dittus-Boelter", needs: "flow" },
+    {
+        key: "Bartz",
+        label: "Bartz",
+        needs: "flow",
+        unread: "It needs a chamber's combustion gas, which FullFlow doesn't have yet",
+    },
     { key: "NaturalConvection", label: "Natural convection", needs: "characteristic_length" },
     { key: "ChurchillChu", label: "Churchill-Chu", needs: "characteristic_length" },
 ];
@@ -97,18 +110,12 @@ export const HEAT_FIELDS: Record<HeatKind, SolidField[]> = {
     ],
 };
 
-export const NEEDS: Record<Correlation["needs"], SolidField> = {
+export const NEEDS: Record<Exclude<Correlation["needs"], "flow">, SolidField> = {
     coefficient: {
         key: "coefficient",
         label: "Coefficient (h)",
         quantity: "heat_transfer",
         help: "The convection coefficient: heat per area, per degree between the solid and the fluid",
-    },
-    hydraulic_diameter: {
-        key: "hydraulic_diameter",
-        label: "Hydraulic diameter",
-        quantity: "length",
-        help: "Of the passage the fluid flows through: 4 × its area / its wetted perimeter",
     },
     characteristic_length: {
         key: "characteristic_length",
@@ -121,11 +128,19 @@ export const NEEDS: Record<Correlation["needs"], SolidField> = {
 export const correlationOf = (settings: Values): Correlation =>
     CORRELATIONS.find((one) => one.key === settings.correlation) ?? CORRELATIONS[0]!;
 
-/** The numbers a heat edge of a kind has, as it's set up (a convection edge's: its correlation's length). */
+/** The numbers a heat edge of a kind has, as it's set up (a convection edge's: its coefficient, or its correlation's length). */
 export function heatFields(kind: HeatKind, settings: Values): SolidField[] {
-    return kind === "convection"
-        ? [...HEAT_FIELDS.convection, NEEDS[correlationOf(settings).needs]]
-        : HEAT_FIELDS[kind];
+    const needs = correlationOf(settings).needs;
+    return kind === "convection" && needs !== "flow" ? [...HEAT_FIELDS.convection, NEEDS[needs]] : HEAT_FIELDS[kind];
+}
+
+/** What a heat edge's fluid flows through past its solid, for a correlation that reads its flow: how wide a segmentized node's
+ * lines are (its volume and length make it: null, one isn't set), or undefined where the node isn't segmentized. */
+export function flowPast(network: Network, edge: NetworkEdge): number | null | undefined {
+    const fluid = [edge.source?.node, edge.target?.node]
+        .map((id) => nodeAt(network, id))
+        .find((one) => one?.domain === "fluid");
+    return fluid && fluid.segments !== null ? diameterOf(fluid.settings) : undefined;
 }
 
 // A solid node's numbers: its temperature at the start, and its mass or volume (MASS_AND_VOLUME).
@@ -164,6 +179,11 @@ const follows = (key: string, label: string, quantity: Quantity, help: string): 
     network_only: true,
 });
 
+// A convection edge's, which a fit can turn, where it's given (Fit.tsx).
+const COEFFICIENT: Setting = {
+    ...setting("coefficient", NEEDS.coefficient.label, NEEDS.coefficient.quantity, ""),
+    tunable: true,
+};
 const TEMPERATURE: Output = { key: "temperature", label: "Temperature", quantity: "temperature" };
 const HEAT_IN: Output = { key: "heat_rate", label: "Heat in", quantity: "power" };
 
@@ -176,7 +196,13 @@ export const SOLID_KINDS: PartKind[] = [
         phase: "any",
         help: "A part that holds heat at one temperature: a wall, a block, a plate",
         settings: [setting("heat", "Heat source", "power", 0)],
-        links: [follows("heat", "Heat source", "power", "Heat put into it (W): a heater, a flame")],
+        links: [
+            follows("heat", "Heat source", "power", "Heat put into it (W): a heater, a flame"),
+            {
+                ...follows("temperature", "Thermocouple", "temperature", "Compared with its temperature"),
+                role: "sensor",
+            },
+        ],
         outputs: [TEMPERATURE, HEAT_IN],
     },
     {
@@ -199,7 +225,7 @@ export const SOLID_KINDS: PartKind[] = [
             convection: "Heat between a solid and the fluid that touches it",
             radiation: "Heat a solid gives off to a fluid, or the surface beyond it, and takes back",
         }[kind],
-        settings: [],
+        settings: kind === "convection" ? [COEFFICIENT] : [],
         links: [],
         outputs: [{ key: "heat_rate", label: "Heat", quantity: "power" }],
     })),
@@ -363,6 +389,16 @@ export function solidProblem(
         const wrong = fieldProblem(field, part.settings);
         if (wrong) {
             return wrong;
+        }
+    }
+    const correlation = correlationOf(part.settings);
+    if (part.type === "convection" && correlation.needs === "flow") {
+        if (correlation.unread) {
+            return `${correlation.label} can't be used yet. ${correlation.unread}`;
+        }
+        const fluid = ends.find((one) => one !== undefined && !solid(one));
+        if (fluid && flowPast(network, part) === undefined) {
+            return `${correlation.label} needs a flow past the solid: turn on Auto Segmentize for ${fluid.name}`;
         }
     }
     return null;

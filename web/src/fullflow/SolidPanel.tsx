@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import { labelOf, type MaterialInfo } from "./fluids";
 import { isEdge, type Network, type NetworkUnits, type Part } from "./network";
 import { ValueBox } from "./FluidNode";
+import { countOf } from "./segments";
 import {
     CORRELATIONS,
     correlationOf,
     fieldValue,
+    flowPast,
     heatChoices,
     heatFields,
     sizeOf,
@@ -26,6 +28,7 @@ export function SolidPanel({
     units,
     disabled,
     mark,
+    fitted,
     onSet,
     onType,
 }: {
@@ -35,22 +38,29 @@ export function SolidPanel({
     units: NetworkUnits;
     disabled: boolean;
     mark: (key: string) => ReactNode; // the dot of a value its Vault file gives
+    fitted: (key: string, label: string) => ReactNode; // the tag of a value a fit found
     onSet: (key: string, value: number | string | undefined) => void;
     onType: (type: HeatKind | null) => void;
 }) {
     if (isEdge(part)) {
         const choices = heatChoices(network, part);
+        const split = countOf(network, part); // how many edges it runs as, to a segmentized node (segments.ts)
         const kind = part.type ? (part.type as HeatKind) : null;
         const correlation = correlationOf(part.settings);
         const fields = kind ? heatFields(kind, part.settings) : [];
         const box = (field: (typeof fields)[number]) => (
             <ValueBox
                 key={field.key}
-                label={field.label}
+                label={field.key === "area" && split !== null ? "Total area" : field.label}
+                mark={fitted(field.key, field.label)}
                 quantity={field.quantity}
                 value={fieldValue(field, part.settings)}
                 units={units}
-                help={field.help}
+                help={
+                    field.key === "area" && split !== null
+                        ? `${field.help}, all ${split} segments together: each has an equal share`
+                        : field.help
+                }
                 disabled={disabled}
                 most={field.most}
                 onSet={(value) => onSet(field.key, value)}
@@ -99,7 +109,12 @@ export function SolidPanel({
                                     }
                                 >
                                     {CORRELATIONS.map((one) => (
-                                        <option key={one.key} value={one.key}>
+                                        <option
+                                            key={one.key}
+                                            value={one.key}
+                                            disabled={one.unread !== undefined}
+                                            title={one.unread}
+                                        >
                                             {one.label}
                                         </option>
                                     ))}
@@ -107,6 +122,21 @@ export function SolidPanel({
                             </label>
                         )}
                         {fields.slice(1).map(box)}
+                        {kind === "convection" && correlation.needs === "flow" && (
+                            <ValueBox
+                                label="Hydraulic diameter"
+                                quantity="length"
+                                value={undefined}
+                                units={units}
+                                help="Of what the fluid flows through"
+                                disabled={disabled}
+                                locked={{
+                                    value: flowPast(network, part) ?? null,
+                                    why: "The fluid node's, segmentized: a round tube of its volume and length",
+                                }}
+                                onSet={() => undefined}
+                            />
+                        )}
                     </div>
                 )}
             </>

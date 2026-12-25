@@ -334,8 +334,9 @@ def delete_run(run_id: str, user: ActiveUser, model_runs: NetworkRuns) -> Respon
 
 
 @router.post("/script")
-def post_script(body: runs.NetworkRunIn, user: ActiveUser, db: DB) -> dict[str, str]:
-    """The FullFlow script a run of the network runs, as the server runs it (the series it follows are its data)."""
+def post_script(body: runs.ScriptIn, user: ActiveUser, db: DB) -> dict[str, str]:
+    """The FullFlow script a run of the network runs, as the server runs it (the series it follows are its
+    data); or, standalone, one that runs anywhere FullFlow is installed, with them in it."""
     return {"script": runs.script_of(body, library.team_entries(db))}
 
 

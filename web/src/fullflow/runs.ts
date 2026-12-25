@@ -6,6 +6,7 @@ import { seriesOf, yorg, type Series } from "./inputs";
 import { comparedOutput, errorsOf, measuredName, measuredOf, measuredSeries, outputOf } from "./measured";
 import type { SplitPlot } from "../split";
 import { activeTest, isEdge, partById, partsOf, type Network } from "./network";
+import { spread } from "./segments";
 import { toShown, unitLabel } from "./units";
 
 // Running a network on the server (server: fullflow/runs.py): its fluid parts, as its Properties say, with its values
@@ -96,23 +97,31 @@ export interface Started {
     assumptions: Assumptions;
 }
 
+// Each takes the network as it's kept, or spread out already: what's run, and what a run gave, is by segment (segments.ts).
+
 const BASE = "/api/fullflow";
 
 export const runsApi = {
     start: (network: Network, series: Record<string, Series>, anchors: AnchorIn[] = []) =>
-        request<Started>("POST", `${BASE}/runs`, { network, series, anchors }),
+        request<Started>("POST", `${BASE}/runs`, { network: spread(network), series, anchors }),
     /** A fit of knobs (part.key, settings marked tunable) to what the network's measured by, its anchors held. */
     fit: (
         network: Network,
         series: Record<string, Series>,
         anchors: AnchorIn[],
-        knobs: { part: string; key: string }[],
-    ) => request<Started>("POST", `${BASE}/fits`, { network, series, anchors, knobs }),
+        knobs: { part: string; key: string; also?: string[] }[],
+    ) => request<Started>("POST", `${BASE}/fits`, { network: spread(network), series, anchors, knobs }),
     status: (id: string, since?: number) =>
         request<RunStatus>("GET", `${BASE}/runs/${id}${since === undefined ? "" : `?since=${since}`}`),
     stop: (id: string) => request<void>("DELETE", `${BASE}/runs/${id}`),
-    script: (network: Network, series: Record<string, Series>, anchors: AnchorIn[] = []) =>
-        request<{ script: string }>("POST", `${BASE}/script`, { network, series, anchors }),
+    /** The script a run runs on the server; or, standalone, one that runs anywhere, with its data in it. */
+    script: (network: Network, series: Record<string, Series>, anchors: AnchorIn[] = [], standalone = false) =>
+        request<{ script: string }>("POST", `${BASE}/script`, {
+            network: spread(network),
+            series,
+            anchors,
+            standalone,
+        }),
 };
 
 /** The series a run's sent: every value over time, and what the picked test config measured, Yorg's channels read from
@@ -163,7 +172,7 @@ export function steadyLabels(
 ): Map<string, string[]> {
     const labels = new Map<string, string[]>();
     const last = result.times.length - 1;
-    for (const part of partsOf(network)) {
+    for (const part of partsOf(spread(network))) {
         const kind = kinds.get(part.type);
         if (!kind || last < 0) {
             continue;
@@ -196,7 +205,7 @@ export function liveColumns(
     rows: readonly (number | null)[][],
     measured: Record<string, Series> = {},
 ): { times: number[]; columns: { name: string; unit: string; values: (number | null)[] }[] } {
-    const parts = new Map(partsOf(network).map((part) => [part.id, part]));
+    const parts = new Map(partsOf(spread(network)).map((part) => [part.id, part]));
     const columns = names.flatMap((name, index) => {
         const [partId = "", key = ""] = name.split(".", 2);
         const part = parts.get(partId);
@@ -247,9 +256,15 @@ export function starterPlots(network: Network, kinds: ReadonlyMap<string, PartKi
         drop: [],
         temperature: [],
     };
-    for (const part of partsOf(network)) {
+    for (const part of partsOf(spread(network))) {
         const kind = kinds.get(part.type);
         if (!kind || part.domain !== "fluid") {
+            continue;
+        }
+        // Of a node's segments, and the edges between them, only the first and the last: the rest are there to pick.
+        const { index = 1, count = 1, kind: place } = part.segment ?? {};
+        const ends = index === 1 || index === (place === "edge" ? count - 1 : count);
+        if (!ends && !measured.some((one) => one.part.id === part.id)) {
             continue;
         }
         const output = (key: string) => outputsOf(kind).find((one) => one.key === key);
@@ -296,7 +311,7 @@ export const channelName = (part: { name: string }, output: { key: string; label
 /** Each channel a run of the network writes, by name, and the part it's of (its id). */
 export function channelsOf(network: Network, kinds: ReadonlyMap<string, PartKind>): Map<string, string> {
     const channels = new Map<string, string>();
-    for (const part of partsOf(network)) {
+    for (const part of partsOf(spread(network))) {
         for (const output of outputsOf(kinds.get(part.type))) {
             channels.set(channelName(part, output), part.id);
         }
@@ -339,7 +354,7 @@ export function resultCsv(
         const unit = unitLabel(quantity, network.units);
         return `${name}${unit ? ` (${unit})` : ""}`;
     };
-    for (const part of partsOf(network)) {
+    for (const part of partsOf(spread(network))) {
         for (const output of outputsOf(kinds.get(part.type))) {
             const values = result.series[`${part.id}.${output.key}`];
             if (values) {
@@ -353,7 +368,7 @@ export function resultCsv(
     }
     for (const [knob, values] of Object.entries(result.anchored ?? {})) {
         const [partId = "", key = ""] = knob.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const setting = part && kinds.get(part.type)?.settings.find((one) => one.key === key);
         if (part && setting) {
             columns.push({
@@ -365,7 +380,7 @@ export function resultCsv(
     }
     for (const [key, series] of Object.entries(extras.measured)) {
         const [partId = "", linkKey = ""] = key.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const kind = part && kinds.get(part.type);
         const link = kind?.links.find((one) => one.key === linkKey);
         const output = link && comparedOutput(kind, link);
@@ -445,7 +460,7 @@ export function detailsOf(
     const before = new Map((result.fit?.compared ?? []).map((one) => [one.output, one.rms_start]));
     const errors = Object.entries(errorsOf(measured, result, network, kinds)).map(([key, rms]) => {
         const [partId = "", linkKey = ""] = key.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const kind = part && kinds.get(part.type);
         const link = kind?.links.find((one) => one.key === linkKey);
         const output = link && comparedOutput(kind, link);
@@ -456,7 +471,7 @@ export function detailsOf(
             rms_start: (output && before.get(`${partId}.${output.key}`)) ?? null,
         };
     });
-    const nameOf = (id: string) => partById(network, id)?.name ?? id;
+    const nameOf = (id: string) => partById(spread(network), id)?.name ?? id;
     const peaks = Object.entries(result.peaks ?? {}).map(([part, peak]) => ({ part, name: nameOf(part), ...peak }));
     const stopped = result.stopped && { ...result.stopped, name: nameOf(result.stopped.part) };
     return {

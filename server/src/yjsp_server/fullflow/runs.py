@@ -15,7 +15,7 @@ it, followed as a boundary's is, instead of being solved for.
 
 import math
 from array import array
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -25,6 +25,7 @@ from ..simulation.jobs import window_job
 from ..simulation.script import Unrunnable as ScriptUnrunnable
 from ..simulation.script import script
 from ..simulation.spec import DisplayIn, EdgeIn, PartIn, Runnable, SystemModelIn, runnable
+from ..simulation.standalone import standalone
 from . import library
 from .schemas import check_network
 
@@ -34,6 +35,7 @@ MAX_POINTS = 100_000  # in one series
 FOLLOWED = ("boundary", "command")  # the links a series can set: what a part follows, or a valve's command
 MAX_KNOBS = 8  # a fit's: each costs a run per try
 MAX_ANCHORS = 200
+MAX_TOGETHER = 200  # the parts one knob turns, past its first
 # The knob an anchored edge moves: its CdA, or, for those with none, a line's fittings' K (friction and fittings' losses),
 # a gas line's friction factor, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area (web:
 # measured.ts, EDGE_KNOBS).
@@ -91,14 +93,24 @@ class AnchorIn(BaseModel):
 
 
 class KnobIn(BaseModel):
+    """A setting a fit turns; also: other parts whose setting of that key turns with it, as one knob (the lines between a
+    segmentized node's segments, or the heat edges to them)."""
+
     part: str = Field(max_length=64)
     key: str = Field(max_length=40)
+    also: list[Annotated[str, Field(max_length=64)]] = Field(default_factory=list, max_length=MAX_TOGETHER)
 
 
 class NetworkRunIn(BaseModel):
     network: dict[str, Any]
     series: dict[str, SeriesIn] = Field(default_factory=dict, max_length=400)  # by part id.link (p1.pressure)
     anchors: list[AnchorIn] = Field(default_factory=list, max_length=MAX_ANCHORS)
+
+
+class ScriptIn(NetworkRunIn):
+    """A script asked for: as the server runs it, or, standalone, with all it needs besides FullFlow in it."""
+
+    standalone: bool = False
 
 
 class NetworkFitIn(NetworkRunIn):
@@ -260,13 +272,51 @@ def _liquid_volume(
 # node inside the network holds heat (its temperature solved for, from its mass and its material's specific heat at its
 # starting temperature), with a heat source; one at the boundary holds a temperature. A heat edge moves heat between a
 # solid and another solid (conduction, through the two materials' conductivities, in series: each half the distance) or
-# a fluid node (convection, by a coefficient given or FullFlow's natural-convection correlations; radiation). Heat into
+# a fluid node (convection, by a coefficient given or one of FullFlow's correlations; radiation). Heat into
 # a fluid node warms its gas where the run keeps its gas's energy (a gas junction's, a tank's ullage); a liquid, a
 # boundary, and a node whose pressure is held stay at their temperature.
 
 HEAT_KINDS = ("conduction", "convection", "radiation")
 NATURAL = ("NaturalConvection", "ChurchillChu")  # correlations from the fluid's properties alone, which runs read
-FLOWING = ("Gnielinski", "Miropolskii", "Petukhov", "SiederTate", "DittusBoelter", "Bartz")  # these need a flow too
+# These need a flow past the solid too, along a tube: a segmentized node's, from each segment to the next.
+FLOWING = ("Gnielinski", "Petukhov", "SiederTate", "DittusBoelter")
+# And these, more than a run has: why not, in words.
+UNREAD = {
+    "Miropolskii": "is for a liquid boiling under a film of its vapor, and FullFlow runs one phase in a node for now",
+    "Bartz": "needs a chamber's combustion gas, which FullFlow doesn't have yet",
+}
+
+
+# --- segments --------------------------------------------------------------------------------------------------------
+# A node cut into segments in the web app (Auto Segmentize, web/src/fullflow/segments.ts) comes here as its segments and the
+# edges between them, each saying which it is ("segment"): of which node (of), a segment or an edge between two (kind),
+# which one (index, from 1), and out of how many segments (count). They run as any parts do, but for what's between two: a
+# solid's conduction goes through its own section, and a fluid's flow says how fast it passes the solid it touches.
+
+
+def segment_of(part: dict[str, Any]) -> dict[str, Any] | None:
+    """Which segment of a node (or edge between two) a part is, or None for one that isn't."""
+    found = part.get("segment")
+    if not isinstance(found, dict) or found.get("kind") not in ("segment", "edge"):
+        return None
+    numbers = (found.get("index"), found.get("count"))
+    if not isinstance(found.get("of"), str) or not all(type(one) is int and one >= 1 for one in numbers):
+        return None
+    return found
+
+
+def _past(network: dict[str, Any], node: dict[str, Any]) -> dict[str, Any] | None:
+    """The line whose flow passes a segment of a fluid node: to the next segment, or, for the last, from the one before
+    it. None: the node isn't cut into segments."""
+    mine = segment_of(node)
+    if mine is None or mine["kind"] != "segment":
+        return None
+    index = min(mine["index"], mine["count"] - 1)
+    for edge in network.get("edges", []):
+        found = segment_of(edge)
+        if found and (found["of"], found["kind"], found["index"]) == (mine["of"], "edge", index):
+            return edge
+    return None
 
 
 def _number(
@@ -311,9 +361,8 @@ def thermal_of(
         node = nodes.get(part_id)
         if node is None:
             continue
-        wanted = "temperature" if node.get("role") == "boundary" else "heat"
-        if link != wanted:
-            raise Unrunnable(f"{node['name']} has no {link} to set over time")
+        if link != "temperature" and (link != "heat" or node.get("role") == "boundary"):
+            raise Unrunnable(f"{node['name']} has no {link} to set over time, or to measure")
         inputs[key] = _series(key, node["name"], "heat source" if link == "heat" else "temperature", series)
     picked = set(network.get("materials", []))
     solids: dict[str, dict[str, Any]] = {}
@@ -358,8 +407,12 @@ def thermal_of(
             "specific_heat": made["specific_heat"],
             "conductivity": made["conductivity"],
             "heat": float(heat),
+            "volume": mass / made["density"],
+            # A thermocouple's, compared with its temperature (compared_of).
+            "measured": f"{node_id}.temperature" in inputs,
         }
     names = {one["id"]: one["name"] for one in network.get("nodes", [])}
+    drawn = {one["id"]: one for one in network.get("nodes", [])}
     heat_edges: dict[str, dict[str, Any]] = {}
     for edge in edges:
         name = edge["name"]
@@ -396,8 +449,12 @@ def thermal_of(
             "a": a,
             "b": b,
             "forward": edge["source"]["node"] == a,  # its heat, as reported, goes from its first node to its second
-            "area": _number(edge, "area", "area"),
         }
+        if kind == "conduction" and edge.get("settings", {}).get("through") == "solid" and "volume" in solids[a]:
+            # Between two segments of a solid: through its own section, its volume over its length.
+            made["area"] = solids[a]["volume"] / _number(edge, "length", "distance")
+        else:
+            made["area"] = _number(edge, "area", "area")
         if kind == "conduction":
             made["length"] = _number(edge, "length", "distance")
             conductivities = [solids[one]["conductivity"] for one in (a, b) if not solids[one]["boundary"]]
@@ -414,9 +471,19 @@ def thermal_of(
             elif correlation in NATURAL:
                 made["characteristic_length"] = _number(edge, "characteristic_length", "characteristic length")
             elif correlation in FLOWING:
+                line = _past(network, drawn[b])
+                if line is None:
+                    raise Unrunnable(
+                        f"{name}: FullFlow's {correlation} correlation needs a flow past the solid, which only a "
+                        f"segmentized node has: turn on Auto Segmentize for {names[b]}, give {name}'s coefficient, or "
+                        "use natural convection"
+                    )
+                made["flow"] = line["id"]
+                made["hydraulic_diameter"] = _number(line, "diameter", "inner diameter")
+            elif correlation in UNREAD:
                 raise Unrunnable(
-                    f"{name}: FullFlow's {correlation} correlation needs a flow past the solid, which a heat edge "
-                    "doesn't say yet: give its coefficient, or use natural convection, for now"
+                    f"{name}: FullFlow's {correlation} correlation {UNREAD[correlation]}: give its coefficient, or use "
+                    "another"
                 )
             else:
                 raise Unrunnable(f"{name}'s coefficient can't come from {correlation}")
@@ -707,7 +774,21 @@ def compared_of(checked: Runnable, job: dict[str, Any]) -> list[dict[str, str]]:
             if part["id"] in checked.nodes and link.key == "pressure" and _held(part, pins, steady):
                 continue
             compared.append({"output": f"{part['id']}.{catalog.output_of(link)}", "input": key})
+    for solid_id, solid in (job.get("thermal") or {}).get("solids", {}).items():
+        if solid.get("measured"):
+            compared.append({"output": f"{solid_id}.temperature", "input": f"{solid_id}.temperature"})
     return compared
+
+
+def _heat_knob(heat_edges: dict[str, dict[str, Any]], knob: KnobIn) -> dict[str, Any] | None:
+    """A knob that's a heat edge's convection coefficient, given (None: it isn't one's), with those that turn with it."""
+    if knob.part not in heat_edges or knob.key != "coefficient":
+        return None
+    for one in (knob.part, *knob.also):
+        if "coefficient" not in heat_edges.get(one, {}):
+            named = heat_edges[one]["name"] if one in heat_edges else one
+            raise Unrunnable(f"{named} has no coefficient of its own to fit: give it one (User-specified)")
+    return {"part": knob.part, "key": knob.key, "also": knob.also}
 
 
 def fit_job_of(
@@ -718,8 +799,11 @@ def fit_job_of(
     checked, inputs, settings, thermal = model_of(body, team)
     job = job_of(checked, settings, body.anchors, thermal, compressible_of(body, checked, settings, team))
     parts = {**checked.nodes, **checked.edges}
-    knobs: list[dict[str, str]] = []
+    knobs: list[dict[str, Any]] = []
     for knob in body.knobs:
+        if heat := _heat_knob((thermal or {}).get("edges", {}), knob):
+            knobs.append(heat)
+            continue
         part = parts.get(knob.part)
         setting = part and next((one for one in catalog.BY_TYPE[part["type"]].settings if one.key == knob.key), None)
         if part is None or setting is None or not setting.tunable:
@@ -731,7 +815,10 @@ def fit_job_of(
             raise Unrunnable(f"{named} is anchored, so it can't be fitted too")
         if any((one["part"], one["key"]) == (knob.part, knob.key) for one in knobs):
             raise Unrunnable(f"{named} is picked twice")
-        knobs.append({"part": knob.part, "key": knob.key})
+        for one in knob.also:
+            if one not in parts or parts[one]["type"] != part["type"]:
+                raise Unrunnable(f"{named} can't be fitted as one with {parts[one]['name'] if one in parts else one}'s")
+        knobs.append({"part": knob.part, "key": knob.key, "also": knob.also})
     compared = compared_of(checked, job)
     if not compared:
         raise Unrunnable(
@@ -741,11 +828,12 @@ def fit_job_of(
     return job, inputs
 
 
-def script_of(body: NetworkRunIn, team: dict[str, dict[str, Any]] | None = None) -> str:
-    """The FullFlow script a run of the network runs, as the server runs it."""
-    checked, _, settings, thermal = model_of(body, team)
+def script_of(body: ScriptIn, team: dict[str, dict[str, Any]] | None = None) -> str:
+    """The FullFlow script a run of the network runs, as the server runs it; or, standalone, one that runs anywhere."""
+    checked, inputs, settings, thermal = model_of(body, team)
     try:
         compressible = compressible_of(body, checked, settings, team)
-        return script(job_of(checked, settings, body.anchors, thermal, compressible))
+        text = script(job_of(checked, settings, body.anchors, thermal, compressible))
+        return standalone(text, inputs) if body.standalone else text
     except ScriptUnrunnable as error:
         raise Unrunnable(str(error)) from error

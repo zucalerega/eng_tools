@@ -8,7 +8,8 @@ import { download, runSeries, runsApi } from "./runs";
 
 // The script dock, at the bottom of the editor (the header's Script button opens and closes it): the FullFlow script a
 // run of the network runs on the server, as the server writes it, colored as an editor colors Python, with Copy and
-// Download at its top right. It's written again a moment after each change.
+// Download at its top right. It's written again a moment after each change. What's downloaded runs on its own: it has the
+// server's own code in it, and the data it follows.
 
 const WRITE_AFTER = 600; // ms after the last change
 
@@ -55,6 +56,7 @@ export function ScriptDock({
     const [script, setScript] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+    const [downloading, setDownloading] = useState(false);
 
     useEffect(() => {
         let current = true;
@@ -78,6 +80,18 @@ export function ScriptDock({
     }, [network, kinds]);
 
     const shown = useMemo(() => (script === null ? null : colored(script)), [script]);
+    const save = async () => {
+        setDownloading(true);
+        try {
+            const series = await runSeries(network, kinds, true);
+            const whole = await runsApi.script(network, series, anchorsOf(network, kinds), true);
+            download(file, whole.script, "text/x-python");
+        } catch (error) {
+            setProblem(error instanceof Error ? error.message : String(error));
+        } finally {
+            setDownloading(false);
+        }
+    };
     const file = `${name.replace(/[^\w.-]+/g, "_") || "network"}.py`;
     return (
         <section className="ff-dock" aria-label="Script">
@@ -88,6 +102,7 @@ export function ScriptDock({
                     <button
                         type="button"
                         className="button-small"
+                        title="What's shown here, which needs the site's own code to run: Download has it all"
                         disabled={script === null}
                         onClick={() =>
                             void navigator.clipboard.writeText(script ?? "").then(() => {
@@ -101,10 +116,11 @@ export function ScriptDock({
                     <button
                         type="button"
                         className="button-small"
-                        disabled={script === null}
-                        onClick={() => download(file, script ?? "", "text/x-python")}
+                        title="A Python file that runs on its own, with its data in it: it needs only FullFlow installed"
+                        disabled={script === null || downloading}
+                        onClick={() => void save()}
                     >
-                        Download
+                        {downloading ? "Downloading…" : "Download"}
                     </button>
                     <button type="button" className="button-small" aria-label="Close the script" onClick={onClose}>
                         ×

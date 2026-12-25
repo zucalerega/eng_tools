@@ -4,6 +4,8 @@ import { applies, defaultsOf, type PartKind, type Setting } from "../systemModel
 import { anchorsOf, edgeKnob, measuredOf, measuredName } from "./measured";
 import { isEdge, partById, partsOf, type Network, type Part } from "./network";
 import type { FitProgress, RunResult } from "./runs";
+import { membersOf, spread, wholeOf } from "./segments";
+import { correlationOf } from "./solids";
 import { differenceText, shownText, unitLabel } from "./units";
 
 // Fit… beside Run: pick up to 8 knobs (settings marked tunable), and the server runs the network again and again,
@@ -30,6 +32,27 @@ export interface Fitting {
     kept: string | null; // what the best run was kept as
 }
 
+/** The part a knob is of, and its setting: a segmentized node's (segments.ts) is one, on the lines between its segments, and so
+ * is a heat edge's to all of one's segments, whether it's named by the whole or by one of them, as a fit's result does. */
+export function knobAt(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    knob: Knob,
+): { part: Part | undefined; setting: Setting | undefined } {
+    const part = partById(network, wholeOf(knob.part).whole);
+    const cut = part && !isEdge(part) && part.segments !== null && wholeOf(knob.part).kind !== "segment";
+    const on = cut ? membersOf(spread(network), part.id).find(isEdge) : part;
+    return { part, setting: on && kinds.get(on.type)?.settings.find((one) => one.key === knob.key) };
+}
+
+/** A knob as a fit's sent it: a whole's, on the first of its edges, and the rest with it. */
+export function knobSent(network: Network, knob: Knob): Knob & { also?: string[] } {
+    const [first, ...rest] = membersOf(spread(network), knob.part)
+        .filter(isEdge)
+        .map((one) => one.id);
+    return first === undefined || first === knob.part ? knob : { part: first, key: knob.key, also: rest };
+}
+
 const knobKey = (knob: Knob) => `${knob.part}.${knob.key}`;
 
 /** The knobs a fit can turn: each fluid part's tunable settings, as it's set up, but those an anchor moves. */
@@ -42,8 +65,18 @@ export function knobsOf(network: Network, kinds: ReadonlyMap<string, PartKind>):
     );
     return partsOf(network).flatMap((part) => {
         const kind = kinds.get(part.type);
+        if (kind && part.domain === "thermal" && isEdge(part)) {
+            // A given convection coefficient, one for all the segments it's to.
+            return correlationOf(part.settings).key === "user"
+                ? kind.settings.map((setting) => ({ part, setting }))
+                : [];
+        }
         if (!kind || part.domain !== "fluid") {
             return [];
+        }
+        if (!isEdge(part) && part.segments !== null) {
+            const { setting } = knobAt(network, kinds, { part: part.id, key: "friction_factor" }); // its lines', as one
+            return setting ? [{ part, setting }] : [];
         }
         const settings = {
             ...defaultsOf(kind),
@@ -58,8 +91,7 @@ export function knobsOf(network: Network, kinds: ReadonlyMap<string, PartKind>):
 
 /** A knob's value now, in SI. */
 export const valueOf = (network: Network, kinds: ReadonlyMap<string, PartKind>, knob: Knob): number | null => {
-    const part = partById(network, knob.part);
-    const setting = part && kinds.get(part.type)?.settings.find((one) => one.key === knob.key);
+    const { part, setting } = knobAt(network, kinds, knob);
     const value = part?.settings[knob.key] ?? setting?.default;
     return typeof value === "number" ? value : null;
 };
@@ -92,8 +124,7 @@ export function FitDialog({
     const compared = measuredOf(network, kinds).filter((one) => !(one.measured.anchor && one.link.anchorable));
     const units = network.units;
     const named = (knob: Knob, of: Network = network) => {
-        const part = partById(of, knob.part);
-        const setting = part && kinds.get(part.type)?.settings.find((one) => one.key === knob.key);
+        const { part, setting } = knobAt(of, kinds, knob);
         return { part, setting, label: part && setting ? `${part.name} · ${setting.label}` : knobKey(knob) };
     };
     const shown = (knob: Knob, value: number | null | undefined) => {
@@ -142,7 +173,7 @@ export function FitDialog({
             const now = valueOf(network, kinds, knob);
             return now === null || Math.abs(now - knob.start) > 1e-12 * Math.max(1, Math.abs(knob.start));
         });
-        const gone = found.knobs.filter((knob) => !partById(network, knob.part));
+        const gone = found.knobs.filter((knob) => !knobAt(network, kinds, knob).setting);
         return (
             <Dialog
                 title={found.stopped ? "Fit stopped: the best it found" : "Fit done"}
@@ -152,7 +183,7 @@ export function FitDialog({
                 onConfirm={() =>
                     onApply(
                         found.knobs
-                            .filter((knob) => partById(network, knob.part))
+                            .filter((knob) => knobAt(network, kinds, knob).setting)
                             .map(({ part, key, value }) => ({ part, key, value })),
                     )
                 }
@@ -289,7 +320,7 @@ function FitErrors({
 }) {
     const rows = (result.fit?.compared ?? []).flatMap((one) => {
         const [partId = "", key = ""] = one.output.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const kind = part && kinds.get(part.type);
         const output = kind && [...kind.outputs, ...(kind.details ?? [])].find((each) => each.key === key);
         if (!part || !output) {

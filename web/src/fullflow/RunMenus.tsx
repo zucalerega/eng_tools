@@ -4,9 +4,11 @@ import { Dialog, Notice, usePopover } from "../components";
 import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import type { Assumptions, RunRecord } from "./api";
 import { yorg, type YorgFolder, type YorgTest } from "./inputs";
+import { knobAt } from "./Fit";
 import { channelName, outputsOf, type RunAs } from "./runs";
 import type { PartKind } from "../systemModels";
 import { partById, partsOf, type Network, type NetworkUnits } from "./network";
+import { spread } from "./segments";
 import { differenceText, shownText, unitLabel } from "./units";
 
 // The header's run menus. Run opens a dropdown: "Overwrite last run file" (over the last run of its mode) or "Run in
@@ -156,7 +158,7 @@ function SteadyValues({
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
 }) {
-    const parts = partsOf(network).flatMap((part) => {
+    const parts = partsOf(spread(network)).flatMap((part) => {
         const rows = outputsOf(kinds.get(part.type)).flatMap((output) => {
             const value = run.values[`${part.id}.${output.key}`];
             if (typeof value !== "number") {
@@ -222,8 +224,7 @@ function RunFound({
     onApply: (run: RunRecord) => void;
 }) {
     const found = (run.details.found ?? []).flatMap((one) => {
-        const part = partById(network, one.part);
-        const setting = part && kinds.get(part.type)?.settings.find((each) => each.key === one.key);
+        const { part, setting } = knobAt(network, kinds, one);
         if (!part || !setting) {
             return [];
         }
@@ -243,7 +244,7 @@ function RunFound({
     });
     const errors = (run.details.errors ?? []).map((one) => {
         const [partId = "", link = ""] = one.key.split(".", 2);
-        const part = partById(network, partId);
+        const part = partById(spread(network), partId);
         const quantity = part && kinds.get(part.type)?.links.find((each) => each.key === link)?.quantity;
         const said = (value: number | null) =>
             value === null
@@ -286,7 +287,7 @@ function RunFound({
                         <tbody>
                             {peaks.map((one) => (
                                 <tr key={one.part}>
-                                    <td>{partById(network, one.part)?.name ?? one.name}</td>
+                                    <td>{partById(spread(network), one.part)?.name ?? one.name}</td>
                                     <td className="ff-values-value">
                                         {peakText(one.high, network.units)}{" "}
                                         <span className="muted">at {time(one.high_at)}</span>
@@ -367,9 +368,10 @@ function AssumptionsDialog({
     onClose: () => void;
 }) {
     const settings = [...kinds.values()].flatMap((kind) => kind.settings);
+    const drawn = spread(network); // a segmentized node's lines are in the network only as it's run
     const defaults = assumptions.defaults.map((one) => {
         // By its part's type; one deleted (or changed) since, by any part's setting of that key.
-        const kind = kinds.get(partById(network, one.part)?.type ?? "");
+        const kind = kinds.get(partById(drawn, one.part)?.type ?? "");
         const setting =
             kind?.settings.find((each) => each.key === one.key) ?? settings.find((each) => each.key === one.key);
         const value =

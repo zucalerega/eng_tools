@@ -615,7 +615,7 @@ the keys.
   pressure, and opens by it; one with a Test data channel of its own goes as a valve that follows the
   channel. Everything else a run needs
   (a CdA, a tank's volume and fill) is set in FullFlow. A bottle comes over as a supply at a given
-  pressure: for one that blows down, set its **Node** there to *Interior*. **New diagram** has a cold flow, a
+  pressure: for one that blows down, click **Convert to interior node** there. **New diagram** has a cold flow, a
   pressurized flow, and Vespula's prop system (Saaketh's FullFlow model), with its run's data,
   which it adds to Yorg the first time.
 - **Visio**: **Import Visio…** asks for a Visio drawing (or drop a .vsdx on the diagrams), shows
@@ -773,15 +773,25 @@ waits for their fit to finish or be stopped, and a fit for their run.
   boundary value (watts put into it: a constant, rows, a CSV file, or a Yorg channel). A solid
   boundary node holds a temperature. A heat edge's type is **Conduction** (between two solids,
   picked for you: its area and the distance through), **Convection** (between a solid and a fluid:
-  its area, and a coefficient you give, or FullFlow's natural-convection correlations, Natural
-  convection or Churchill-Chu, with the surface's characteristic length), or **Radiation** (between
+  its area, and a coefficient you give, or one of FullFlow's correlations: Natural
+  convection or Churchill-Chu, with the surface's characteristic length, or, for a segmentized fluid node (below), Gnielinski,
+  Petukhov, Sieder-Tate, or Dittus-Boelter, from its flow), or **Radiation** (between
   a solid and a fluid: its area, the view factor, 1 until you type one, and each side's
   emissivity); the types its nodes rule out are grayed, and its circle shows CD, CV, or R. A solid
   boundary connects only to solids inside the network; heat to the surroundings is a fluid boundary
   node and a convection or radiation edge to it. Heat into a gas junction's gas, or a tank's ullage,
-  warms it; a liquid, a boundary, and a held node stay at their temperature. The correlations that
-  need a flow past the solid (Gnielinski, Dittus-Boelter, and the rest) are listed but not run yet,
-  and a solid's specific heat and conductivity are its material's at its starting temperature.
+  warms it; a liquid, a boundary, and a held node stay at their temperature. A solid's
+  specific heat and conductivity are its material's at its starting temperature.
+  **Auto Segmentize**, under the settings of a node inside the network, cuts it into segments: a long tube, or its wall. Tick
+  it, say how many, and give its **Length** (and a fluid's **Friction factor**). A fluid node's segments share its volume and are
+  joined by lines, as wide as a round tube of its volume and length; a solid's share its mass and heat source, joined by
+  conduction. They're drawn in a dotted box that moves as one, numbered; click one for its name (*Tube-segment-1*,
+  *Tube-edge-1*), its share, and what a test measures it by. Runs, Yorg, and the script use those names. What flows in goes to
+  the first and leaves the last; drag a wire to another segment for a tee. A solid connected to a segmentized fluid node is
+  segmentized with it, an edge between each two, set up as one: type its **Total area**. What's linked this way always has the
+  same number of segments (of two that differ, the one the wire's drawn from decides), and FullFlow asks before a change that
+  would lose a segment's test channels. More segments are closer and slower: 5 to 10 is a good start. A node with a liquid and a
+  gas can't be segmentized yet.
   Besides Yorg's edges, a fluid edge can be one of FullFlow's: a **Pump** (liquid: its speed, its
   rated speed, its head at no flow, **Shutoff head**, and at its **Rated flow**, **Rated head**, and
   its efficiency; it reports its head and power), a **Gas line** (length, diameter, and friction
@@ -856,13 +866,14 @@ waits for their fit to finish or be stopped, and a fit for their run.
   mass fractions, fill, flows by mass and volume, pressure drops, effective CdAs, a line's velocity
   and Reynolds number. A steady run's every value is under **History > All values**.
   **Script** shows, under the canvas, the FullFlow code a run runs, with **Copy** and **Download**;
-  it changes as the network does. Yorg beside a network starts with a plot of its pressures and one
+  it changes as the network does. What Download gives runs on its own, with its data in it: install Python and the packages it
+  names, run it, and its results are in a CSV file beside it. Yorg beside a network starts with a plot of its pressures and one
   of its flows (and of ΔPs and temperatures, where they're measured); what's measured is dashed, in
   the color of what it's compared with.
 - **Water hammer:** tick **Compressible liquids** in **Properties > Models** (off by default) for a transient
   run in which each liquid node stores compressed liquid, so a valve that closes fast sends a pressure wave up its
-  line. Draw a long line as several line edges with a node between each (5 to 10), each node's volume its share
-  of the line's, and shorten the time step (down to 0.00001 s): a run warns when it's too long to follow the wave.
+  line. Make a long line a node with **Auto Segmentize** on (5 to 10 segments), its volume and length the line's,
+  and shorten the time step (down to 0.00001 s): a run warns when it's too long to follow the wave.
   With it off, a fast valve's spike can come out far too high. **Properties > Solver** then has **Start from**:
   **Steady solution** starts the liquid nodes from the settled flow and pressures, with the boundary values and valves
   as they are at the start (a node's own pressure is then only a first guess, unless it's closed off on all sides);
@@ -884,7 +895,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   Yorg test and where in it the run starts (**Pick test…**, **Change test…**), **Rename**, **Delete**, or
   None. The one picked is what runs and fits read. In the inspector, a part's **Measured by** rows pick
   the channel each of its sensors read in that test: a junction's pressure (and temperature), a tank's
-  pressure and temperatures, an edge's flow meter or ΔP (a ΔP transducer's channel, or tick **From two
+  pressure and temperatures, a solid's thermocouple (compared, not anchored), an edge's flow meter or ΔP (a ΔP transducer's channel, or tick **From two
   pressure transducers** for its inlet's less its outlet's). A measured part has a small gauge at its top
   left. **Anchor** holds the model to what was measured, **From** and **To** seconds in the run (blank:
   all of it): an edge's CdA (a line's fittings' K) moves in each time step until its flow or ΔP matches;

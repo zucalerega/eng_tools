@@ -259,7 +259,10 @@ test("a run's channels are each part's outputs and details, named by part, as wr
 });
 
 test("a run keeps each liquid node's highest and lowest pressure by name, and where it stopped", () => {
-    const network = { ...emptyNetwork(), nodes: [{ id: "n1", name: "MFV inlet" }] } as unknown as Network;
+    const network = {
+        ...emptyNetwork(),
+        nodes: [{ id: "n1", name: "MFV inlet", segments: null }],
+    } as unknown as Network;
     const peak = { high: 7e6, high_at: 0.0064, low: 1e5, low_at: 0.01 };
     const result = { times: [0], series: {}, notes: [], steps: 1, elapsed: 1 };
     const found = detailsOf(network, KINDS, { ...result, peaks: { n1: peak }, stopped: { part: "n1", at: 0.01 } }, {});

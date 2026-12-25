@@ -2,6 +2,16 @@ import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
 import { snapToGrid, type Point, type Rotation } from "../diagram/geometry";
 import { applies, defaultsOf, type PartKind } from "../systemModels";
 import { phaseOf, type FluidInfo, type MaterialInfo, type Phase } from "./fluids";
+import {
+    MOST_SEGMENTS,
+    FEWEST_SEGMENTS,
+    namesWithin,
+    segmentsProblem,
+    settleSegments,
+    uniteEnds,
+    wholeOf,
+    type SegmentOf,
+} from "./segments";
 import { settleSolids, solidProblem } from "./solids";
 import type { PiperModel, PiperSymbolOf } from "../piperLink";
 
@@ -170,6 +180,7 @@ interface PartBase {
     fitted: Record<string, Fitted>; // a setting's key: the fit (or anchor) its value came from
     mix: Mix | null; // what a fluid node holds; null for every other part
     piper: PiperLinkOf | null; // the Piper part it came from, and stays linked to; null for one made here
+    segment?: SegmentOf; // on a network spread out (segments.ts): the whole it's a segment of, or an edge between two
 }
 
 /** What a part linked to Piper was when it was last taken from its diagram: what a change made here (its dot turns
@@ -219,12 +230,14 @@ export interface VaultLinkOf {
 export interface NetworkNode extends PartBase {
     role: Role;
     vault: VaultLinkOf | null; // a solid's; null for one that isn't linked, and every other node
+    segments: number | null; // how many it's cut into (Auto Segmentize: segments.ts); null in one piece
 }
 
 /** Where an edge's end is connected: a node, at one of its points; the wire runs from there to the edge's middle. */
 export interface Attach {
     node: string;
     port: Port;
+    segment?: number; // which of the node's segments, from 1; left out: the first for an inlet, the last for an outlet
 }
 
 export interface NetworkEdge extends PartBase {
@@ -613,10 +626,9 @@ function readAttach(value: unknown, end: End): Attach | null {
     if (!isRecord(value) || typeof value.node !== "string") {
         return null;
     }
-    return {
-        node: value.node,
-        port: port(value.port, end === "source" ? "e" : "w"),
-    };
+    const attach = { node: value.node, port: port(value.port, end === "source" ? "e" : "w") };
+    const segment = finite(value.segment);
+    return Number.isInteger(segment) && segment >= 1 ? { ...attach, segment } : attach;
 }
 
 /** A network as the server sent it, with anything missing at its default. */
@@ -632,6 +644,12 @@ export function readNetwork(raw: unknown): Network {
             ...readNode(one),
             role: oneOf(one.role, ["interior", "boundary"] as const, "interior"),
             vault: readVaultLink(one.vault),
+            segments:
+                Number.isInteger(one.segments) &&
+                (one.segments as number) >= FEWEST_SEGMENTS &&
+                (one.segments as number) <= MOST_SEGMENTS
+                    ? (one.segments as number)
+                    : null,
         })),
         edges: listed(found.edges).map((one) => ({
             ...readPart(one),
@@ -809,7 +827,7 @@ export function freeName(
     const names = new Set([
         ...partsOf(network)
             .filter((one) => !skip.has(one.id))
-            .map((one) => one.name),
+            .flatMap((one) => [one.name, ...namesWithin(network, one)]),
         ...taken,
     ]);
     if (wanted && !names.has(wanted)) {
@@ -853,7 +871,10 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
     if (block.place === "edge") {
         return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
     }
-    return { network: { ...network, nodes: [...network.nodes, { ...base, role: block.place, vault: null }] }, id };
+    return {
+        network: { ...network, nodes: [...network.nodes, { ...base, role: block.place, vault: null, segments: null }] },
+        id,
+    };
 }
 
 /** A new note (text, or a shape) at a point: the network with it, and its id. */
@@ -931,15 +952,18 @@ export function reorder(network: Network, ids: ReadonlySet<string>, front: boole
     return { ...network, nodes: sort(network.nodes), edges: sort(network.edges), notes: sort(network.notes) };
 }
 
-/** An edge's end connected to a node's point (null: let go). An edge can't go from a
- * node back to it: connecting an end to the node its other end is at changes nothing. */
+/** An edge's end connected to a node's point (null: let go), or to one of its segments' (by the segment's id). An edge can't
+ * go from a node back to it: connecting an end to the node its other end is at changes nothing. */
 export function connect(network: Network, edgeId: string, end: End, attach: Attach | null): Network {
     const other: End = end === "source" ? "target" : "source";
     const edge = network.edges.find((one) => one.id === edgeId);
-    if (!edge || (attach !== null && edge[other]?.node === attach.node)) {
+    const { whole, index } = wholeOf(attach?.node ?? "");
+    if (!edge || (attach !== null && edge[other]?.node === whole)) {
         return network;
     }
-    return { ...network, edges: network.edges.map((one) => (one === edge ? { ...one, [end]: attach } : one)) };
+    const to = attach && { node: whole, port: attach.port, ...(index > 0 ? { segment: index } : {}) };
+    const edges = network.edges.map((one) => (one === edge ? { ...one, [end]: to } : one));
+    return uniteEnds({ ...network, edges }, edgeId);
 }
 
 /** Where a wire's drawn from or to: a node's point, or an edge (one of its ends, or null: whichever is free). */
@@ -959,13 +983,13 @@ export function wire(network: Network, from: Hook, to: Hook): Network {
     if (!nodeHook || !edgeHook) {
         return network;
     }
-    const node = network.nodes.find((one) => one.id === nodeHook.part);
-    const edge = network.edges.find((one) => one.id === edgeHook.part);
+    const node = network.nodes.find((one) => one.id === wholeOf(nodeHook.part).whole);
+    const edge = network.edges.find((one) => one.id === wholeOf(edgeHook.part).whole);
     const end = edge && (edgeHook.end ?? freeEnd(edge));
     if (!node || !edge || !end) {
         return network;
     }
-    return connect(network, edge.id, end, { node: node.id, port: nodeHook.port });
+    return connect(network, edge.id, end, { node: nodeHook.part, port: nodeHook.port });
 }
 
 /** The domain of an edge between two nodes: theirs, or, between a fluid node and a solid one, solid (heat moves
@@ -978,15 +1002,15 @@ function edgeDomain(a: Domain, b: Domain): Domain {
 }
 
 function wireNodes(network: Network, from: { part: string; port: Port }, to: { part: string; port: Port }): Network {
-    const first = network.nodes.find((one) => one.id === from.part);
-    const second = network.nodes.find((one) => one.id === to.part);
+    const first = network.nodes.find((one) => one.id === wholeOf(from.part).whole);
+    const second = network.nodes.find((one) => one.id === wholeOf(to.part).whole);
     if (!first || !second || first === second) {
         return network;
     }
     const at = { x: snapToGrid((first.x + second.x) / 2), y: snapToGrid((first.y + second.y) / 2) };
     const made = addPart(network, { domain: edgeDomain(first.domain, second.domain), place: "edge" }, at);
-    const withEnds = connect(made.network, made.id, "source", { node: first.id, port: from.port });
-    return connect(withEnds, made.id, "target", { node: second.id, port: to.port });
+    const withEnds = connect(made.network, made.id, "source", { node: from.part, port: from.port });
+    return connect(withEnds, made.id, "target", { node: to.part, port: to.port });
 }
 
 /** A wire's key, as it's selected: its edge's id and which end ("p3:source"). */
@@ -1017,7 +1041,14 @@ export function nameProblem(network: Network, id: string, name: string): string 
     if (wanted.length > 100) {
         return "A part's name can be up to 100 characters";
     }
-    const taken = partsOf(network).find((one) => one.id !== id && one.name === wanted);
+    const part = partById(network, id);
+    const mine = [wanted, ...(part ? namesWithin(network, part, wanted) : [])];
+    if (mine.some((one) => one.length > 100)) {
+        return "A part's segments have its name with theirs after it, 100 characters at most: make it shorter";
+    }
+    const taken = partsOf(network).find(
+        (one) => one.id !== id && [one.name, ...namesWithin(network, one)].some((name) => mine.includes(name)),
+    );
     return taken ? `Another part is called ${wanted}: FullFlow needs each part's name to be its own` : null;
 }
 
@@ -1133,7 +1164,11 @@ export function settle(
         }
         changed = true;
         const kind = kinds.get(type);
-        const keys = new Set<string>([...NODE_SETTINGS, ...(kind?.settings ?? []).map((one) => one.key)]);
+        const keys = new Set<string>([
+            ...NODE_SETTINGS,
+            ...(node.segments !== null ? ["length", "friction_factor"] : []),
+            ...(kind?.settings ?? []).map((one) => one.key),
+        ]);
         // A boundary node's pressure and temperature may follow values over time whatever it runs as.
         const links = new Set([
             ...(kind?.links ?? []).map((one) => one.key),
@@ -1149,7 +1184,8 @@ export function settle(
             fitted: keep(node.fitted, keys),
         };
     });
-    return settleSolids(changed ? { ...network, nodes } : network); // and the solids' types (solids.ts)
+    // And the solids' types (solids.ts), and the segments (segments.ts).
+    return settleSegments(settleSolids(changed ? { ...network, nodes } : network));
 }
 
 /** What a fluid node holds, changed. */
@@ -1189,8 +1225,10 @@ export function applyFound(
     found: readonly { part: string; key: string; value: number }[],
     fitted: Fitted,
 ): Network {
-    return changeItems(network, new Set(found.map((one) => one.part)), (part) => {
-        const mine = found.filter((one) => one.part === part.id);
+    // What's found on a segmentized node's edges (a friction factor) is the node's.
+    const whole = (one: { part: string }) => wholeOf(one.part).whole;
+    return changeItems(network, new Set(found.map(whole)), (part) => {
+        const mine = found.filter((one) => whole(one) === part.id);
         return {
             ...part,
             settings: { ...part.settings, ...Object.fromEntries(mine.map((one) => [one.key, one.value])) },
@@ -1251,7 +1289,7 @@ export function removeItems(network: Network, ids: ReadonlySet<string>): Network
     const gone = (end: Attach | null) => (end !== null && ids.has(end.node) ? null : end);
     const loose = (edge: NetworkEdge, end: End) => (cut.has(wireKey(edge.id, end)) ? null : gone(edge[end]));
     const kept = <T>(keyed: Record<string, T>) =>
-        Object.fromEntries(Object.entries(keyed).filter(([key]) => !ids.has(key.split(".", 1)[0]!)));
+        Object.fromEntries(Object.entries(keyed).filter(([key]) => !ids.has(wholeOf(key.split(".", 1)[0]!).whole)));
     return {
         ...network,
         tests: network.tests.map((test) => ({ ...test, measured: kept(test.measured), follows: kept(test.follows) })),
@@ -1500,7 +1538,7 @@ export function partsOfModel(
     });
     const nodes: NetworkNode[] = model.parts
         .filter((one) => one.place === "node")
-        .map((one) => ({ ...base(one), role: roleOfModel(one.type, one.settings), vault: null }));
+        .map((one) => ({ ...base(one), role: roleOfModel(one.type, one.settings), vault: null, segments: null }));
     const at = new Map(nodes.map((one) => [one.id, one]));
     const attach = (node: string | null, edge: Point): Attach | null => {
         const found = node === null ? undefined : at.get(node);
@@ -2016,7 +2054,7 @@ export function problemsOf(
     for (const part of partsOf(network)) {
         const kind = kinds.get(part.type);
         if (part.domain === "thermal") {
-            const wrong = solidProblem(network, part, materials);
+            const wrong = solidProblem(network, part, materials) ?? (isEdge(part) ? null : segmentsProblem(part));
             if (wrong) {
                 problems.set(part.id, wrong);
             }
@@ -2041,7 +2079,7 @@ export function problemsOf(
         } else if (part.domain === "fluid" && !kind) {
             problems.set(part.id, `FullFlow has no part called ${part.type}`);
         } else if (kind) {
-            const wrong = settingProblem(part, kind);
+            const wrong = settingProblem(part, kind) ?? (isEdge(part) ? null : segmentsProblem(part));
             if (wrong) {
                 problems.set(part.id, wrong);
             }

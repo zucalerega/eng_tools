@@ -37,6 +37,8 @@ import { anchorsOf, edgeKnob, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
 import { ValueDot } from "./PiperLinks";
 import { vaultValue } from "./solidLinks";
+import { nameAt, segmentable, spread } from "./segments";
+import { SegmentPanel, SegmentsPanel } from "./SegmentsPanel";
 import { SolidPanel } from "./SolidPanel";
 import { SOLID_KINDS } from "./solids";
 import { Switch } from "./Switch";
@@ -155,6 +157,49 @@ function CommitField({
     );
 }
 
+/** What's beside a value a fit (or an anchor) found: a tag, and, for a fitted one, the button back to what it was before. */
+function FitTag({
+    label,
+    fitted,
+    anchored,
+    disabled,
+    onRevert,
+}: {
+    label: string;
+    fitted: Fitted | undefined;
+    anchored?: string;
+    disabled: boolean;
+    onRevert: () => void;
+}) {
+    if (anchored) {
+        return (
+            <span className="ff-tag ff-tag-anchored" title={`It moves in each run, until ${anchored}`}>
+                Anchored
+            </span>
+        );
+    }
+    return fitted ? (
+        <>
+            <span
+                className="ff-tag"
+                title={`${fitted.how === "fit" ? "Fitted" : "Found by an anchor"} to ${fitted.test || "a test"}, ${new Date(fitted.at).toLocaleString()}. Changing it clears this.`}
+            >
+                Fitted
+            </span>
+            <button
+                type="button"
+                className="ff-reset"
+                disabled={disabled}
+                title="Back to its value before the fit"
+                aria-label={`${label} back to its value before the fit`}
+                onClick={onRevert}
+            >
+                ↺
+            </button>
+        </>
+    ) : null;
+}
+
 /** A setting's field: a choice, or a number in the network's units, checked against the catalog's limits. */
 function SettingField({
     setting,
@@ -181,37 +226,9 @@ function SettingField({
     workedOut?: { value: number | null; why: string };
 }) {
     const set = setting.key in settings;
-    const tag = anchored ? (
-        <span className="ff-tag ff-tag-anchored" title={`It moves in each run, until ${anchored}`}>
-            Anchored
-        </span>
-    ) : fitted ? (
-        <span
-            className="ff-tag"
-            title={`${fitted.how === "fit" ? "Fitted" : "Found by an anchor"} to ${fitted.test || "a test"}, ${new Date(fitted.at).toLocaleString()}. Changing it clears this.`}
-        >
-            Fitted
-        </span>
-    ) : null;
     const value = settings[setting.key] ?? setting.default;
-    // Only a fitted value has something to go back to: what it was before its fit.
-    const revert = fitted && !anchored && (
-        <button
-            type="button"
-            className="ff-reset"
-            disabled={disabled}
-            title="Back to its value before the fit"
-            aria-label={`${setting.label} back to its value before the fit`}
-            onClick={onRevert}
-        >
-            ↺
-        </button>
-    );
-    const after = (tag || revert) && (
-        <>
-            {tag}
-            {revert}
-        </>
+    const after = (anchored || fitted) && (
+        <FitTag label={setting.label} fitted={fitted} anchored={anchored} disabled={disabled} onRevert={onRevert} />
     );
     if (setting.quantity === "choice") {
         return (
@@ -419,6 +436,8 @@ export function Inspector({
     materials,
     onMix,
     onRole,
+    onSegments,
+    onSelect,
     problems,
     unset,
     selection,
@@ -451,6 +470,8 @@ export function Inspector({
     materials: ReadonlyMap<string, MaterialInfo>; // and every material
     onMix: (id: string, mix: Mix) => void;
     onRole: (id: string, role: Role) => void;
+    onSegments: (id: string, count: number | null) => void; // Auto Segmentize: how many segments (null: none)
+    onSelect: (id: string) => void;
     problems: ReadonlyMap<string, string>;
     unset: ReadonlyMap<string, string>; // what keeps a part from reading Yorg
     selection: ReadonlySet<string>;
@@ -518,6 +539,34 @@ export function Inspector({
 
     if (note) {
         return <NotePanel note={note} readOnly={readOnly} onNote={onNote} />;
+    }
+
+    // A segment of a node, or an edge between two (segments.ts): its node's what's changed, and it has its own test channels.
+    const part = id === undefined ? undefined : partById(spread(network), id);
+    const whole = part?.segment && partById(network, part.segment.of);
+    if (part?.segment && whole) {
+        return (
+            <SegmentPanel
+                part={part}
+                segment={part.segment}
+                whole={whole}
+                units={network.units}
+                problem={problems.get(whole.id)}
+                onWhole={() => onSelect(whole.id)}
+            >
+                <MeasuredSection
+                    part={part}
+                    kind={part.type ? kinds.get(part.type) : undefined}
+                    network={network}
+                    test={test}
+                    channels={testChannels}
+                    disabled={readOnly}
+                    onMeasured={(link, measured) => onMeasured(part.id, link, measured)}
+                    onAddTest={onAddTest}
+                    onPickTest={onPickTest}
+                />
+            </SegmentPanel>
+        );
     }
 
     if (!only) {
@@ -701,7 +750,11 @@ export function Inspector({
                 <select
                     value={node?.id ?? ""}
                     disabled={readOnly}
-                    title={node && attach ? `At ${node.name}'s ${PORT_LABELS[attach.port]} point` : undefined}
+                    title={
+                        node && attach && isEdge(only)
+                            ? `At ${nameAt(only, end, node)}'s ${PORT_LABELS[attach.port]} point`
+                            : undefined
+                    }
                     onChange={(event) => {
                         const picked = network.nodes.find((one) => one.id === event.target.value);
                         onConnect(only.id, end, picked ? nearestAttach(only, picked) : null);
@@ -733,19 +786,6 @@ export function Inspector({
                 problemOf={(typed) => nameProblem(network, only.id, typed)}
                 onCommit={(typed) => onRename(only.id, typed)}
             />
-            {only.domain === "fluid" && !isEdge(only) && (
-                <label className="field ff-field">
-                    <span>Node</span>
-                    <select
-                        value={only.role}
-                        disabled={readOnly}
-                        onChange={(event) => onRole(only.id, event.target.value as Role)}
-                    >
-                        <option value="boundary">Boundary: its pressure is given</option>
-                        <option value="interior">Interior: its pressure is worked out</option>
-                    </select>
-                </label>
-            )}
             {solid && (
                 <SolidPanel
                     network={network}
@@ -753,6 +793,14 @@ export function Inspector({
                     materials={materials}
                     units={network.units}
                     disabled={readOnly}
+                    fitted={(key, label) => (
+                        <FitTag
+                            label={label}
+                            fitted={only.fitted[key]}
+                            disabled={readOnly}
+                            onRevert={() => onRevert(only.id, key)}
+                        />
+                    )}
                     mark={(key) => <ValueDot look={isEdge(only) ? null : vaultValue(only, key)} from="Vault" />}
                     onSet={(key, value) => onSetting(only.id, key, value)}
                     onType={(type) =>
@@ -892,17 +940,38 @@ export function Inspector({
                         {shown.map((setting) => (only.type === "relief_valve" ? reliefField(setting) : field(setting)))}
                     </div>
                 ))}
-            <MeasuredSection
-                part={only}
-                kind={kind}
-                network={network}
-                test={test}
-                channels={testChannels}
-                disabled={readOnly}
-                onMeasured={(link, measured) => onMeasured(only.id, link, measured)}
-                onAddTest={onAddTest}
-                onPickTest={onPickTest}
-            />
+            {segmentable(only) && (
+                <SegmentsPanel
+                    key={`segments-${only.id}`}
+                    network={network}
+                    node={only}
+                    materials={materials}
+                    disabled={readOnly}
+                    mark={(key) => (
+                        <FitTag
+                            label="Friction factor f"
+                            fitted={only.fitted[key]}
+                            disabled={readOnly}
+                            onRevert={() => onRevert(only.id, key)}
+                        />
+                    )}
+                    onSegments={(count) => onSegments(only.id, count)}
+                    onSet={(key, value) => onSetting(only.id, key, value)}
+                />
+            )}
+            {(isEdge(only) || only.segments === null) && (
+                <MeasuredSection
+                    part={only}
+                    kind={kind}
+                    network={network}
+                    test={test}
+                    channels={testChannels}
+                    disabled={readOnly}
+                    onMeasured={(link, measured) => onMeasured(only.id, link, measured)}
+                    onAddTest={onAddTest}
+                    onPickTest={onPickTest}
+                />
+            )}
             <CommitField
                 label="Description"
                 value={only.description}
@@ -910,6 +979,23 @@ export function Inspector({
                 multiline
                 onCommit={(typed) => onDescribe(only.id, typed.trim())}
             />
+            {only.domain === "fluid" && !isEdge(only) && (
+                <button
+                    type="button"
+                    className="button-small ff-convert"
+                    disabled={readOnly || only.segments !== null}
+                    title={
+                        only.segments !== null
+                            ? "Turn Auto Segmentize off first"
+                            : only.role === "interior"
+                              ? "At the boundary, its pressure is given"
+                              : "Inside the network, its pressure is worked out as it runs"
+                    }
+                    onClick={() => onRole(only.id, only.role === "interior" ? "boundary" : "interior")}
+                >
+                    Convert to {only.role === "interior" ? "boundary" : "interior"} node
+                </button>
+            )}
         </section>
     );
 }

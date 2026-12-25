@@ -2070,3 +2070,58 @@ span.ff-link-broken {
     margin: 0.3rem 0 0;
     padding-left: 1.1rem;
 }
+
+/* Auto Segmentize: a segmentized node's segments, or the edges to them, in a dotted box, dragged as one. */
+.ff-clump {
+    cursor: pointer;
+}
+
+.ff-clump-box {
+    fill: transparent;
+    stroke: var(--muted);
+    stroke-width: 1.2;
+    stroke-dasharray: 1.5 4;
+    stroke-linecap: round;
+}
+
+.ff-clump:hover .ff-clump-box,
+.ff-clump.ff-selected .ff-clump-box {
+    stroke: var(--primary);
+}
+
+.ff-clump.ff-selected .ff-clump-box {
+    stroke-width: 2;
+}
+
+.ff-clump-name .ff-label {
+    text-anchor: start;
+}
+
+.ff-segment-number {
+    fill: var(--ff-ink);
+    font-size: 11px;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+/* Its checkbox and how many, in a line. */
+.ff-segments-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0.5rem 0 0.6rem;
+    font-size: 0.85rem;
+}
+
+.ff-segments-count {
+    width: 4rem;
+}
+
+.ff-segments-count:disabled {
+    opacity: 0.5;
+}
+
+.ff-convert {
+    width: 100%;
+    margin-top: 0.8rem;
+}

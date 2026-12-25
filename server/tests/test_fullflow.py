@@ -1,6 +1,8 @@
 """FullFlow, the app: everyone's, but only its analysts run. Its networks, in folders, saved one version at a time,
 with their history, who's editing one, and copies."""
 
+import csv
+import json
 import math
 import subprocess
 import sys
@@ -2178,3 +2180,250 @@ print(water.density.value)
 """
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert [round(float(line)) for line in done.stdout.split()] == [1000, 998]
+
+
+# --- segments -------------------------------------------------------------------------------------------------------
+# A node cut into segments (web/src/fullflow/segments.ts) comes spread out, as the web app sends it: these do the same.
+
+N2 = {"basis": "mass", "rows": [{"fluid": "gas:Nitrogen", "x": 1}]}
+
+
+def cut(of: str, kind: str, index: int, count: int) -> dict:
+    return {"segment": {"of": of, "kind": kind, "index": index, "count": count}}
+
+
+def tube(id: str, name: str, count: int, *, volume: float, length: float, friction: float = 0.02, **settings) -> list:
+    """A segmentized gas node: its segments, and the lines between them."""
+    diameter = math.sqrt(4 * volume / (math.pi * length))
+    nodes = [
+        node(
+            f"{id}-s{at}",
+            "gas_junction",
+            f"{name}-segment-{at}",
+            role="interior",
+            mix=N2,
+            settings={"volume": volume / count, **settings},
+            **cut(id, "segment", at, count),
+        )
+        for at in range(1, count + 1)
+    ]
+    lines = [
+        edge(
+            f"{id}-e{at}",
+            f"{id}-s{at}",
+            f"{id}-s{at + 1}",
+            "gas_line",
+            f"{name}-edge-{at}",
+            settings={"length": length / (count - 1), "diameter": diameter, "friction_factor": friction},
+            **cut(id, "edge", at, count),
+        )
+        for at in range(1, count)
+    ]
+    return [*nodes, *lines]
+
+
+def wall(id: str, name: str, count: int, *, mass: float, length: float, **settings) -> list:
+    """A segmentized solid node: its segments, and the conduction between them."""
+    nodes = [
+        solid(f"{id}-s{at}", f"{name}-segment-{at}", mass=mass / count, **settings) | cut(id, "segment", at, count)
+        for at in range(1, count + 1)
+    ]
+    between = [
+        heat(f"{id}-e{at}", f"{id}-s{at}", f"{id}-s{at + 1}", "conduction", length=length / count, through="solid")
+        | {"name": f"{name}-edge-{at}"}
+        | cut(id, "edge", at, count)
+        for at in range(1, count)
+    ]
+    return [*nodes, *between]
+
+
+def cooled(count: int = 3, run: dict | None = None, **film) -> dict:
+    """Cold nitrogen through a hot tube of so many segments, its wall in as many, a heat edge from each to its own."""
+    parts = [
+        *tube("t", "Tube", count, volume=1.27e-4, length=1.0, pressure=2e6, temperature=300.0),
+        *wall("w", "Wall", count, mass=0.3, length=1.0, temperature=500.0),
+        *(
+            heat(f"h-s{at}", f"w-s{at}", f"t-s{at}", "convection", area=0.04 / count, **film)
+            | {"name": f"Film-{at}"}
+            | cut("h", "segment", at, count)
+            for at in range(1, count + 1)
+        ),
+    ]
+    return drawn(
+        node("up", "source", "Supply", role="boundary", mix=N2, settings={"pressure": 2.2e6, "temperature": 300.0}),
+        node("out", "outlet", "Out", role="boundary", mix=N2, settings={"pressure": 1e5, "temperature": 300.0}),
+        *(one for one in parts if "source" not in one),
+        edges=(
+            edge("in", "up", "t-s1", "gas_orifice", "Inlet", settings={"cda": 3e-5}),
+            edge("ex", f"t-s{count}", "out", "gas_orifice", "Exit", settings={"cda": 1e-5}),
+            *(one for one in parts if "source" in one),
+        ),
+        materials=[INCONEL],
+        fluids=["gas:Nitrogen"],
+        run=run or {"mode": "transient", "length": 0.2, "dt": 0.02},
+    )
+
+
+def test_a_segmentized_solid_conducts_through_its_own_section(team):
+    """A bar of 3 segments, each a third of its length from the next: heat goes between them through its volume over its
+    length."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    parts = wall("bar", "Bar", 3, mass=0.3, length=0.3, temperature=400.0)
+    parts[0]["settings"]["temperature"] = 500.0
+    result = finished(team, chief, begun(start(team, chief, solids(*parts, length=0.05))))
+    made = library_material(INCONEL, 500.0)
+    k = 2 / (1 / made["conductivity"] + 1 / library_material(INCONEL, 400.0)["conductivity"])
+    section = (0.1 / made["density"]) / 0.1  # a segment's volume over its length
+    assert result["series"]["bar-e1.heat_rate"][0] == pytest.approx(k * section / 0.1 * 100, rel=0.02)
+
+
+def test_a_flow_correlation_reads_the_flow_past_each_segment(team):
+    """Dittus-Boelter along a segmentized tube: each segment's heat is its own flow's, as the correlation has it by hand."""
+    from thermoprop import Fluid
+
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    result = finished(team, chief, begun(start(team, chief, cooled(correlation="DittusBoelter"))))
+    series = {key: values[-1] for key, values in result["series"].items()}
+    diameter = math.sqrt(4 * 1.27e-4 / math.pi)
+    for at, line in ((1, 1), (2, 2), (3, 2)):  # the last segment's flow is what comes from the one before it
+        gas = Fluid("Nitrogen", pressure=series[f"t-s{at}.pressure"], temperature=series[f"t-s{at}.temperature"])
+        reynolds = 4 * abs(series[f"t-e{line}.mass_flow"]) / (math.pi * diameter * gas.dynamic_viscosity)
+        prandtl = gas.dynamic_viscosity * gas.specific_heat_cp / gas.thermal_conductivity
+        assert reynolds > 10_000
+        h = 0.023 * reynolds**0.8 * prandtl ** (1 / 3) * gas.thermal_conductivity / diameter
+        moved = h * 0.04 / 3 * (series[f"w-s{at}.temperature"] - series[f"t-s{at}.temperature"])
+        assert series[f"h-s{at}.heat_rate"] == pytest.approx(moved, rel=0.01)
+    assert series["t-s3.temperature"] > series["t-s1.temperature"]
+
+
+@pytest.mark.parametrize("kind", ["Gnielinski", "Petukhov", "SiederTate"])
+def test_the_other_flow_correlations_run_and_with_no_flow_too(team, kind):
+    """Each runs along a tube, near Dittus-Boelter's heat; and with the tube shut off, on laminar flow's."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    short = {"mode": "transient", "length": 0.06, "dt": 0.02}
+    going = finished(team, chief, begun(start(team, chief, cooled(2, short, correlation=kind))))
+    usual = finished(team, chief, begun(start(team, chief, cooled(2, short, correlation="DittusBoelter"))))
+    assert going["series"]["h-s1.heat_rate"][-1] == pytest.approx(usual["series"]["h-s1.heat_rate"][-1], rel=0.35)
+    shut = cooled(2, short, correlation=kind)
+    shut["edges"] = [one for one in shut["edges"] if one["id"] != "ex"]
+    shut["nodes"] = [one for one in shut["nodes"] if one["id"] != "out"]
+    next(one for one in shut["nodes"] if one["id"] == "up")["settings"]["pressure"] = 2e6
+    still = finished(team, chief, begun(start(team, chief, shut)))
+    # 3.66 k / D is about 7.5 W/m²/K: through half of 0.04 m², and 200 K, some 30 W.
+    assert 20 < still["series"]["h-s1.heat_rate"][-1] < 60
+
+
+def test_a_liquids_wall_correlation_runs_steady(team):
+    """Steady, a heated wall settles where the water takes all its heat, however far off its starting temperature is."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = cooled(2, {"mode": "steady", "length": 1, "dt": 0.05}, correlation="SiederTate")
+    water = {"basis": "mass", "rows": [{"fluid": "liquid:Water", "x": 1}]}
+    for one in network["nodes"]:
+        if one.get("domain") == "thermal":
+            one["settings"]["heat"] = 10_000.0
+            continue
+        one["mix"] = water
+        one["type"] = {"source": "tank", "gas_junction": "junction", "outlet": "outlet"}[one["type"]]
+        if one["id"] == "up":
+            one["settings"]["mode"] = "fixed"
+    for one in network["edges"]:
+        one["type"] = {"gas_line": "line", "gas_orifice": "orifice"}.get(one["type"], one["type"])
+    network["fluids"] = ["liquid:Water"]
+    result = finished(team, chief, begun(start(team, chief, network)))
+    series = {key: values[-1] for key, values in result["series"].items()}
+    assert series["h-s1.heat_rate"] + series["h-s2.heat_rate"] == pytest.approx(20_000, rel=1e-3)
+    assert 301 < series["t-s1.temperature"] < series["w-s1.temperature"] < 373
+
+
+def test_a_flow_correlation_needs_a_segmentized_node(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = cooled(correlation="Gnielinski")
+    for one in [*network["nodes"], *network["edges"]]:
+        one.pop("segment", None)
+    refused(team, chief, network, {}, [], "turn on Auto Segmentize for Tube-segment-1")
+    refused(team, chief, cooled(correlation="Bartz"), {}, [], "needs a chamber's combustion gas")
+    refused(team, chief, cooled(correlation="Miropolskii"), {}, [], "one phase in a node")
+
+
+def test_one_knob_turns_every_segments_coefficient(team):
+    """A fit to a thermocouple on one segment of the wall: the film's coefficient turns on all three heat edges as one."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    truth = finished(team, chief, begun(start(team, chief, cooled(coefficient=400.0))))
+    channel = {"name": "TC-2", "t": truth["times"], "v": truth["series"]["w-s2.temperature"]}
+    knob = {"part": "h-s1", "key": "coefficient", "also": ["h-s2", "h-s3"]}
+    network, series = cooled(coefficient=150.0), {"w-s2.temperature": channel}
+    found = ran(team, chief, network, series, path="fits", knobs=[knob])["fit"]
+    assert found["knobs"][0]["value"] == pytest.approx(400.0, rel=0.02)
+    assert [one["output"] for one in found["compared"]] == ["w-s2.temperature"]
+    body = {"network": cooled(correlation="DittusBoelter"), "series": series, "knobs": [knob]}
+    response = team.client.post(f"{API}/fits", json=body, headers=chief)
+    assert response.status_code == 422 and "no coefficient of its own to fit" in response.json()["message"]
+
+
+def test_one_knob_turns_every_lines_friction(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = cooled(coefficient=100.0)
+    for one in network["edges"]:
+        if one["type"] == "gas_line":
+            one["settings"]["length"] = 20.0  # long enough for its friction to show
+    truth_of = json.loads(json.dumps(network))
+    for one in truth_of["edges"]:
+        if one["type"] == "gas_line":
+            one["settings"]["friction_factor"] = 0.05
+    truth = finished(team, chief, begun(start(team, chief, truth_of)))
+    series = {"t-s3.pressure": {"name": "PT-3", "t": truth["times"], "v": truth["series"]["t-s3.pressure"]}}
+    knob = {"part": "t-e1", "key": "friction_factor", "also": ["t-e2"]}
+    found = ran(team, chief, network, series, path="fits", knobs=[knob])["fit"]
+    assert found["knobs"][0]["value"] == pytest.approx(0.05, rel=0.05)
+    body = {"network": network, "series": series, "knobs": [{**knob, "also": ["ex"]}]}
+    response = team.client.post(f"{API}/fits", json=body, headers=chief)
+    assert response.status_code == 422 and "can't be fitted as one with Exit's" in response.json()["message"]
+
+
+def test_a_run_says_what_segments_take_for_granted(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    response = start(team, chief, cooled(correlation="Gnielinski"))
+    assert response.status_code == 201, response.text
+    said = response.json()["assumptions"]
+    words = " ".join(one["text"] for one in said["model"])
+    for wanted in (
+        "Tube: each segment holds an equal share of the volume",
+        "Wall: each segment has an equal share of the mass",
+        "total area shared equally",
+        "Gnielinski: for fully developed turbulent flow",
+    ):
+        assert wanted in words
+    assert not any("segment-2" in one["name"] for one in said["defaults"])
+    team.client.delete(f"{API}/runs/{response.json()['id']}", headers=chief)
+
+
+def test_the_script_downloaded_runs_on_its_own(team, tmp_path):
+    """The script's Download has the site's own code and its data in it: with only FullFlow installed, it runs, and gives what
+    the site's run gives."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = cooled(2, {"mode": "transient", "length": 0.06, "dt": 0.02}, correlation="Gnielinski")
+    series = {"up.pressure": {"name": "Table", "t": [0, 0.06], "v": [2.2e6, 2.4e6]}}
+    result = finished(team, chief, begun(start(team, chief, network, series)))
+    body = {"network": network, "series": series, "standalone": True}
+    response = team.client.post(f"{API}/script", json=body, headers=chief)
+    assert response.status_code == 200, response.text
+    file = tmp_path / "tube.py"
+    file.write_text(response.json()["script"], encoding="utf-8")
+    alone = subprocess.run(  # noqa: S603 (the site's own script, as a person runs it: its packages, and none of the site)
+        [sys.executable, "-c", _ALONE, str(file)], capture_output=True, text=True, cwd=tmp_path, timeout=120
+    )
+    assert alone.returncode == 0, alone.stderr
+    rows = list(csv.DictReader((tmp_path / "tube.csv").open(encoding="utf-8")))
+    assert float(rows[-1]["Film-1 heat_rate"]) == pytest.approx(result["series"]["h-s1.heat_rate"][-1], rel=1e-6)
+
+
+# Runs a script with nothing of the site's to import.
+_ALONE = """
+import runpy, sys
+class Refuse:
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] == "yjsp_server":
+            raise ImportError(name)
+sys.meta_path.insert(0, Refuse())
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""

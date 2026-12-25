@@ -66,6 +66,8 @@ UNITS = {
     "time": "s",
 }
 
+LAMINAR = 3.66  # the Nusselt number of laminar flow along a tube with a wall at one temperature
+
 # A liquid's ThermoProp class and name, where it isn't Fluid's of the catalog's name: RP-1 is a propellant there.
 PROPELLANTS = {"RP1": "RP-1"}
 
@@ -1353,7 +1355,7 @@ class _Writer:
                 )
             else:
                 temperature[solid_id] = self.assign(
-                    f"{base}_temperature", self.solved(_number(solid["temperature"])), "K, solved for"
+                    f"{base}_temperature", self.solved(_number(self._solid_start(solid_id))), "K, solved for"
                 )
             self.outputs[f"{solid_id}.temperature"] = temperature[solid_id]
         into: dict[str, list[str]] = {solid_id: [] for solid_id in self.solids}
@@ -1399,6 +1401,16 @@ class _Writer:
                 ).render(),
                 f"{solid['material']}: its specific heat at its starting temperature",
             )
+
+    def _solid_start(self, solid_id: str) -> float:
+        """The temperature a solid starts from. Steady, where it settles doesn't depend on it: it's only a guess, and
+        from that of a fluid that heats or cools it, the solver finds the solution, where from a wall a hundred kelvin
+        off, with a lot of flow past it, it often didn't."""
+        for edge in self.heat_edges.values() if self.steady else ():
+            fluid = self.nodes.get(edge["b"]) if edge["a"] == solid_id else None
+            if fluid is not None and fluid["settings"].get("temperature") is not None:
+                return float(fluid["settings"]["temperature"])
+        return float(self.solids[solid_id]["temperature"])
 
     def _solid_value(self, solid_id: str, key: str, constant: float, wanted: str, note: str) -> str:
         """A solid's value that follows its series through the run (data['id.key']), or, with none, stays at constant."""
@@ -1461,6 +1473,8 @@ class _Writer:
             coefficient = (
                 _number(edge["coefficient"])
                 if edge["correlation"] == "user"
+                else self._forced(edge_id, edge, temperature[a])
+                if "flow" in edge
                 else self._natural(edge_id, edge, temperature[a], hot)
             )
             component = _call(
@@ -1474,8 +1488,8 @@ class _Writer:
             )
         return f"{self.assign(base, component, own=True)}.heat_rate"
 
-    def _natural(self, edge_id: str, edge: dict[str, Any], wall: str, fluid: str) -> str:
-        """A natural-convection coefficient from FullFlow's correlation, with the fluid's properties at its node."""
+    def _properties(self, edge: dict[str, Any]) -> str:
+        """The properties of what a heat edge's fluid node holds, as its correlation reads them: a Lookup's name."""
         node_id = edge["b"]
         lookup = self.gas.get(node_id) or self.liquid.get(node_id)
         if lookup is None:
@@ -1483,6 +1497,62 @@ class _Writer:
                 f"{edge['name']}'s correlation needs the properties of what {self.nodes[node_id]['name']} holds, which "
                 "the run doesn't have (a user-defined liquid): give its coefficient instead"
             )
+        return lookup
+
+    def _forced(self, edge_id: str, edge: dict[str, Any], wall: str) -> str:
+        """A forced-convection coefficient from FullFlow's correlation, with the flow through the line past the solid and
+        the fluid's properties at its node; or laminar flow's, where that's more: the correlations are for turbulent
+        flow, and fall to nothing (or below it) as it slows."""
+        node_id, base, kind = edge["b"], self.base[edge_id], edge["correlation"]
+        lookup = self._properties(edge)
+        diameter = _number(edge["hydraulic_diameter"])
+        area = _number(math.pi * float(edge["hydraulic_diameter"]) ** 2 / 4)
+        flow = self.flow[edge["flow"]]
+        reynolds = self.assign(
+            f"{base}_reynolds",
+            _derived("1.0", f"max(abs({flow}.value) * {diameter} / ({lookup}.dynamic_viscosity.value * {area}), 1.0)"),
+            f"of the flow through {self.edges[edge['flow']]['name']} (1 at least: with none, FullFlow divides by 0)",
+        )
+        given = {
+            "mass_flow": flow,
+            "hydraulic_diameter": diameter,
+            "fluid_conductivity": f"{lookup}.thermal_conductivity",
+            "fluid_specific_heat": f"{lookup}.specific_heat_cp",
+            "cross_sectional_area": area,
+            "reynolds_number": reynolds,
+        }
+        if kind == "SiederTate":
+            given["bulk_fluid_dynamic_viscosity"] = f"{lookup}.dynamic_viscosity"
+            given["wall_fluid_dynamic_viscosity"] = f"{self._at_wall(edge_id, node_id, wall)}.dynamic_viscosity"
+        else:
+            given["fluid_dynamic_viscosity"] = f"{lookup}.dynamic_viscosity"
+        if kind in ("Gnielinski", "Petukhov"):
+            given["friction_factor"] = self.knobs[f"{edge['flow']}.friction_factor"]
+        found = self.assign(
+            f"{base}_correlation", _call(kind, repr(f"{edge_id}:coefficient"), "net", **given), f"FullFlow's {kind}"
+        )
+        return self.assign(
+            f"{base}_coefficient",
+            _derived(
+                "0.0",
+                f"max({found}.convection_coefficient.value, {LAMINAR} * {lookup}.thermal_conductivity.value / {diameter})",
+            ),
+            f"W/m²·K: laminar flow's (Nu {LAMINAR}) at least",
+        )
+
+    def _at_wall(self, edge_id: str, node_id: str, wall: str) -> str:
+        """What a fluid node holds, at its own pressure and a wall's temperature: a Lookup's name. A liquid stays liquid."""
+        if node_id in self.gas:
+            what, pressure = self._gas_of(node_id), self.pressure[node_id]
+        else:
+            kind, name = _thermoprop(self.nodes[self.liquid_of[node_id]]["settings"]["fluid"])
+            what, pressure = f"liquid_at({kind}), {name!r}", self.liquid_pressure[node_id]
+        lookup = _call("Lookup", repr(f"{edge_id}:at_wall"), "net", what, pressure=pressure, temperature=wall)
+        return self.assign(f"{self.base[edge_id]}_at_wall", lookup, "the fluid, at the wall's temperature")
+
+    def _natural(self, edge_id: str, edge: dict[str, Any], wall: str, fluid: str) -> str:
+        """A natural-convection coefficient from FullFlow's correlation, with the fluid's properties at its node."""
+        lookup = self._properties(edge)
         correlation = _call(
             edge["correlation"],
             repr(f"{edge_id}:coefficient"),

@@ -9,9 +9,10 @@ from collections.abc import Callable
 from typing import Any
 
 from ..simulation import catalog
+from ..simulation.script import LAMINAR
 from ..simulation.spec import Runnable
 from . import library
-from .runs import NetworkRunIn, RunSettingsIn, made_of
+from .runs import NetworkRunIn, RunSettingsIn, made_of, segment_of
 
 COMMAND = {"opening_time", "closed_value", "open_value"}  # read only where a valve follows a command
 RESTRICTIONS = {"valve", "orifice", "venturi", "gas_valve", "gas_orifice", "regulator", "relief_valve"}
@@ -31,7 +32,8 @@ def _defaults(body: NetworkRunIn, checked: Runnable, team: dict[str, dict[str, A
     left = []
     for part in [*body.network.get("nodes", []), *body.network.get("edges", [])]:
         ran = checked.nodes.get(part["id"]) or checked.edges.get(part["id"])
-        if ran is None:
+        segment = segment_of(part)
+        if ran is None or (segment and segment["index"] > 1):  # a segmentized node's are said once, of its first
             continue
         kind = catalog.IN_NETWORK[ran["type"]]
         given = (made_of(part, team) if kind.kind == "node" else part).get("settings", {})
@@ -110,6 +112,60 @@ def _mass_estimated(node: dict[str, Any]) -> bool:
     return any(key in link["taken"] and settings.get(key) == link["taken"][key] for key in ("mass", "volume"))
 
 
+def _whole(part: dict[str, Any]) -> str:
+    """What the node a segment is of, or an edge between two, is called."""
+    segment = segment_of(part)
+    if segment is None:
+        return str(part["name"])
+    ending = f"-{segment['kind']}-{segment['index']}"
+    return str(part["name"]).removesuffix(ending)
+
+
+def _segments(body: NetworkRunIn, say: Callable[[str, str], None]) -> None:
+    """What nodes cut into segments (Auto Segmentize) take for granted."""
+    wholes: dict[str, list[str]] = {}
+    for one in body.network.get("nodes", []):
+        segment = segment_of(one)
+        if segment and segment["index"] == 1:
+            wholes.setdefault(str(one.get("domain", "fluid")), []).append(_whole(one))
+    if fluid := wholes.get("fluid"):
+        say(
+            "Segments",
+            f"{_named(fluid)}: each segment holds an equal share of the volume, joined by lines whose lengths add up to "
+            "its length, as wide as a round tube of its volume and length, all with its friction factor and no "
+            "fittings' losses.",
+        )
+        say(
+            "Segments",
+            "Each segment starts at its node's pressure and temperature: over time, what's past it reaches it as the "
+            "run goes.",
+        )
+    if solids := wholes.get("thermal"):
+        say(
+            "Segments",
+            f"{_named(solids)}: each segment has an equal share of the mass and of the heat source, and heat goes from "
+            "one to the next through one even section, its volume over its length. No heat leaves its ends.",
+        )
+
+
+def _heat_edges(body: NetworkRunIn, thermal: dict[str, Any], say: Callable[[str, str], None]) -> None:
+    """What the heat edges to a segmentized node take for granted: areas shared alike, and flow correlations' limits."""
+    flowing = sorted({one["correlation"] for one in thermal["edges"].values() if "flow" in one})
+    if any((found := segment_of(one)) and found["kind"] == "segment" for one in body.network.get("edges", [])):
+        say("Segments", "A heat edge to a segmentized node has its total area shared equally between the segments.")
+    if flowing:
+        say(
+            "Convection",
+            f"{_named(flowing)}: for fully developed turbulent flow along a round, straight tube. Where the flow is so "
+            f"slow that laminar flow would move more heat (Nu {LAMINAR}), laminar flow's is used, so between them, and "
+            "at a tube's entrance, it's rough.",
+        )
+        say(
+            "Convection",
+            "Each segment's coefficient is from the flow between it and the next (the last's, from the one before it).",
+        )
+
+
 def _compressible(
     say: Callable[[str, str], None],
     names: Callable[[list[dict[str, Any]]], str],
@@ -185,8 +241,14 @@ def assumptions_of(
     def edges_of(*types: str) -> list[dict[str, Any]]:
         return [one for one in edges.values() if one["type"] in types]
 
+    # A segmentized node's segments, and the lines between them, by the node's name, as one.
+    called = {
+        one["id"]: f"{_whole(one)}'s segments" if segment_of(one) else one["name"]
+        for one in [*body.network.get("nodes", []), *body.network.get("edges", [])]
+    }
+
     def names(parts: list[dict[str, Any]]) -> str:
-        return _named([one["name"] for one in parts])
+        return _named(list(dict.fromkeys(called.get(one["id"], one["name"]) for one in parts)))
 
     steady = settings.mode == "steady"
     holds = {
@@ -357,6 +419,9 @@ def assumptions_of(
             f"Flow into {one['name']} meets {1 + one['settings']['stiffness']:g} times its pressure: its injector "
             f"stiffness, {one['settings']['stiffness']:.0%}, on top of the edges drawn.",
         )
+    if thermal and thermal["edges"]:
+        _heat_edges(body, thermal, say)
+    _segments(body, say)
     if thermal and any(not one["boundary"] for one in thermal["solids"].values()):
         say(
             "Solids",

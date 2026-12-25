@@ -877,12 +877,12 @@ waits for their fit to finish or be stopped, and a fit for their run.
   ↺ beside it puts back what it was before.
 - **Piper diagrams:** **From Piper diagram**, beside New network, makes a network of a whole P&ID,
   laid out as it's drawn. In the editor, **Import** (at the top left) lists the Piper diagrams the
-  network uses, each with **Show**, **Add all parts**, **Refresh**, and **Disconnect**
-  (its parts stay, no longer linked); **Connect Piper diagram** picks another from Piper's folders.
+  network uses by name, each with its parts' dot (below); click one for **Show**, **Add all parts**, **Refresh**,
+  and **Disconnect** (its parts stay, no longer linked); **Connect Piper diagram** picks another from Piper's folders.
   **Show** puts Piper on the network's left, to edit as in Piper (its header, with **Close**; its inspector over
   its library). Drag a part (or several, selected) with the right mouse button from Piper into the network, or
   right-click it > **Add to FullFlow**; dropped on Piper, nothing happens. The keyboard goes to the side you
-  last clicked. Import lists what FullFlow can't take as it's drawn, under the diagram. In
+  last clicked. Under those is what FullFlow can't take as it's drawn, if anything. In
   Piper, the **FullFlow** button opens a network the same way, from the diagram. FullFlow sees what
   each part is (a pump in liquid lines is a pump here), with what's set in Piper. What isn't is left
   blank on a node, red until you fill it in; an edge's is at FullFlow's default, which **History**'s
@@ -901,9 +901,11 @@ waits for their fit to finish or be stopped, and a fit for their run.
   material from a part, an assembly, or a STEP, IGES, or STL file, in the configuration you pick (at first,
   the one it was saved in). It follows the file's latest version, with a dot as Piper's parts have: blue while it's as
   Vault has it, gray once it's changed here (**Revert to link** puts it back), ringed when Vault has a newer
-  version (**Refresh**, in the inspector or in Import's Linked Vault files), and hollow when the file is in the trash. The mass is
-  SolidWorks' own, or, where Vault has none, Vault's estimate from the 3D shape, marked estimated (a mass typed
-  over in SolidWorks isn't in an estimate). A part with no material gives only its volume, and its mass is
+  version (**Refresh**, in the inspector, or in Import: click the file's name), and hollow when the file is in the trash. Hover
+  over the file in the inspector for more: why something wasn't filled in, or that the mass is an estimate. A solid has one
+  file: **Unlink** it to link another. Linking one clears the mass and material typed before. The mass is
+  SolidWorks' own, or, where Vault has none, Vault's estimate from the 3D shape, which History's assumptions
+  list too (a mass typed over in SolidWorks isn't in an estimate). A part with no material gives only its volume, and its mass is
   worked out once you pick a material. An assembly's material is yours to pick, and its mass is left blank if
   any of its parts' materials isn't known; a part changed since counts once the assembly is checked in again. Materials match by alloy, whatever the temper
   (`6061-T6 (SS)` is Aluminum 6061); one that FullFlow doesn't have (316L, say) is left blank, with a button

@@ -43,7 +43,7 @@ import {
     type FreshVault,
 } from "./solidLinks";
 import { EntryDialog } from "./UserDefined";
-import { LinkedFiles, VaultLinkDialog, VaultLinkField, vaultLook, type LinkedFile } from "./VaultLinks";
+import { VaultLinkDialog, VaultLinkField, vaultLook, vaultRows, type LinkedFile } from "./VaultLinks";
 import { matchMaterial } from "./vaultMaterials";
 import {
     activeTest,
@@ -1521,34 +1521,23 @@ export function EditorPage({ id }: { id: number }) {
                         onAddAll={(diagram) => void addAllOf(diagram.diagram)}
                         onRefresh={refreshOf}
                         onDisconnect={(diagram) => commit(disconnectDiagram(network, diagram.diagram))}
-                        vaultMarked={[...linkedFiles.values()].some(
-                            ({ counts }) => counts.changed > 0 || counts.broken > 0,
-                        )}
-                        vault={
-                            linkedFiles.size === 0
-                                ? undefined
-                                : (done) => (
-                                      <LinkedFiles
-                                          files={[...linkedFiles.values()]}
-                                          fresh={freshVault}
-                                          readOnly={readOnly || !library}
-                                          onRefresh={(key) => {
-                                              const now = freshVault.get(key);
-                                              if (now && "file" in now) {
-                                                  commit(refreshSolids(network, now, materials));
-                                              }
-                                              done();
-                                          }}
-                                          onUnlink={(key) => {
-                                              const ids = linkedNodes(network)
-                                                  .filter((one) => fileKey(one.vault) === key)
-                                                  .map((one) => one.id);
-                                              commit(unlinkSolids(network, new Set(ids)));
-                                              done();
-                                          }}
-                                      />
-                                  )
-                        }
+                        vault={vaultRows({
+                            files: [...linkedFiles.values()],
+                            fresh: freshVault,
+                            readOnly: readOnly || !library,
+                            onRefresh: (key) => {
+                                const now = freshVault.get(key);
+                                if (now && "file" in now) {
+                                    commit(refreshSolids(network, now, materials));
+                                }
+                            },
+                            onUnlink: (key) => {
+                                const ids = linkedNodes(network)
+                                    .filter((one) => fileKey(one.vault) === key)
+                                    .map((one) => one.id);
+                                commit(unlinkSolids(network, new Set(ids)));
+                            },
+                        })}
                     />
                     <Link to={folderUrl(info.folder_id)} className="ff-back" title="Back to the networks">
                         {info.folder ? info.folder.split("/").at(-1) : "Networks"}

@@ -343,8 +343,8 @@ A solid node takes its mass and material from a part, an assembly, or a STEP, IG
 The apps still don't import each other: Vault offers a file as FullFlow takes it, as plain data, through the
 site's `vaultLink.ts` (App.tsx hands Vault's `vaultLinker`, `vault/linking.ts`, to it): the files there are,
 a file's configurations, and its latest version's mass, volume, and material (`vault/caliper/solid.ts`).
-The mass is SolidWorks' own where the add-in sent one, else Caliper's estimate (`estimated`, said beside
-it, and in Assumptions while the node still has it). SolidWorks weighs what has no material as water, so:
+The mass is SolidWorks' own where the add-in sent one, else Caliper's estimate (`estimated`, said on hover
+over the link, and in Assumptions while the node still has it). SolidWorks weighs what has no material as water, so:
 
 - A part with no material gives its volume alone; the node's mass is worked out once a material's picked.
 - An assembly gives its mass, never a material. One with a part of no material, or one whose material or shape
@@ -354,15 +354,17 @@ it, and in Assumptions while the node still has it). SolidWorks weighs what has 
 
 `vaultMaterials.ts` `matchMaterial` finds which of FullFlow's materials Vault's is: a team's by its exact
 name, else FullFlow's own by alloy, whatever the temper or form (`6061-T6 (SS)` is Aluminum 6061). A name with
-anything in it that it doesn't know matches nothing (316L, plain Copper), and the inspector says what
-Vault called it, with **Add to User-defined**, its name and density filled in.
+anything in it that it doesn't know matches nothing (316L, plain Copper), and the inspector offers to
+**Add** it **to User-defined**, its name and density filled in.
 
 The link is the node's `vault` (`solidLinks.ts`): `{file, name, version, configuration, assembly, estimated,
 material, materials, said, taken}`, `taken` being the settings it gave. It stands as Piper's do: a setting that no
 longer matches `taken` is changed here (gray; Revert to link); a newer version, or anything it now gives
 differently, marks it to refresh (ringed; Refresh leaves the solids changed here); in the trash, or with its
 configuration gone, it's broken (hollow). A file that can't be read just now (Vault can't be reached, or it's
-in a folder this person can't see) isn't broken: what it gave stays, and the inspector says why. The editor reads the files again as it opens
+in a folder this person can't see) isn't broken: what it gave stays, and hovering over the link says why. The inspector shows only
+the file, its version, and its configuration: the dot says how the link stands, and the fields left red what wasn't
+given. The editor reads the files again as it opens
 and as the page comes back into view, one at a time. Only what's in the network is shared: anyone who
 opens it sees the file's name and what it gave, whatever folders of Vault they can see. The server keeps each
 network's linked files in its summary (`vault_uses`), and Vault's file page lists the networks

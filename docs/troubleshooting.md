@@ -516,7 +516,7 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   they're done and you open it again, or once an admin takes it over.
 - **Parts came over red.** What nobody set in Piper is left blank: select a part and fill in what's
   red. Blank isn't zero, or a default: the network doesn't run until it's filled in.
-- **Import lists what FullFlow can't take.** Each says which part and what to change in Piper: say
+- **Import lists what FullFlow can't take** (click the diagram's name). Each says which part and what to change in Piper: say
   what a part's lines carry (give one a fluid; *Carry along its run* gives it to the rest), put a
   valve or an orifice between two tanks joined by a plain line, or make a part in the wrong lines
   something else (a regulator in liquid lines, a cavitating venturi in gas ones).
@@ -1072,7 +1072,8 @@ a number. A few codes come up in more than one place.
   A boundary value set over time needs times that go up, row by row. Fix what it names, then run it
   again. What a run's model can't be (a liquid line between gas parts, a setting past its limits)
   comes as `bad_model`.
-- **A solid linked to a Vault file has no mass, or no material**: its inspector says why. The part has no
+- **A solid linked to a Vault file has no mass, or no material**: hover over the file's name in the
+  inspector to see why. The part has no
   material in Vault (SolidWorks would weigh it as water): pick one in FullFlow, or give it one in SolidWorks,
   check it in, and Refresh. An assembly has a part like that, or one with no 3D shape in Vault: fix the part, check the
   assembly in again, and Refresh. FullFlow doesn't have the material: add it to User-defined from there.

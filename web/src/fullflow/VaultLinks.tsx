@@ -7,12 +7,12 @@ import { labelOf, type MaterialInfo } from "./fluids";
 import type { LinkState, NetworkUnits, VaultLinkOf } from "./network";
 import { linkOfSolid, type FreshVault } from "./solidLinks";
 import { shownText, unitLabel } from "./units";
-import type { LinkCounts } from "./PiperLinks";
+import type { ImportRow, LinkCounts } from "./PiperLinks";
 
 // A solid node's link to a Vault file (solidLinks.ts, vaultLink.ts): Link Vault file, in the inspector, picks one and
 // says what it gives before it's linked; the node then has a dot at its top right, as a part from Piper does (blue: as
 // in Vault; gray: changed here; ringed: changed in Vault, to refresh; hollow: the file's gone), and the inspector says
-// which file it's linked to, what of it couldn't be taken, and why. Import lists the files a network's linked to.
+// which file it's linked to. Import lists the files a network's linked to.
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -249,8 +249,27 @@ export function VaultLinkDialog({
     );
 }
 
-/** The inspector's word on a solid's Vault file: which it's linked to, how it stands, what of it wasn't taken, and
- * putting it back; or linking one. */
+/** All a dot says of its link, on hover: how it stands, and what of the file wasn't taken, or was estimated. */
+function saidOf(link: VaultLinkOf, fresh: FreshVault | undefined, state: LinkState): string {
+    const size = link.taken.mass !== undefined ? "mass" : link.taken.volume !== undefined ? "volume" : null;
+    return [
+        vaultLook(state).said,
+        fresh && "gone" in fresh && fresh.gone,
+        fresh && "problem" in fresh && `It couldn't be read now: ${fresh.problem}`,
+        link.estimated &&
+            size &&
+            `Its ${size} is Vault's estimate from its 3D shape, as SolidWorks gave none${size === "mass" ? ": a mass typed over in SolidWorks isn't in it" : ""}`,
+        link.said,
+        noMaterial(link),
+    ]
+        .filter(Boolean)
+        .map((one) => `${one}.`)
+        .join("\n");
+}
+
+/** The inspector's line on a solid's Vault file: which it's linked to, and putting it back, or letting it go; or
+ * linking one. How the link stands is its dot's to say, and what the file didn't give, the fields' left red: the rest
+ * is said on hover. */
 export function VaultLinkField({
     link,
     fresh,
@@ -285,59 +304,37 @@ export function VaultLinkField({
             </div>
         );
     }
-    const { look, said } = vaultLook(state);
-    const now = fresh && "file" in fresh ? fresh : null;
-    const newer = now && now.version > link.version ? ` Vault has v${now.version}.` : "";
-    const missing = noMaterial(link);
+    const { look } = vaultLook(state);
     return (
         <div className="ff-vault">
-            <div className={`ff-piper-link ff-piper-link-${look}`}>
+            <div className={`ff-piper-link ff-piper-link-${look}`} title={saidOf(link, fresh, state)}>
                 <span className={`ff-link-dot ff-link-${look}`} aria-hidden="true" />
                 <span className="ff-small">
                     From Vault&apos;s{" "}
                     <a href={filePage(link.file)} target="_blank" rel="noreferrer">
-                        <strong>{now?.name ?? link.name}</strong>
+                        <strong>{fresh && "file" in fresh ? fresh.name : link.name}</strong>
                     </a>{" "}
                     v{link.version}
-                    {link.configuration && `, ${link.configuration}`}.{look !== "linked" && ` ${said}.`}
-                    {newer}
-                    {fresh && "gone" in fresh && ` ${fresh.gone}.`}
-                    {fresh && "problem" in fresh && ` It couldn't be read now: ${fresh.problem}.`}
+                    {link.configuration && `, ${link.configuration}`}
                 </span>
             </div>
-            {[
-                link.estimated && sizeGiven(link)
-                    ? `Its ${sizeGiven(link)} is Vault's estimate from its 3D shape, as SolidWorks gave none${sizeGiven(link) === "mass" ? ": a mass typed over in SolidWorks isn't in it" : ""}`
-                    : null,
-                link.said,
-                missing,
-            ]
-                .filter(Boolean)
-                .map((one) => (
-                    <p key={String(one)} className="muted ff-small">
-                        {one}.
-                    </p>
-                ))}
-            <div className="ff-import-actions">
+            <div className="ff-vault-actions">
                 {(state.edited || state.changed) && (
                     <button type="button" className="button-small" disabled={readOnly} onClick={onRevert}>
                         {state.edited ? "Revert to link" : "Refresh"}
                     </button>
                 )}
-                {missing && onAddMaterial && (
+                {noMaterial(link) && onAddMaterial && (
                     <button
                         type="button"
                         className="button-small"
                         disabled={readOnly}
-                        title="Add it to the team's materials (User-defined), its name and density filled in"
+                        title="FullFlow doesn't have it: add it to the team's materials (User-defined), its name and density filled in"
                         onClick={onAddMaterial}
                     >
                         Add {link.material} to User-defined…
                     </button>
                 )}
-                <button type="button" className="button-small" disabled={readOnly} onClick={onLink}>
-                    Link another…
-                </button>
                 <button
                     type="button"
                     className="button-small"
@@ -352,9 +349,6 @@ export function VaultLinkField({
     );
 }
 
-const sizeGiven = (link: VaultLinkOf): "mass" | "volume" | null =>
-    link.taken.mass !== undefined ? "mass" : link.taken.volume !== undefined ? "volume" : null;
-
 /** A Vault file a network's solids are linked to, in a configuration, for Import to list. */
 export interface LinkedFile {
     key: string; // solidLinks.fileKey
@@ -362,8 +356,8 @@ export interface LinkedFile {
     counts: LinkCounts;
 }
 
-/** Import's Vault files: each with how its solids stand, to refresh or unlink. */
-export function LinkedFiles({
+/** Import's Vault files, each to open, refresh, or unlink. Two configurations of one file are told apart by name. */
+export function vaultRows({
     files,
     fresh,
     readOnly,
@@ -375,67 +369,48 @@ export function LinkedFiles({
     readOnly: boolean;
     onRefresh: (key: string) => void;
     onUnlink: (key: string) => void;
-}) {
-    return (
-        <>
-            <p className="menu-label">Linked Vault files</p>
-            {files.map(({ key, link, counts }) => {
-                const now = fresh.get(key);
-                const name = now && "file" in now ? now.name : link.name;
-                const state =
-                    now && "problem" in now
-                        ? `Couldn't be read: ${now.problem}`
-                        : !now
-                          ? "Reading it…"
-                          : [
-                                link.configuration,
-                                plural(counts.linked, "solid"),
-                                counts.changed > 0 && `${counts.changed} changed in Vault`,
-                                counts.edited > 0 && `${counts.edited} changed here`,
-                                "gone" in now && now.gone,
-                            ]
-                                .filter(Boolean)
-                                .join(" · ");
-                return (
-                    <div key={key} className="ff-import-row" role="group" aria-label={name}>
-                        <div className="ff-import-name">
-                            <strong>{name}</strong>
-                            <span className="muted ff-small">{state}</span>
-                        </div>
-                        <div className="ff-import-actions">
-                            <a
-                                role="menuitem"
-                                className="button button-small"
-                                href={filePage(link.file)}
-                                target="_blank"
-                                rel="noreferrer"
-                            >
-                                Open in Vault
-                            </a>
-                            <button
-                                type="button"
-                                role="menuitem"
-                                className="button-small"
-                                disabled={readOnly || counts.changed === 0}
-                                title="Take Vault's changes into the solids not changed here"
-                                onClick={() => onRefresh(key)}
-                            >
-                                Refresh{counts.changed > 0 ? ` (${counts.changed})` : ""}
-                            </button>
-                            <button
-                                type="button"
-                                role="menuitem"
-                                className="button-small"
-                                disabled={readOnly}
-                                title="Let it go: its solids stay as they are, no longer linked to it"
-                                onClick={() => onUnlink(key)}
-                            >
-                                Unlink
-                            </button>
-                        </div>
-                    </div>
-                );
-            })}
-        </>
-    );
+}): ImportRow[] {
+    return files.map(({ key, link, counts }) => {
+        const now = fresh.get(key);
+        const name = now && "file" in now ? now.name : link.name;
+        const twice = files.some((one) => one.key !== key && one.link.file === link.file);
+        return {
+            key: `vault:${key}`,
+            name: twice ? `${name} (${link.configuration})` : name,
+            counts,
+            said:
+                now && "problem" in now
+                    ? `Couldn't be read: ${now.problem}`
+                    : !now
+                      ? "Reading it…"
+                      : [
+                            link.configuration,
+                            plural(counts.linked, "solid"),
+                            counts.changed > 0 && `${counts.changed} changed in Vault`,
+                            counts.edited > 0 && `${counts.edited} changed here`,
+                            "gone" in now && now.gone,
+                        ]
+                            .filter(Boolean)
+                            .join(" · "),
+            actions: [
+                {
+                    label: "Open in Vault",
+                    title: "Its page in Vault, in a new tab",
+                    act: () => window.open(filePage(link.file), "_blank", "noopener"),
+                },
+                {
+                    label: "Refresh",
+                    title: "Take Vault's changes into the solids not changed here",
+                    disabled: readOnly || counts.changed === 0,
+                    act: () => onRefresh(key),
+                },
+                {
+                    label: "Unlink",
+                    title: "Let it go: its solids stay as they are, no longer linked to it",
+                    disabled: readOnly,
+                    act: () => onUnlink(key),
+                },
+            ],
+        };
+    });
 }

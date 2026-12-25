@@ -172,14 +172,15 @@ export function HelpPage() {
                         <strong>Vault files:</strong> a solid node&apos;s <strong>Link Vault file</strong> takes its
                         mass and material from a part, an assembly, or a STEP, IGES, or STL file, in the configuration
                         you pick. Its dot works as a Piper part&apos;s does, ringed when Vault has a newer version
-                        (Refresh, in Import or the inspector, takes it) and hollow when the file is in the trash. The
-                        mass is SolidWorks&apos;; without one, it&apos;s Vault&apos;s estimate from the 3D shape, and
-                        says so (a mass typed over in SolidWorks isn&apos;t in an estimate). A part with no material
-                        gives its volume only, and its mass is worked out once you pick one. An assembly gives no
-                        material, and no mass either while any of its parts&apos; materials isn&apos;t known. Materials
-                        match by alloy, whatever the temper: one FullFlow doesn&apos;t have (316L, say) is left blank,
-                        with a button to add it to User-defined. A file&apos;s page in Vault lists the networks that use
-                        it.
+                        (Refresh takes it: in the inspector, or click the file&apos;s name in Import) and hollow when
+                        the file is in the trash. A solid has one file: Unlink it to link another. The mass is
+                        SolidWorks&apos;; without one, it&apos;s Vault&apos;s estimate from the 3D shape, and says so
+                        when you hover over the file in the inspector, and in History&apos;s assumptions (a mass typed
+                        over in SolidWorks isn&apos;t in an estimate). A part with no material gives its volume only,
+                        and its mass is worked out once you pick one. An assembly gives no material, and no mass either
+                        while any of its parts&apos; materials isn&apos;t known. Materials match by alloy, whatever the
+                        temper: one FullFlow doesn&apos;t have (316L, say) is left blank, with a button to add it to
+                        User-defined. A file&apos;s page in Vault lists the networks that use it.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,

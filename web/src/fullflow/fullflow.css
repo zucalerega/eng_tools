@@ -673,6 +673,11 @@
     resize: vertical;
 }
 
+/* A value that's missing, or wrong. */
+.ff-field [aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
 .ff-unit {
     flex: 0 0 auto;
     min-width: 3rem;
@@ -1877,34 +1882,52 @@ span.ff-link-broken {
     flex: none;
 }
 
-/* Import: the Piper diagrams a network's connected to, at the header's top left. */
-.ff-import {
-    min-width: 24rem;
+.ff-vault-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
 }
 
-.ff-import .menu-item:disabled {
+/* Import: the Piper diagrams and Vault files a network's linked to, at the header's top left. */
+.ff-import .menu-item:disabled,
+.ff-import-beside .menu-item:disabled {
     color: var(--muted);
     opacity: 0.6;
     cursor: default;
 }
 
-.ff-import-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.45rem 0.65rem;
-    border-bottom: 1px solid var(--border);
-}
-
 .ff-import-name {
-    display: flex;
-    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
 }
 
-.ff-import-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.3rem;
+.ff-import-name > span:last-child {
+    max-width: 20rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-import-name[aria-expanded="true"] {
+    background: var(--row-hover);
+}
+
+.ff-import-line {
+    margin: 0.35rem 0.65rem;
+    border: none;
+    border-top: 1px solid var(--border);
+}
+
+/* What can be done with one of them, beside its name. */
+.menu.ff-import-beside {
+    min-width: 8rem;
+    padding: 0.25rem;
+    font-size: 0.85rem;
+}
+
+.ff-import-beside .menu-item {
+    padding: 0.3rem 0.6rem;
+    font-size: inherit;
 }
 
 .ff-import-changed {
@@ -1978,6 +2001,10 @@ span.ff-link-broken {
 }
 
 /* Under a connected diagram: what of it FullFlow can't take as it's drawn. */
+.ff-import-said {
+    padding: 0.3rem 0.65rem;
+}
+
 .ff-import-said summary {
     color: var(--muted);
     cursor: pointer;

@@ -1049,8 +1049,18 @@ test("a network made of a Piper diagram keeps its parts linked, marked when Pipe
     await waitFor(() => expect(orifice.querySelector(".ff-link-changed")).toBeTruthy(), { timeout: 5000 });
     await user.click(screen.getByRole("button", { name: "Import, changed in Piper" }));
     const menu = within(screen.getByRole("menu", { name: "Import" }));
-    expect(menu.getByRole("group", { name: diagram.name }).textContent).toMatch(/1 changed in Piper/);
-    await user.click(menu.getByRole("menuitem", { name: "Refresh (1)" }));
+    const row = menu.getByRole("menuitem", { name: diagram.name });
+    expect(row.querySelector(".ff-link-changed")).toBeTruthy();
+    expect(row.title).toMatch(/1 changed in Piper/);
+    await user.click(row);
+    const beside = within(screen.getByRole("menu", { name: diagram.name }));
+    expect(beside.getAllByRole("menuitem").map((one) => one.textContent)).toEqual([
+        "Show",
+        "Add all parts",
+        "Refresh",
+        "Disconnect",
+    ]);
+    await user.click(beside.getByRole("menuitem", { name: "Refresh" }));
     await waitFor(() => expect(orifice.querySelector(".ff-link-linked")).toBeTruthy());
 
     // Piper marks the parts a network was made of.

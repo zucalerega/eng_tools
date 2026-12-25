@@ -105,8 +105,9 @@ export function vaultValue(
 }
 
 /** A solid node linked to a file, or put back to what its file is (or was, when it was last taken): its mass, or its
- * volume, and its material, which the network then uses. What the file doesn't give stays as it was, unless the link
- * gave it before. */
+ * volume, and its material, which the network then uses. Newly linked, what the file
+ * doesn't give is left blank, not as it was before the link, which another file may have given; put back, it stays as
+ * it was, unless the link gave it before. */
 export function linkSolid(network: Network, id: string, link: VaultLinkOf): Network {
     const { material } = link.taken;
     const nodes = network.nodes.map((node) => {
@@ -114,7 +115,8 @@ export function linkSolid(network: Network, id: string, link: VaultLinkOf): Netw
             return node;
         }
         const settings = { ...node.settings };
-        for (const key of [...Object.keys(node.vault?.taken ?? {}), ...(sized(link.taken) ? SIZES : [])]) {
+        const gave = node.vault ? Object.keys(node.vault.taken) : [...SIZES, "material"];
+        for (const key of [...gave, ...(sized(link.taken) ? SIZES : [])]) {
             delete settings[key];
         }
         return { ...node, settings: { ...settings, ...link.taken }, vault: link };

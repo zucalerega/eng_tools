@@ -72,15 +72,17 @@ async function link(inspector: ReturnType<typeof within>, file: string): Promise
 
 test("a solid linked to a part takes its mass and material, and is marked as either side changes", async () => {
     const team = await Team.create();
-    const [fin] = await team.checkin(team.chief, { "CAD/Fin.SLDPRT": "fin" });
+    const [fin] = await team.checkin(team.chief, { "CAD/Solid fin.SLDPRT": "fin" });
     await team.model(team.chief, fin!, { mesh: CORNER, mass: massOf(1.5, 1.5 / 2700, ["6061-T6 (SS)"]) });
     const { made, solid, inspector, value, material, saved } = await open(team);
-    expect(await link(inspector, "Fin.SLDPRT")).toMatch(/Aluminum 6061 \(6061-T6 \(SS\) in Vault\)/);
+    expect(await link(inspector, "Solid fin.SLDPRT")).toMatch(/Aluminum 6061 \(6061-T6 \(SS\) in Vault\)/);
 
     await waitFor(() => expect(solid.querySelector(".ff-link-dot.ff-link-linked")).toBeTruthy());
     expect(Number(value("Mass (lbm)"))).toBeCloseTo(1.5 / 0.45359237, 3);
     await waitFor(() => expect(material()).toBe("Aluminum 6061"));
-    expect(inspector.getByRole("link", { name: "Fin.SLDPRT" }).getAttribute("href")).toBe(`/vault/file/${fin!.id}`);
+    expect(inspector.getByRole("link", { name: "Solid fin.SLDPRT" }).getAttribute("href")).toBe(
+        `/vault/file/${fin!.id}`,
+    );
     await waitFor(async () =>
         expect(await saved()).toMatchObject({
             settings: { mass: 1.5, material: "material:Aluminum 6061" },
@@ -97,13 +99,15 @@ test("a solid linked to a part takes its mass and material, and is marked as eit
     await waitFor(() => expect(solid.querySelector(".ff-link-linked")).toBeTruthy());
 
     // A new version: marked as the page comes back into view, and refreshed from Import.
-    await team.checkout(team.chief, "CAD/Fin.SLDPRT", "TEST-PC");
-    const [newer] = await team.checkin(team.chief, { "CAD/Fin.SLDPRT": "fin, thicker" });
+    await team.checkout(team.chief, "CAD/Solid fin.SLDPRT", "TEST-PC");
+    const [newer] = await team.checkin(team.chief, { "CAD/Solid fin.SLDPRT": "fin, thicker" });
     await team.model(team.chief, newer!, { mesh: CORNER, mass: massOf(2, 2 / 2700, ["6061-T6 (SS)"]) });
     fireEvent.focus(window);
     await waitFor(() => expect(solid.querySelector(".ff-link-changed")).toBeTruthy(), { timeout: 5000 });
     await userEvent.click(screen.getByRole("button", { name: "Import, changed in Vault" }));
-    const row = within(within(screen.getByRole("menu", { name: "Import" })).getByRole("group", { name: "Fin.SLDPRT" }));
+    const row = within(
+        within(screen.getByRole("menu", { name: "Import" })).getByRole("group", { name: "Solid fin.SLDPRT" }),
+    );
     expect(row.getByText(/1 changed in Vault/)).toBeTruthy();
     await userEvent.click(row.getByRole("menuitem", { name: "Refresh (1)" }));
     await waitFor(() => expect(solid.querySelector(".ff-link-linked")).toBeTruthy());
@@ -114,7 +118,7 @@ test("a solid linked to a part takes its mass and material, and is marked as eit
     const uses = within(await screen.findByRole("region", { name: "Used in FullFlow" }, { timeout: 5000 }));
     expect(uses.getByRole("link").getAttribute("href")).toBe(`/fullflow/networks/${made.id}`);
     expect(uses.getByText(": Node 1")).toBeTruthy();
-    await team.trash(team.chief, "CAD/Fin.SLDPRT");
+    await team.trash(team.chief, "CAD/Solid fin.SLDPRT");
     fireEvent.focus(window);
     await waitFor(() => expect(solid.querySelector(".ff-link-broken")).toBeTruthy(), { timeout: 5000 });
     expect((await saved()).settings.mass).toBe(2);
@@ -122,10 +126,10 @@ test("a solid linked to a part takes its mass and material, and is marked as eit
 
 test("a part with no material gives its volume; its mass is worked out once one's picked", async () => {
     const team = await Team.create();
-    const [plain] = await team.checkin(team.chief, { "CAD/Plain.SLDPRT": "plain" });
+    const [plain] = await team.checkin(team.chief, { "CAD/Solid plain.SLDPRT": "plain" });
     await team.model(team.chief, plain!, { mesh: CORNER, mass: massOf(0.2, 2e-4, []) });
     const { solid, inspector, value, material, saved } = await open(team);
-    expect(await link(inspector, "Plain.SLDPRT")).toMatch(/no material in Vault/);
+    expect(await link(inspector, "Solid plain.SLDPRT")).toMatch(/no material in Vault/);
     await waitFor(() => expect(solid.querySelector(".ff-link-linked")).toBeTruthy());
     expect(value("Volume (L)")).toBe("0.2");
     expect(value("Mass (lbm)")).toBe("");
@@ -136,9 +140,9 @@ test("a part with no material gives its volume; its mass is worked out once one'
 
 test("a part Vault for SolidWorks never weighed gives an estimate, and says so", async () => {
     const team = await Team.create();
-    await team.checkin(team.chief, { "CAD/Block.SLDPRT": await fixture("Block-6061.SLDPRT") });
+    await team.checkin(team.chief, { "CAD/Solid block.SLDPRT": await fixture("Block-6061.SLDPRT") });
     const { inspector, material, saved } = await open(team);
-    expect(await link(inspector, "Block.SLDPRT")).toMatch(/\(estimated\)/);
+    expect(await link(inspector, "Solid block.SLDPRT")).toMatch(/\(estimated\)/);
     await waitFor(() => expect(material()).toBe("Aluminum 6061"));
     expect(inspector.getByText(/mass is Vault's estimate from its 3D shape/)).toBeTruthy();
     // 2 x 3 x 1 in of 6061, at 2700 kg/m³.
@@ -147,13 +151,21 @@ test("a part Vault for SolidWorks never weighed gives an estimate, and says so",
 
 test("an assembly gives its mass and no material; one with a part of no material gives neither", async () => {
     const team = await Team.create();
-    const [fin, bare] = await team.checkin(team.chief, { "CAD/Fin.SLDPRT": "fin", "CAD/Bare.SLDPRT": "bare" });
+    const [fin, bare] = await team.checkin(team.chief, {
+        "CAD/Solid rib.SLDPRT": "fin",
+        "CAD/Solid bare.SLDPRT": "bare",
+    });
     await team.model(team.chief, fin!, { mesh: CORNER, mass: massOf(1, 1 / 2700, ["6061-T6 (SS)"]) });
     await team.model(team.chief, bare!, { mesh: CORNER, mass: massOf(1, 1e-3, []) });
     const [good, wet] = await team.checkin(
         team.chief,
-        { "CAD/Good.SLDASM": "good", "CAD/Wet.SLDASM": "wet" },
-        { refs: { "CAD/Good.SLDASM": ["CAD/Fin.SLDPRT"], "CAD/Wet.SLDASM": ["CAD/Bare.SLDPRT"] } },
+        { "CAD/Solid good.SLDASM": "good", "CAD/Solid wet.SLDASM": "wet" },
+        {
+            refs: {
+                "CAD/Solid good.SLDASM": ["CAD/Solid rib.SLDPRT"],
+                "CAD/Solid wet.SLDASM": ["CAD/Solid bare.SLDPRT"],
+            },
+        },
     );
     const holding = (file: typeof fin) => [
         {
@@ -166,11 +178,11 @@ test("an assembly gives its mass and no material; one with a part of no material
     await team.model(team.chief, good!, { components: holding(fin), mass: massOf(1, 1 / 2700, ["6061-T6 (SS)"]) });
     await team.model(team.chief, wet!, { components: holding(bare), mass: massOf(1, 1e-3, []) });
     const { inspector, saved } = await open(team);
-    await link(inspector, "Good.SLDASM");
+    await link(inspector, "Solid good.SLDASM");
     expect(await inspector.findByText(/An assembly's material isn't filled in/)).toBeTruthy();
     await waitFor(async () => expect((await saved()).settings).toEqual({ mass: 1 }));
     // Another in its place: what the first gave goes with it.
-    expect(await link(inspector, "Wet.SLDASM")).toMatch(/weighs those as water/);
+    expect(await link(inspector, "Solid wet.SLDASM")).toMatch(/weighs those as water/);
     await waitFor(async () => expect(await saved()).toMatchObject({ settings: {}, vault: { file: wet!.id } }));
     expect((await saved()).settings).toEqual({});
 });
@@ -178,9 +190,9 @@ test("an assembly gives its mass and no material; one with a part of no material
 test("a material FullFlow doesn't have is added to User-defined from the link, and taken", async () => {
     const team = await Team.create();
     const name = "PTFE (general)";
-    await team.checkin(team.chief, { "CAD/Seal.SLDPRT": await fixture("Block-PTFE.SLDPRT") });
+    await team.checkin(team.chief, { "CAD/Solid seal.SLDPRT": await fixture("Block-PTFE.SLDPRT") });
     const { solid, inspector, material, saved } = await open(team);
-    await link(inspector, "Seal.SLDPRT");
+    await link(inspector, "Solid seal.SLDPRT");
     expect(await inspector.findByText(/which FullFlow's materials don't include/)).toBeTruthy();
     expect(material()).toBe("Pick materials in Properties first");
     await userEvent.click(inspector.getByRole("button", { name: `Add ${name} to User-defined…` }));

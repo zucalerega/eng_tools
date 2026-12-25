@@ -72,6 +72,19 @@ export function HelpPage() {
                         Speeds stay as set through a run.
                     </li>
                     <li>
+                        <strong>A relief valve</strong>, in gas or liquid lines, is shut until its cracking pressure,
+                        opens in proportion to the pressure past that, and is fully open at its set pressure (both gauge
+                        pressures, as on its nameplate). Type its cracking pressure or its cracking margin, how far
+                        below the set pressure it cracks: the other is worked out and grayed (clear one to type the
+                        other). Its size is a CdA or a Cv, by the switch over it; a Cv is kept as the CdA that passes
+                        the same water. It carries what&apos;s at its ends; straight from a tank with an ullage to an
+                        outlet that&apos;s the gas, so for the liquid put a node that holds it between them. It closes
+                        the way it opened, or, with a Reseat pressure, holds its opening as the pressure falls and shuts
+                        at that. With Stay open after pop on, it goes fully open as it cracks and stays open for the
+                        rest of the run. Each run says, under its name in History, when it cracked, when it was fully
+                        open or how far it got, and when it shut.
+                    </li>
+                    <li>
                         <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases (assumed ideal),
                         liquids, and materials (all in SI), which Piper&apos;s Material fields list too: Add + under a
                         column, click a name for its properties and Edit, and View database for FullFlow&apos;s own.
@@ -159,14 +172,16 @@ export function HelpPage() {
                         come with them. FullFlow sees what each part is (a pump in liquid lines is a pump here), with
                         what&apos;s set in Piper. What isn&apos;t is left blank on a node, red until you fill it in, and
                         at FullFlow&apos;s default on an edge (History&apos;s assumptions list those); what you fill in
-                        is the network&apos;s own, and kept when Piper&apos;s changes are taken. A bottle comes over at
-                        a given pressure: set its Node to Interior for one that blows down. An instrument&apos;s channel
-                        is what its node is measured by once there&apos;s a test config. Each part taken stays linked to
-                        its Piper part: a small dot at its top right, blue while it&apos;s as Piper has it, gray once
-                        it&apos;s changed here (the inspector&apos;s Revert to link puts it back; each value there has
-                        its own dot), ringed when Piper has changed since (Import&apos;s Refresh takes the change),
-                        hollow when its Piper part is gone. The keyboard goes to the side you last clicked. A change
-                        here never changes Piper, and Piper marks the parts a network uses with FullFlow&apos;s mark.
+                        is the network&apos;s own, and kept when Piper&apos;s changes are taken. A relief valve comes
+                        over with its Set field&apos;s pressure (one with a Test data channel, as a valve that follows
+                        it). A bottle comes over at a given pressure: set its Node to Interior for one that blows down.
+                        An instrument&apos;s channel is what its node is measured by once there&apos;s a test config.
+                        Each part taken stays linked to its Piper part: a small dot at its top right, blue while
+                        it&apos;s as Piper has it, gray once it&apos;s changed here (the inspector&apos;s Revert to link
+                        puts it back; each value there has its own dot), ringed when Piper has changed since
+                        (Import&apos;s Refresh takes the change), hollow when its Piper part is gone. The keyboard goes
+                        to the side you last clicked. A change here never changes Piper, and Piper marks the parts a
+                        network uses with FullFlow&apos;s mark.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,

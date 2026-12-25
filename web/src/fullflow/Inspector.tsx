@@ -1,8 +1,9 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { UnitMenu } from "../diagram/UnitMenu";
-import { applies, type PartKind, type Setting } from "../systemModels";
+import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import {
     choiceOf,
+    crackingOf,
     isEdge,
     nameProblem,
     linkedValue,
@@ -37,8 +38,10 @@ import { MeasuredSection } from "./MeasuredBy";
 import { ValueDot } from "./PiperLinks";
 import { SolidPanel } from "./SolidPanel";
 import { SOLID_KINDS } from "./solids";
+import { Switch } from "./Switch";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
+import { unitOf } from "../diagram/units";
 
 // The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then, for an
 // edge, its type, picked from those of its domain, which decides its settings: its nodes, and its settings from Yorg's
@@ -162,6 +165,7 @@ function SettingField({
     onSet,
     onRevert,
     mark,
+    workedOut,
 }: {
     setting: Setting;
     settings: Values;
@@ -172,6 +176,8 @@ function SettingField({
     onSet: (value: number | string | undefined) => void;
     onRevert: () => void; // a fitted value back to what it was before
     mark?: ReactNode; // the dot of one linked to Piper
+    // Where another setting says this one: what it comes to (null: not known yet), shown but not typed.
+    workedOut?: { value: number | null; why: string };
 }) {
     const set = setting.key in settings;
     const tag = anchored ? (
@@ -234,19 +240,26 @@ function SettingField({
             </div>
         );
     }
-    const si = typeof value === "number" ? value : Number(value);
+    const si = workedOut ? workedOut.value : value === null || value === "" ? null : Number(value);
+    const blank = setting.default === null; // it can be cleared
     const shown = (limit: number) =>
         `${shownText(setting.quantity, limit, units)} ${unitLabel(setting.quantity, units)}`;
     return (
-        <div className={`ff-setting${set ? " ff-setting-set" : ""}`} title={setting.help || undefined}>
+        <div
+            className={`ff-setting${set ? " ff-setting-set" : ""}`}
+            title={(workedOut?.why ?? setting.help) || undefined}
+        >
             <CommitField
                 label={setting.label}
                 mark={mark}
-                value={shownText(setting.quantity, si, units)}
+                value={si === null ? "" : shownText(setting.quantity, si, units)}
                 suffix={unitLabel(setting.quantity, units)}
-                disabled={disabled}
+                disabled={disabled || workedOut !== undefined}
                 after={after}
                 problemOf={(typed) => {
+                    if (blank && typed.trim() === "") {
+                        return null;
+                    }
                     const read = typedValue(setting.quantity, typed, units);
                     if (read === null) {
                         return "That isn't a number";
@@ -259,7 +272,9 @@ function SettingField({
                     }
                     return null;
                 }}
-                onCommit={(typed) => onSet(typedValue(setting.quantity, typed, units)!)}
+                onCommit={(typed) =>
+                    onSet(typed.trim() === "" ? undefined : typedValue(setting.quantity, typed, units)!)
+                }
             />
         </div>
     );
@@ -561,7 +576,7 @@ export function Inspector({
     const kind = only.type ? kinds.get(only.type) : undefined;
     const fixed = choice?.fixed ?? {};
     const all: Values = {
-        ...Object.fromEntries((kind?.settings ?? []).map((one) => [one.key, one.default])),
+        ...(kind ? defaultsOf(kind) : {}),
         ...only.settings,
     };
     // A fluid boundary node's pressure and temperature may follow values over time before what it holds is picked too.
@@ -587,7 +602,7 @@ export function Inspector({
         }
     }
     const changedFrom = (setting: Setting) => (only.settings[setting.key] ?? setting.default) !== setting.default;
-    const field = (setting: Setting) => (
+    const field = (setting: Setting, workedOut?: { value: number | null; why: string }) => (
         <SettingField
             key={setting.key}
             setting={setting}
@@ -599,8 +614,80 @@ export function Inspector({
             mark={mark(setting.key)}
             onSet={(value) => onSetting(only.id, setting.key, value)}
             onRevert={() => onRevert(only.id, setting.key)}
+            workedOut={workedOut}
         />
     );
+    /** A relief valve's: its size as a CdA or a Cv (kept as its CdA), and whether it stays open, by switches; and, of
+     * its cracking pressure and its margin, the one that's not set grayed at what the other makes it. */
+    const reliefField = (setting: Setting): ReactNode => {
+        const { settings } = only;
+        const toggle = (label: string, choice: string, off: string, on: string) => (
+            <Switch
+                on={all[choice] === "yes" || all[choice] === "cv"}
+                off={off}
+                onLabel={on}
+                label={label}
+                disabled={readOnly}
+                onChange={() => {
+                    const next = kind!.settings.find((one) => one.key === choice)!;
+                    onSetting(only.id, choice, all[choice] === next.default ? next.choices[1] : undefined);
+                }}
+            />
+        );
+        if (setting.key === "size_by") {
+            return null; // the switch over its size
+        }
+        if (setting.key === "cda") {
+            const coefficient = unitOf("flowCoef", network.units.setup).label; // Cv, or Kv
+            const shownAs: Setting =
+                all.size_by === "cv"
+                    ? {
+                          ...setting,
+                          label: `${coefficient} fully open`,
+                          quantity: "flow_coefficient",
+                          help: "A water flow's: kept as the CdA that passes the same water",
+                      }
+                    : setting;
+            return (
+                <div key={setting.key}>
+                    <div className="ff-mode-row">
+                        {toggle("Size as a flow coefficient", "size_by", "CdA", coefficient)}
+                    </div>
+                    {field(shownAs)}
+                </div>
+            );
+        }
+        if (setting.key === "stay_open") {
+            return (
+                <div key={setting.key} className="field ff-field ff-toggle" title={setting.help}>
+                    <span>{setting.label}</span>
+                    {toggle(setting.label, "stay_open", "Off", "On")}
+                </div>
+            );
+        }
+        const cracking = crackingOf(settings);
+        if (
+            setting.key === "cracking_pressure" &&
+            settings.cracking_margin !== undefined &&
+            !(setting.key in settings)
+        ) {
+            return field(setting, {
+                value: cracking.pressure,
+                why: "From its cracking margin: clear that to type this",
+            });
+        }
+        if (
+            setting.key === "cracking_margin" &&
+            settings.cracking_pressure !== undefined &&
+            !(setting.key in settings)
+        ) {
+            return field(setting, {
+                value: cracking.margin,
+                why: "From its cracking pressure: clear that to type this",
+            });
+        }
+        return field(setting);
+    };
     const wrong = problems.get(only.id);
     const unread = unset.get(only.id);
     const nodeChoices = (end: End) => {
@@ -797,12 +884,12 @@ export function Inspector({
                     // until it's set: folded away, so every node has the same fields.
                     <details className="ff-more" key={only.id} open={shown.some(changedFrom)}>
                         <summary>More</summary>
-                        {shown.map(field)}
+                        {shown.map((setting) => field(setting))}
                     </details>
                 ) : (
                     <div className="ff-settings">
                         <h3>Settings</h3>
-                        {shown.map(field)}
+                        {shown.map((setting) => (only.type === "relief_valve" ? reliefField(setting) : field(setting)))}
                     </div>
                 ))}
             <MeasuredSection

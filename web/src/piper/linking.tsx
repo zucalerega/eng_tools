@@ -224,18 +224,40 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
         version: diagram.version,
         parts,
         findings: built.findings.filter((one) => one.problem).map((one) => one.text),
-        left: built.model.nodes.flatMap((node) => {
-            const part = built.origins.get(node.id)?.part;
-            const set = (part && partAt.get(part)?.part.sim?.settings) || {}; // as typed in Piper
-            return [
-                ...(WALL.some((key) => key in set && set[key] !== "tubing")
-                    ? [`${node.name}'s wall isn't taken: draw it in FullFlow as a solid node, with a heat edge.`]
-                    : []),
-                ...(set[GAS_MODEL] === "ideal"
-                    ? [`${node.name}'s ideal gas isn't taken: a network's gases are set in Properties > Models.`]
-                    : []),
-            ];
-        }),
+        left: [
+            ...built.model.nodes.flatMap((node) => {
+                const part = built.origins.get(node.id)?.part;
+                const set = (part && partAt.get(part)?.part.sim?.settings) || {}; // as typed in Piper
+                return [
+                    ...(WALL.some((key) => key in set && set[key] !== "tubing")
+                        ? [`${node.name}'s wall isn't taken: draw it in FullFlow as a solid node, with a heat edge.`]
+                        : []),
+                    ...(set[GAS_MODEL] === "ideal"
+                        ? [`${node.name}'s ideal gas isn't taken: a network's gases are set in Properties > Models.`]
+                        : []),
+                ];
+            }),
+            ...built.model.edges.flatMap((edge) => {
+                const part = built.origins.get(edge.id)?.part;
+                if (!part || partAt.get(part)?.part.kind !== "relief") {
+                    return [];
+                }
+                if (edge.type !== "relief_valve") {
+                    return [
+                        `${edge.name} comes in as a valve its Test data channel opens, not a relief valve: change its type here to have its pressure open it.`,
+                    ];
+                }
+                // Between a tank and an outlet, FullFlow has nothing but the tank to say what it carries: its gas.
+                const ends = built.model.nodes.filter((node) => [edge.source, edge.target].includes(node.id));
+                return built.placed.get(part)?.phase === "liquid" &&
+                    ends.some((node) => node.type === "tank" && node.settings.mode === "ullage") &&
+                    ends.every((node) => ["tank", "outlet"].includes(node.type))
+                    ? [
+                          `${edge.name} is in liquid lines straight off its tank, where a relief valve carries the ullage's gas: put a node with the liquid between them here.`,
+                      ]
+                    : [];
+            }),
+        ],
     };
     return model;
 }

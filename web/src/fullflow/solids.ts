@@ -143,6 +143,7 @@ const setting = (key: string, label: string, quantity: Quantity, otherwise: numb
     label,
     quantity,
     default: otherwise,
+    optional: false,
     minimum: null,
     maximum: null,
     tunable: false,

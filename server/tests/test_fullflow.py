@@ -1343,6 +1343,194 @@ def test_a_run_says_what_it_takes_for_granted_and_its_history_keeps_it(team):
     assert kept.json()["details"]["assumptions"] == said
 
 
+# --- relief valves ------------------------------------------------------------------------------------------------
+
+RELIEF = {"cda": 4e-5, "set_pressure": 100 * PSI, "cracking_margin": 0.1}
+FILL = {"fill.command": {"name": "Fill", "t": [0, 3.0, 3.001, 8.0], "v": [1, 1, 0, 0]}}  # open for 3 s, then shut
+
+
+def relieved(outlet: float = ATMOSPHERE, mode: str = "transient", length: float = 8.0, **settings) -> dict:
+    """A 5 L bottle of nitrogen, filled from a supply for 3 s, with a relief valve to an outlet."""
+    bottle = node("bottle", "gas_junction", "Bottle", role="interior", mix=HOLDS_NITROGEN)
+    bottle["settings"] = {"volume": 5e-3, "pressure": outlet, "temperature": 300.0}
+    supply = node("supply", "source", "Supply", role="boundary", mix=HOLDS_NITROGEN)
+    supply["settings"] = {"pressure": 7e6, "temperature": 300.0}
+    vent = node("vent", "outlet", "Vent", role="boundary", mix=HOLDS_NITROGEN)
+    vent["settings"] = {"pressure": outlet, "temperature": 300.0}
+    given = {key: value for key, value in {**RELIEF, **settings}.items() if value is not None}
+    return drawn(
+        supply,
+        bottle,
+        vent,
+        edges=(
+            edge("fill", "supply", "bottle", "gas_valve", "Fill valve", settings={"cda": 1.5e-6, "opening_time": 0.01}),
+            edge("prv", "bottle", "vent", "relief_valve", "PRV-1", settings=given),
+        ),
+        run={"mode": mode, "length": length, "dt": 0.01},
+    )
+
+
+def relief_run(team, who, network: dict) -> tuple[list[float], list[float], list[float], list[str]]:
+    """A relief valve's run: its times, its inlet over its outlet (psi), its opening, and what the run said."""
+    result = ran(team, who, network, FILL)
+    series = result["series"]
+    over = [(a - b) / PSI for a, b in zip(series["bottle.pressure"], series["vent.pressure"], strict=True)]
+    return result["times"], over, series["prv.position"], result["notes"]
+
+
+def test_a_relief_valve_opens_from_its_cracking_to_its_set_pressure_and_closes_the_same_way(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    # Whatever the pressure past it: what lifts it is its inlet's over its outlet's.
+    for outlet in (ATMOSPHERE, 5 * ATMOSPHERE):
+        times, over, opening, notes = relief_run(team, chief, relieved(outlet))
+        for pressure, lift in zip(over, opening, strict=True):
+            assert lift == pytest.approx(min(max((pressure - 90.0) / 10.0, 0.0), 1.0), abs=1e-3)
+        assert 0.2 < max(opening) < 1.0  # it held the pressure partway open
+        assert over[-1] == pytest.approx(90.0, abs=0.5) and opening[-1] < 0.05
+        cracked = next(t for t, lift in zip(times, opening, strict=True) if lift > 1e-3)
+        assert any(one.startswith(f"PRV-1 cracked at {cracked:.4g} s, was ") for one in notes), notes
+
+
+def test_a_cracking_pressure_is_as_its_margin(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    by_margin = relief_run(team, chief, relieved())
+    by_pressure = relief_run(team, chief, relieved(cracking_margin=None, cracking_pressure=90 * PSI))
+    assert by_pressure[2] == pytest.approx(by_margin[2], abs=1e-6)
+
+
+def test_a_relief_valve_set_to_stay_open_pops_when_it_cracks(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    times, over, opening, notes = relief_run(team, chief, relieved(stay_open="yes"))
+    popped = opening.index(1.0)
+    assert set(opening[:popped]) == {0.0} and set(opening[popped:]) == {1.0}
+    # At the end of the step it reached its cracking pressure in, short of its set pressure.
+    assert 90.0 <= max(over) < 95.0
+    assert over[-1] < 20.0  # and it let the bottle down, past where it cracked
+    assert any("PRV-1 cracked and popped at" in one and "stayed open" in one for one in notes), notes
+
+
+def test_a_relief_valve_reseats_at_its_reseat_pressure(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    times, over, opening, notes = relief_run(team, chief, relieved(reseat_pressure=70 * PSI))
+    peak = next(index for index, lift in enumerate(opening) if lift > max(opening) - 1e-6)  # then it holds, to 1e-10
+    for pressure, lift in zip(over[: peak + 1], opening[: peak + 1], strict=True):  # opening as with none
+        assert lift == pytest.approx(min(max((pressure - 90.0) / 10.0, 0.0), 1.0), abs=2e-2)
+    assert any(lift > 0.05 and pressure < 85.0 for pressure, lift in zip(over, opening, strict=True))
+    assert min(over[peak:]) == pytest.approx(70.0, abs=1.5)
+    # Never more open than the line from fully open at its set pressure to shut at its reseat pressure.
+    assert all(lift <= max((pressure - 70.0) / 30.0, 0.0) + 1e-3 for pressure, lift in zip(over, opening, strict=True))
+
+
+def test_a_relief_valve_that_never_cracks_says_so(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    _, _, opening, notes = relief_run(team, chief, relieved(set_pressure=900 * PSI))
+    assert set(opening) == {0.0}
+    assert "PRV-1 stayed shut: it never reached its cracking pressure." in notes
+
+
+def liquid_relief(**settings) -> dict:
+    """Water from a tank at 500 psia through an orifice to a manifold, whose only way out is a relief valve."""
+    return drawn(
+        node("tank", "tank", "Tank", settings={"fluid": "Water", "mode": "fixed", "pressure": 500 * PSI}),
+        node("manifold", "junction", "Manifold"),
+        node("out", "outlet", "Drain", role="boundary"),
+        edges=(
+            edge("inlet", "tank", "manifold", "orifice", "Inlet orifice", settings={"cda": 1e-5}),
+            edge("prv", "manifold", "out", "relief_valve", "PRV-1", settings={**RELIEF, **settings}),
+        ),
+        run={"mode": "transient", "length": 0.2, "dt": 0.01},
+    )
+
+
+@pytest.mark.parametrize("mode", ["steady", "transient"])
+def test_a_relief_valve_carries_liquid_too(team, mode):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = liquid_relief()
+    network["run"]["mode"] = mode
+    assert "DischargeCoefficient(" in script_text(team, chief, network)
+    end = {key: values[-1] for key, values in ran(team, chief, network, {})["series"].items()}
+    over = (end["manifold.pressure"] - ATMOSPHERE) / PSI
+    assert end["prv.position"] == pytest.approx((over - 90.0) / 10.0, abs=1e-3) and 0 < end["prv.position"] < 1
+    assert end["prv.mass_flow"] == pytest.approx(end["inlet.mass_flow"]) and end["prv.mass_flow"] > 0
+    assert end["prv.effective_cda"] == pytest.approx(4e-5 * end["prv.position"], rel=1e-3)
+    popped = ran(team, chief, liquid_relief(stay_open="yes"), {})["series"]
+    assert popped["prv.position"][-1] == 1.0 and popped["manifold.pressure"][-1] < 90 * PSI
+
+
+def test_a_relief_valve_on_a_tank_vents_its_ullage(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    tank = {"fluid": "Water", "mode": "ullage", "pressure": 110 * PSI + ATMOSPHERE, "volume": 0.02}
+    network = drawn(
+        node("tank", "tank", "Tank", settings={**tank, "liquid_volume": 0.015}),
+        node("vent", "outlet", "Vent", role="boundary"),
+        edges=(edge("prv", "tank", "vent", "relief_valve", "PRV-1", settings=RELIEF),),
+        run={"mode": "transient", "length": 1.0, "dt": 0.01},
+    )
+    result = ran(team, chief, network, {})
+    assert result["series"]["prv.position"][1] == 1.0
+    assert result["series"]["tank.liquid_volume"][-1] == pytest.approx(0.015, rel=1e-3)  # the water, expanding
+    assert result["series"]["tank.pressure"][-1] < 100 * PSI + ATMOSPHERE
+
+
+def test_an_anchored_relief_valve_finds_its_cda(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = liquid_relief(cracking_margin=0.5)
+    flow = ran(team, chief, network, {})["series"]["prv.mass_flow"][-1]
+    network["edges"][1]["settings"]["cda"] = 3e-5
+    result = ran(team, chief, network, {"prv.flow": constant(flow)}, [{"part": "prv", "link": "flow"}])
+    assert result["anchors"][0]["key"] == "cda"
+    assert result["anchors"][0]["value"] == pytest.approx(4e-5, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("changed", "said"),
+    [
+        ({"cda": None}, "Set PRV-1's CdA fully open"),
+        ({"set_pressure": None}, "Set PRV-1's set pressure"),
+        ({"cracking_margin": None}, "Set PRV-1's cracking pressure, or its cracking margin"),
+        ({"cracking_pressure": 90 * PSI}, "PRV-1 has a cracking pressure and a cracking margin: clear one"),
+        (
+            {"cracking_margin": None, "cracking_pressure": 100 * PSI},
+            "PRV-1's cracking pressure has to be below its set pressure",
+        ),
+        ({"reseat_pressure": 95 * PSI}, "PRV-1's reseat pressure can't be above its cracking pressure"),
+        ({"cracking_margin": 1.5}, "PRV-1's cracking margin is above 0.99"),
+    ],
+)
+def test_what_a_relief_valve_needs_is_said(team, changed, said):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    response = start(team, chief, relieved(**changed))
+    assert response.status_code == 422, response.text
+    assert response.json()["message"].startswith(said), response.json()["message"]
+
+
+def test_a_run_says_what_it_takes_for_granted_of_a_relief_valve(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+
+    def said(network: dict) -> str:
+        response = start(team, chief, network)
+        assert response.status_code == 201, response.text
+        finished(team, chief, response.json()["id"])
+        assumed = response.json()["assumptions"]
+        assert not {"cracking_pressure", "reseat_pressure", "size_by"} & {one["key"] for one in assumed["defaults"]}
+        return " ".join(one["text"] for one in assumed["model"] if one["about"] == "Relief valves")
+
+    words = said(relieved(length=0.05, size_by="cv"))
+    assert "PRV-1's pressures are its inlet's over its outlet's (Vent)" in words
+    assert "closes the same way" in words and "given as a Cv" in words
+    assert "pops fully open at the end of the time step" in said(relieved(length=0.05, stay_open="yes"))
+    assert "a steady run has no history" in said(relieved(mode="steady", stay_open="yes"))
+
+
+def test_a_steady_run_finds_where_a_relief_valve_holds_the_pressure(team):
+    """From a bottle at the atmosphere, where the valve is shut and what fills it choked: no slope to go by there."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    series = ran(team, chief, relieved(mode="steady"), {})["series"]
+    assert series["prv.mass_flow"][-1] == pytest.approx(series["fill.mass_flow"][-1])
+    over = (series["bottle.pressure"][-1] - ATMOSPHERE) / PSI
+    assert 90 < over < 100 and series["prv.position"][-1] == pytest.approx((over - 90) / 10, abs=1e-3)
+
+
 # --- solids -------------------------------------------------------------------------------------------------------
 
 INCONEL = "material:Inconel 718"  # 8190 kg/m³, and 435 J/kg/K and 11.2 W/m/K at 300 K (ThermoProp's)

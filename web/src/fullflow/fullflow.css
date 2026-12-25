@@ -866,6 +866,10 @@
     margin-bottom: 0.7rem;
 }
 
+.ff-toggle .ff-mode {
+    width: 7rem;
+}
+
 .ff-mode {
     position: relative;
     display: grid;
@@ -1515,6 +1519,13 @@
 .ff-tests-actions {
     display: inline-flex;
     gap: 0.25rem;
+}
+
+.ff-history-notes {
+    margin: 0.3rem 0 0;
+    padding-left: 1.1rem;
+    color: var(--muted);
+    font-size: 0.8rem;
 }
 
 .ff-history-found {

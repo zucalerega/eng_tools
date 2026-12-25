@@ -209,6 +209,8 @@ def _in_network(part: dict[str, Any], run: RunSettingsIn) -> dict[str, Any]:
     if run.gas_model is not None and "gas_model" in settings:
         settings["gas_model"] = run.gas_model
     # One it doesn't have stays, for the model's check to refuse.
+    # A blank one is left out, for it to say what to set.
+    settings = {key: value for key, value in settings.items() if value is not None}
     return {**part, "settings": {**{key: value for key, value in given.items() if key not in known}, **settings}}
 
 

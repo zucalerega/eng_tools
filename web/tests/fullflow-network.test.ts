@@ -9,6 +9,7 @@ import {
     changeTest,
     connect,
     copyItems,
+    crackingOf,
     emptyNetwork,
     pasteItems,
     problemsOf,
@@ -510,6 +511,51 @@ test("a network from before nodes held fluids gets what each held from its setti
     expect(network.fluids).toEqual(["liquid:Ethanol", "gas:Helium", "gas:Nitrogen"]);
     // Read again (as it's saved), it's the same.
     expect(readNetwork(JSON.parse(JSON.stringify(network)))).toEqual(network);
+});
+
+test("a relief valve says what it lacks, and what its pressures can't be", () => {
+    const setting = (key: string, more: object = {}) => ({
+        ...{ key, label: key, quantity: "pressure_drop", default: null, optional: false, minimum: 1, maximum: 1e9 },
+        ...{ choices: [], choice_labels: [], only_when: [], help: "", tunable: false },
+        ...more,
+    });
+    const RELIEF = new Map([
+        ...KINDS,
+        [
+            "relief_valve",
+            {
+                type: "relief_valve",
+                settings: [
+                    setting("cda", { label: "CdA fully open", minimum: 1e-12 }),
+                    setting("set_pressure", { label: "Set pressure" }),
+                    setting("cracking_pressure", { label: "Cracking pressure", optional: true }),
+                    setting("cracking_margin", { label: "Cracking margin", optional: true, minimum: 0.001 }),
+                    setting("reseat_pressure", { label: "Reseat pressure", optional: true }),
+                ],
+            },
+        ] as never,
+    ]);
+    const says = (settings: Record<string, number | string>) => {
+        const network = three();
+        const ready = connect(connect(network, "p3", "source", { node: "p1", port: "e" }), "p3", "target", {
+            node: "p2",
+            port: "w",
+        });
+        const with_ = { ...ready, edges: ready.edges.map((one) => ({ ...one, type: "relief_valve", settings })) };
+        return problemsOf(with_, RELIEF).get("p3");
+    };
+    expect(says({})).toBe("Set its CdA fully open");
+    expect(says({ cda: 1e-5 })).toBe("Set its set pressure");
+    const sized = { cda: 1e-5, set_pressure: 100 };
+    expect(says(sized)).toBe("Set its cracking pressure, or its cracking margin");
+    expect(says({ ...sized, cracking_pressure: 90, cracking_margin: 0.1 })).toMatch(/clear one/);
+    expect(says({ ...sized, cracking_pressure: 100 })).toMatch(/has to be below its set pressure/);
+    expect(says({ ...sized, cracking_margin: 0.1, reseat_pressure: 95 })).toMatch(/can't be above its cracking/);
+    expect(says({ ...sized, cracking_margin: 0.1, reseat_pressure: 95, stay_open: "yes" })).toBeUndefined();
+    expect(says({ ...sized, cracking_margin: 0.1, reseat_pressure: 90 })).toBeUndefined();
+    expect(crackingOf({ set_pressure: 100, cracking_margin: 0.1 })).toEqual({ pressure: 90, margin: 0.1 });
+    expect(crackingOf({ set_pressure: 100, cracking_pressure: 75 })).toEqual({ pressure: 75, margin: 0.25 });
+    expect(crackingOf({ cracking_margin: 0.1 }).pressure).toBeNull();
 });
 
 test("solids: a heat edge between two solids is conduction, and its other types gray out by its nodes", () => {

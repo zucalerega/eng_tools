@@ -158,6 +158,49 @@ test("what Piper doesn't say, filled in here, is the network's own: not marked, 
     });
 });
 
+test("a relief valve comes over as one, with its Set field's pressure and the rest blank to fill in", () => {
+    const relieved = (props: Record<string, string>, port = "right-upper", fluid = "gn2") => {
+        let drawing = pressurizedFlow();
+        const tank = drawing.parts.find((one) => one.tag === "TK-1")!;
+        const valve = addPart(drawing, presetOf("relief-valve")!, { x: tank.x + 300, y: tank.y - 200 });
+        const vent = addPart(valve.drawing, presetOf("vent")!, { x: tank.x + 420, y: tank.y - 200 });
+        drawing = updatePart(vent.drawing, valve.id, (part) => ({
+            ...part,
+            tag: "PRV-1",
+            props: { ...part.props, ...props },
+        }));
+        for (const [from, to] of [
+            [
+                { part: tank.id, port },
+                { part: valve.id, port: "in" },
+            ],
+            [
+                { part: valve.id, port: "out" },
+                { part: vent.id, port: "in" },
+            ],
+        ] as const) {
+            const joined = connect(drawing, from, to)!;
+            drawing = updateLine(joined.drawing, joined.id, (line) => ({ ...line, fluid }));
+        }
+        return made(drawing);
+    };
+    // 500 psig, as Piper keeps it (Pa).
+    const { model, made: parts } = relieved({ set: "3447378.64659" });
+    const valve = named(parts, "PRV-1");
+    expect(valve.type).toBe("relief_valve");
+    expect(valve.settings).toEqual({ set_pressure: 3447378.64659 });
+    expect(model.left.filter((one) => one.includes("PRV-1"))).toEqual([]);
+    expect(named(relieved({ set: "" }).made, "PRV-1").settings).toEqual({});
+
+    // Worked by a channel of its own, it follows that, and Import says so.
+    const driven = relieved({ set: "3447378.64659", channel: "RV-1 command" });
+    expect(named(driven.made, "PRV-1").type).toBe("gas_valve");
+    expect(driven.model.left.join()).toMatch(/PRV-1 comes in as a valve its Test data channel opens/);
+
+    // Straight off the tank's liquid, FullFlow would take the ullage's gas: said too.
+    expect(relieved({}, "right-lower", "water").model.left.join()).toMatch(/PRV-1 is in liquid lines straight off/);
+});
+
 test("a part taken when defaults came over with it isn't marked for their being gone, and keeps them", () => {
     const { model, made: parts } = made(coldFlow());
     let network = addFromPiper(emptyNetwork(), parts, model, null, null).network;

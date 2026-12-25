@@ -41,6 +41,7 @@ from .schemas import (
     RevisionRestoreIn,
     RunRecordIn,
     RunRecordOut,
+    VaultUseOut,
 )
 
 router = APIRouter(prefix="/api/fullflow", tags=["fullflow"])
@@ -124,6 +125,13 @@ def get_piper_uses(diagram_id: int, user: ActiveUser, db: DB) -> list[PiperUseOu
     """The networks connected to a Piper diagram, and which of its parts theirs were taken from (none, maybe): what
     Piper lists, to open, and marks, so whoever changes them knows a network uses them."""
     return [PiperUseOut.of(found, parts) for found, parts in networks.piper_uses(db, diagram_id)]
+
+
+@router.get("/vault/{file_id}/uses")
+def get_vault_uses(file_id: int, user: ActiveUser, db: DB) -> list[VaultUseOut]:
+    """The networks with solids linked to a Vault file, and which solids: what the file's page lists, so whoever
+    changes it knows a network uses it. It says nothing of the file itself, not even whether there is one."""
+    return [VaultUseOut.of(found, solids) for found, solids in networks.vault_uses(db, file_id)]
 
 
 @router.get("/networks/{network_id}")

@@ -909,6 +909,18 @@ waits for their fit to finish or be stopped, and a fit for their run.
   (**Refresh** takes the change into the parts not changed here), and hollow when its Piper part is
   gone. A change here never changes Piper; in Piper, a part a network uses has FullFlow's mark at its
   top left (hover for which networks).
+- **Vault files:** with a solid node inside the network selected, **Link Vault file** takes its mass and
+  material from a part, an assembly, or a STEP, IGES, or STL file, in the configuration you pick (at first,
+  the one it was saved in). It follows the file's latest version, with a dot as Piper's parts have: blue while it's as
+  Vault has it, gray once it's changed here (**Revert to link** puts it back), ringed when Vault has a newer
+  version (**Refresh**, in the inspector or in Import's Linked Vault files), and hollow when the file is in the trash. The mass is
+  SolidWorks' own, or, where Vault has none, Vault's estimate from the 3D shape, marked estimated (a mass typed
+  over in SolidWorks isn't in an estimate). A part with no material gives only its volume, and its mass is
+  worked out once you pick a material. An assembly's material is yours to pick, and its mass is left blank if
+  any of its parts' materials isn't known; a part changed since counts once the assembly is checked in again. Materials match by alloy, whatever the temper
+  (`6061-T6 (SS)` is Aluminum 6061); one that FullFlow doesn't have (316L, say) is left blank, with a button
+  that adds it to User-defined. Anyone who opens the network sees the file's name and mass, even if they
+  can't see its folder in Vault. On the file's page in Vault, **Used in FullFlow** lists the networks that use it.
 - Every change is saved a moment later, and kept in the network's history. One person edits a
   network at a time: anyone else sees it, and an admin can take it over.
 

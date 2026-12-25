@@ -145,6 +145,7 @@ export interface Library {
             yield_strength: number | null;
             specific_heat: number | null;
             conductivity: number | null;
+            corrected?: string | null; // where its specific heat's from, where ThermoProp's is wrong
         }[];
     };
     entries: LibraryEntry[];

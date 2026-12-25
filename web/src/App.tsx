@@ -46,7 +46,9 @@ import { StorageBar } from "./storage";
 import { setTheme, useTheme, type Theme } from "./theme";
 import { inVault, movedToVault, VAULT, VaultMark, VaultPage, vaultSection, wholeWindow, withFolderTree } from "./vault";
 import { canUseAdminMode, setAdminMode, useAdminMode } from "./vault/admin";
+import { vaultLinker } from "./vault/linking";
 import { useStore, useVault, type VaultState } from "./vault/store";
+import { vaultLink } from "./vaultLink";
 import { fromPreview, inYorg, isWorkspace, YORG, YORG_ICON, YorgBeside, YorgMark, YorgPage, yorgSection } from "./yorg";
 import { hasLogo, siteName } from "./site";
 
@@ -54,6 +56,8 @@ import { hasLogo, siteName } from "./site";
 // its own, and the apps never import each other.
 piperLink.provide(piperLinker);
 fullflowLink.provide(fullflowInPiper);
+// And a solid's mass and material from Vault's files (vaultLink.ts), the same way.
+vaultLink.provide(vaultLinker);
 
 // The site's own icon, as on the sign-in pages (the server's signin.py): the gold orbit both marks take from the
 // team's logo, on the top bar's navy.

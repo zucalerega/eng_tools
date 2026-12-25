@@ -763,6 +763,10 @@ their own that loads without three.js (see "Drawings and DXF files", below).
   sent them, one the server read from the file, or a part an assembly uses in another
   configuration than SolidWorks last had its document in (SolidWorks weighs the one it has
   open).
+- **For FullFlow:** a file's latest mass, volume, and material, as a network's solid takes them (`solid.ts`,
+  handed over as plain data by `vault/linking.ts` and the site's `vaultLink.ts`; what it gives and leaves out is in
+  [fullflow.md](fullflow.md#vaults-files)). A file's page lists the networks that use it
+  (`vault/fullflowUses.tsx`), read from FullFlow's API as any client would.
 - **Estimated mass properties**, for those (`weigh.ts`): from the triangles Caliper draws,
   each solid body's volume and first and second moments by the divergence theorem
   (`estimateMass`), with the density of its material, in SolidWorks' positive tensor

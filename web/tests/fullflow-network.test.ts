@@ -115,11 +115,12 @@ function feed(): Network {
         mix: null,
         piper: null,
     };
+    const node = { ...part, vault: null };
     return {
         ...emptyNetwork(),
         nodes: [
             {
-                ...part,
+                ...node,
                 id: "tank",
                 domain: "fluid",
                 role: "boundary",
@@ -130,7 +131,7 @@ function feed(): Network {
                 settings: { mode: "fixed" },
             },
             {
-                ...part,
+                ...node,
                 id: "feed",
                 domain: "fluid",
                 role: "interior",
@@ -141,7 +142,7 @@ function feed(): Network {
                 settings: {},
             },
             {
-                ...part,
+                ...node,
                 id: "out",
                 domain: "fluid",
                 role: "boundary",

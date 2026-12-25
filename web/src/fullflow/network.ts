@@ -187,8 +187,24 @@ export interface PiperDiagram {
     version: number;
 }
 
+/** The Vault file a solid node is linked to (solidLinks.ts), as it was when it was last taken: at which version and in
+ * which configuration, and what the node took of it. */
+export interface VaultLinkOf {
+    file: number;
+    name: string;
+    version: number;
+    configuration: string; // "" for a STEP, IGES, or STL file
+    assembly: boolean;
+    estimated: boolean; // its mass (or volume) is Vault's estimate from its shape, not SolidWorks'
+    material: string; // what Vault calls the one it's of: "" with none, several, or an assembly
+    materials: number; // how many it's of
+    said: string; // why its mass isn't known, or what was taken for granted reading it ("" nothing)
+    taken: Values; // its mass, or its volume (SI), and its material, by FullFlow's reference: those it gave
+}
+
 export interface NetworkNode extends PartBase {
     role: Role;
+    vault: VaultLinkOf | null; // a solid's; null for one that isn't linked, and every other node
 }
 
 /** Where an edge's end is connected: a node, at one of its points; the wire runs from there to the edge's middle. */
@@ -469,6 +485,24 @@ function readPiperLink(value: unknown): PiperLinkOf | null {
         : null;
 }
 
+function readVaultLink(value: unknown): VaultLinkOf | null {
+    if (!isRecord(value) || typeof value.file !== "number") {
+        return null;
+    }
+    return {
+        file: value.file,
+        name: text(value.name),
+        version: finite(value.version),
+        configuration: text(value.configuration),
+        assembly: value.assembly === true,
+        estimated: value.estimated === true,
+        material: text(value.material),
+        materials: finite(value.materials),
+        said: text(value.said),
+        taken: values(value.taken),
+    };
+}
+
 function readPiperDiagrams(value: unknown): PiperDiagram[] {
     const seen = new Set<number>();
     return (Array.isArray(value) ? value.filter(isRecord) : []).flatMap((one) =>
@@ -581,6 +615,7 @@ export function readNetwork(raw: unknown): Network {
         nodes: listed(found.nodes).map((one) => ({
             ...readNode(one),
             role: oneOf(one.role, ["interior", "boundary"] as const, "interior"),
+            vault: readVaultLink(one.vault),
         })),
         edges: listed(found.edges).map((one) => ({
             ...readPart(one),
@@ -802,7 +837,7 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
     if (block.place === "edge") {
         return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
     }
-    return { network: { ...network, nodes: [...network.nodes, { ...base, role: block.place }] }, id };
+    return { network: { ...network, nodes: [...network.nodes, { ...base, role: block.place, vault: null }] }, id };
 }
 
 /** A new note (text, or a shape) at a point: the network with it, and its id. */
@@ -1449,7 +1484,7 @@ export function partsOfModel(
     });
     const nodes: NetworkNode[] = model.parts
         .filter((one) => one.place === "node")
-        .map((one) => ({ ...base(one), role: roleOfModel(one.type, one.settings) }));
+        .map((one) => ({ ...base(one), role: roleOfModel(one.type, one.settings), vault: null }));
     const at = new Map(nodes.map((one) => [one.id, one]));
     const attach = (node: string | null, edge: Point): Attach | null => {
         const found = node === null ? undefined : at.get(node);

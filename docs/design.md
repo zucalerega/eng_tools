@@ -92,6 +92,10 @@ channels and samples to show them on a drawing, and links to Yorg's plots by the
 API and its links' `?plots=` layout are what Piper counts on, so they change only as the
 API rules below say.
 
+In the browser, FullFlow takes Piper's P&IDs and Vault's files as plain data, through a file of the site's for
+each (`piperLink.ts`, `vaultLink.ts`), which `App.tsx` hands the app's side to
+([fullflow.md](fullflow.md#pipers-diagrams-roadmap-6)).
+
 The one tie between all of them is people. Accounts are the site's (`models.py`, `auth.py`,
 `people.py`), and the apps refer to them. Vault's index carries people's names and what
 they may see, so a change to an account has every Vault client sync everything again

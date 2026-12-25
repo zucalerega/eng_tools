@@ -1825,6 +1825,20 @@ span.ff-link-broken {
     margin-left: auto;
 }
 
+/* A solid's Vault file: its dot beside the first line of what's said, and what it can do under it all. */
+.ff-vault {
+    margin: 0 0 0.6rem;
+}
+
+.ff-vault .ff-piper-link {
+    flex-wrap: nowrap;
+    align-items: baseline;
+}
+
+.ff-vault .ff-piper-link .ff-link-dot {
+    flex: none;
+}
+
 /* Import: the Piper diagrams a network's connected to, at the header's top left. */
 .ff-import {
     min-width: 24rem;

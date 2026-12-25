@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Dialog, Notice, usePopover } from "../components";
 import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import { piperLink, type PiperModel } from "../piperLink";
@@ -54,13 +54,13 @@ export function linkLook(state: LinkState): { look: "linked" | "edited" | "chang
     return { look: "linked", said: "Linked to its Piper part" };
 }
 
-/** The dot on a line of a linked part's: blue where it's as it was taken from Piper, gray where it's been changed. */
-export function ValueDot({ look }: { look: "linked" | "edited" | null }) {
+/** The dot on a line of a linked part's: blue where it's as it was taken from Piper (or Vault), gray where it's been changed. */
+export function ValueDot({ look, from = "Piper" }: { look: "linked" | "edited" | null; from?: "Piper" | "Vault" }) {
     return look === null ? null : (
         <span
             className={`ff-link-dot ff-value-dot ff-link-${look}`}
             aria-hidden="true"
-            title={look === "linked" ? "As in Piper" : "Changed here since it was taken from Piper"}
+            title={look === "linked" ? `As in ${from}` : `Changed here since it was taken from ${from}`}
         />
     );
 }
@@ -78,6 +78,8 @@ export function ImportMenu({
     onAddAll,
     onRefresh,
     onDisconnect,
+    vault,
+    vaultMarked = false,
 }: {
     diagrams: readonly PiperDiagram[];
     fresh: ReadonlyMap<number, Fresh>;
@@ -88,12 +90,15 @@ export function ImportMenu({
     onAddAll: (diagram: PiperDiagram) => void;
     onRefresh: (diagram: PiperDiagram) => void;
     onDisconnect: (diagram: PiperDiagram) => void;
+    vault?: (done: () => void) => ReactNode; // the Vault files its solids are linked to (VaultLinks.tsx)
+    vaultMarked?: boolean; // one of them has changed since, or is gone
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
-    const marked = diagrams.some((one) => {
+    const piperMarked = diagrams.some((one) => {
         const count = counts.get(one.diagram) ?? NO_COUNTS;
         return count.changed > 0 || count.broken > 0;
     });
+    const marked = [piperMarked && "Piper", vaultMarked && "Vault"].filter(Boolean).join(" and ");
     const act = (action: () => void) => () => {
         setOpen(false);
         action();
@@ -105,8 +110,12 @@ export function ImportMenu({
                 className="ff-menu-button"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                aria-label={marked ? "Import, changed in Piper" : "Import"}
-                title={marked ? "A connected Piper diagram has changed since" : "Piper diagrams this network uses"}
+                aria-label={marked ? `Import, changed in ${marked}` : "Import"}
+                title={
+                    marked
+                        ? `What this network uses has changed in ${marked} since`
+                        : "Piper diagrams and Vault files this network uses"
+                }
                 onClick={() => setOpen(!open)}
             >
                 Import
@@ -198,6 +207,7 @@ export function ImportMenu({
                             </div>
                         );
                     })}
+                    {vault?.(() => setOpen(false))}
                     <button
                         type="button"
                         role="menuitem"

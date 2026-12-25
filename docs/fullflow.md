@@ -99,7 +99,8 @@ FullFlow's own, `heat_transfer`), `hydraulic_diameter` (the flow correlations), 
 `emissivity_solid`, and `emissivity_fluid`. They aren't the catalog's parts: the server checks them
 (`runs.py` `thermal_of`) and puts them in the run's job beside the system model (`thermal`), which the
 script writes as FullFlow's Solid (its mass, and its material's specific heat at its starting
-temperature, from ThermoProp's Material or the team's rows, `library.material_at`), Conduction (the two
+temperature, from ThermoProp's Material, the site's rows where ThermoProp's are wrong, or the team's rows,
+`library.material_at`), Conduction (the two
 materials' conductivities in series, each over half the distance), Convection (a coefficient given, or
 FullFlow's NaturalConvection or ChurchillChu from ThermoProp's properties of the gas or liquid at the
 node), and Radiation; a solid boundary is a held temperature. Heat into a fluid node goes into its gas
@@ -130,7 +131,9 @@ Networks and Help): a column each for gases (gamma, molecular weight in kg/kmol)
 vapor pressure), edges (none yet), and materials (density, ultimate and yield strengths, and Cp and
 K, each a value or rows of temperature and value, typed or from a CSV file), all SI. Add + saves one
 once each value is typed; a name opens its properties, with Edit; admins delete one (red ×); View
-database shows FullFlow's own (a material's at 25 °C). Names are unique per kind, and none may be
+database shows FullFlow's own (a material's at 25 °C). Two of ThermoProp 2.1.2's specific heats are
+wrong (Aluminum 7075's is 1 to 15 J/kg·K, not about 960; Stainless Steel 304's is 297 at 25 °C, not about 500), so
+runs use published ones (`library.CORRECTED`, which has the sources): View database and Assumptions say so. Names are unique per kind, and none may be
 FullFlow's own (`library_name_taken`); a property past its limits is `invalid_library_entry`. The
 server imports ThermoProp (not FullFlow) for the database and for densities, only when it's first
 asked for. With nothing selected: the network's name, description, and units (`diagram/UnitMenu.tsx`,
@@ -317,6 +320,37 @@ Piper beside it take turns. The server keeps, in each network's summary, the Pip
 parts came from (`piper_uses`); Piper reads them (`GET /piper/{id}/uses`) to put FullFlow's mark on
 them, for admins (anyone else is refused, and sees none).
 
+### Vault's files
+
+A solid node takes its mass and material from a part, an assembly, or a STEP, IGES, or STL file in Vault.
+The apps still don't import each other: Vault offers a file as FullFlow takes it, as plain data, through the
+site's `vaultLink.ts` (App.tsx hands Vault's `vaultLinker`, `vault/linking.ts`, to it): the files there are,
+a file's configurations, and its latest version's mass, volume, and material (`vault/caliper/solid.ts`).
+The mass is SolidWorks' own where the add-in sent one, else Caliper's estimate (`estimated`, said beside
+it, and in Assumptions while the node still has it). SolidWorks weighs what has no material as water, so:
+
+- A part with no material gives its volume alone; the node's mass is worked out once a material's picked.
+- An assembly gives its mass, never a material. One with a part of no material, or one whose material or shape
+  Vault doesn't know, gives nothing, and says why (`unknown`): the rest would weigh too much or too little. Its parts are
+  at the versions it was checked in with, so a part changed since counts once the assembly's checked in again.
+- A part of several materials gives its mass, and no material.
+
+`vaultMaterials.ts` `matchMaterial` finds which of FullFlow's materials Vault's is: a team's by its exact
+name, else FullFlow's own by alloy, whatever the temper or form (`6061-T6 (SS)` is Aluminum 6061). A name with
+anything in it that it doesn't know matches nothing (316L, plain Copper), and the inspector says what
+Vault called it, with **Add to User-defined**, its name and density filled in.
+
+The link is the node's `vault` (`solidLinks.ts`): `{file, name, version, configuration, assembly, estimated,
+material, materials, said, taken}`, `taken` being the settings it gave. It stands as Piper's do: a setting that no
+longer matches `taken` is changed here (gray; Revert to link); a newer version, or anything it now gives
+differently, marks it to refresh (ringed; Refresh leaves the solids changed here); in the trash, or with its
+configuration gone, it's broken (hollow). A file that can't be read just now (Vault can't be reached, or it's
+in a folder this person can't see) isn't broken: what it gave stays, and the inspector says why. The editor reads the files again as it opens
+and as the page comes back into view, one at a time. Only what's in the network is shared: anyone who
+opens it sees the file's name and what it gave, whatever folders of Vault they can see. The server keeps each
+network's linked files in its summary (`vault_uses`), and Vault's file page lists the networks
+(`GET /vault/{id}/uses`, `vault/fullflowUses.tsx`).
+
 ### A network's JSON
 
 ```json
@@ -365,6 +399,7 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `PUT /networks/{id}/network` | Save it, from `version` (409 `changed`, `locked`; `fresh` for a new revision). |
 | `POST /networks/{id}/duplicate` | A copy: Piper links kept, Yorg folder not. |
 | `GET /piper/{diagram}/uses` | The networks with parts taken from a Piper diagram (not deleted), the most recently changed first: `id`, `name`, `folder`, and `parts` (the Piper parts' and lines' ids). |
+| `GET /vault/{file}/uses` | The networks with solids linked to a Vault file (not deleted), the most recently changed first: `id`, `name`, `folder`, and `solids` (their names). |
 | `GET`, `POST`, `DELETE /networks/{id}/lock` | Who's editing it; start or keep editing (`force`, admins); done. |
 | `GET /networks/{id}/revisions`, `/revisions/{n}`; `PATCH`, `POST .../restore` | History, named and restored as Piper's. |
 | `POST /networks/move`, `/delete`, `/restore` | Several at once. |

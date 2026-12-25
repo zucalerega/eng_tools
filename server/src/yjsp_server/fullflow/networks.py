@@ -104,7 +104,8 @@ def unpack(data: bytes) -> dict[str, Any]:
 
 def summarize(network: dict[str, Any]) -> dict[str, Any]:
     """What the list shows: how many nodes and edges, how many Piper diagrams it's connected to, and its format; and
-    the Piper parts its parts were taken from (piper_uses), so Piper can mark them."""
+    the Piper parts its parts were taken from (piper_uses), so Piper can mark them, and the Vault files its solids are
+    linked to (vault_uses), so a file's page can list it."""
     piper = network.get("piper")
     return {
         "nodes": len(network["nodes"]),
@@ -112,6 +113,7 @@ def summarize(network: dict[str, Any]) -> dict[str, Any]:
         "piper": len(piper) if isinstance(piper, list) else 0,
         "format": network["format"],
         "piper_uses": piper_uses_of(network),
+        "vault_uses": vault_uses_of(network),
     }
 
 
@@ -141,6 +143,29 @@ def piper_uses(db: Session, diagram_id: int) -> list[tuple[Network, list[str]]]:
         ids = (one.summary or {}).get("piper_uses", {}).get(str(diagram_id))
         if ids is not None:
             found.append((one, list(ids)))
+    return found
+
+
+def vault_uses_of(network: dict[str, Any]) -> dict[str, list[str]]:
+    """The names of a network's solids linked to Vault files (each one's `vault` link, the web app's:
+    web/src/fullflow/network.ts), by their file's id (as text, as JSON keys are)."""
+    uses: dict[str, list[str]] = {}
+    for part in network.get("nodes", []):
+        link = part.get("vault") if isinstance(part, dict) else None
+        file = link.get("file") if isinstance(link, dict) else None
+        if isinstance(file, int) and not isinstance(file, bool):
+            uses.setdefault(str(file), []).append(str(part["name"]))
+    return uses
+
+
+def vault_uses(db: Session, file_id: int) -> list[tuple[Network, list[str]]]:
+    """The networks (not deleted) with solids linked to a Vault file, and those solids' names, the most recently
+    changed first."""
+    found = []
+    for one in networks(db):
+        names = (one.summary or {}).get("vault_uses", {}).get(str(file_id))
+        if names:
+            found.append((one, list(names)))
     return found
 
 

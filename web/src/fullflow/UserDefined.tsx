@@ -256,19 +256,30 @@ function propertiesOf(kind: Kind, typed: Typed): Properties | null {
 
 /** An entry's properties, to read, with Edit; or a new one's (or one being edited), to type, saved only once each is
  * typed. */
-function EntryDialog({
+export function EntryDialog({
     kind,
     entry,
+    draft,
     onSaved,
     onClose,
 }: {
     kind: Kind;
     entry: LibraryEntry | null; // null: a new one
+    draft?: { name: string; density: number | null }; // what's known of a new one already: a Vault file's material
     onSaved: (saved: LibraryEntry) => void;
     onClose: () => void;
 }) {
     const [editing, setEditing] = useState(entry === null);
-    const [typed, setTyped] = useState<Typed>(() => typedOf(kind, entry));
+    const [typed, setTyped] = useState<Typed>(() => {
+        const typed = typedOf(kind, entry);
+        return draft
+            ? {
+                  ...typed,
+                  name: draft.name,
+                  values: { ...typed.values, density: draft.density === null ? "" : number(draft.density) },
+              }
+            : typed;
+    });
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const properties = propertiesOf(kind, typed);
@@ -406,6 +417,15 @@ function DatabaseDialog({ kind, library, onClose }: { kind: Kind; library: Libra
             {kind === "material" && (
                 <p className="muted ff-small">At room temperature (25 °C); ThermoProp has them over temperature.</p>
             )}
+            {kind === "material" &&
+                library.database.materials
+                    .filter((one) => one.corrected)
+                    .map((one) => (
+                        <p key={one.name} className="muted ff-small">
+                            {one.name}&apos;s Cp isn&apos;t ThermoProp&apos;s, which is far too low: it&apos;s from{" "}
+                            {one.corrected}.
+                        </p>
+                    ))}
             <div className="ff-database">
                 <table className="table">
                     <thead>

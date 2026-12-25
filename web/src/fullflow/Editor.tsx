@@ -7,6 +7,7 @@ import { Link } from "../router";
 import { useSession } from "../session";
 import { paneKeys, piperSplit, split, useSplit, type PiperSent, type SplitRun } from "../split";
 import { piperLink } from "../piperLink";
+import { vaultLink, type VaultSolid } from "../vaultLink";
 import type { Catalog, PartKind } from "../systemModels";
 import { fullflow, type Assumptions, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
 import { fluidsOf, materialsOf } from "./fluids";
@@ -32,10 +33,24 @@ import {
     type LinkCounts,
 } from "./PiperLinks";
 import {
+    fileKey,
+    linkedNodes,
+    linkOfSolid,
+    linkSolid,
+    refreshSolids,
+    unlinkSolids,
+    vaultStateOf,
+    type FreshVault,
+} from "./solidLinks";
+import { EntryDialog } from "./UserDefined";
+import { LinkedFiles, VaultLinkDialog, VaultLinkField, vaultLook, type LinkedFile } from "./VaultLinks";
+import { matchMaterial } from "./vaultMaterials";
+import {
     activeTest,
     addFromPiper,
     connectDiagram,
     disconnectDiagram,
+    isEdge,
     linkStateOf,
     partsOfModel,
     refreshDiagram,
@@ -264,6 +279,12 @@ export function EditorPage({ id }: { id: number }) {
     // The Piper diagrams it's connected to, as they are in Piper now (PiperLinks.tsx), by id; and connecting another.
     const [fresh, setFresh] = useState<ReadonlyMap<number, Fresh>>(new Map());
     const [connecting, setConnecting] = useState(false);
+    // The Vault files its solids are linked to, as they are in Vault now (VaultLinks.tsx), by solidLinks.fileKey; the
+    // solid being linked to one; and a file's material being added to User-defined, then the one to take once it's read.
+    const [freshVault, setFreshVault] = useState<ReadonlyMap<string, FreshVault>>(new Map());
+    const [linkingSolid, setLinkingSolid] = useState<string | null>(null);
+    const [addingMaterial, setAddingMaterial] = useState<VaultSolid | null>(null);
+    const [takingMaterial, setTakingMaterial] = useState<{ solid: VaultSolid; material: string } | null>(null);
     const [library, setLibrary] = useState<FluidLibrary | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [hold, setHold] = useState<Hold>({ kind: "loading" });
@@ -591,6 +612,38 @@ export function EditorPage({ id }: { id: number }) {
         window.addEventListener("focus", read);
         return () => window.removeEventListener("focus", read);
     }, [connectedKey, catalog, library, readDiagram]);
+
+    // The Vault files its solids are linked to, the same: what marks them to refresh. One at a time, as weighing one
+    // can take its whole 3D shape.
+    const vaultKey = network ? [...new Set(linkedNodes(network).map((one) => fileKey(one.vault)))].join("\n") : "";
+    useEffect(() => {
+        let current = true;
+        let reading = false;
+        const read = async () => {
+            if (reading) {
+                return;
+            }
+            reading = true;
+            for (const key of vaultKey.split("\n").filter(Boolean)) {
+                const at = key.indexOf(":");
+                const found = await vaultLink
+                    .read(Number(key.slice(0, at)), key.slice(at + 1))
+                    .catch((error: unknown): FreshVault => ({ problem: message(error) }));
+                if (!current) {
+                    return;
+                }
+                setFreshVault((now) => new Map(now).set(key, found));
+            }
+            reading = false;
+        };
+        const again = () => void read();
+        again();
+        window.addEventListener("focus", again);
+        return () => {
+            current = false;
+            window.removeEventListener("focus", again);
+        };
+    }, [vaultKey]);
 
     // Once the team's fluids are known, a node holding one runs as what it holds too (saved, if it changed).
     useEffect(() => {
@@ -1252,6 +1305,14 @@ export function EditorPage({ id }: { id: number }) {
         }
     }
 
+    // A Vault file's material just added to User-defined, taken by the solids linked to the file once it's listed.
+    useEffect(() => {
+        if (takingMaterial && network && materials.has(takingMaterial.material)) {
+            setTakingMaterial(null);
+            commit(refreshSolids(network, takingMaterial.solid, materials));
+        }
+    }, [takingMaterial, network, materials, commit]);
+
     if (problem) {
         return (
             <Notice tone="error">
@@ -1303,6 +1364,25 @@ export function EditorPage({ id }: { id: number }) {
             { ...linkLook(state), symbol: partById(network, partId)?.piper?.symbol ?? null },
         ]),
     );
+    // And each solid linked to a Vault file, with its file; and the files, for Import.
+    const linkedFiles = new Map<string, LinkedFile>();
+    for (const node of linkedNodes(network)) {
+        const key = fileKey(node.vault);
+        const state = vaultStateOf(node, freshVault.get(key), materials)!;
+        linkStates.set(node.id, state);
+        linkMarks.set(node.id, { ...vaultLook(state), symbol: null });
+        const { counts } = linkedFiles.get(key) ?? { counts: NO_COUNTS };
+        linkedFiles.set(key, {
+            key,
+            link: node.vault,
+            counts: {
+                linked: counts.linked + 1,
+                edited: counts.edited + (state.edited ? 1 : 0),
+                changed: counts.changed + (state.changed && !state.edited ? 1 : 0),
+                broken: counts.broken + (state.broken ? 1 : 0),
+            },
+        });
+    }
     /** The view on what was just added, whole, at no more than its own size. */
     const showAdded = (of: Network, ids: ReadonlySet<string>) => {
         const box = union(boxesOf(of, ids));
@@ -1431,6 +1511,34 @@ export function EditorPage({ id }: { id: number }) {
                         onAddAll={(diagram) => void addAllOf(diagram.diagram)}
                         onRefresh={refreshOf}
                         onDisconnect={(diagram) => commit(disconnectDiagram(network, diagram.diagram))}
+                        vaultMarked={[...linkedFiles.values()].some(
+                            ({ counts }) => counts.changed > 0 || counts.broken > 0,
+                        )}
+                        vault={
+                            linkedFiles.size === 0
+                                ? undefined
+                                : (done) => (
+                                      <LinkedFiles
+                                          files={[...linkedFiles.values()]}
+                                          fresh={freshVault}
+                                          readOnly={readOnly || !library}
+                                          onRefresh={(key) => {
+                                              const now = freshVault.get(key);
+                                              if (now && "file" in now) {
+                                                  commit(refreshSolids(network, now, materials));
+                                              }
+                                              done();
+                                          }}
+                                          onUnlink={(key) => {
+                                              const ids = linkedNodes(network)
+                                                  .filter((one) => fileKey(one.vault) === key)
+                                                  .map((one) => one.id);
+                                              commit(unlinkSolids(network, new Set(ids)));
+                                              done();
+                                          }}
+                                      />
+                                  )
+                        }
                     />
                     <Link to={folderUrl(info.folder_id)} className="ff-back" title="Back to the networks">
                         {info.folder ? info.folder.split("/").at(-1) : "Networks"}
@@ -1601,6 +1709,32 @@ export function EditorPage({ id }: { id: number }) {
                     />
                 </div>
             </header>
+            {linkingSolid !== null && (
+                <VaultLinkDialog
+                    node={partById(network, linkingSolid)?.name ?? "the solid"}
+                    materials={materials}
+                    units={network.units}
+                    onCancel={() => setLinkingSolid(null)}
+                    onLink={(solid) => {
+                        setFreshVault((now) => new Map(now).set(fileKey(solid), solid));
+                        commit(linkSolid(network, linkingSolid, linkOfSolid(solid, materials)));
+                        setLinkingSolid(null);
+                    }}
+                />
+            )}
+            {addingMaterial?.material && (
+                <EntryDialog
+                    kind="material"
+                    entry={null}
+                    draft={addingMaterial.material}
+                    onClose={() => setAddingMaterial(null)}
+                    onSaved={(saved) => {
+                        setTakingMaterial({ solid: addingMaterial, material: `user:${saved.id}` });
+                        setAddingMaterial(null);
+                        fullflow.library().then(setLibrary, () => setTakingMaterial(null));
+                    }}
+                />
+            )}
             {connecting && (
                 <ConnectPiperDialog
                     connected={new Set(network.piper.map((one) => one.diagram))}
@@ -1847,6 +1981,34 @@ export function EditorPage({ id }: { id: number }) {
                         }}
                         linkOf={(part) => {
                             const state = linkStates.get(part.id);
+                            if (!isEdge(part) && part.domain === "thermal" && part.role === "interior") {
+                                const now = part.vault ? freshVault.get(fileKey(part.vault)) : undefined;
+                                const solid = now && "file" in now ? now : null;
+                                return (
+                                    <VaultLinkField
+                                        link={part.vault}
+                                        fresh={now}
+                                        state={state ?? null}
+                                        readOnly={readOnly || !library}
+                                        onLink={() => setLinkingSolid(part.id)}
+                                        onRevert={() =>
+                                            commit(
+                                                linkSolid(
+                                                    network,
+                                                    part.id,
+                                                    solid ? linkOfSolid(solid, materials) : part.vault!,
+                                                ),
+                                            )
+                                        }
+                                        onUnlink={() => commit(unlinkSolids(network, new Set([part.id])))}
+                                        onAddMaterial={
+                                            solid?.material && matchMaterial(solid.material.name, materials) === null
+                                                ? () => setAddingMaterial(solid)
+                                                : null
+                                        }
+                                    />
+                                );
+                            }
                             if (!state || !part.piper) {
                                 return null;
                             }

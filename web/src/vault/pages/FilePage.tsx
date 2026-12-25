@@ -4,6 +4,7 @@ import { type FileDetail, type Version, type VaultFile, vaultApi } from "../api"
 import { CheckinDialog, UndoCheckoutDialog } from "../checkin";
 import { checkedOutHere, WEB_HOST } from "../checkouts";
 import { Dialog, Notice, Time } from "../../components";
+import { FullflowUses } from "../fullflowUses";
 import { FileIcon, FileName, LockLabel, OpenInCaliper, OpenInSolidWorks, StatusLabel } from "../components";
 import { formatSize } from "../../format";
 import { DeleteDialog } from "../manage";
@@ -232,6 +233,8 @@ export function FilePage({ id }: { id: number }) {
                     </section>
                 )}
             </div>
+
+            <FullflowUses file={file.id} />
 
             <h2>History</h2>
             <table className="table history">

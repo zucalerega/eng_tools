@@ -248,7 +248,7 @@ export function settleSolids(network: Network): Network {
             return node;
         }
         changed = true;
-        return { ...node, type, settings: {}, inputs: {}, fitted: {} };
+        return { ...node, type, settings: {}, inputs: {}, fitted: {}, vault: null };
     });
     const settled = changed ? { ...network, nodes } : network;
     const edges = settled.edges.map((edge) => {

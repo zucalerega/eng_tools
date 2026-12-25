@@ -311,6 +311,19 @@ class PiperUseOut(BaseModel):
         return cls(id=network.id, name=network.name, folder=network.folder_path, parts=parts)
 
 
+class VaultUseOut(BaseModel):
+    """A network with solids linked to a Vault file: which solids, by name."""
+
+    id: int
+    name: str
+    folder: str
+    solids: list[str]
+
+    @classmethod
+    def of(cls, network: Network, solids: list[str]) -> "VaultUseOut":
+        return cls(id=network.id, name=network.name, folder=network.folder_path, solids=solids)
+
+
 class NetworkDetailOut(NetworkOut):
     network: dict[str, Any]  # its latest revision's, as the web app saved it
 

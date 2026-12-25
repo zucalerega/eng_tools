@@ -625,6 +625,35 @@ which SolidWorks loaded it (`RevisionNumber`: 34 for 2026, 33 for 2025).
   none, then saves those). Make PDF does it for the active drawing, where its version has
   none. A drawing with unsaved changes, or changed and not checked in, gets none, and the
   tab says so; making a PDF never undoes the check-in before it.
+- **Machining guides.** Machining guide, on the tab for any open part, says how to make it
+  with a lathe, a mill, a waterjet, and a bandsaw, or any of them; or what about its shape
+  they can't make. It's worked out on this computer, needs nothing from the server, and
+  changes nothing in the part. `SolidWorksHost.ReadForMachining` reads each solid body: every
+  face's surface (plane, cylinder, cone, sphere, torus, or another), display triangles, and
+  feature; where faces meet; and threads (the Hole Wizard's, cosmetic, and the Thread
+  feature's). `MachiningPlanner`, in Vault.Client with its tests, does the rest, off
+  SolidWorks' main thread:
+  - It takes spots all over each face, and along each sharp inside corner, and tries every
+    way each machine could cut them, one way of holding the part at a time (`Capability`):
+    whether the cutter gets there in a straight line without going through the part, whether
+    one small enough to fit is stout enough to reach, and, for the lathe, whether that's so all
+    the way around. A corner is tried as well as its faces, since a round cutter that cuts
+    both walls still can't cut a sharp corner between them.
+  - It tries each stock the part could come out of: round bar, for a round part; plate as thick
+    as the part, or the next size up; flat bar; and a block sawn a little over size. For each it
+    finds the fewest, easiest setups that between them cut every spot, keeps the stock that's
+    least work, favoring sizes stock is sold in and parts cut lying flat, and writes them up in
+    the order a part goes through a shop (`GuideWriter`).
+  - What no setup cuts makes the part one those machines can't make: the guide is then its
+    problems and no steps (`ProblemWriter`). Each names the feature, its faces, and what kept
+    the nearest try from working, and is tried again with each machine that wasn't picked,
+    and a CNC mill, to say if one of those would do.
+
+  It goes by the shape alone, so it doesn't know tolerances, finishes, how thin walls bend,
+  or how the part's clamped past saying which way up it goes. Special cutters (T-slot,
+  dovetail, and keyseat cutters, broaches) and wire EDM aren't among its machines: it calls
+  what they make an undercut or a sharp corner, and says to check by hand. The machines and
+  their limits (`Shop`) are kept in the add-in's settings on each computer.
 
 ## In the web app
 

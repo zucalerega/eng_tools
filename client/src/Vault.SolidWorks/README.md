@@ -169,6 +169,22 @@ While you work:
   the tab, does the same for the active drawing, where its version has none: for drawings
   from before, brought from Kenesto, or checked in from the web. A drawing changed and not
   checked in, or with changes not saved, gets none until it is.
+- **Machining guide**, on the tab for any part you have open, in the vault or not: how to
+  make it, step by step, with a lathe, a mill, a waterjet, and a bandsaw, or whichever of
+  them you tick. It opens in a window beside the model: what stock to start from, then each
+  machine in turn, with how to hold the part, which side is up, and what to cut, in order,
+  with which drill or end mill and about how fast. Click a cut and its faces are selected in
+  the model. Where those machines can't make the part, it gives no steps: it says what about
+  the shape they can't make (a sharp inside corner in a pocket, an undercut, a slot too deep
+  and narrow, a hollow with no way in), why, and what would change that, a fillet or another
+  machine; click it to see where it is. The mill cuts straight lines and holes, as you do by
+  hand, unless you tick **CNC mill**. **Limits...** has how large a part your machines take,
+  and which cutters you have. **Read again** reads the part again after you change it, and
+  **Save or print...** saves the guide as a web page with boxes to tick, and opens it in
+  your browser. A part with several bodies gets a guide for each. It's worked out on your
+  computer, by rules, with no AI, and nothing about the part is sent anywhere. It goes by
+  the shape alone: tolerances, finishes, and how thin a wall can be before it bends are
+  yours to judge, and the speeds are places to start from.
 - **Time in SolidWorks**, for Admin > People: while SolidWorks is in front and you've used
   the computer in the last five minutes, the add-in's requests to the vault say so, and the
   vault counts that time beside the time the web app is open. SolidWorks left open behind
@@ -506,6 +522,17 @@ these on SolidWorks 2026, and 22 to 24 on 2025 as well:
     questions. `%LOCALAPPDATA%\Vault\addin.log` has no line saying the pane refreshed off
     SolidWorks' main thread. If the tab ever says it couldn't redraw Browse, the log has why:
     send it to the owner.
+47. Machining guide: open a part with a pocket with round corners, a tapped hole from the
+    Hole Wizard, and a chamfer, and click Machining guide on the Vault tab. The window says
+    it can be made, with steps for the bandsaw and the mill, and names the hole's thread and
+    drill. Click a cut: its faces are selected in the model, and the part doesn't count as
+    changed (Vault doesn't offer to check it out). Untick Mill: it says the pocket needs the
+    mill. Tick it again, take the fillets off the pocket's corners, and click Read again: it
+    says the pocket has 4 sharp inside corners, and clicking that selects its walls. Click a
+    cut in a guide read before the last change: it says the part has changed. Then a turned
+    part with a bore, a sheet metal part, and a part with two bodies; an imported STEP part;
+    and Save or print, which opens the guide in the browser. Close the part, and SolidWorks,
+    with the window open.
 
 ## When something goes wrong
 

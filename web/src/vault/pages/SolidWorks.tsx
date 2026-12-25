@@ -131,6 +131,14 @@ export function SolidWorks() {
                     or assembly) or <strong>Make PDF</strong> (a drawing) on the Vault tab: what SolidWorks shows takes
                     the place of what the server read.
                 </li>
+                <li>
+                    <strong>Machining guide</strong>, on the Vault tab for any part you have open, says how to make it,
+                    step by step, with a lathe, a mill, a waterjet, and a bandsaw: tick the ones you have. If they
+                    can&apos;t make it, it says what about its shape is in the way (a sharp inside corner, a slot too
+                    deep and narrow), why, and what would fix it. Click a step or a problem to see it in the model.
+                    It&apos;s worked out on your computer, with no AI, and goes by the shape alone, so check the drawing
+                    for tolerances and finishes.
+                </li>
             </ul>
             <h2>If something's not right</h2>
             <div className="faq">
@@ -189,6 +197,16 @@ export function SolidWorks() {
                         Deleted in the vault), SolidWorks opens those instead: click{" "}
                         <strong>Update downloaded files</strong> first, which removes them. To move files, use Move
                         here, which keeps their history and won't leave an assembly without its parts.
+                    </p>
+                </details>
+                <details>
+                    <summary>The machining guide says a part can&apos;t be made, but we can make it</summary>
+                    <p>
+                        It goes by the machines ticked in its window, and by what&apos;s in its{" "}
+                        <strong>Limits</strong>: how large a part each takes, and which cutters there are. Tick{" "}
+                        <strong>CNC mill</strong> if yours follows curves on its own, and set the sizes to your
+                        shop&apos;s. It doesn&apos;t know special cutters (for T-slots, dovetails, and keyseats), so it
+                        calls what they cut an undercut.
                     </p>
                 </details>
                 <details>

@@ -618,23 +618,10 @@ export function Inspector({
             workedOut={workedOut}
         />
     );
-    /** A relief valve's: its size as a CdA or a Cv (kept as its CdA), and whether it stays open, by switches; and, of
+    /** A relief valve's: its size as a CdA or a Cv (kept as its CdA), by a small switch beside its name; and, of
      * its cracking pressure and its margin, the one that's not set grayed at what the other makes it. */
     const reliefField = (setting: Setting): ReactNode => {
         const { settings } = only;
-        const toggle = (label: string, choice: string, off: string, on: string) => (
-            <Switch
-                on={all[choice] === "yes" || all[choice] === "cv"}
-                off={off}
-                onLabel={on}
-                label={label}
-                disabled={readOnly}
-                onChange={() => {
-                    const next = kind!.settings.find((one) => one.key === choice)!;
-                    onSetting(only.id, choice, all[choice] === next.default ? next.choices[1] : undefined);
-                }}
-            />
-        );
         if (setting.key === "size_by") {
             return null; // the switch over its size
         }
@@ -650,20 +637,30 @@ export function Inspector({
                       }
                     : setting;
             return (
-                <div key={setting.key}>
-                    <div className="ff-mode-row">
-                        {toggle("Size as a flow coefficient", "size_by", "CdA", coefficient)}
-                    </div>
+                <div key={setting.key} className="ff-size">
                     {field(shownAs)}
+                    <Switch
+                        on={all.size_by === "cv"}
+                        off="CdA"
+                        onLabel={coefficient}
+                        label={`Size as a ${coefficient}`}
+                        disabled={readOnly}
+                        onChange={() => onSetting(only.id, "size_by", all.size_by === "cv" ? undefined : "cv")}
+                    />
                 </div>
             );
         }
         if (setting.key === "stay_open") {
             return (
-                <div key={setting.key} className="field ff-field ff-toggle" title={setting.help}>
-                    <span>{setting.label}</span>
-                    {toggle(setting.label, "stay_open", "Off", "On")}
-                </div>
+                <label key={setting.key} className="ff-check ff-setting-check" title={setting.help}>
+                    <input
+                        type="checkbox"
+                        checked={all.stay_open === "yes"}
+                        disabled={readOnly}
+                        onChange={(event) => onSetting(only.id, setting.key, event.target.checked ? "yes" : undefined)}
+                    />
+                    {setting.label}
+                </label>
             );
         }
         const cracking = crackingOf(settings);

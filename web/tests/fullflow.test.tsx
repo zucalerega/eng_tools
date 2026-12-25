@@ -397,16 +397,19 @@ test("a relief valve takes a cracking pressure or a margin, a CdA or a Cv, and c
     expect(box("Cracking margin (%)").value).toBe("20");
     expect(box("Cracking margin (%)").disabled).toBe(true);
 
-    // A Cv is kept as the CdA that passes the same water: 1 is 0.02632 in².
-    await userEvent.click(inspector.getByRole("switch", { name: "Size as a flow coefficient" }));
+    // A Cv is kept as the CdA that passes the same water: 1 is 0.02632 in². Either's worked out from the other as it's
+    // switched, one still being typed too.
+    await userEvent.type(box("CdA fully open (in²)"), "0.05264");
+    await userEvent.click(inspector.getByRole("switch", { name: "Size as a Cv" }));
+    await waitFor(() => expect(Number(box("Cv fully open").value)).toBeCloseTo(2, 3));
     await type("Cv fully open", "1");
     await waitFor(async () => expect((await saved()).cda).toBeCloseTo(1.698e-5, 8));
-    await userEvent.click(inspector.getByRole("switch", { name: "Size as a flow coefficient" }));
+    await userEvent.click(inspector.getByRole("switch", { name: "Size as a Cv" }));
     expect(Number(box("CdA fully open (in²)").value)).toBeCloseTo(0.02632, 5);
 
     // It reseats, unless it stays open.
     await type("Reseat pressure (psi)", "350");
-    await userEvent.click(inspector.getByRole("switch", { name: "Stay open after pop" }));
+    await userEvent.click(inspector.getByRole("checkbox", { name: "Stay open after pop" }));
     expect(inspector.queryByRole("textbox", { name: "Reseat pressure (psi)" })).toBeNull();
     await waitFor(async () => {
         const settings = await saved();
@@ -415,6 +418,27 @@ test("a relief valve takes a cracking pressure or a margin, a CdA or a Cv, and c
         expect(settings).not.toHaveProperty("cracking_margin");
         expect(settings).not.toHaveProperty("size_by");
     });
+});
+
+test("a relief valve's Cv is a Kv where the network's units have that", async () => {
+    const team = await Team.create();
+    const relief = { cda: 1.698e-5, set_pressure: 2e6, cracking_margin: 0.1, size_by: "cv" };
+    const { STANDARD_SETUP } = await import("../src/diagram/units");
+    const made = await team.network(team.chief, "Feed system", {
+        ...FEED,
+        edges: FEED.edges.map((one) =>
+            one.id === "p3" ? { ...one, name: "PRV-1", type: "relief_valve", settings: relief } : one,
+        ),
+        units: { setup: { ...STANDARD_SETUP, flowCoef: "Kv" } },
+    });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const valve = await screen.findByRole("img", { name: "PRV-1, Relief valve" });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: valve.querySelector("circle")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByRole("switch", { name: "Size as a Kv" }).textContent).toBe("CdAKv");
+    // A Cv of 1 is a Kv of 0.865.
+    const size = inspector.getByRole("textbox", { name: "Kv fully open" }) as HTMLInputElement;
+    expect(Number(size.value)).toBeCloseTo(0.865, 3);
 });
 
 test("a solid node has a temperature, a material the network uses, and its mass or its volume", async () => {

@@ -796,10 +796,11 @@ waits for their fit to finish or be stopped, and a fit for their run.
   to the pressure past that, and is fully open at its **Set pressure** (both gauge pressures, as on its
   nameplate). Type its **Cracking pressure** or its **Cracking margin**, how far below the set pressure it
   cracks, as a percentage: the other is worked out and grayed (clear one to type the other). Its size is
-  a CdA or a Cv, by the switch over it; a Cv is kept as the CdA that passes the same water, so for a
+  a CdA or a Cv, by the small switch beside its name, each worked out
+  from the other (a Kv, where the units have that); it's kept as the CdA that passes the same water, so for a
   gas it's approximate. It carries what's at its ends; straight from a tank with an ullage to an outlet
   that's the gas, so for the liquid put a node that holds it between them. It closes the way it opened, or, with a **Reseat pressure**, holds its opening
-  as the pressure falls and shuts at that. With **Stay open after pop** on, it goes fully open as it cracks
+  as the pressure falls and shuts at that. With **Stay open after pop** ticked, it goes fully open as it cracks
   and stays open for the rest of the run. Each run says when it cracked, when it was fully open or how
   far it got, and when it shut (over the canvas as the run ends, and under the run in **History**).
   **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one

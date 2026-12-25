@@ -76,13 +76,14 @@ export function HelpPage() {
                         opens in proportion to the pressure past that, and is fully open at its set pressure (both gauge
                         pressures, as on its nameplate). Type its cracking pressure or its cracking margin, how far
                         below the set pressure it cracks: the other is worked out and grayed (clear one to type the
-                        other). Its size is a CdA or a Cv, by the switch over it; a Cv is kept as the CdA that passes
-                        the same water. It carries what&apos;s at its ends; straight from a tank with an ullage to an
-                        outlet that&apos;s the gas, so for the liquid put a node that holds it between them. It closes
-                        the way it opened, or, with a Reseat pressure, holds its opening as the pressure falls and shuts
-                        at that. With Stay open after pop on, it goes fully open as it cracks and stays open for the
-                        rest of the run. Each run says, under its name in History, when it cracked, when it was fully
-                        open or how far it got, and when it shut.
+                        other). Its size is a CdA or a Cv, by the small switch beside its name, each worked out from the
+                        other (a Kv, where the units have that); it&apos;s kept as the CdA that passes the same water.
+                        It carries what&apos;s at its ends; straight from a tank with an ullage to an outlet that&apos;s
+                        the gas, so for the liquid put a node that holds it between them. It closes the way it opened,
+                        or, with a Reseat pressure, holds its opening as the pressure falls and shuts at that. With Stay
+                        open after pop ticked, it goes fully open as it cracks and stays open for the rest of the run.
+                        Each run says, under its name in History, when it cracked, when it was fully open or how far it
+                        got, and when it shut.
                     </li>
                     <li>
                         <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases (assumed ideal),

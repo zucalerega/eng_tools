@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ..errors import ApiError
-from .catalog import BY_TYPE, in_words, settings_of
+from .catalog import BY_TYPE, applies, cracking_pressure, in_words, settings_of
 
 _ID = r"^[A-Za-z0-9_-]{1,40}$"
 # Where liquid and gas can go: an ullage tank holds both, an outlet takes either.
@@ -94,6 +94,10 @@ def _settings(part: PartIn) -> dict[str, Any]:
     values = settings_of(part.type, part.settings)
     for setting in kind.settings:
         value = values[setting.key]
+        if value is None:
+            if setting.optional or not applies(setting.only_when, values):
+                continue
+            raise BadModel(f"Set {part.name}'s {in_words(setting.label)}")
         if setting.quantity == "choice":
             if value not in setting.choices:
                 raise BadModel(
@@ -109,11 +113,44 @@ def _settings(part: PartIn) -> dict[str, Any]:
     unknown_links = set(part.links) - {link.key for link in kind.links}
     if unknown_links:
         raise BadModel(f"{part.name} can't be linked to a {sorted(unknown_links)[0]} channel")
+    if part.type == "relief_valve":
+        _check_relief(part.name, values)
     return values
+
+
+def _check_relief(name: str, settings: dict[str, Any]) -> None:
+    """A relief valve cracks at one pressure, below where it's fully open, and reseats no higher than it cracks."""
+    pressure, margin = settings["cracking_pressure"], settings["cracking_margin"]
+    if pressure is None and margin is None:
+        raise BadModel(f"Set {name}'s cracking pressure, or its cracking margin")
+    if pressure is not None and margin is not None:
+        raise BadModel(f"{name} has a cracking pressure and a cracking margin: clear one")
+    cracks = cracking_pressure(settings)
+    if cracks > settings["set_pressure"] * (1 - 0.001 + 1e-9):
+        raise BadModel(f"{name}'s cracking pressure has to be below its set pressure, by 0.1% of it at least")
+    reseats = settings["reseat_pressure"]
+    if settings["stay_open"] == "no" and reseats is not None and reseats > cracks * (1 + 1e-9):
+        raise BadModel(f"{name}'s reseat pressure can't be above its cracking pressure")
 
 
 def _ullage(node: dict[str, Any]) -> bool:
     return node["type"] == "tank" and node["settings"]["mode"] == "ullage"
+
+
+def _phase(edge: dict[str, Any], source: dict[str, Any], target: dict[str, Any]) -> str:
+    """What an edge carries: its type's phase; or, for one that carries either (a relief valve), what's at its ends. A
+    tank under an ullage has both: it gives the edge its gas, unless the other end is a liquid's."""
+    phase = BY_TYPE[edge["type"]].phase
+    if phase != "any":
+        return phase
+    ends = (source, target)
+    if any(end["type"] == "junction" or (end["type"] == "tank" and not _ullage(end)) for end in ends):
+        return "liquid"
+    if any(end["type"] in ("source", "gas_junction") or _ullage(end) for end in ends):
+        return "gas"
+    raise BadModel(
+        f"{edge['name']} is between two outlets, so nothing says what it carries: connect its inlet to what it relieves"
+    )
 
 
 def runnable(model: SystemModelIn, holding: dict[str, str] | None = None) -> Runnable:
@@ -148,7 +185,8 @@ def runnable(model: SystemModelIn, holding: dict[str, str] | None = None) -> Run
     gas_edges: dict[str, list[str]] = {node_id: [] for node_id in nodes}
     for edge in edges.values():
         source, target = nodes[edge["source"]], nodes[edge["target"]]
-        if BY_TYPE[edge["type"]].phase == "gas":
+        edge["phase"] = _phase(edge, source, target)
+        if edge["phase"] == "gas":
             for end in (source, target):
                 if end["type"] not in _GAS_ENDS:
                     raise BadModel(

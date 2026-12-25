@@ -766,8 +766,10 @@ diagram.
   liquid in each connected set of lines, each reached at its injector manifold's pressure from the
   engine's Injector stiffness field, `stiffnessOf`: a percentage, 0 to 1000), and the points between
   parts, where lines, tees, and plain connections join ports. Its edges carry flow between them,
-  from a part's first port to its second: valves (relief valves, quick disconnects, and burst discs
-  too, as they're set to be), check valves (in liquid lines, a valve, which lets flow back),
+  from a part's first port to its second: valves (quick disconnects and burst discs
+  too, as they're set to be), relief valves (FullFlow's, in gas or liquid lines; one whose own Test data
+  channel is named was worked by it, so it's a valve that follows the channel, which FullFlow's Import
+  says), check valves (in liquid lines, a valve, which lets flow back),
   regulators, orifices, cavitating venturis, pumps in liquid lines, and liquid lines modeled as
   lines. What each kind is comes from `ROLES`, the first of its choices unless its `sim.as` picks
   another; a three-way valve, a 3/2 or 5/2 solenoid valve (`NOT_MODELED`), or a figure isn't in it,
@@ -779,8 +781,8 @@ diagram.
   RP1; another is Custom), and an ullage's gas what its gas lines carry.
 - **What nobody said isn't in it**: a tank with no fluid has none, and a setting that isn't in the
   drawing is left out, for FullFlow to show blank. What the P&ID does say is: a valve's position,
-  from its normal state (a relief valve's and a burst disc's, shut), and a pump's rated flow, from
-  its Flow field.
+  from its normal state (a burst disc's, shut), a relief valve's set pressure, from its Set field (a
+  gauge pressure, as FullFlow's is), and a pump's rated flow, from its Flow field.
 - **Settings from Simulation mode**, which set them, are still in drawings, and go with their parts:
   a part's (`sim.settings`, and `sim.as`, what it is), a line's modeled as a line (`sim.line`), and a
   gas point's, on each of its lines (`sim.node`: the first that has each), in SI units by the

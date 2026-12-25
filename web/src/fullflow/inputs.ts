@@ -1,5 +1,5 @@
 import { Bytes, request, requestBytes } from "../api";
-import { applies, type Link, type PartKind, type Quantity } from "../systemModels";
+import { applies, defaultsOf, type Link, type PartKind, type Quantity } from "../systemModels";
 import {
     activeTest,
     ATMOSPHERE,
@@ -38,7 +38,7 @@ export function followedOf(part: Part, kind: PartKind | undefined): Followed[] {
         return [];
     }
     const settings: Values = {
-        ...Object.fromEntries(kind.settings.map((one) => [one.key, one.default])),
+        ...defaultsOf(kind),
         ...part.settings,
     };
     const keys = new Set(kind.settings.map((one) => one.key));

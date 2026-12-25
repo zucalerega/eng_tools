@@ -13,6 +13,7 @@ export type Quantity =
     | "length"
     | "diameter"
     | "area"
+    | "flow_coefficient" // an area (a CdA, m²) shown as the Cv or Kv that passes the same water
     | "volume"
     | "density"
     | "mass"
@@ -41,7 +42,8 @@ export interface Setting {
     key: string;
     label: string;
     quantity: Quantity;
-    default: number | string;
+    default: number | string | null; // null: none, so it's blank until it's set
+    optional: boolean; // it can stay blank (its default null)
     minimum: number | null;
     maximum: number | null;
     tunable: boolean;
@@ -79,7 +81,7 @@ export interface PartKind {
     type: string;
     label: string;
     kind: "node" | "edge";
-    phase: "liquid" | "gas" | "any";
+    phase: "liquid" | "gas" | "any"; // an edge of any carries what's at its ends (a relief valve)
     help: string;
     settings: Setting[];
     links: Link[];
@@ -97,6 +99,10 @@ export interface Catalog {
 export const applies = (conditions: Conditions | null, settings: Record<string, number | string>): boolean =>
     conditions !== null && conditions.every(([key, value]) => settings[key] === value);
 
+/** A part's settings before any's set: each at its default, those with none left out. */
+export const defaultsOf = (kind: PartKind): Record<string, number | string> =>
+    Object.fromEntries(kind.settings.flatMap((one) => (one.default === null ? [] : [[one.key, one.default]])));
+
 /** What each quantity is, of what a unit setup has; left out, it's a ratio, a number, or a time (always seconds). */
 export const QUANTITY_DIMENSIONS: Partial<Record<Quantity, Dimension>> = {
     pressure: "pressure",
@@ -106,6 +112,7 @@ export const QUANTITY_DIMENSIONS: Partial<Record<Quantity, Dimension>> = {
     length: "length",
     diameter: "length",
     area: "area",
+    flow_coefficient: "flowCoef",
     volume: "volume",
     density: "density",
     mass: "mass",

@@ -501,6 +501,13 @@ export function HistoryMenu({
                                             Assumptions
                                         </button>
                                     </div>
+                                    {run.notes.length > 0 && (
+                                        <ul className="ff-history-notes" aria-label={`What run ${run.number} says`}>
+                                            {run.notes.map((note, index) => (
+                                                <li key={index}>{note}</li>
+                                            ))}
+                                        </ul>
+                                    )}
                                     <RunFound
                                         run={run}
                                         network={network}

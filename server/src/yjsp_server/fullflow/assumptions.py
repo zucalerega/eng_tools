@@ -5,6 +5,7 @@ it says only what bears on this network, and kept with the run.
 A change to what simulation/ assumes belongs here too, in the same change: nothing that moves a result goes unsaid.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from ..simulation import catalog
@@ -13,7 +14,7 @@ from . import library
 from .runs import NetworkRunIn, RunSettingsIn, made_of
 
 COMMAND = {"opening_time", "closed_value", "open_value"}  # read only where a valve follows a command
-RESTRICTIONS = {"valve", "orifice", "venturi", "gas_valve", "gas_orifice", "regulator"}
+RESTRICTIONS = {"valve", "orifice", "venturi", "gas_valve", "gas_orifice", "regulator", "relief_valve"}
 
 
 def _named(names: list[str], most: int = 4) -> str:
@@ -40,6 +41,8 @@ def _defaults(body: NetworkRunIn, checked: Runnable, team: dict[str, dict[str, A
                 continue
             if not catalog.applies(setting.only_when, ran["settings"]):
                 continue
+            if ran["settings"][setting.key] is None or setting.key == "size_by":  # blank, or only how it's shown
+                continue
             commanded = "command" in followed
             if (setting.key in COMMAND and not commanded) or (setting.key == "position" and commanded):
                 continue
@@ -47,6 +50,55 @@ def _defaults(body: NetworkRunIn, checked: Runnable, team: dict[str, dict[str, A
                 {"part": part["id"], "name": part["name"], "key": setting.key, "value": ran["settings"][setting.key]}
             )
     return left
+
+
+def _relief(
+    valve: dict[str, Any], nodes: dict[str, dict[str, Any]], steady: bool, say: Callable[[str, str], None]
+) -> None:
+    """A relief valve's: what its pressures are over, what it carries, and how it opens and closes."""
+    name, settings = valve["name"], valve["settings"]
+    inlet, outlet = nodes[valve["source"]], nodes[valve["target"]]
+    say(
+        "Relief valves",
+        f"{name}'s pressures are its inlet's over its outlet's ({outlet['name']}), as a spring-loaded valve's are: "
+        "back pressure there raises the pressure it opens at.",
+    )
+    tank = next((one for one in (inlet, outlet) if one["type"] == "tank" and one["settings"]["mode"] == "ullage"), None)
+    if tank is not None:
+        what = "ullage's gas" if valve["phase"] == "gas" else "liquid"
+        say("Relief valves", f"{name} carries {tank['name']}'s {what}, and nothing of what else is in it.")
+    if steady:
+        extra = settings["stay_open"] == "yes" or settings["reseat_pressure"] is not None
+        say(
+            "Relief valves",
+            f"{name} is open in proportion to the pressure between its cracking and set pressures"
+            + (": a steady run has no history, so it can't stay open after a pop, or reseat lower." if extra else "."),
+        )
+    elif settings["stay_open"] == "yes":
+        say(
+            "Relief valves",
+            f"{name} pops fully open at the end of the time step it cracks in, and never shuts, so its set pressure "
+            "matters only to a cracking margin. Its CdA stays what it's set to, and flow can come back through it.",
+        )
+    else:
+        reseats = settings["reseat_pressure"]
+        closes = (
+            "closes the same way, shut at its cracking pressure"
+            if reseats is None or reseats >= catalog.cracking_pressure(settings)
+            else "as the pressure falls, holds its opening until it meets the line from fully open at its set pressure "
+            "to shut at its reseat pressure"
+        )
+        say(
+            "Relief valves",
+            f"{name} opens at once, in proportion to the pressure, from its cracking pressure to fully open at its set "
+            f"pressure, and {closes}: no lag, chatter, or overpressure.",
+        )
+    if settings["size_by"] == "cv" and valve["phase"] == "gas":
+        say(
+            "Relief valves",
+            f"{name}'s size was given as a Cv, which is a water flow: its CdA is the one that passes that, and gas "
+            "through it is an ideal orifice's of that CdA, which can differ from the maker's gas sizing.",
+        )
 
 
 def _mass_estimated(node: dict[str, Any]) -> bool:
@@ -101,7 +153,7 @@ def assumptions_of(
         )
 
     junctions = nodes_of("junction")
-    liquid_edges = [one for one in edges.values() if catalog.BY_TYPE[one["type"]].phase == "liquid"]
+    liquid_edges = [one for one in edges.values() if one["phase"] == "liquid"]
     if junctions:
         say(
             "Liquids",
@@ -217,6 +269,8 @@ def assumptions_of(
             f"{names(regulators)} {'opens and closes' if len(regulators) == 1 else 'open and close'} at once, in "
             "proportion to how far the outlet's pressure is below the set pressure: no lag, and no inlet effect.",
         )
+    for one in edges_of("relief_valve"):
+        _relief(one, nodes, steady, say)
     commanded = [one for one in edges_of("valve", "gas_valve") if one["links"].get("command")]
     if commanded:
         say("Edges", f"The command of {names(commanded)} is read to the nearest 1% open.")

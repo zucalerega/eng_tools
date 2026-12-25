@@ -25,9 +25,10 @@ class Setting:
     label: str
     # pressure (absolute, shown gauge or absolute), pressure_abs (always absolute), pressure_drop (a difference),
     # temperature, length, diameter, area, volume, volume_flow, density, mass, specific_heat, conductance, time,
-    # ratio, number, or choice
+    # ratio, percent (kept 0 to 1), number, or choice
     quantity: str
-    default: float | str
+    # None: it has none, so it's blank until it's set, and a run needs it set, unless it's optional.
+    default: float | str | None
     minimum: float | None = None
     maximum: float | None = None
     tunable: bool = False  # a knob to fit the model to what was measured
@@ -35,6 +36,7 @@ class Setting:
     choice_labels: tuple[str, ...] = ()  # how each choice reads, if not as it is
     only_when: Conditions = ()
     help: str = ""
+    optional: bool = False  # it can be left blank (its default None), which its help or its part's says the meaning of
     # A FullFlow network's alone, which a P&ID has no field for (as_json leaves it out, and a run has its default).
     network_only: bool = False
 
@@ -67,7 +69,8 @@ class Part:
     type: str
     label: str
     kind: str  # node (a point with a pressure) or edge (a flow path from one node to another)
-    phase: str  # liquid, gas, or any: what flows through it, or what it holds
+    # liquid, gas, or any: what flows through it, or what it holds (an edge of any: what's at its ends, spec.py)
+    phase: str
     help: str
     settings: tuple[Setting, ...] = ()
     links: tuple[Link, ...] = ()
@@ -573,6 +576,80 @@ PARTS: tuple[Part, ...] = (
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
     ),
+    Part(
+        "relief_valve",
+        "Relief valve",
+        "edge",
+        "any",
+        "A relief valve, in gas or liquid lines: shut until its cracking pressure, then opening in proportion to the "
+        "pressure, and fully open at its set pressure. It closes the way it opened, or at its reseat pressure; or, set "
+        "to stay open, it pops fully open when it cracks and stays open.",
+        settings=(
+            Setting("cda", "CdA fully open", "area", None, 1e-12, 1.0, tunable=True),
+            Setting(
+                "size_by",
+                "Size given as",
+                "choice",
+                "cda",
+                choices=("cda", "cv"),
+                choice_labels=("CdA", "Cv"),
+                help="How its size is shown and typed: it's kept as its CdA either way",
+            ),
+            Setting(
+                "set_pressure",
+                "Set pressure",
+                "pressure_drop",
+                None,
+                1.0,
+                1e9,
+                tunable=True,
+                help="Where it's fully open: a gauge pressure, as its nameplate has it",
+            ),
+            Setting(
+                "cracking_pressure",
+                "Cracking pressure",
+                "pressure_drop",
+                None,
+                1.0,
+                1e9,
+                optional=True,
+                help="Where it starts to open. Give this or its cracking margin: clear one to type the other",
+            ),
+            Setting(
+                "cracking_margin",
+                "Cracking margin",
+                "percent",
+                None,
+                0.001,
+                0.99,
+                optional=True,
+                help="How far below its set pressure it cracks, as a share of the set pressure. Give this or its "
+                "cracking pressure: clear one to type the other",
+            ),
+            Setting(
+                "stay_open",
+                "Stay open after pop",
+                "choice",
+                "no",
+                choices=("no", "yes"),
+                choice_labels=("Off", "On"),
+                help="On: it pops fully open when it cracks, and stays open for the rest of the run",
+            ),
+            Setting(
+                "reseat_pressure",
+                "Reseat pressure",
+                "pressure_drop",
+                None,
+                1.0,
+                1e9,
+                optional=True,
+                only_when=(("stay_open", "no"),),
+                help="Where it's shut again as the pressure falls. Blank: its cracking pressure",
+            ),
+        ),
+        links=(_FLOW, _DROP),
+        outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
+    ),
     # FullFlow's other edges (M4): a network's. Piper's pumps become pumps in a network made of a P&ID.
     Part(
         "pump",
@@ -722,6 +799,7 @@ DETAILS: dict[str, tuple[Output, ...]] = {
     "gas_valve": _THROUGH,
     "gas_orifice": _THROUGH,
     "regulator": _THROUGH,
+    "relief_valve": _LIQUID_THROUGH,  # its effective CdA in liquid lines alone
     "pump": (*_LIQUID_THROUGH, Output("power", "Shaft power", "power")),
     "gas_line": (*_THROUGH, Output("velocity", "Velocity", "velocity")),
     "turbine": _THROUGH,
@@ -761,6 +839,13 @@ def network_settings(part_type: str, given: dict[str, Any]) -> dict[str, Any]:
     settings = {setting.key: given.get(setting.key, setting.default) for setting in IN_NETWORK[part_type].settings}
     walled = {setting.key for setting in BY_TYPE[part_type].settings} & WALL
     return {**settings, **{key: value for key, value in (("wall", "tubing"), ("heat_transfer", 0.0)) if key in walled}}
+
+
+def cracking_pressure(settings: dict[str, Any]) -> float:
+    """Where a relief valve starts to open: its cracking pressure, or its margin below its set pressure."""
+    if settings["cracking_pressure"] is not None:
+        return float(settings["cracking_pressure"])
+    return float(settings["set_pressure"]) * (1.0 - float(settings["cracking_margin"]))
 
 
 def settings_of(part_type: str, given: dict[str, Any]) -> dict[str, Any]:

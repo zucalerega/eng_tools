@@ -364,6 +364,83 @@ test("an edge can be FullFlow's pump, gas line, gas turbine, or nozzle, each wit
     });
 });
 
+test("a relief valve takes a cracking pressure or a margin, a CdA or a Cv, and can stay open once it pops", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Feed system", FEED);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const mov = await screen.findByRole("img", { name: "LOX MOV, Valve" });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: mov.querySelector("circle")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "Type" }), "Relief valve");
+    const valve = await screen.findByRole("img", { name: "LOX MOV, Relief valve" });
+    const box = (name: string) => inspector.getByRole("textbox", { name }) as HTMLInputElement;
+    const type = async (name: string, value: string) => {
+        await userEvent.clear(box(name));
+        await userEvent.type(box(name), `${value}{Enter}`);
+    };
+    const saved = async () =>
+        ((await team.fullflowNetwork(team.chief, made.id)).network as typeof FEED).edges.find((one) => one.id === "p3")!
+            .settings as Record<string, unknown>;
+
+    // Nothing's filled in for anyone, and it says what it needs.
+    expect(box("Set pressure (psi)").value).toBe("");
+    expect(valve.querySelector("title")!.textContent).toMatch(/Set its CdA fully open/);
+    await type("Set pressure (psi)", "500");
+    await type("Cracking margin (%)", "10");
+    // The pressure's grayed, at what the margin makes it; cleared, the margin lets it be typed, and is grayed itself.
+    expect(box("Cracking pressure (psi)").value).toBe("450");
+    expect(box("Cracking pressure (psi)").disabled).toBe(true);
+    await type("Cracking margin (%)", "");
+    expect(box("Cracking pressure (psi)").value).toBe("");
+    expect(box("Cracking pressure (psi)").disabled).toBe(false);
+    await type("Cracking pressure (psi)", "400");
+    expect(box("Cracking margin (%)").value).toBe("20");
+    expect(box("Cracking margin (%)").disabled).toBe(true);
+
+    // A Cv is kept as the CdA that passes the same water: 1 is 0.02632 in². Either's worked out from the other as it's
+    // switched, one still being typed too.
+    await userEvent.type(box("CdA fully open (in²)"), "0.05264");
+    await userEvent.click(inspector.getByRole("switch", { name: "Size as a Cv" }));
+    await waitFor(() => expect(Number(box("Cv fully open").value)).toBeCloseTo(2, 3));
+    await type("Cv fully open", "1");
+    await waitFor(async () => expect((await saved()).cda).toBeCloseTo(1.698e-5, 8));
+    await userEvent.click(inspector.getByRole("switch", { name: "Size as a Cv" }));
+    expect(Number(box("CdA fully open (in²)").value)).toBeCloseTo(0.02632, 5);
+
+    // It reseats, unless it stays open.
+    await type("Reseat pressure (psi)", "350");
+    await userEvent.click(inspector.getByRole("checkbox", { name: "Stay open after pop" }));
+    expect(inspector.queryByRole("textbox", { name: "Reseat pressure (psi)" })).toBeNull();
+    await waitFor(async () => {
+        const settings = await saved();
+        expect(settings.stay_open).toBe("yes");
+        expect(settings.cracking_pressure).toBeCloseTo(400 * 6894.757, 0);
+        expect(settings).not.toHaveProperty("cracking_margin");
+        expect(settings).not.toHaveProperty("size_by");
+    });
+});
+
+test("a relief valve's Cv is a Kv where the network's units have that", async () => {
+    const team = await Team.create();
+    const relief = { cda: 1.698e-5, set_pressure: 2e6, cracking_margin: 0.1, size_by: "cv" };
+    const { STANDARD_SETUP } = await import("../src/diagram/units");
+    const made = await team.network(team.chief, "Feed system", {
+        ...FEED,
+        edges: FEED.edges.map((one) =>
+            one.id === "p3" ? { ...one, name: "PRV-1", type: "relief_valve", settings: relief } : one,
+        ),
+        units: { setup: { ...STANDARD_SETUP, flowCoef: "Kv" } },
+    });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const valve = await screen.findByRole("img", { name: "PRV-1, Relief valve" });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: valve.querySelector("circle")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect(inspector.getByRole("switch", { name: "Size as a Kv" }).textContent).toBe("CdAKv");
+    // A Cv of 1 is a Kv of 0.865.
+    const size = inspector.getByRole("textbox", { name: "Kv fully open" }) as HTMLInputElement;
+    expect(Number(size.value)).toBeCloseTo(0.865, 3);
+});
+
 test("a solid node has a temperature, a material the network uses, and its mass or its volume", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Feed system", { ...FEED, materials: ["material:Inconel 718"] });
@@ -703,6 +780,29 @@ test("Properties run it steady, its values are shown beside each part, and its s
         false,
     );
 }, 90000);
+
+test("History says what a relief valve did in a run", async () => {
+    const team = await Team.create();
+    const runs = await team.dataFolder(team.chief, "Runs");
+    const relief = { cda: 1e-6, set_pressure: 2e6, cracking_margin: 0.5, stay_open: "yes" };
+    const made = await team.network(team.chief, "Drain", {
+        ...DRAIN,
+        edges: DRAIN.edges.map((one) => ({ ...one, name: "PRV-1", type: "relief_valve", settings: relief })),
+        run: { mode: "transient", length: 0.05, dt: 0.01, rtol: 1e-6 },
+    });
+    await team.fullflowYorgPath(team.chief, made.id, runs.id);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "PRV-1, Relief valve" });
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Run in new Yorg file" }));
+    await waitFor(async () => expect(await team.fullflowHistory(team.chief, made.id)).toHaveLength(1), {
+        timeout: 60000,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "History" }));
+    const history = within(screen.getByRole("dialog", { name: "Run history" }));
+    const said = await history.findByRole("list", { name: "What run 1 says" });
+    expect(said.textContent).toMatch(/PRV-1 cracked and popped at .* s, and stayed open\./);
+});
 
 test("a linked channel's start is its test's T0, where this browser's Yorg has one", async () => {
     const team = await Team.create();

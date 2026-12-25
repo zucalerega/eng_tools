@@ -1,7 +1,7 @@
 """System models' API (/api/yorg/models), for admins while simulations are tried out: the parts a model can have, and
 runs of a model against a test's data, fits of its knobs to it, and runs with knobs anchored to it; and the FullFlow
-script a run runs, what the script imports, and a run's data. Piper's Simulation mode is its client, as any client is:
-it builds each model from a P&ID, and keeps it in the diagram's drawing."""
+script a run runs, what the script imports, and a run's data. The web app no longer uses it (Piper's Simulation mode did);
+it stays for any client that does."""
 
 from importlib import metadata
 from pathlib import Path

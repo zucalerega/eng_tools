@@ -23,7 +23,6 @@ import {
     type UnitSetup,
 } from "../src/diagram/units";
 import { unreadValues, upgradeUnits } from "../src/piper/upgrade";
-import { fromDisplay, readingFor, siToDisplayLinear, toDisplay, unitOf as simUnitOf } from "../src/piper/sim/units";
 import { withUnits } from "../src/piper/unitView";
 
 // Values with units are kept as numbers in SI and shown in the diagram's unit setup (units.ts); drawings from before
@@ -270,25 +269,6 @@ test("a sensor that measures something else keeps what it said as text, never as
     const loop = keptAcross(drawing, before, { ...before, props: { ...before.props, signal: "current" } });
     expect(loop.props).toMatchObject({ Output: "0.5–4.5 V" });
     expect(loop.props.outputHigh).toBeUndefined();
-});
-
-test("a simulation's values are shown in the diagram's units, pressures gauge or absolute", () => {
-    const display = (setup: UnitSetup, gauge = true) => ({ units: "us" as const, gauge, ambient: 101325, setup });
-    expect(simUnitOf("pressure", display(US))).toBe("psig");
-    expect(simUnitOf("pressure", display({ ...US, pressure: "kPa" }, false))).toBe("kPa (a)");
-    expect(simUnitOf("pressure_abs", display(MM))).toBe("MPa (a)");
-    expect(simUnitOf("diameter", display(MM))).toBe("mm");
-    expect(simUnitOf("specific_heat", display(US))).toBe("BTU/lbm·°F");
-    // 0 psig is the atmosphere; 300 K is 80.33 °F; and each way is the other's inverse.
-    expect(toDisplay("pressure", 101325, display(US))).toBeCloseTo(0, 9);
-    expect(toDisplay("temperature", 300, display({ ...US, temperature: "°F" }))).toBeCloseTo(80.33, 2);
-    expect(fromDisplay("temperature", toDisplay("temperature", 300, display(MM)), display(MM))).toBeCloseTo(300, 9);
-    const linear = siToDisplayLinear("temperature", display({ ...US, temperature: "°F" }));
-    expect(300 * linear.scale + linear.offset).toBeCloseTo(80.33, 2);
-    // A channel without a unit is read in the diagram's: its pressure, temperature, and mass flow.
-    expect(readingFor(display(MM))).toEqual({ pressure: "MPa", temperature: "C", mass_flow: "kg/s" });
-    // A simulation from before unit setups is in what its US or SI said.
-    expect(simUnitOf("pressure", { units: "si", gauge: true, ambient: 101325 })).toBe("barg");
 });
 
 test("a flow coefficient is written in gpm (Cv) or m³/h (Kv), and its field says which", () => {

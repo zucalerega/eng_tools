@@ -264,21 +264,40 @@ def test_piper_reads_which_of_a_diagrams_parts_networks_use(team):
     )
     stand = team.client.post(f"{API}/folders", json={"name": "Test stand"}, headers=chief).json()
     made = make(team, chief, folder_id=stand["id"], network=linked)
-    make(team, chief, "Unlinked", network=FEED)
+    # Connected to it with none of its parts taken yet: listed too, for Piper to open.
+    empty = make(team, chief, "Unlinked", network=FEED)
+    connected = {"id": empty["id"], "name": "Unlinked", "folder": "", "parts": []}
     uses = team.client.get(f"{API}/piper/7/uses", headers=chief)
     assert uses.status_code == 200, uses.text
     # Only what's a Piper part's or line's id is kept: a number or nothing isn't one.
     assert uses.json() == [
-        {"id": made["id"], "name": "Feed system", "folder": "Test stand", "parts": ["l2", "p1", "p3"]}
+        connected,
+        {"id": made["id"], "name": "Feed system", "folder": "Test stand", "parts": ["l2", "p1", "p3"]},
     ]
     assert team.client.get(f"{API}/piper/8/uses", headers=chief).json()[0]["parts"] == ["p9"]
     assert team.client.get(f"{API}/piper/9/uses", headers=chief).json() == []
     # Saved without them, it uses none.
     saved(team, chief, made, drawn(node("tank")), made["version"])
-    assert team.client.get(f"{API}/piper/7/uses", headers=chief).json() == []
+    assert team.client.get(f"{API}/piper/7/uses", headers=chief).json() == [connected]
     # Anyone reads them, as anyone edits Piper's diagrams.
     saved(team, chief, made, linked, made["version"] + 1)
-    assert [one["id"] for one in team.client.get(f"{API}/piper/7/uses", headers=bob).json()] == [made["id"]]
+    uses = team.client.get(f"{API}/piper/7/uses", headers=bob).json()
+    assert [one["id"] for one in uses] == [made["id"], empty["id"]]
+
+
+def test_piper_lists_a_network_connected_to_a_diagram_with_no_parts_of_it(team):
+    chief = team.member("chief@x.test", admin=True)
+    connected = drawn(node("tank"), piper=[{"diagram": 7, "name": "Feed", "version": 1}, "not a diagram"])
+    made = make(team, chief, network=connected)
+    path = f"{API}/piper/7/uses"
+    use = {"id": made["id"], "name": "Feed system", "folder": "", "parts": []}
+    assert team.client.get(path, headers=chief).json() == [use]
+    # One saved before those were noted is read itself.
+    with team.app.state.sessionmaker() as db:
+        kept = db.get(Network, made["id"])
+        kept.summary = {**kept.summary, "piper": 1, "piper_uses": {}}
+        db.commit()
+    assert team.client.get(path, headers=chief).json() == [use]
 
 
 def test_a_networks_runs_are_its_history_new_or_over_the_last_of_their_mode(team):

@@ -19,8 +19,8 @@ export function HelpPage() {
                     Drawing the team&apos;s fluid systems as networks of FullFlow&apos;s components (tanks, lines,
                     valves, orifices, and later pumps, turbines, heat transfer, and more) and simulating them with
                     FullFlow, the Python package it&apos;s named for. <Link to="/piper">Piper</Link> draws P&amp;IDs,
-                    and its Simulation mode runs one as a model; FullFlow is for the systems a P&amp;ID can&apos;t say
-                    enough about.
+                    and its FullFlow button opens a network of one here; FullFlow is also for the systems a P&amp;ID
+                    can&apos;t say enough about.
                 </p>
             </section>
             <section aria-labelledby="ff-help-now">
@@ -156,14 +156,17 @@ export function HelpPage() {
                         the Piper diagrams the network uses, and Connect Piper diagram adds one. Show puts Piper on the
                         left, to edit as in Piper: drag parts in with the right mouse button (or right-click &gt; Add to
                         FullFlow), or Add all parts from Import, and the nodes they go between and the lines modeled
-                        come with them. FullFlow sees what each part is, as Piper&apos;s Simulation mode does (a pump in
-                        liquid lines is a pump here), with its settings, and an instrument&apos;s channel is what its
-                        node is measured by once there&apos;s a test config. Each part taken stays linked to its Piper
-                        part: a small dot at its top right, blue while it&apos;s as Piper has it, gray once it&apos;s
-                        changed here (the inspector&apos;s Revert to link puts it back; each value there has its own
-                        dot), ringed when Piper has changed since (Import&apos;s Refresh takes the change), hollow when
-                        its Piper part is gone. The keyboard goes to the side you last clicked. A change here never
-                        changes Piper, and Piper marks the parts a network uses with FullFlow&apos;s mark.
+                        come with them. FullFlow sees what each part is (a pump in liquid lines is a pump here), with
+                        what&apos;s set in Piper. What isn&apos;t is left blank on a node, red until you fill it in, and
+                        at FullFlow&apos;s default on an edge (History&apos;s assumptions list those); what you fill in
+                        is the network&apos;s own, and kept when Piper&apos;s changes are taken. A bottle comes over at
+                        a given pressure: set its Node to Interior for one that blows down. An instrument&apos;s channel
+                        is what its node is measured by once there&apos;s a test config. Each part taken stays linked to
+                        its Piper part: a small dot at its top right, blue while it&apos;s as Piper has it, gray once
+                        it&apos;s changed here (the inspector&apos;s Revert to link puts it back; each value there has
+                        its own dot), ringed when Piper has changed since (Import&apos;s Refresh takes the change),
+                        hollow when its Piper part is gone. The keyboard goes to the side you last clicked. A change
+                        here never changes Piper, and Piper marks the parts a network uses with FullFlow&apos;s mark.
                     </li>
                     <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
@@ -177,7 +180,6 @@ export function HelpPage() {
                     <li>Convection correlations that read a flow past the solid (Gnielinski, Dittus-Boelter...).</li>
                     <li>A rotor that couples a turbine to a pump, and sequences with aborts.</li>
                     <li>Uploading a FullFlow script to make a network of it.</li>
-                    <li>Piper&apos;s Simulation mode running on FullFlow&apos;s networks.</li>
                 </ul>
             </section>
         </section>

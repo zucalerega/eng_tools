@@ -1,11 +1,10 @@
 """yorg_models: what a Yorg model's script needs besides FullFlow and ThermoProp.
 
-Yorg writes each model as a FullFlow script (script.py) and runs it on the server, for Piper's Simulation mode, which
-shows the script and these files (with components.py, the package yorg_models) to read. The script
-builds the model from FullFlow's own components, with ThermoProp's properties through FullFlow's Lookup; Run does the
-rest. It reads the test's channels into the model (data["part.link"]: a linked channel's times on the test's clock, and
-its values in SI units), keeps what Piper says about the run (where it started from, its liquids, its notes), anchors
-knobs (components.Anchor), and solves it.
+Yorg writes each model as a FullFlow script (script.py) and runs it on the server, and gives the script and these files
+(with components.py, the package yorg_models) to read. The script builds the model from FullFlow's own components, with
+ThermoProp's properties through FullFlow's Lookup; Run does the rest. It reads the test's channels into the model
+(data["part.link"]: a linked channel's times on the test's clock, and its values in SI units), keeps what Piper says
+about the run (where it started from, its liquids, its notes), anchors knobs (components.Anchor), and solves it.
 
 The network runs on its own clock from 0 at the window's start: channels are put on that clock, and results go back on
 the test's.

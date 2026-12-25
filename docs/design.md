@@ -36,7 +36,7 @@ Web app (React): the frame, and each app's pages ──────────�
                                YJSP server (Python, FastAPI): sign-in, accounts, the web app
                                ├── vault/: folders, files, versions, check-outs, permissions
                                ├── yorg/: datasets, views, calculated channels, scripts, and
-                               │   system models' runs (FullFlow), which Piper's simulations use
+                               │   system models' runs (FullFlow), by its API
                                ├── piper/: diagrams (P&IDs) and their revisions
                                ├── buildflow/: programs, their components and progress, and the shop
                                ├── deals/: listings on eBay for what the apps want, found each day

@@ -1,10 +1,9 @@
-import { request } from "./api";
 import type { Dimension } from "./diagram/units";
 
-// What Yorg's system models are made of (/api/yorg/models/catalog, for admins while simulations are tried out): each
+// What a model of a fluid system is made of, by the server's catalog (GET /api/fullflow/catalog): each
 // part a model can have, its settings (in SI units), what each can be linked to in a test's data, and what a run
-// reports for it (server/src/yjsp_server/yorg/system/catalog.py). Piper's Simulation mode builds models of these from
-// its P&IDs, and FullFlow draws its networks of them; both read it as any client of Yorg's API does.
+// reports for it (server/src/yjsp_server/simulation/catalog.py). FullFlow draws its networks of these, and Piper makes
+// models of them from its P&IDs, for FullFlow.
 
 export type Quantity =
     | "pressure" // absolute, shown gauge or absolute
@@ -93,9 +92,6 @@ export interface Catalog {
     liquids: string[];
     gases: string[];
 }
-
-/** Yorg's catalog of the parts a system model can have. */
-export const systemCatalog = () => request<Catalog>("GET", "/api/yorg/models/catalog");
 
 /** Whether every condition holds for a part set up as `settings` (no conditions: yes), as the server decides it. */
 export const applies = (conditions: Conditions | null, settings: Record<string, number | string>): boolean =>

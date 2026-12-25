@@ -24,6 +24,7 @@ import {
     type NetworkUnits,
     type Note,
     type Part,
+    type Role,
     type TypeChoice,
     type Values,
 } from "./network";
@@ -401,6 +402,7 @@ export function Inspector({
     fluids,
     materials,
     onMix,
+    onRole,
     problems,
     unset,
     selection,
@@ -432,6 +434,7 @@ export function Inspector({
     fluids: ReadonlyMap<string, FluidInfo>; // every fluid FullFlow and the team have
     materials: ReadonlyMap<string, MaterialInfo>; // and every material
     onMix: (id: string, mix: Mix) => void;
+    onRole: (id: string, role: Role) => void;
     problems: ReadonlyMap<string, string>;
     unset: ReadonlyMap<string, string>; // what keeps a part from reading Yorg
     selection: ReadonlySet<string>;
@@ -565,7 +568,7 @@ export function Inspector({
     const holds = only.domain === "fluid" && !isEdge(only) && only.mix !== null ? only.mix : null;
     const bounds = kind ?? (holds && !isEdge(only) && only.role === "boundary" ? kinds.get("outlet") : undefined);
     const followed = followedOf(only, bounds);
-    const mark = (key: string) => <ValueDot look={linkedValue(only, key, kind)} />;
+    const mark = (key: string) => <ValueDot look={linkedValue(only, key)} />;
     const hidden = new Set(followed.map((one) => one.setting));
     const solid = only.domain === "thermal"; // its own fields (SolidPanel.tsx)
     const shown = (solid ? [] : (kind?.settings ?? [])).filter(
@@ -645,6 +648,19 @@ export function Inspector({
                 problemOf={(typed) => nameProblem(network, only.id, typed)}
                 onCommit={(typed) => onRename(only.id, typed)}
             />
+            {only.domain === "fluid" && !isEdge(only) && (
+                <label className="field ff-field">
+                    <span>Node</span>
+                    <select
+                        value={only.role}
+                        disabled={readOnly}
+                        onChange={(event) => onRole(only.id, event.target.value as Role)}
+                    >
+                        <option value="boundary">Boundary: its pressure is given</option>
+                        <option value="interior">Interior: its pressure is worked out</option>
+                    </select>
+                </label>
+            )}
             {solid && (
                 <SolidPanel
                     network={network}

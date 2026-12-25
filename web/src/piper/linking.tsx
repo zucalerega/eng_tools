@@ -6,13 +6,13 @@ import { LIGHT } from "./colors";
 import { newPart, readDocument, type Document, type Line, type Part, type SimValues } from "./drawing";
 import { PartIcon } from "./icons";
 import { pathOf } from "./ports";
-import { buildModel, shownSettings, withDefaults } from "./sim/model";
+import { buildModel } from "./sim/model";
 import { upgradeUnits } from "./upgrade";
 
-// A diagram's P&ID as FullFlow takes it (piperLink.ts): Simulation mode's model of it (sim/model.ts), with pumps, and
-// where each of its nodes and edges is on the drawing, its pages side by side, so a network made of it is laid out as
-// the P&ID is, spread out a little. A node that's a point between parts (lines meeting), or a line modeled as one, sits
-// along its lines where it's clear of the other parts, as near the middle of what it connects as that allows.
+// A diagram's P&ID as FullFlow takes it (piperLink.ts): the model of it (sim/model.ts), and where each of its nodes and
+// edges is on the drawing, its pages side by side, so a network made of it is laid out as the P&ID is, spread out a
+// little. A node that's a point between parts (lines meeting), or a line modeled as one, sits along its lines where it's
+// clear of the other parts, as near the middle of what it connects as that allows.
 
 const PAGE_GAP = 200; // between pages laid side by side
 // FullFlow draws a point between parts as a box, and a line modeled as one as a circle, where Piper drew neither, so
@@ -78,7 +78,7 @@ const GAS_MODEL = "gas_model";
 
 /** A drawing's model, as FullFlow takes it. */
 export function modelOf(document: Document, catalog: Catalog, diagram: { id: number; name: string; version: number }) {
-    const built = buildModel(document, catalog, null, { pumps: true });
+    const built = buildModel(document, catalog);
     const shifts = pageShifts(document);
     const partAt = new Map<string, { part: Part; shift: number }>();
     const lineAt = new Map<string, { path: Point[] }>();
@@ -93,10 +93,6 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
             lineAt.set(line.id, { path });
         }
     });
-    const links = new Map<string, Record<string, string>>();
-    for (const use of built.links) {
-        links.set(use.model, { ...links.get(use.model), [use.key]: use.channel });
-    }
     // Each Piper part's own where it is (an outlet with lines at more than one port is a node for each: side by side,
     // under it). The rest then go where they're clear of what's placed, as near the middle of what they connect as
     // that allows: first the points between parts that no line of their own makes (as between a line modeled as one
@@ -184,27 +180,13 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
         placed.set(id, { x: best.x, y: best.y, symbol: null });
     }
     const place = (id: string) => placed.get(id)!;
-    // An edge brings the settings the P&ID says, and those alone: the rest are at their defaults, which FullFlow lists
-    // with each run's assumptions. A node brings those at their defaults too, as Simulation mode runs it, since a
-    // FullFlow node has none to fall back on: only the ones that matter for it as it's set up (not a Custom liquid's
-    // density for water), and none Piper doesn't have (a junction's volume), which are left to be typed. What FullFlow
-    // has no such setting for stays behind, and is said.
+    // A part brings the settings the P&ID says, and those alone, so nothing nobody set looks as if Piper did: a node's
+    // others are left blank in FullFlow, to be typed, and an edge's at their defaults, which FullFlow lists with each
+    // run's assumptions. What FullFlow has no such setting for stays behind, and is said.
     const kindOf = new Map(catalog.parts.map((kind) => [kind.type, kind]));
-    const settingsOf = (type: string, settings: SimValues, edge: boolean): SimValues => {
-        const kind = kindOf.get(type);
-        if (!kind) {
-            return { ...settings };
-        }
-        const has = new Map(kind.settings.map((setting) => [setting.key, setting]));
-        const taken = Object.fromEntries(Object.entries(settings).filter(([key]) => has.has(key) && key !== GAS_MODEL));
-        if (edge) {
-            return taken;
-        }
-        const shown = new Set(shownSettings(kind, settings).map((setting) => setting.key));
-        const defaults = Object.entries(withDefaults(kind, settings)).filter(
-            ([key]) => shown.has(key) && key !== GAS_MODEL && !has.get(key)?.network_only,
-        );
-        return { ...Object.fromEntries(defaults), ...taken };
+    const settingsOf = (type: string, settings: SimValues): SimValues => {
+        const has = new Set(kindOf.get(type)?.settings.map((setting) => setting.key));
+        return Object.fromEntries(Object.entries(settings).filter(([key]) => has.has(key) && key !== GAS_MODEL));
     };
     const fromOf = (id: string): string[] => {
         const origin = built.origins.get(id);
@@ -216,24 +198,24 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
             place: "node" as const,
             type: node.type,
             name: node.name,
-            settings: settingsOf(node.type, node.settings, false),
+            settings: settingsOf(node.type, node.settings),
             source: null,
             target: null,
             ...place(node.id),
             from: fromOf(node.id),
-            links: { ...node.links, ...links.get(node.id) },
+            links: { ...node.links },
         })),
         ...built.model.edges.map((edge) => ({
             id: edge.id,
             place: "edge" as const,
             type: edge.type,
             name: edge.name,
-            settings: settingsOf(edge.type, edge.settings, true),
+            settings: settingsOf(edge.type, edge.settings),
             source: edge.source,
             target: edge.target,
             ...place(edge.id),
             from: fromOf(edge.id),
-            links: { ...edge.links, ...links.get(edge.id) },
+            links: { ...edge.links },
         })),
     ];
     const model: PiperModel = {

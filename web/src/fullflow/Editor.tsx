@@ -5,7 +5,7 @@ import { union, type Box, type Point } from "../diagram/geometry";
 import { framing, resized, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { paneKeys, piperSplit, split, useSplit, type PiperSent, type SplitRun } from "../split";
+import { paneKeys, piperSplit, split, usePiperSplit, useSplit, type PiperSent, type SplitRun } from "../split";
 import { piperLink } from "../piperLink";
 import type { Catalog, PartKind } from "../systemModels";
 import { fullflow, type Assumptions, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
@@ -23,24 +23,21 @@ import { Inspector } from "./Inspector";
 import { Library } from "./Library";
 import {
     ConnectPiperDialog,
+    countLinks,
     ImportMenu,
     linkLook,
     modelIdsOf,
-    NO_COUNTS,
     PiperLinkField,
     type Fresh,
-    type LinkCounts,
 } from "./PiperLinks";
 import {
     activeTest,
     addFromPiper,
     connectDiagram,
     disconnectDiagram,
-    linkStateOf,
     partsOfModel,
     refreshDiagram,
     revertToLink,
-    type LinkState,
     type PiperDiagram,
     addNote,
     addPart,
@@ -73,6 +70,7 @@ import {
     setFields,
     setInput,
     setMix,
+    setRole,
     setPicked,
     setSetting,
     settle,
@@ -484,18 +482,37 @@ export function EditorPage({ id }: { id: number }) {
         }
     }
 
-    // Leaving the network closes Yorg (or Piper) beside it.
-    useEffect(
-        () => () => {
-            if (split.get()?.key === splitKey) {
-                split.close();
-            }
-            if (piperSplit.get()?.key === splitKey) {
-                piperSplit.close();
-            }
-        },
-        [splitKey],
-    );
+    // Leaving the network closes Yorg (or Piper) beside it. Once it's really left: React's strict mode, in development,
+    // unmounts an effect and mounts it again as the page opens, which mustn't close the diagram it was opened with.
+    const here = useRef(false);
+    useEffect(() => {
+        here.current = true;
+        return () => {
+            here.current = false;
+            queueMicrotask(() => {
+                if (here.current) {
+                    return;
+                }
+                if (split.get()?.key === splitKey) {
+                    split.close();
+                }
+                if (piperSplit.get()?.key === splitKey) {
+                    piperSplit.close();
+                }
+            });
+        };
+    }, [splitKey]);
+    // Opened from a Piper diagram, by its FullFlow button: the diagram to connect, asked once the network's here (and,
+    // while someone else is editing it, once it's yours). One it's connected to already isn't asked about.
+    const piperSide = usePiperSplit();
+    const asked =
+        piperSide?.key === splitKey && piperSide.connect ? { id: piperSide.diagram, ...piperSide.connect } : null;
+    const connectedAlready = asked !== null && (network?.piper.some((one) => one.diagram === asked.id) ?? false);
+    useEffect(() => {
+        if (connectedAlready) {
+            piperSplit.answered();
+        }
+    }, [connectedAlready]);
     // Piper beside it: what it sends (Add to FullFlow) is placed in the middle of the view; what it saves is read
     // again, to mark what changed. Through a ref, so the latest network takes them.
     const fromPiper = useRef<{ send: (sent: PiperSent) => void; saved: (diagram: number) => void } | null>(null);
@@ -1281,22 +1298,14 @@ export function EditorPage({ id }: { id: number }) {
     };
     const steadyMode = network.run.mode === "steady";
     // How each part taken from Piper stands with its Piper part (its dot), and how many of each diagram's do.
-    const linkStates = new Map<string, LinkState>();
-    const linkCounts = new Map<number, LinkCounts>();
-    for (const part of partsOf(network)) {
-        const now = part.piper ? fresh.get(part.piper.diagram) : undefined;
-        const state = linkStateOf(part, now && "taken" in now ? now.taken : undefined, byType.get(part.type));
-        if (state && part.piper) {
-            linkStates.set(part.id, state);
-            const count = linkCounts.get(part.piper.diagram) ?? NO_COUNTS;
-            linkCounts.set(part.piper.diagram, {
-                linked: count.linked + 1,
-                edited: count.edited + (state.edited ? 1 : 0),
-                changed: count.changed + (state.changed && !state.edited ? 1 : 0),
-                broken: count.broken + (state.broken ? 1 : 0),
-            });
-        }
-    }
+    const { states: linkStates, counts: linkCounts } = countLinks(
+        network,
+        (diagram) => {
+            const now = fresh.get(diagram);
+            return now && "taken" in now ? now.taken : undefined;
+        },
+        byType,
+    );
     const linkMarks = new Map(
         [...linkStates].map(([partId, state]) => [
             partId,
@@ -1601,10 +1610,14 @@ export function EditorPage({ id }: { id: number }) {
                     />
                 </div>
             </header>
-            {connecting && (
+            {(connecting || (asked && !connectedAlready && !readOnly && catalog && library)) && (
                 <ConnectPiperDialog
+                    locked={connecting ? null : asked}
                     connected={new Set(network.piper.map((one) => one.diagram))}
-                    onCancel={() => setConnecting(false)}
+                    onCancel={() => {
+                        setConnecting(false);
+                        piperSplit.answered();
+                    }}
                     onConnect={async (diagram, addAll) => {
                         const found = await readDiagram(diagram.id);
                         if ("problem" in found) {
@@ -1697,7 +1710,8 @@ export function EditorPage({ id }: { id: number }) {
             {hold.kind === "theirs" && (
                 <div className="ff-banner">
                     <Notice tone="warning">
-                        {hold.by} is editing this network: you can look at it, and edit it once they&apos;re done.{" "}
+                        {hold.by} is editing this network: you can look at it, and edit it
+                        {asked && !connectedAlready ? ` (and connect ${asked.name} to it)` : ""} once they&apos;re done.{" "}
                         {me?.is_admin && (
                             <button type="button" className="button-small" onClick={() => void take(true)}>
                                 Take over
@@ -1807,6 +1821,7 @@ export function EditorPage({ id }: { id: number }) {
                         fluids={fluids}
                         materials={materials}
                         onMix={(part, mix) => commit(setMix(network, part, mix))}
+                        onRole={(part, role) => commit(setRole(network, part, role))}
                         problems={problems}
                         unset={unset}
                         selection={selection}
@@ -1864,7 +1879,7 @@ export function EditorPage({ id }: { id: number }) {
                                     onRevert={
                                         state.broken && !state.edited
                                             ? null
-                                            : () => commit(revertToLink(network, part.id, taken))
+                                            : () => commit(revertToLink(network, part.id, taken, byType.get(part.type)))
                                     }
                                 />
                             );

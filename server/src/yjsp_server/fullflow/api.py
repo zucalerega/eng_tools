@@ -121,8 +121,8 @@ def post_restore(body: NetworksIn, user: ActiveUser, db: DB) -> list[NetworkOut]
 
 @router.get("/piper/{diagram_id}/uses")
 def get_piper_uses(diagram_id: int, user: ActiveUser, db: DB) -> list[PiperUseOut]:
-    """The networks with parts taken from a Piper diagram, and which of its parts: what Piper marks, so whoever
-    changes them knows a network uses them."""
+    """The networks connected to a Piper diagram, and which of its parts theirs were taken from (none, maybe): what
+    Piper lists, to open, and marks, so whoever changes them knows a network uses them."""
     return [PiperUseOut.of(found, parts) for found, parts in networks.piper_uses(db, diagram_id)]
 
 

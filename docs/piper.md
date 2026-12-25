@@ -44,7 +44,7 @@ frame with them, and nothing else ([design.md](design.md) has those): its own ta
   site's `FolderChooser`), opened where it is, whose New folder makes one there
   (`POST /api/piper/folders`), and it's sent as `folder_id` only if it changed. A new diagram
   starts empty or from an example (`example.ts`: a pressure-fed engine's feed system, built
-  with the editor's own changes; for admins, Simulation's too, `sim/examples.ts`), and
+  with the editor's own changes; and those in `sim/examples.ts`), and
   Duplicate copies one.
 - **The drawing** is plain JSON (`web/src/piper/drawing.ts`): its pages, each with its id,
   name, parts, lines, and printed sheet, and the fluids, style, and simulation's units they
@@ -187,7 +187,7 @@ what it is, `data-hit`).
   drawn to it is a pneumatic signal unless it tees into a line of another kind, takes the fluid
   only of other lines on that port, and a run's fluid doesn't carry through the valve to or from
   it (`runLines`); deleting the valve joins its process line up again and leaves its air line
-  ending where the port was, and Simulation mode leaves lines on it out, whatever they're drawn
+  ending where the port was, and FullFlow leaves lines on it out, whatever they're drawn
   as. Set to another actuation, a line on it stays, ending where it was. A regulator's sensing line runs from its diaphragm to the pipe it holds (after it,
   or before it for back pressure); an orifice's plate sits on a pipe that runs through it,
   between ports 20 apart (half a valve's: a plate, not a fitting as long as a valve), the pipe
@@ -216,7 +216,7 @@ what it is, `data-hit`).
   spare at each end, and as tall as its ends' need with 10 to spare at each corner (a
   manifold from before is the size it was). With ports on its bottom, its tag goes past its
   lower right corner, clear of their lines (`labelPlace`). A line on a port that's taken away stays, ending
-  where the port was (`updatePart`). In Simulation mode a manifold is one point, whichever
+  where the port was (`updatePart`). In FullFlow a manifold is one point, whichever
   ports its lines are on. A tank has
   two ports on each side, and 1 to 5 on its top and on its bottom (`topPorts`, `bottomPorts`):
   on the grid at the ends of its box, spread across its heads (at 0; ±10; 0 and ±20; ±10 and
@@ -233,7 +233,7 @@ what it is, `data-hit`).
   reaching out under them, to ±30, as far as its chamber's taps, so its box is ±30 and they stay
   at its edge; without, it's drawn as an engine always was. Its fields are its chamber's (thrust,
   Pc, O/F, propellants, MAWP) and its injector's (element type, elements, stiffness, each side's
-  CdA, material), text as people write them; Simulation mode reads the stiffness. A diffuser
+  CdA, material), text as people write them; FullFlow takes the stiffness. A diffuser
   goes into a line, as a tank's pressurant inlet has one: its body, a perforated face, and
   arrows spreading out from it. Or it's inside a vessel, at one of its ports (`Part.inside`,
   `putInside`): it then has no ports of its own, and every change the editor shows or saves
@@ -241,8 +241,8 @@ what it is, `data-hit`).
   facing in, after the vessel in the drawing's order so it's drawn over it; so it follows the
   vessel moved, turned, scaled, or stretched. Put in, its lines move to the vessel's port, and
   one between it and that port goes. Copying or deleting the vessel takes it along; copied
-  alone, or its vessel or port gone, it's no longer inside anything. Simulation mode doesn't
-  model it inside (a diffuser in a line, it does). Valves (ball, gate, globe,
+  alone, or its vessel or port gone, it's no longer inside anything. FullFlow doesn't
+  take it inside (a diffuser in a line, it does). Valves (ball, gate, globe,
   needle, butterfly, plug, solenoid, pneumatic, motorized, check, three-way, angle, relief,
   regulator, burst disc, quick disconnect, 3/2 and 5/2 solenoid); vessels (tanks, spheres,
   bottles and COPVs, dewars); flow elements (orifices, venturis, cavitating venturis, flow
@@ -599,8 +599,7 @@ gpm or m³/h, `Unit.symbol`, and named in the field, "Flow coefficient (Cv)", `l
 thermal conductance. The menu's button says the setup the way engineering software does, "(in, lbm, lbf, psi, K, V,
 mA)", and its title lists every unit. What's always in one unit isn't chosen: a filter's microns, a percentage
 (injector stiffness), and a load cell's mV/V. What a quantity is kept as never changes (SI, 12 significant digits), so
-switching converts the inspector, the parts list, the drawing's labels, the PDF and other exports, the page, and
-Simulation mode's settings and plots alike, and switching back loses nothing.
+switching converts the inspector, the parts list, the drawing's labels, the PDF and other exports, and the page alike, and switching back loses nothing.
 
 - **Saved with the diagram** (`Document.units`, format 9), the setup everyone starts from (`STANDARD_SETUP`: in,
   L, lbm, lbf, psi, K, gpm, kW, V, mA, and Cv, until one's saved); **Make the diagram's** saves yours as it. **Per person**: what someone picks
@@ -619,9 +618,6 @@ Simulation mode's settings and plots alike, and switching back loses nothing.
 - **Not converted**: tube, fitting, and valve sizes stay nominal fractions (1/4 in) in every setup; an instrument of
   no known kind has its range as text, with its unit, since it isn't known what it measures. Values typed with a
   unit ("500 psi") are converted.
-- **Simulation**: the server is still told US or SI (`sim.units`, from the setup's pressure: psi is US) and reads
-  channels without units in the setup's pressure, temperature, and mass flow; what's shown is in the setup
-  (`sim/units.ts`), with pressures gauge or absolute as the diagram's simulation says.
 
 ## Importing from Visio
 
@@ -753,105 +749,63 @@ fetched once), and makes Yorg's links to plots as Yorg does (`?plots=`, a layout
 deflated and base64url-encoded: the site's `packed.ts`, which both use). It imports none of
 Yorg's code, and Yorg knows nothing of Piper.
 
-## Simulation
+## FullFlow
 
-Simulation mode (the editor's Simulation, `?sim=1` in the address; for admins while it's tried
-out, as Yorg's system models are) makes the P&ID a model of its fluid system, which Yorg runs
-with FullFlow against one of its tests ([yorg.md](yorg.md), System models): a run, a fit of its
-knobs, or knobs anchored to sensors, each a process on the server. Piper builds the model from
-the drawing (`web/src/piper/sim/model.ts`, `buildModel`), keeps its settings in the drawing, and
-shows what comes back; Yorg checks the model (`spec.py`) and runs it. Nothing of it shows
-outside the mode: its panel (`SimPanel.tsx`) takes Test data's place, and the inspector gets a
-Simulation box (`SimSection.tsx`). Runs, fits, and anchoring change nothing of the drawing, so
-they go while it's only looked at; setting the model up and Apply to the P&ID change it, so
-they wait for Edit, as every change does (the box's fields are only read, and Apply is off).
+A P&ID is simulated in FullFlow, as a network of its parts ([fullflow.md](fullflow.md), Piper's
+diagrams). FullFlow, in the editor's bar, makes a network for the diagram, or opens one, beside it
+(FullFlow's own button, through the site's `fullflowLink.ts`: Piper only says which diagram it is,
+and saves and lets go of it before the page goes on, `leave`). It took the place of Piper's
+Simulation mode, which ran the P&ID through Yorg's system models; a link to it (`?sim=1`) opens the
+diagram.
 
-- **The model is the P&ID**, all its pages, joined by their off-page connectors (one going to
-  the connector back, or to a tank or an outlet). Its nodes are points with a pressure: tanks
-  (Yorg's `tank`, at a fixed pressure, or under a gas ullage once gas lines reach it), gas
-  supplies and vessels (bottles, and tanks of a gas: a supply at a pressure, `source`, or a
-  vessel that blows down, a `gas_junction` with a wall), outlets (the engine and vents, an
-  engine one for each of its inlets with flow, as a model carries one liquid in each connected
-  set of lines, all at its pressure; each reached at its injector manifold's, `stiffness`, from
-  the engine's Injector stiffness field, `stiffnessOf`: a percentage, 0 to 1000, and the field the one place it's kept, so the Simulation box doesn't show it),
-  and the points between parts, where lines, tees, and
-  plain connections join ports (a `junction` in liquid lines, a `gas_junction` of tubing in gas
-  ones). Its edges carry flow between them, from a part's first port to its second: valves
-  (relief valves, quick disconnects, and burst discs too, as they're set to be), check valves
-  (a valve gas flows through only the way it points; in liquid lines, a valve, which lets flow
-  back), regulators, orifices, cavitating venturis, and liquid lines modeled as lines (Yorg's
-  `line`: friction, and the liquid's inertia). What each kind is comes from `ROLES`, the first
-  of its choices unless its `sim.as` picks another; a pump, a three-way valve, a 3/2 or 5/2
-  solenoid valve (`NOT_SIMULATED`), or a figure
-  (only drawn: an imported drawing's tanks may be) isn't simulated, so the lines at it end
-  there, as the model says (of a figure, where lines do). Lines that carry signals aren't in
-  it, nor any line on a pneumatic actuator's port.
-- **Liquid or gas**: what flows through a part is what its lines' fluids say (Piper's fluids say
-  which are gases), through what carries flow from point to point; failing that, what's on
-  them (a regulator's gas, a venturi's liquid, a supply's or a vessel's gas). A tank's liquid
-  is ThermoProp's for what it holds (LOX is Oxygen, RP-1 RP1; another is Custom, of the density
-  and vapor pressure it's given), and an ullage's gas what its gas lines carry.
-- **Settings** are kept in the drawing, in SI units by the keys of Yorg's catalog
-  (`GET /api/yorg/models/catalog`): a part's on it (`sim.settings`), a line's modeled as a line
-  on it (`sim.line`), and a gas point's on each of its lines (`sim.node`: the first that has
-  each, so lines split or joined keep them); one the catalog no longer has is left out. What
-  isn't set is the catalog's default, or what the P&ID says: a valve's position without a
-  command, from its normal state (a relief valve's and a burst disc's, shut); a command's shut
-  and open values, from its channel (a state's 0 and 1, a number's least and most). The
-  model's ids are the P&ID's, so what's picked to tune survives other changes. Its values
-  are shown in the diagram's unit setup (see Units), with pressures gauge or absolute and the
-  atmosphere as its document's `sim` says; together they say how a channel without units is read.
-- **Channels** come from the P&ID, as Test data reads them (`channelNames`): a valve's command
-  is its own; an instrument's pressure or temperature, that of the node it taps (a thermocouple
-  tapping a tank above its liquid, its ullage's, unless it's set to read the liquid's or the
-  wall's; one on an engine's chamber tap, its chamber's pressure, on each of its outlets; one on
-  a tap of its injector's manifolds, that manifold's, `manifold`, on the outlet its inlet's
-  flow reaches, or nothing, said so, with none); and a flow meter, with no loss of its own, reads the flow of the one part it's in
-  line with (set to be an orifice, it's that, with its own). Only the channels the test has are
-  linked, by their names there, and the panel lists the parts with none. Whether a channel
-  drives the model or is compared with it is the catalog's (a fixed tank follows its
-  transducer; an ullage starts from it). A channel can be left out, for conditions of your own:
-  unchecked in the Simulation box of its part or of what it sets, it's kept on the part whose
-  channel it is (`sim.unlinked`: a valve, an instrument, a flow meter), and isn't linked
-  (`Built.left` has it, for the box to check again), so what it would have set is the part's
-  settings (a valve's position, a tank's pressure).
-- **What the P&ID has to fix** is found before Yorg's checks (`Finding`): what a part carries,
-  unsaid or mixed; two tanks joined with nothing between them; a regulator in liquid lines, a
-  cavitating venturi in gas ones. Notes say what the model does that the drawing might not
-  (a line that goes nowhere is capped, a liquid check valve lets flow back). Each names its
-  parts, to go to; Yorg's own messages name parts by their tags.
-- **Running**: the panel picks the test (the page's `?test=`, as Test data's), the window on
-  the test's clock (◷ takes the timeline's time, and the timeline shades the window), the time
-  step, and the solver, and asks Yorg to run (`POST /api/yorg/models/runs`), fit (`/fits`), or
-  anchor (`/anchors`; `Tune.tsx` has the two side by side), then how it's going (`/runs/{id}`,
-  every 0.6 s, a fit's every second). Results are plotted with the test's channels in the
-  diagram's units (`Chart.tsx`, an SVG plot of Piper's own: a channel's samples drawn each
-  pixel's lowest to highest, the model's line, and a cursor whose click moves the timeline),
-  with RMS and bias; and the drawing shows the run at the timeline's time, a part's in one
-  badge in the diagram's units (`live.ts`): an instrument's or a flow meter's, what the test
-  measured, then the model's in gold (`Palette.model`, a darker gold on white paper, to read);
-  a tank's or a vessel's pressure, unless an instrument on it shows it; the flow through what
-  carries it, while there's any, unless a flow meter in line shows it. An outlet's pressure is
-  what it was given, so it isn't shown. What a fit or an anchored run found goes onto the parts
-  (`applyKnobs`) only when asked, where it's within its setting's limits. Script shows the
-  FullFlow script the server runs for the run as it's set up (`POST /api/yorg/models/script`)
-  and what it imports (`GET /api/yorg/models/library`), to read; How it's modeled
-  (`Reference.tsx`) explains FullFlow, and how each part is built of its components. Results
-  aren't kept: leaving the diagram leaves them.
-- **Examples** (`sim/examples.ts`, on New diagram for admins): a cold flow, a pressurized flow,
-  and Vespula's prop system with its run's data (`vespula-run.csv`), which New diagram adds to
-  Yorg as a test the first time (`POST /api/yorg/datasets`, as Yorg's own upload adds one), and
-  opens the diagram in Simulation mode on it, to edit, as any diagram just made opens. A transient run of Vespula's at 0.1 s steps is
-  its FullFlow run again, every channel to within 1.7% ([yorg.md](yorg.md), System models).
-- **FullFlow** takes a diagram's parts as this model (`linking.tsx`, offered through the site's
-  `piperLink.ts`, so neither app imports the other), with pumps (`buildModel`'s `pumps`: a pump in liquid
-  lines is the catalog's pump there, though Simulation mode still ends the lines at it), where each part
-  is on the P&ID, and its symbol. Beside a FullFlow network (`EditorPage`'s `beside`, in the split
-  frame), a right-button drag of a part (or of the selection it's in) or Add to FullFlow in the right-click
-  menu sends it across, the address is left alone, the header has Close, and it says when it saves.
-  Keys go to the side last clicked (`split.ts`'s `paneKeys`).
-  A part a network was made of has FullFlow's mark at its top left (`fullflowUses.tsx`, read through
-  FullFlow's `GET /api/fullflow/piper/{id}/uses`, anyone's) ([fullflow.md](fullflow.md)).
+- **The model** (`web/src/piper/sim/model.ts`, `buildModel`) is what FullFlow takes the P&ID as: all
+  its pages, joined by their off-page connectors (one going to the connector back, or to a tank or
+  an outlet). Its nodes are points with a pressure: tanks (at a fixed pressure, or under a gas
+  ullage once gas lines reach it), gas supplies and vessels (bottles, and tanks of a gas), outlets
+  (the engine and vents, an engine one for each of its inlets with flow, as a model carries one
+  liquid in each connected set of lines, each reached at its injector manifold's pressure from the
+  engine's Injector stiffness field, `stiffnessOf`: a percentage, 0 to 1000), and the points between
+  parts, where lines, tees, and plain connections join ports. Its edges carry flow between them,
+  from a part's first port to its second: valves (relief valves, quick disconnects, and burst discs
+  too, as they're set to be), check valves (in liquid lines, a valve, which lets flow back),
+  regulators, orifices, cavitating venturis, pumps in liquid lines, and liquid lines modeled as
+  lines. What each kind is comes from `ROLES`, the first of its choices unless its `sim.as` picks
+  another; a three-way valve, a 3/2 or 5/2 solenoid valve (`NOT_MODELED`), or a figure isn't in it,
+  so the lines at it end there. Nor are lines that carry signals, or any on a pneumatic actuator's
+  port.
+- **Liquid or gas**: what flows through a part is what its lines' fluids say, through what carries
+  flow from point to point; failing that, what's on them (a regulator's gas, a venturi's liquid, a
+  supply's or a vessel's gas). A tank's liquid is ThermoProp's for what it holds (LOX is Oxygen, RP-1
+  RP1; another is Custom), and an ullage's gas what its gas lines carry.
+- **What nobody said isn't in it**: a tank with no fluid has none, and a setting that isn't in the
+  drawing is left out, for FullFlow to show blank. What the P&ID does say is: a valve's position,
+  from its normal state (a relief valve's and a burst disc's, shut), and a pump's rated flow, from
+  its Flow field.
+- **Settings from Simulation mode**, which set them, are still in drawings, and go with their parts:
+  a part's (`sim.settings`, and `sim.as`, what it is), a line's modeled as a line (`sim.line`), and a
+  gas point's, on each of its lines (`sim.node`: the first that has each), in SI units by the
+  catalog's keys (`GET /api/fullflow/catalog`); one the catalog doesn't have is left out. Nothing in
+  Piper sets them now: they're set in FullFlow. The document's `sim` (its units then) is kept, and
+  read only by `upgrade.ts`.
+- **Channels** come from the P&ID, as Test data reads them (`channelNames`): a valve's command is
+  its own; an instrument's pressure or temperature, that of the node it taps (a thermocouple tapping
+  a tank above its liquid, its ullage's; one on an engine's chamber tap, its chamber's, on each of
+  its outlets; one on a tap of its injector's manifolds, that manifold's); and a flow meter, with no
+  loss of its own, reads the flow of the one part it's in line with. One left out in Simulation mode
+  (`sim.unlinked`) isn't linked.
+- **What the P&ID has to fix** (`Finding`) is said in FullFlow's Import: what a part carries, unsaid
+  or mixed; two tanks joined with nothing between them; a regulator in liquid lines, a cavitating
+  venturi in gas ones.
+- **Examples** (`sim/examples.ts`, on New diagram): a cold flow, a pressurized flow, and Vespula's
+  prop system with its run's data (`vespula-run.csv`), which New diagram adds to Yorg as a test the
+  first time (`POST /api/yorg/datasets`, as Yorg's own upload adds one), and opens the diagram on.
+- **Handing it over**: `linking.tsx`, offered through the site's `piperLink.ts`, so neither app
+  imports the other, adds where each part is on the P&ID, and its symbol. Beside a FullFlow network
+  (`EditorPage`'s `beside`, in the split frame), a right-button drag of a part (or of the selection
+  it's in) or Add to FullFlow in the right-click menu sends it across, the address is left alone, the
+  header has Close, and it says when it saves. Keys go to the side last clicked (`split.ts`'s
+  `paneKeys`). A part a network was made of has FullFlow's mark at its top left (`fullflowUses.tsx`,
+  read through FullFlow's `GET /api/fullflow/piper/{id}/uses`, anyone's).
 
 ## Deals
 
@@ -893,24 +847,20 @@ site's own endpoints, are in [design.md](design.md#api).
 | `POST /api/piper/images` | add a picture, a PNG or a JPEG, as the raw request body (201: its `sha256`, `content_type`, `width`, `height`, `size`; the same bytes again, the same picture); 415 `not_an_image`, 413 `too_large` |
 | `GET /api/piper/images/{sha256}` | a picture's bytes, with its name as its ETag (304 to `If-None-Match`) |
 
-Simulation mode uses Yorg's system models' API (`/api/yorg/models`, [yorg.md](yorg.md#api)), as
-any client would.
-
 ## Roadmap
 
 1. **Piper** (first version, October 2026): diagrams with history, the library, lines routed
    and snapped, fluids and states, properties, Visio's drawings imported, exports (PDF on a
    drawing sheet), test data from Yorg, releases with approvers, pages with printed sheets and
-   off-page connectors between them, pictures of the team's own, Simulation mode (FullFlow,
-   for admins while it's tried out), and a Help page (`Help.tsx`, `/piper/help`: keep it in
+   off-page connectors between them, pictures of the team's own, FullFlow's networks
+   made of a diagram and opened beside it, and a Help page (`Help.tsx`, `/piper/help`: keep it in
    step with the features). Next:
    - **Several people at once**: one person edits a diagram at a time now, and everyone sees
      who; next, seeing who else has it open, then editing together.
    - **The team's own parts**: kinds drawn and saved in Piper, beside the standard ones.
-   - **Simulation for everyone**, once admins have tried it out.
-   - **A simulation's settings from a part's properties**: a valve's Cv as its CdA, an
-     orifice's diameter and Cd, a tank's volume, a regulator's set pressure, a line's size and
-     length, where they're set and the simulation's aren't.
+   - **A network's settings from a part's properties**: a valve's Cv as its CdA, an orifice's
+     diameter and Cd, a tank's volume, a regulator's set pressure, a line's size and length,
+     which FullFlow doesn't take yet.
    - **A title block part filled in from the diagram's history**: its releases, as the sheet's
      own title block lists them.
 
@@ -928,10 +878,10 @@ any client would.
 - A tank drawn by hand (Vespula's, a block inside its vehicle, its words "LOX Tank 400 psi
   84.7 L") is imported as a figure: Piper's tank is a capsule of its own size (scaled at most
   double) with its ports in set places, and the drawing's lines meet the block all along its sides. So
-  Simulation mode leaves it out. Should Piper's tanks be drawn at any size, with ports where
+  FullFlow leaves it out. Should Piper's tanks be drawn at any size, with ports where
   lines meet them, so an import can make one of it (its fluid, pressure, and volume from its
   words)?
-- An engine's injector is in Simulation mode only as its stiffness: its manifolds are a fixed
+- An engine's injector goes to FullFlow only as its stiffness: its manifolds are a fixed
   fraction above its chamber. Should its Fuel CdA and Ox CdA (text as people write them now)
   model it as an orifice from each manifold into its chamber instead, so its stiffness changes
   with its flow? And should a transducer tee'd into a feed line right at the engine's inlet

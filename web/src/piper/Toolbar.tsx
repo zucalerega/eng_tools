@@ -11,8 +11,8 @@ import type { SaveStatus } from "./saving";
 import { useEditor, type EditorStore } from "./store";
 
 // The editor's bar: where the diagram is and whether it's saved, then Edit (or Done editing, and undo and redo, and the
-// tools, while it's yours), the zoom, and the panels (test data, history), Simulation mode (for admins, while it's tried
-// out), exports, and Help.
+// tools, while it's yours), the zoom, and the panels (test data, history), FullFlow,
+// exports, and Help.
 
 const ICONS: Record<string, ReactNode> = {
     undo: <path d="M6 4 2.5 7.5 6 11M3 7.5h7a3.5 3.5 0 0 1 0 7H8" />,
@@ -78,8 +78,7 @@ export function Toolbar({
     onRename,
     onTakeOver,
     onExport,
-    simulating,
-    onSimulate,
+    fullflow,
     units,
     onClose,
 }: {
@@ -95,8 +94,7 @@ export function Toolbar({
     onRename: () => void;
     onTakeOver: () => void;
     onExport: (as: ExportKind) => void;
-    simulating: boolean;
-    onSimulate: ((on: boolean) => void) | null; // null: not yours to turn on
+    fullflow: ReactNode; // FullFlow's button
     units: ReactNode; // the unit menu
     onClose?: () => void; // beside FullFlow: closes it
 }) {
@@ -274,15 +272,13 @@ export function Toolbar({
                 >
                     Parts
                 </a>
-                {!simulating && (
-                    <button
-                        type="button"
-                        aria-pressed={panel === "test"}
-                        onClick={() => onPanel(panel === "test" ? null : "test")}
-                    >
-                        Test data
-                    </button>
-                )}
+                <button
+                    type="button"
+                    aria-pressed={panel === "test"}
+                    onClick={() => onPanel(panel === "test" ? null : "test")}
+                >
+                    Test data
+                </button>
                 <button
                     type="button"
                     aria-pressed={panel === "history"}
@@ -290,16 +286,7 @@ export function Toolbar({
                 >
                     History
                 </button>
-                {onSimulate && (
-                    <button
-                        type="button"
-                        aria-pressed={simulating}
-                        title="Simulate the P&ID with FullFlow against a test, and tune it to match: its settings show on each part"
-                        onClick={() => onSimulate(!simulating)}
-                    >
-                        Simulation
-                    </button>
-                )}
+                {fullflow}
                 <MenuButton
                     label="Export"
                     items={[

@@ -138,6 +138,9 @@ export const paneKeys = {
 export interface PiperSplit {
     key: string;
     diagram: number;
+    /** Opened from the diagram, by its FullFlow button: the network's side asks to connect it (by its name), once,
+     * unless it's connected already. */
+    connect?: { name: string };
 }
 
 /** What Piper sends across: its diagram, and its parts' and lines' ids. */
@@ -164,6 +167,12 @@ export const piperSplit = {
         setPiper(next);
     },
     close: () => setPiper(null),
+    /** The ask to connect the diagram answered, one way or the other: not asked again. */
+    answered() {
+        if (piperState?.connect) {
+            setPiper({ key: piperState.key, diagram: piperState.diagram });
+        }
+    },
     subscribe(listener: Listener): () => void {
         piperListeners.add(listener);
         return () => piperListeners.delete(listener);

@@ -504,32 +504,22 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
 
 ## Piper
 
-### Simulation
+### FullFlow
 
-- **There's no Simulation in Piper's bar.** Simulation mode is for admins while it's tried out.
-- **The Simulation box can't be changed, or Apply to the P&ID is off.** The diagram is only looked
-  at: press *Edit* (if someone else is editing it, it says who; wait until they're done). Runs,
-  fits, and anchoring don't change the drawing, so they work without it.
-- **The Simulation panel lists what keeps the model from running.** Each says which part and what to
-  change, with *Go to*: say what a part's lines carry (give one a fluid; *Carry along its run* gives
-  it to the rest), put a valve or an orifice between two tanks joined by a plain line, or make a part
-  in the wrong lines something else (a regulator in liquid lines, a cavitating venturi in gas ones).
-- **A valve doesn't move, or a transducer isn't compared.** A part reads the test's channel named in
-  its *Test channel*, or else its tag, whatever its case; the panel lists the parts whose channel the
-  test hasn't got. A valve with none stays where its settings have it (closed if it's normally
-  closed), and a sensor with none isn't compared. A channel unchecked in its part's *Simulation*
-  box is left out on purpose, so the part does what its settings say: check it to use the test's.
-- **A transducer still isn't compared.** It has to tap a line or a part the model has: a tank, or
-  the point between two parts. A thermocouple reads a temperature only where the model has one (a
-  tank's liquid or ullage, a gas line's tubing, a bottle), and a flow transmitter isn't compared: put
-  a flow meter in the line instead.
-- **The run's window is in the wrong place.** It's in seconds on the test's clock, as the timeline
-  reads it. Put the timeline where it should start or end, and click ◷ beside *From* or *To*.
-- **A run says other runs are using the server.** Two runs go at once, and a new run of yours
-  replaces your last. Try again in a minute; a run stops after 10 minutes, and a fit after 30, with
-  the best it found.
-- **A run's results are gone.** They're shown until you leave the diagram, and never saved: run it
-  again. What a fit found is the P&ID's only once you *Apply to the P&ID*.
+- **There's no Simulation in Piper's bar.** It's gone: **FullFlow**, in its place, opens a FullFlow
+  network of the diagram beside it, where it's set up, run, and fitted. What was set in Simulation
+  mode is still in the diagram, and goes with its parts.
+- **The diagram's last change isn't saved yet.** FullFlow takes the diagram as it's saved, so it
+  opens once it is. Beside the diagram's name, *Not saved* says why it isn't.
+- **It opened the network, but didn't ask to connect the diagram.** It's connected already (Import
+  lists it), or someone else is editing the network, which the bar at its top says: it asks once
+  they're done and you open it again, or once an admin takes it over.
+- **Parts came over red.** What nobody set in Piper is left blank: select a part and fill in what's
+  red. Blank isn't zero, or a default: the network doesn't run until it's filled in.
+- **Import lists what FullFlow can't take.** Each says which part and what to change in Piper: say
+  what a part's lines carry (give one a fluid; *Carry along its run* gives it to the rest), put a
+  valve or an orifice between two tanks joined by a plain line, or make a part in the wrong lines
+  something else (a regulator in liquid lines, a cavitating venturi in gas ones).
 
 ## Buildflow
 
@@ -925,8 +915,8 @@ a number. A few codes come up in more than one place.
   view, calculated channel, or script is its owner's to change, move, or delete; when several are
   moved or deleted together, none are if one isn't yours. *Save as a new view*, or *Save as…* a
   script, for a copy of your own.
-- **Simulations are for admins, while they're tried out** (`admins_only`): Piper's Simulation mode
-  runs Yorg's system models, which are admins' for now.
+- **Simulations are for admins, while they're tried out** (`admins_only`): Yorg's system
+  models, which its API runs, are admins'. FullFlow runs networks for its analysts.
 - **...'s ... is ..., which ... doesn't have** (`no_channel`): a simulation's part is linked to a
   channel the test hasn't got. Run it against a test that has it.
 - **Draw the system first**, **... isn't connected to a tank, so nothing says what liquid is there**,
@@ -1081,7 +1071,7 @@ a number. A few codes come up in more than one place.
   edge both ends connected to fluid nodes (thermal, electrical, and custom parts are drawn, not run).
   A boundary value set over time needs times that go up, row by row. Fix what it names, then run it
   again. What a run's model can't be (a liquid line between gas parts, a setting past its limits)
-  comes as `bad_model`, as Piper's Simulation mode says it.
+  comes as `bad_model`.
 - **...'s pressure has more than 5000 rows: shorten the file** (`invalid_network`): a network keeps at
   most 5000 rows of each value over time. Thin the CSV file (a row every few milliseconds is more than a
   run needs), or link the test's channel in Yorg instead. A CSV file the editor won't take says which
@@ -1311,9 +1301,9 @@ The demo, at `/demo`, has made-up data that anyone can look at without signing i
   run in your browser.
 - **Notebook**: how a script is laid out: cells run one at a time, sharing their variables, as in
   Jupyter.
-- **Simulation**: a P&ID run as a model of its system, with FullFlow, against a test from Yorg, in
-  Piper's Simulation mode (admins', while it's tried out).
-- **Knob**: a setting of a simulation's part marked *tune*, which Tune… can fit or anchor to a test.
+- **Network**: a fluid system in FullFlow, its nodes and the edges between them, which FullFlow runs.
+- **Knob**: a setting of a network's part that a fit or an anchor turns until the network matches a
+  test.
 
 ## Getting more help
 

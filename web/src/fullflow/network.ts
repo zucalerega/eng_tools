@@ -159,7 +159,9 @@ interface PartBase {
 }
 
 /** What a part linked to Piper was when it was last taken from its diagram: what a change made here (its dot turns
- * gray) and a change made in Piper (it's marked to refresh) are told by. */
+ * gray) and a change made in Piper (it's marked to refresh) are told by. What Piper doesn't say (a setting that isn't
+ * here, a fluid not picked, a fraction not typed) is the network's own to fill in: filling it in changes nothing of
+ * Piper's, and refreshing or reverting leaves it. */
 export interface Taken {
     name: string;
     type: string;
@@ -609,13 +611,34 @@ export function readNetwork(raw: unknown): Network {
 
 // --- networks from before nodes held fluids --------------------------------------------------------------------
 
+// What an old network's node ran as where nobody had said: its defaults then.
+const LIQUID_BEFORE = "liquid:Water";
+const GAS_BEFORE = "gas:Nitrogen";
+
 /** What an old fluid node held, as it was typed: a tank its liquid (and its ullage's gas, by the volume each filled), a
- * gas supply its gas; a junction, gas junction, or outlet held what comes to it, from upstream. */
-function heldBefore(node: NetworkNode): Mix | null {
+ * gas supply its gas; a junction, gas junction, or outlet held what comes to it, from upstream. saidOnly: what wasn't
+ * said is left blank (a P&ID's), not at the default it ran at (an old network's). */
+function heldBefore(node: NetworkNode, saidOnly: boolean): Mix | null {
     const s = node.settings;
-    const liquid = s.fluid === undefined ? "liquid:Water" : s.fluid === "Custom" ? "" : `liquid:${String(s.fluid)}`;
-    const gas = `gas:${String(s.gas ?? "Nitrogen")}`;
+    const liquid =
+        s.fluid === undefined
+            ? saidOnly
+                ? ""
+                : LIQUID_BEFORE
+            : s.fluid === "Custom"
+              ? ""
+              : `liquid:${String(s.fluid)}`;
+    const gas = s.gas === undefined ? (saidOnly ? "" : GAS_BEFORE) : `gas:${String(s.gas)}`;
     if (node.type === "tank" && s.mode === "ullage") {
+        if (saidOnly && (typeof s.volume !== "number" || typeof s.liquid_volume !== "number")) {
+            return {
+                basis: "volume",
+                rows: [
+                    { fluid: liquid, x: null },
+                    { fluid: gas, x: null },
+                ],
+            };
+        }
         const volume = typeof s.volume === "number" ? s.volume : 0.02;
         const filled = typeof s.liquid_volume === "number" ? s.liquid_volume : 0.015;
         const x = volume > 0 ? Math.min(1, Math.max(0, filled / volume)) : 1;
@@ -638,10 +661,11 @@ function heldBefore(node: NetworkNode): Mix | null {
 
 /** A network from before nodes held fluids, with what each fluid node held put in its concentration: a tank's and a
  * supply's from their settings, the rest from the node upstream of them that held something (a gas junction's gas, a
- * junction's liquid); one that can't be told is left for its fluid to be picked. The fluids found are the network's. */
-function converted(network: Network): Network {
+ * junction's liquid); one that can't be told is left for its fluid to be picked. The fluids found are the network's.
+ * saidOnly: a P&ID's nodes, with nothing at a default it doesn't say. */
+function converted(network: Network, saidOnly = false): Network {
     const old = network.nodes.filter((one) => one.domain === "fluid" && one.mix === null && one.type);
-    const held = new Map<string, Mix | null>(old.map((one) => [one.id, heldBefore(one)]));
+    const held = new Map<string, Mix | null>(old.map((one) => [one.id, heldBefore(one, saidOnly)]));
     const upstream = (id: string, want: Phase | null, seen: Set<string>): string => {
         for (const edge of network.edges) {
             const from = edge.source?.node;
@@ -675,7 +699,10 @@ function converted(network: Network): Network {
         }
         const settings = { ...one.settings };
         if (one.type === "tank" && one.settings.mode === "ullage" && settings.temperature === undefined) {
-            settings.temperature = one.settings.gas_temperature ?? 293.15;
+            const temperature = one.settings.gas_temperature ?? (saidOnly ? undefined : 293.15);
+            if (temperature !== undefined) {
+                settings.temperature = temperature;
+            }
         }
         return { ...one, mix, settings };
     });
@@ -1028,7 +1055,8 @@ export function runsAs(network: Network, node: NetworkNode, fluids: ReadonlyMap<
 
 /** A network with each fluid node's type what it runs as (runsAs): its settings, values over time, and fits kept
  * where the part it now runs as has them, and the node's own (volume, pressure, temperature) always. The editor
- * settles every change, so a node's type follows what it holds and how it's connected. */
+ * settles every change, so a node's type follows what it holds and how it's connected. While what it holds can't be
+ * told, it keeps everything it had: which of it matters isn't known yet. */
 export function settle(
     network: Network,
     fluids: ReadonlyMap<string, FluidInfo>,
@@ -1040,8 +1068,14 @@ export function settle(
             return node;
         }
         const choice = runsAs(network, node, fluids);
-        const type = choice?.type ?? "";
-        const fixed = choice?.fixed ?? {};
+        if (choice === null) {
+            if (node.type === "") {
+                return node;
+            }
+            changed = true;
+            return { ...node, type: "" };
+        }
+        const { type, fixed } = choice;
         if (type === node.type && Object.entries(fixed).every(([key, value]) => node.settings[key] === value)) {
             return node;
         }
@@ -1069,6 +1103,13 @@ export function settle(
 /** What a fluid node holds, changed. */
 export const setMix = (network: Network, id: string, mix: Mix): Network =>
     changeItems(network, new Set([id]), (part) => ({ ...part, mix }));
+
+/** A node made one inside the network (its pressure worked out as it runs: a bottle that blows down) or at its boundary
+ * (its pressure given). */
+export const setRole = (network: Network, id: string, role: Role): Network => ({
+    ...network,
+    nodes: network.nodes.map((one) => (one.id === id ? { ...one, role } : one)),
+});
 
 /** The fluids (or materials) a network uses, picked in its Properties. */
 export const setPicked = (network: Network, which: "fluids" | "materials", refs: string[]): Network => ({
@@ -1304,29 +1345,64 @@ const sameValue = (a: number | string | undefined, b: number | string | undefine
         ? Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-30)
         : a === b;
 
+/** Whether a node holds all that Piper says it does (said): each fluid it names, at its fraction, if that's said. What it
+ * leaves blank can be anything. */
+function hasMix(mix: Mix | null, said: Mix | null): boolean {
+    if (mix === null || said === null) {
+        return mix === said;
+    }
+    const known = said.rows.filter((row) => row.fluid);
+    if (known.length === said.rows.length && known.every((row) => row.x !== null)) {
+        return JSON.stringify(mix) === JSON.stringify(said);
+    }
+    return known.every((row) =>
+        mix.rows.some(
+            (one) => one.fluid === row.fluid && (row.x === null || (one.x === row.x && mix.basis === said.basis)),
+        ),
+    );
+}
+
+/** What a node holds made what Piper says it does (said), with what that leaves blank as it's filled in here (mix). */
+function filledIn(said: Mix | null, mix: Mix | null): Mix | null {
+    if (mix === null || said === null || hasMix(mix, said)) {
+        return mix;
+    }
+    const amounts = said.rows.some((row) => row.x !== null);
+    if (mix.rows.length !== said.rows.length || (amounts && mix.basis !== said.basis)) {
+        return said;
+    }
+    return {
+        basis: mix.basis,
+        rows: said.rows.map((row, at) => ({
+            fluid: row.fluid || mix.rows[at]!.fluid,
+            x: row.x ?? mix.rows[at]!.x,
+        })),
+    };
+}
+
 /** Whether a setting's value over time stands in for it: a boundary value's, or a valve's position, by its command. */
 const overTime = (part: Part, key: string): boolean => part.inputs[key === "position" ? "command" : key] !== undefined;
 
 /**
  * Whether a part is what it was taken as: its name, an edge's type, a node's concentration, and its settings, but for
- * what the editor settles for itself (a node's type and its tank's mode, which follow what it holds and how it's
- * connected) and settings its type doesn't have (let go as it's settled).
+ * what Piper doesn't say (filled in here), what the editor settles for itself (a node's type and its tank's mode, which
+ * follow what it holds and how it's connected), and settings its type doesn't have (let go as it's settled).
  */
 export function sameAsTaken(part: Part, taken: Taken, kind: PartKind | undefined): boolean {
     const now = takenOf(part);
     if (now.name !== taken.name || (isEdge(part) && now.type !== taken.type)) {
         return false;
     }
-    if (JSON.stringify(now.mix) !== JSON.stringify(taken.mix)) {
+    if (!hasMix(now.mix, taken.mix)) {
         return false;
     }
     const node = !isEdge(part);
     const has = new Set<string>([...(kind?.settings ?? []).map((one) => one.key), ...(node ? NODE_SETTINGS : [])]);
-    for (const key of new Set([...Object.keys(now.settings), ...Object.keys(taken.settings)])) {
+    for (const key of Object.keys(taken.settings)) {
         if ((node && key === "mode") || (kind && !has.has(key))) {
             continue;
         }
-        if (!sameValue(now.settings[key], taken.settings[key]) || (key in taken.settings && overTime(part, key))) {
+        if (!sameValue(now.settings[key], taken.settings[key]) || overTime(part, key)) {
             return false;
         }
     }
@@ -1384,7 +1460,7 @@ export function partsOfModel(
             const made = base(one);
             return { ...made, source: attach(one.source, made), target: attach(one.target, made) };
         });
-    const settled = settle(converted({ ...emptyNetwork(), nodes, edges }), fluids, kinds);
+    const settled = settle(converted({ ...emptyNetwork(), nodes, edges }, true), fluids, kinds);
     const of = new Map(model.parts.map((one) => [one.id, one]));
     const link = <T extends Part>(part: T): T => ({
         ...part,
@@ -1511,55 +1587,87 @@ export function linkStateOf(
     }
     const now = fresh?.get(part.piper.id);
     const edited = !sameAsTaken(part, part.piper.taken, kind);
-    const changed = now !== undefined && !sameTaken(now, part.piper.taken);
+    const changed = now !== undefined && !sameTaken(now, part.piper.taken, kind);
     return { edited, changed, broken: fresh !== undefined && now === undefined };
 }
 
 /** One of a linked part's values, against what it was taken as: its name, an edge's type, a node's concentration
- * ("mix"), or a setting by its key. Null for one that isn't Piper's: it didn't come over, and hasn't been set here. */
-export function linkedValue(part: Part, key: string, kind?: PartKind): "linked" | "edited" | null {
+ * ("mix"), or a setting by its key. Null for one that isn't Piper's: the P&ID doesn't say it. */
+export function linkedValue(part: Part, key: string): "linked" | "edited" | null {
     if (!part.piper) {
         return null;
     }
     const { taken } = part.piper;
-    if (key === "name" || key === "type" || key === "mix") {
+    if (key === "mix") {
+        const said = taken.mix?.rows.some((row) => row.fluid) ?? false;
+        return !said ? null : hasMix(part.mix, taken.mix) ? "linked" : "edited";
+    }
+    if (key === "name" || key === "type") {
         return JSON.stringify(part[key]) === JSON.stringify(taken[key]) ? "linked" : "edited";
     }
     if (taken.settings[key] === undefined) {
-        // Piper leaves it at its default, or doesn't have it: only an edge's setting has a default to be changed from.
-        const byDefault = isEdge(part) ? kind?.settings.find((one) => one.key === key)?.default : undefined;
-        const now = part.settings[key];
-        return now === undefined || byDefault === undefined || sameValue(now, byDefault) ? null : "edited";
+        return null;
     }
     return !overTime(part, key) && sameValue(part.settings[key], taken.settings[key]) ? "linked" : "edited";
 }
 
-const sameTaken = (a: Taken, b: Taken): boolean =>
-    a.name === b.name &&
-    a.type === b.type &&
-    JSON.stringify(a.mix) === JSON.stringify(b.mix) &&
-    [...new Set([...Object.keys(a.settings), ...Object.keys(b.settings)])].every((key) =>
-        sameValue(a.settings[key], b.settings[key]),
+/** Whether a value a part was taken with was only a default, which parts came over with (as if Piper said it) until
+ * they came over with what the P&ID says alone. Its being gone since is no change in Piper. */
+const wasDefault = (kind: PartKind | undefined, key: string, value: number | string | undefined): boolean =>
+    sameValue(value, kind?.settings.find((one) => one.key === key)?.default);
+
+/** Whether what a node holds is the same in Piper as when it was taken, but for a default it was taken with. */
+function sameMix(now: Mix | null, then: Mix | null): boolean {
+    if (now === null || then === null) {
+        return now === then;
+    }
+    return (
+        now.basis === then.basis &&
+        now.rows.length === then.rows.length &&
+        now.rows.every((row, index) => {
+            const was = then.rows[index]!;
+            const fluid = row.fluid === was.fluid || (!row.fluid && [LIQUID_BEFORE, GAS_BEFORE].includes(was.fluid));
+            return fluid && (row.x === was.x || row.x === null);
+        })
+    );
+}
+
+/** Whether a Piper part is as it was when it was taken. A type isn't told ("") while a node's fluid isn't said. */
+const sameTaken = (now: Taken, then: Taken, kind: PartKind | undefined): boolean =>
+    now.name === then.name &&
+    (now.type === then.type || !now.type || !then.type) &&
+    sameMix(now.mix, then.mix) &&
+    [...new Set([...Object.keys(now.settings), ...Object.keys(then.settings)])].every(
+        (key) =>
+            sameValue(now.settings[key], then.settings[key]) ||
+            (now.settings[key] === undefined && wasDefault(kind, key, then.settings[key])),
     );
 
 /** A linked part made what its Piper part is (fresh: as it is now; else as it was taken): its name (unless another
  * part has it), an edge's type, a node's concentration, and its settings, which are no longer what a fit found, nor
- * values over time. */
-export function revertToLink(network: Network, id: string, fresh?: Taken): Network {
+ * values over time. What Piper doesn't say stays as it was filled in here. */
+export function revertToLink(network: Network, id: string, fresh?: Taken, kind?: PartKind): Network {
     return changeItems(network, new Set([id]), (part) => {
         if (!part.piper) {
             return part;
         }
         const to = fresh ?? part.piper.taken;
         const name = freeName(network, to.name, new Set(), new Set([id]));
+        const was = part.piper.taken.settings;
+        const own = (key: string) =>
+            !(key in to.settings) &&
+            (!isEdge(part) || part.type === to.type) &&
+            (!(key in was) || wasDefault(kind, key, was[key]));
+        const owned = <T>(from: Record<string, T>) =>
+            Object.fromEntries(Object.entries(from).filter(([key]) => own(key)));
         return {
             ...part,
             name,
             type: isEdge(part) ? to.type : part.type,
-            settings: { ...to.settings },
+            settings: { ...owned(part.settings), ...to.settings },
             inputs: without(part.inputs, [...Object.keys(to.settings), "position" in to.settings ? "command" : ""]),
-            mix: part.mix === null ? null : to.mix,
-            fitted: {},
+            mix: filledIn(to.mix, part.mix),
+            fitted: owned(part.fitted),
             piper: { ...part.piper, taken: { ...to, name } },
         };
     });
@@ -1577,7 +1685,7 @@ export function refreshDiagram(
     for (const part of partsOf(network)) {
         const state = part.piper?.diagram === diagram.diagram ? linkStateOf(part, fresh, kinds.get(part.type)) : null;
         if (state && state.changed && !state.edited) {
-            next = revertToLink(next, part.id, fresh.get(part.piper!.id));
+            next = revertToLink(next, part.id, fresh.get(part.piper!.id), kinds.get(part.type));
         }
     }
     return next;

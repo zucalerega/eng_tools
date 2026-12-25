@@ -5,7 +5,7 @@ import type { DrawContext, Field, Kind } from "./kinds";
 // Shapes: boxes, ellipses, triangles, diamonds, lines, and arrows drawn on a drawing for how it looks, not as part of
 // the system, each in a color, an outline, a size, and a transparency of its own. They're drawn over the lines, as
 // parts are, but lines route through them and labels sit on them; they have no ports, and the parts list, the legend,
-// Find, and the simulation leave them out (Kind.aside). What they look like is in their props, as text, so a drawing
+// Find, and FullFlow leave them out (Kind.aside). What they look like is in their props, as text, so a drawing
 // with them is a drawing as before: a Piper from before them keeps them, drawn as the dashed box it draws a kind it
 // doesn't know as.
 

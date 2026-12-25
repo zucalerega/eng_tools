@@ -427,7 +427,7 @@ the keys.
 - **Diagrams**: in folders, as Yorg's datasets are. **New folder** makes one where you are;
   open one to see what's in it, with the way back up above its name, and rename it, or delete
   it once it's empty. **New diagram** makes one, empty or from an example (a pressure-fed
-  engine's feed system; for admins, three P&IDs to simulate too), in the folder you're in. Drag
+  engine's feed system, a cold flow, a pressurized flow, or Vespula's prop system), in the folder you're in. Drag
   diagrams or folders onto a folder (or a folder in the way back up) to move them, or check
   diagrams and **Move to…**. Everyone can open, edit, and move every diagram, and make and
   change folders; whoever made a diagram (or an admin) can delete it, checked ones together
@@ -479,7 +479,7 @@ the keys.
 - **Units**: **Units**, in the toolbar, says the diagram's units, "(in, lbm, lbf, psi, K, V, mA)", and picks
   each one on its own: length, area, volume, mass, force, pressure, temperature, flow, mass flow, power, voltage,
   current, flow coefficient, density, specific heat, and thermal conductance. A field takes just the number, with
-  its unit beside it, and everything (the panel, the parts list, the drawing, the exports, Simulation mode)
+  its unit beside it, and everything (the panel, the parts list, the drawing, the exports)
   converts at once. A valve's **Flow coefficient (Cv)** reads in gpm (as Kv, in m³/h). A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
   **Make the diagram's** saves it with the diagram.
 - **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
@@ -514,7 +514,7 @@ the keys.
   on a stem above it: a handle, or a box with S (solenoid), P (pneumatic), or M (motor). A
   pneumatic valve's P box has a port on its top for the air that works it: a line drawn to it is
   a pneumatic signal, follows the valve when it moves, and carries none of what flows through the
-  valve (Simulation leaves it out). The 3/2
+  valve (FullFlow leaves it out). The 3/2
   and 5/2 solenoid valves are drawn as pneumatic schematics draw them (ISO 1219): a box for each
   position, the solenoid at one end and the return spring at the other, their ports numbered as
   ISO 5599 numbers them, and the position they're in tinted in their state's color. An
@@ -540,7 +540,7 @@ the keys.
   sets its angle; **R** turns it upright), a **Color**, a **Style**, a **Weight**, and a
   **Transparency**. Black and white are the page's ink and paper, so they read on a dark page too.
   Shapes aren't part of the system: lines route straight through them and labels sit on them, and
-  the parts list, the legend, Find, and the simulation leave them out. The exports have them, see-through
+  the parts list, the legend, Find, and FullFlow leave them out. The exports have them, see-through
   as they're drawn.
 - **Lines**: drag from a part's port (the dots on it) to another's, to a line (a tee), or
   anywhere. Lines route themselves around parts, leaving each port the way it faces, and stay
@@ -600,45 +600,22 @@ the keys.
   channel named as its tag (or its **Test channel**). **Plot in Yorg** opens the test with
   those channels plotted, and the page's address keeps the test and the time. The diagram
   opens to them again in the same browser until you close **Test data**.
-- **Simulation (admins, while it's tried out)**: **Simulation**, in the editor's bar, makes the
-  P&ID a model of the system, simulated with FullFlow (Saaketh's network solver) and
-  ThermoProp's properties against a test from Yorg, to tune it until it matches what was
-  measured. What it adds shows only while it's on. The P&ID is the model, drawn as any diagram
-  is: tanks, bottles, the engine, and vents hold the pressures; valves, regulators, orifices,
-  and venturis carry the flow between them; lines and tees join into one point; and whether a
-  part carries liquid or gas comes from its lines' fluids. Select a part and, while you're
-  editing the diagram, the inspector's **Simulation** box sets it up: what it is (a bottle as a
-  supply at a pressure, or a vessel that blows down), its CdA, opening time, a tank's volume and
-  fill and whether its gas is real or ideal; a liquid line can be modeled as a line (friction
-  and inertia), and a gas line's box sets the tubing it's part of. Its channels come from the
-  P&ID: a valve's command is its Test channel or tag, a pressure transducer reads the pressure
-  where it taps, a thermocouple above a tank's liquid reads its ullage, and a flow meter the
-  flow through what it's in line with; a tank's, a supply's, or the engine's chamber's transducer
-  drives it, and the rest are compared. A transducer on a port of the engine's injector reads
-  that manifold's pressure: where its propellant's flow reaches the engine, its **Injector
-  stiffness** (20 %, or 0.2: the injector's drop over the chamber's pressure, absolute) above
-  the chamber's (leave it empty when the injector's drawn as orifices of its own, or its drop
-  counts twice). Uncheck a channel in its part's **Simulation** box to leave it
-  out and set the conditions yourself: the part then does what its settings say (a valve stays
-  where they have it, a tank holds the pressure set on it). In its panel, pick the test, the
-  run's window (◷ takes the time on the timeline), the time step, and the solver, and **Run**
-  (FullFlow runs on the server): each compared channel is plotted with the model, with how far
-  apart they are (RMS and bias). At the time on the timeline, each instrument's badge on the
-  drawing shows what the test measured, then the model's value in gold, in the diagram's units;
-  a tank shows its pressure, and a valve or an orifice what flows through it, while anything
-  does, in gold alone. **Tune…** matches the knobs (settings marked tune) to the test, one of
-  two ways it puts side by side: **Fit** runs the model again and again, turning the knobs you
-  pick until it matches best; **Anchor** pairs a knob with a sensor, and in one run FullFlow
-  moves the knob in every time step until the sensor reads what was measured (give an anchor a
-  span where its knob counts, such as a valve's CdA while it's open), fitting what anchoring
-  can't settle. **Apply to the P&ID** puts what it found on the parts, once you're editing it;
-  runs and fits don't change the drawing, so they go while it's only looked at. The **Steady**
-  solver settles everything at once in each time step, with tanks at the pressure measured: much
-  faster, without inertia. The panel lists what keeps the model from running, each with **Go
-  to**; **Script** shows the FullFlow code that runs, and **How it's modeled** how each part is
-  built of FullFlow's components. **New diagram** has a cold flow, a pressurized flow, and
-  Vespula's prop system (Saaketh's FullFlow model) with its run's data, which it adds to Yorg
-  the first time: a run of it is Saaketh's run again.
+- **FullFlow**: **FullFlow**, in the editor's bar, simulates the P&ID as a network in FullFlow
+  (below), beside it. **New FullFlow network…** makes one, in a folder of FullFlow's you pick or
+  make; **Connect to existing network…** picks one there is. Your changes here are saved, and
+  FullFlow opens with the diagram on its left, asking to connect it (**Add all parts now** brings
+  the whole P&ID). **Connected networks** lists the ones this diagram is connected to, to open the
+  same way, with how many of each one's parts are outdated: changed here since the network took
+  them. What a part is comes from the drawing: tanks, bottles, the engine, and vents hold the
+  pressures; valves, regulators, orifices, venturis, and pumps carry the flow between them; lines
+  and tees join into one point; and whether it's liquid or gas comes from its lines' fluids, so
+  give each run of lines its fluid. An engine's **Injector stiffness** (20 %, or 0.2: the
+  injector's drop over the chamber's pressure, absolute) goes with it (leave it empty when the
+  injector's drawn as orifices of its own, or its drop counts twice). Everything else a run needs
+  (a CdA, a tank's volume and fill) is set in FullFlow. A bottle comes over as a supply at a given
+  pressure: for one that blows down, set its **Node** there to *Interior*. **New diagram** has a cold flow, a
+  pressurized flow, and Vespula's prop system (Saaketh's FullFlow model), with its run's data,
+  which it adds to Yorg the first time.
 - **Visio**: **Import Visio…** asks for a Visio drawing (or drop a .vsdx on the diagrams), shows
   it, and makes a diagram of it in the folder you're in, with its pages. Its valves (3/2 and 5/2
   ones too), regulators, relief valves, orifices, diffusers, quick disconnects, and sensors become
@@ -648,7 +625,7 @@ the keys.
   block) is drawn as Visio drew it, as figures. Its connectors become lines along their routes,
   on the parts they were glued to, carrying what the drawing's key (or their words, or their
   color) says they carry, and sized as the key says. The import lists the symbols Piper has no
-  part for. Figures aren't simulated: to simulate a drawing whose tanks are drawn, put Piper's
+  part for. FullFlow doesn't take figures: to simulate a drawing whose tanks are drawn, put Piper's
   tanks in their place. Save an old .vsd as a .vsdx first.
 - **Export**: **PDF**, a page for each of the diagram's, on its printed sheet or else on
   Tabloid, Letter, ANSI D, A3, or A4, on a drawing sheet as Visio's P&IDs are (a border with its
@@ -905,9 +882,12 @@ waits for their fit to finish or be stopped, and a fit for their run.
   **Show** puts Piper on the network's left, to edit as in Piper (its header, with **Close**; its inspector over
   its library). Drag a part (or several, selected) with the right mouse button from Piper into the network, or
   right-click it > **Add to FullFlow**; dropped on Piper, nothing happens. The keyboard goes to the side you
-  last clicked. Import lists what FullFlow can't take as it's drawn, under the diagram. FullFlow sees what
-  each part is as Piper's Simulation mode does (a pump in liquid lines is
-  a pump here), with its settings; lines meeting are one node, a liquid line with a length is a line
+  last clicked. Import lists what FullFlow can't take as it's drawn, under the diagram. In
+  Piper, the **FullFlow** button opens a network the same way, from the diagram. FullFlow sees what
+  each part is (a pump in liquid lines is a pump here), with what's set in Piper. What isn't is left
+  blank on a node, red until you fill it in; an edge's is at FullFlow's default, which **History**'s
+  assumptions list for each run. What you fill in is the network's own: it's kept when Piper's
+  changes are taken. Lines meeting are one node, a liquid line with a length is a line
   edge, and an edge brings the nodes it goes between, joining those already there. An instrument's
   channel is what its node is measured by in the picked test config (a new test config takes them
   too). Each part taken stays linked to its Piper part, at the diagram's latest save, with Piper's

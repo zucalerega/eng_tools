@@ -192,6 +192,9 @@ export const fullflow = {
     record: (id: number, body: RunRecordIn) => request<RunRecord>("POST", `${one(id)}/history`, body),
     forget: (id: number, number: number) => request<void>("DELETE", `${one(id)}/history/${number}`),
 
+    /** The networks connected to a Piper diagram, the most recently changed first. */
+    piperUses: (diagram: number) => request<PiperUse[]>("GET", `${BASE}/piper/${diagram}/uses`),
+
     folders: () => request<NetworkFolder[]>("GET", `${BASE}/folders`),
     addFolder: (name: string, parent: number | null) =>
         request<NetworkFolder>("POST", `${BASE}/folders`, { name, parent_id: parent }),
@@ -206,6 +209,14 @@ export const fullflow = {
         request<LibraryEntry>("PATCH", `${BASE}/library/${id}`, body),
     removeEntry: (id: number) => request<void>("DELETE", `${BASE}/library/${id}`),
 };
+
+/** A network connected to a Piper diagram, and which of its parts and lines the network's were taken from. */
+export interface PiperUse {
+    id: number;
+    name: string;
+    folder: string;
+    parts: string[];
+}
 
 /** A Piper diagram, as Piper's API lists it (FullFlow reads only what it needs, as any client of Piper's API). */
 export interface PiperDiagramInfo {

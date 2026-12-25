@@ -1,8 +1,7 @@
-import { isCustomary, isKept, STANDARD_SETUP } from "../../diagram/units";
+import { isKept } from "../../diagram/units";
 import {
     isPortEnd,
     pageOf,
-    STANDARD_SIM_UNITS,
     type Document,
     type Drawing,
     type Line,
@@ -16,20 +15,34 @@ import { figureOf } from "../library/figures";
 import { kindOf, titleOf } from "../library/index";
 import { isTopPort } from "../library/vessels";
 import { isSignalEnd } from "../ports";
-import { channelNames, findChannel, type TestChannel, type TestDetail } from "../testdata";
-import { applies } from "../../systemModels";
-import type { Catalog, Link, ModelEdge, ModelPart, PartKind, Role, Setting, SystemModel } from "./api";
+import { channelNames } from "../testdata";
+import { applies, type Catalog, type PartKind } from "../../systemModels";
 
-// The diagram's simulation, built from its P&ID (Simulation mode, docs/piper.md): the model Yorg runs with FullFlow.
-// Its nodes are points with a pressure (tanks, gas supplies and vessels, outlets, and the points between parts, where
-// lines and tees join), and its edges what carries flow between them (valves, regulators, orifices, venturis, flow
-// meters, and liquid lines modeled as lines). What a part is in it comes from its kind (a ball valve is a valve, a tee
-// joins its lines into one point), unless it's set otherwise (a bottle: a gas supply, or a vessel that blows down);
-// whether it carries liquid or gas, from its lines' fluids; and what drives it and what it's compared with, from the
-// channels its P&ID names (a valve's command is its Test channel, or its tag; a transducer's pressure, that of where it
-// taps). Its settings are kept on the parts (PartSim) and lines (LineSim), in SI units, at the catalog's defaults where
-// they aren't set. The rules for what can connect to what are Yorg's (server/src/yjsp_server/yorg/system/spec.py);
-// those that are the P&ID's to fix are found here first, to say which of its parts.
+// The P&ID as a model of its fluid system, as FullFlow takes it (linking.tsx, docs/piper.md). Its nodes are points with
+// a pressure (tanks, gas supplies and vessels, outlets, and the points between parts, where lines and tees join), and
+// its edges what carries flow between them (valves, regulators, orifices, venturis, pumps, flow meters, and liquid lines
+// modeled as lines). What a part is in it comes from its kind (a ball valve is a valve, a tee joins its lines into one
+// point), unless the drawing says otherwise (a bottle: a gas supply, or a vessel that blows down); whether it carries
+// liquid or gas, from its lines' fluids; and what drives it and what it's compared with, from the channels its P&ID
+// names (a valve's command is its Test channel, or its tag; a transducer's pressure, that of where it taps).
+//
+// Settings kept in the drawing (PartSim on its parts, LineSim on its lines) come from when Piper had a Simulation mode,
+// which set them. FullFlow is where they're set now: those a drawing has still go with it, and a setting the drawing
+// doesn't say is left out, for FullFlow to show blank.
+
+/** A node of the model, or an edge, by the types of the site's catalog (systemModels.ts), its settings in SI. */
+export interface ModelPart {
+    id: string;
+    type: string;
+    name: string;
+    settings: SimValues;
+    links: Record<string, string>; // a link's key: the channel's name, as the P&ID has it
+}
+
+export interface ModelEdge extends ModelPart {
+    source: string;
+    target: string;
+}
 
 /** What a part (or a line) is in the model. */
 export type SimRole =
@@ -46,26 +59,8 @@ export type SimRole =
     | "line" // a liquid line, with its friction and its liquid's inertia
     | "sensor" // an instrument: what its channel measures, where it taps
     | "through" // what flows in flows out, with nothing lost: its ports are one point (a tee, a hose)
-    | "pump" // a pump at a set speed: only in a FullFlow network made of the P&ID (BuildOptions.pumps)
-    | "none"; // not in the model: its ports are ends (a pump, a three-way valve, a note)
-
-export const ROLE_NAMES: Record<SimRole, string> = {
-    tank: "A tank",
-    supply: "A gas supply, at a pressure",
-    vessel: "A vessel that blows down",
-    outlet: "An outlet",
-    valve: "A valve",
-    check: "A check valve",
-    regulator: "A regulator",
-    orifice: "An orifice",
-    venturi: "A cavitating venturi",
-    meter: "A flow meter, with no loss",
-    line: "A line, with its friction and inertia",
-    sensor: "A sensor",
-    through: "A plain connection, with no loss",
-    pump: "A pump",
-    none: "Left out: nothing flows past it",
-};
+    | "pump" // a pump at a set speed, in liquid lines
+    | "none"; // not in the model: its ports are ends (a three-way valve, a note)
 
 const NODE_ROLES = new Set<SimRole>(["tank", "supply", "vessel", "outlet"]);
 const EDGE_ROLES = new Set<SimRole>(["valve", "check", "regulator", "orifice", "venturi", "pump"]);
@@ -95,13 +90,13 @@ const ROLES: Record<string, SimRole[]> = {
     valve3: ["none"],
     valve32: ["none"],
     valve52: ["none"],
-    pump: ["none"],
+    pump: ["pump"],
     cap: ["none"],
 };
 
-/** Kinds that do what the model can't to their flow, so lines end at them: a pump adds pressure, and a three-way or
- * directional valve switches it between lines. Said of each, unlike a note's or a cap's ends. */
-export const NOT_SIMULATED = new Set(["pump", "valve3", "valve32", "valve52"]);
+/** Kinds that do what the model can't to their flow, so lines end at them: a three-way or directional valve switches it
+ * between lines. Said of each, unlike a note's or a cap's ends. */
+const NOT_MODELED = new Set(["valve3", "valve32", "valve52"]);
 
 /** Kinds that hold a fluid: a tank of liquid, or of a gas, a supply or a vessel. */
 const VESSELS = new Set(["tank", "sphere", "dewar"]);
@@ -182,10 +177,9 @@ export interface Placed {
 
 /** A channel the model's linked to: on which of its parts, and from which part of the P&ID (its own, or the
  * instrument's that taps it). */
-export interface LinkUse {
+interface LinkUse {
     model: string;
     key: string;
-    channel: string; // as the test has it (or, with no test, as the P&ID names it)
     from: string;
 }
 
@@ -200,11 +194,9 @@ export interface Finding {
 }
 
 export interface Built {
-    model: SystemModel;
+    model: { nodes: ModelPart[]; edges: ModelEdge[] };
     origins: Map<string, Origin>; // by the model's ids
     placed: Map<string, Placed>; // by the P&ID's parts' and lines' ids
-    links: LinkUse[];
-    left: LinkUse[]; // the links a part's channel would make, left out as it's set to be (sim.unlinked)
     findings: Finding[];
 }
 
@@ -281,13 +273,13 @@ const figureName = (part: Part): string =>
 function drawnNote(figures: Part[]): string {
     const names = [...new Set(figures.map(figureName).filter(Boolean))];
     if (figures.length === 1) {
-        return `${names[0] ? `${names[0]} is a figure,` : "A figure is"} only drawn, so it isn't simulated: the lines at it end there.`;
+        return `${names[0] ? `${names[0]} is a figure,` : "A figure is"} only drawn, so it isn't in the model: the lines at it end there.`;
     }
     const named =
         names.length > 0
             ? ` (${names.slice(0, 8).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""})`
             : "";
-    return `${figures.length} figures${named} are only drawn, so they aren't simulated: the lines at them end there.`;
+    return `${figures.length} figures${named} are only drawn, so they aren't in the model: the lines at them end there.`;
 }
 
 /** A line's name: its tag, else what it joins. */
@@ -343,26 +335,11 @@ interface Net {
     ports: { part: string; port: string }[];
 }
 
-/** How a model's built: for Simulation mode (as it runs on Yorg's API), or for a FullFlow network made of the P&ID,
- * which has pumps (pumps: a pump in liquid lines is the catalog's pump, at its own speed, not an end of the lines). */
-export interface BuildOptions {
-    pumps?: boolean;
-}
-
-/**
- * The model of a diagram's P&ID, all its pages (joined by their off-page connectors), linked to what a test has: each
- * channel the P&ID names that the test has, by its name there. With no test, channels as the P&ID names them (to show,
- * and for its script).
- */
-export function buildModel(
-    document: Document,
-    catalog: Catalog,
-    test: TestDetail | null,
-    options: BuildOptions = {},
-): Built {
+/** The model of a diagram's P&ID, all its pages (joined by their off-page connectors), linked to the channels the P&ID
+ * names, as it names them. */
+export function buildModel(document: Document, catalog: Catalog): Built {
     const fluids = pageOf(document, 0); // the diagram's fluids, which isGas reads
     const kinds = kindsOf(catalog);
-    const pumped = options.pumps === true && kinds.has("pump");
     const parts = document.pages.flatMap((page) => page.parts);
     const byId = new Map(parts.map((part) => [part.id, part]));
     // Not signals, nor a pneumatic actuator's air line, whatever it's drawn as.
@@ -370,9 +347,7 @@ export function buildModel(
         .flatMap((page) => page.lines)
         .filter((line) => !SIGNALS.has(line.kind) && ![line.from, line.to].some((end) => isSignalEnd(byId, end)));
     const lineById = new Map(lines.map((line) => [line.id, line]));
-    const roles = new Map(
-        parts.map((part) => [part.id, pumped && part.kind === "pump" ? "pump" : roleOf(part, fluids)] as const),
-    );
+    const roles = new Map(parts.map((part) => [part.id, roleOf(part, fluids)] as const));
     const role = (id: string): SimRole => roles.get(id) ?? "none";
     const findings: Finding[] = [];
     const problem = (text: string, items: string[]) => findings.push({ text, items, problem: true });
@@ -715,10 +690,16 @@ export function buildModel(
         const settings = keep(kinds.get(type)!, part.sim?.settings ?? {});
         const holds = part.props.fluid ?? "";
         if (type === "tank") {
-            settings.fluid ??= LIQUIDS[holds] ?? (holds && !isGas(fluids, holds) ? "Custom" : "Water");
+            const liquid = LIQUIDS[holds] ?? (holds && !isGas(fluids, holds) ? "Custom" : undefined);
+            if (settings.fluid === undefined && liquid) {
+                settings.fluid = liquid;
+            }
             if (gasAt.has(id)) {
                 settings.mode = "ullage"; // pressurant goes into it, or a vent lets it out: it's under a gas ullage
-                settings.gas ??= gasAt.get(id) ?? "Nitrogen";
+                const gas = gasAt.get(id);
+                if (settings.gas === undefined && gas) {
+                    settings.gas = gas;
+                }
             }
         } else if (type === "source") {
             if (GASES[holds]) {
@@ -783,14 +764,8 @@ export function buildModel(
     // --- what it's linked to: a valve's command, and a flow meter's flow, its own channel; an instrument's, the value
     // where it taps ---
     const links: LinkUse[] = [];
-    const left: LinkUse[] = [];
     const modelParts = new Map<string, ModelPart>([...nodes, ...edges].map((one) => [one.id, one]));
-    const channelOf = (name: string): string | null => (test ? (findChannel(test, name)?.name ?? null) : name || null);
-    const channelFor = (part: Part): string | null =>
-        channelNames(part)
-            .map(channelOf)
-            .find((one) => one !== null) ?? null;
-    const unlinked = { valves: [] as string[], sensors: [] as string[] };
+    const channelFor = (part: Part): string | null => channelNames(part).find((one) => one !== "") ?? null;
     for (const part of edgeParts) {
         const id = edgeOf.get(part.id);
         const edge = id ? modelParts.get(id) : undefined;
@@ -799,21 +774,11 @@ export function buildModel(
             continue;
         }
         const channel = channelFor(part);
-        if (channel === null) {
-            if (test && channelNames(part).length > 0) {
-                (key === "command" ? unlinked.valves : unlinked.sensors).push(part.id);
-            }
-            continue;
-        }
-        if (part.sim?.unlinked) {
-            left.push({ model: edge.id, key, channel, from: part.id });
+        if (channel === null || part.sim?.unlinked) {
             continue;
         }
         edge.links[key] = channel;
-        links.push({ model: edge.id, key, channel, from: part.id });
-        if (key === "command") {
-            commandRange(edge, test?.channels.find((one) => one.name === channel) ?? null, part.sim?.settings ?? {});
-        }
+        links.push({ model: edge.id, key, from: part.id });
     }
     for (const net of nets.values()) {
         const outlet = outletOf.get(net.root);
@@ -859,14 +824,7 @@ export function buildModel(
                 continue;
             }
             const channel = channelFor(part);
-            if (channel === null) {
-                if (channelNames(part).length > 0) {
-                    unlinked.sensors.push(part.id);
-                }
-                continue;
-            }
-            if (part.sim?.unlinked) {
-                left.push(...at.map((target) => ({ model: target, key: reads, channel, from: part.id })));
+            if (channel === null || part.sim?.unlinked) {
                 continue;
             }
             const already = links.find((one) => one.model === first.id && one.key === reads);
@@ -880,7 +838,7 @@ export function buildModel(
             }
             for (const target of at) {
                 modelParts.get(target)!.links[reads] = channel;
-                links.push({ model: target, key: reads, channel, from: part.id });
+                links.push({ model: target, key: reads, from: part.id });
             }
         }
     }
@@ -904,14 +862,7 @@ export function buildModel(
             continue;
         }
         const channel = channelFor(part);
-        if (channel === null) {
-            if (test && channelNames(part).length > 0) {
-                unlinked.sensors.push(part.id);
-            }
-            continue;
-        }
-        if (part.sim?.unlinked) {
-            left.push({ model: edge.id, key: "flow", channel, from: part.id });
+        if (channel === null || part.sim?.unlinked) {
             continue;
         }
         if (edge.links.flow !== undefined) {
@@ -924,27 +875,8 @@ export function buildModel(
             continue;
         }
         edge.links.flow = channel;
-        links.push({ model: edge.id, key: "flow", channel, from: part.id });
+        links.push({ model: edge.id, key: "flow", from: part.id });
     }
-    if (test) {
-        const list = (ids: string[]) => {
-            const names = ids.map((id) => nameOf(byId.get(id)!));
-            return `${names.slice(0, 8).join(", ")}${names.length > 8 ? `, and ${names.length - 8} more` : ""}`;
-        };
-        if (unlinked.valves.length > 0) {
-            note(
-                `${test.name} has no channel for ${list(unlinked.valves)}, so ${unlinked.valves.length === 1 ? "it stays" : "they stay"} where ${unlinked.valves.length === 1 ? "its" : "their"} settings have ${unlinked.valves.length === 1 ? "it" : "them"}.`,
-                unlinked.valves,
-            );
-        }
-        if (unlinked.sensors.length > 0) {
-            note(
-                `${test.name} has no channel for ${list(unlinked.sensors)}, so the model isn't compared with ${unlinked.sensors.length === 1 ? "it" : "them"}.`,
-                unlinked.sensors,
-            );
-        }
-    }
-
     // A figure (a shape imported from Visio, drawn as it was: a drawing's tanks may be) is only drawn, which is said
     // of those lines end at, as a drawing has many that none do.
     const met = new Set(
@@ -955,8 +887,8 @@ export function buildModel(
         if (!placed.has(part.id)) {
             placed.set(part.id, { role: role(part.id), ids: [], phase: null, reads: null });
         }
-        if (NOT_SIMULATED.has(part.kind) && role(part.id) !== "pump") {
-            note(`${nameOf(part)} isn't simulated: the lines at it end there.`, [part.id]);
+        if (NOT_MODELED.has(part.kind)) {
+            note(`${nameOf(part)} isn't in the model: the lines at it end there.`, [part.id]);
         } else if (part.kind === "figure" && met.has(part.id)) {
             drawn.push(part);
         }
@@ -975,40 +907,11 @@ export function buildModel(
     if (nodes.length === 0) {
         problem("Draw the system first: its tanks, the valves and lines from them, and where they lead.", []);
     }
-    return {
-        model: {
-            version: 1,
-            nodes,
-            edges,
-            // In the units the diagram's shown in: the server's told US or SI, as it was before there were unit setups.
-            display: {
-                ...(document.sim ?? STANDARD_SIM_UNITS),
-                units: isCustomary(document.units ?? STANDARD_SETUP) ? "us" : "si",
-                setup: document.units ?? STANDARD_SETUP,
-            },
-        },
-        origins,
-        placed,
-        links,
-        left,
-        findings,
-    };
+    return { model: { nodes, edges }, origins, placed, findings };
 }
 
 /** A flow meter's CdA as an orifice, unless it's set: so big its loss is next to nothing, as a meter's is. */
-export const METER_CDA = 1e-3; // m²
-
-/** A command's values when its valve's shut and open, unless they're set: a state's off and on (0 and 1), else the
- * least and most the channel reads (a voltage, a percentage). */
-function commandRange(edge: ModelPart, channel: TestChannel | null, stored: SimValues) {
-    if (stored.closed_value !== undefined || stored.open_value !== undefined || !channel) {
-        return;
-    }
-    const { min, max } = channel;
-    const ranged = channel.kind === "number" && typeof min === "number" && typeof max === "number" && max > min;
-    edge.settings.closed_value = ranged ? min : 0;
-    edge.settings.open_value = ranged ? max : 1;
-}
+const METER_CDA = 1e-3; // m²
 
 /**
  * Which of a node's values an instrument reads: a pressure transducer, its pressure; a temperature sensor, the
@@ -1043,21 +946,6 @@ function readsOf(
     return choices.includes("temperature") ? "temperature" : (choices[0] ?? null);
 }
 
-/** What a temperature sensor can read on the node it taps, for its choice: the node's temperatures, as it's set up. A
- * pressure transducer reads the pressure there, with no choice. */
-export function readChoices(built: Built, catalog: Catalog, partId: string): Link[] {
-    const placed = built.placed.get(partId);
-    const node = built.model.nodes.find((one) => one.id === placed?.ids[0]);
-    const kind = node && kindOfType(catalog, node.type);
-    if (!node || !kind || !placed?.reads || placed.reads === "pressure") {
-        return [];
-    }
-    const set = withDefaults(kind, node.settings);
-    return kind.links.filter(
-        (one) => !one.network_only && one.quantity === "temperature" && applies(one.only_when, set),
-    );
-}
-
 /** A name for a point between parts: the instrument on it, else the side of a part it's at ("MV-1 outlet"). */
 function pointName(net: Net, parts: Map<string, Part>, taken: Set<string>): string {
     const sensor = net.sensors.map((one) => parts.get(one.part)).find((one) => one?.tag.trim());
@@ -1075,45 +963,7 @@ function pointName(net: Net, parts: Map<string, Part>, taken: Set<string>): stri
     return name;
 }
 
-// --- the catalog's rules: which settings and links matter, and what a link's channel does ------------------------
-
-export { applies }; // whether every condition holds for a part set up as settings (none: yes; null: never)
-
 /** A part's settings with each one that isn't set at its default. */
-export function withDefaults(kind: PartKind, settings: SimValues): SimValues {
+function withDefaults(kind: PartKind, settings: SimValues): SimValues {
     return Object.fromEntries(kind.settings.map((setting) => [setting.key, settings[setting.key] ?? setting.default]));
 }
-
-/** The settings that matter for a part as it's set up (an ullage's only with an ullage). */
-export function shownSettings(kind: PartKind, settings: SimValues): Setting[] {
-    const all = withDefaults(kind, settings);
-    return kind.settings.filter((setting) => applies(setting.only_when, all));
-}
-
-/** The links that matter for a part as it's set up (a wall's temperature only with a wall): a P&ID's, not those a
- * FullFlow network's alone (a junction's temperature, an edge's ΔP), which no instrument on a P&ID makes. */
-export function shownLinks(kind: PartKind, settings: SimValues): Link[] {
-    const all = withDefaults(kind, settings);
-    return kind.links.filter((link) => !link.network_only && applies(link.only_when, all));
-}
-
-/** What a link does for a part set up as settings: an ullage tank's pressure starts the model, a fixed tank's is
- * followed. */
-export function linkRole(link: Link, settings: SimValues): Role {
-    return applies(link.start_when, settings) ? "start" : link.role;
-}
-
-/** What a link reads, in a few words: "pressure" (a junction's "pressure transducer"), "flow", "ullage temperature",
- * "injector manifold pressure". */
-export const linkWords = (link: Link): string =>
-    link.quantity === "pressure" && link.key === "pressure"
-        ? "pressure"
-        : link.quantity === "mass_flow"
-          ? "flow"
-          : link.label.toLowerCase();
-
-/** The output a link's channel is compared with: an edge's flow, or the node's value of the link's name. */
-export const outputOf = (link: Link): string => (link.quantity === "mass_flow" ? "mass_flow" : link.key);
-
-export const kindOfType = (catalog: Catalog, type: string): PartKind | undefined =>
-    catalog.parts.find((part) => part.type === type);

@@ -356,7 +356,7 @@ class _Writer:
                 f"It runs from {_number(job['start'])} to {_number(job['end'])} s on the test's clock, {how}, in time "
                 f"steps of {_number(job['dt'])} s."
             )
-            self.emit("Piper's Simulation mode runs it on the server, as it's written.")
+            self.emit("Yorg runs it on the server, as it's written.")
             self.emit(
                 "data['part.link'] is a linked channel's samples: their times on the test's clock, and their values"
             )

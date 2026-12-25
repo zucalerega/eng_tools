@@ -4,7 +4,7 @@ import { fromPreview } from "../src/yorg";
 import { renderApp, Team } from "./team";
 
 // Yorg's preview (/yorg/dev/...), where admins tried what was new, has gone with nothing new left in it: a link to one
-// of its pages goes on to the page it previewed, and to its system models, to Piper, whose Simulation mode they're in.
+// of its pages goes on to the page it previewed, and to its system models, to Piper, whose P&IDs they were made of.
 
 test("a preview's path is the page it previewed's; its Models, Piper", () => {
     expect(fromPreview("/yorg/dev")).toBe("/yorg");

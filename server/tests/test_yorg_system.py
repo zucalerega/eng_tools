@@ -1,4 +1,4 @@
-"""System models (Piper's Simulation mode, for admins): a feed system's model, run with FullFlow against a test's data."""
+"""System models (for admins): a feed system's model, run with FullFlow against a test's data."""
 
 import ast
 

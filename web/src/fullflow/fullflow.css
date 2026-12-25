@@ -1825,6 +1825,44 @@ span.ff-link-broken {
     margin-left: auto;
 }
 
+/* The diagram a network was opened from, in the dialog that connects it: not to be picked. */
+.ff-locked:disabled {
+    color: var(--muted);
+    background: var(--row-hover);
+    cursor: not-allowed;
+}
+
+/* FullFlow in Piper's bar: the networks connected to the diagram, each on a line, what's out of date at its end. */
+.ff-piper-uses {
+    max-height: 14rem;
+    margin-top: 0.35rem;
+    border-top: 1px solid var(--border);
+    overflow-y: auto;
+}
+
+.ff-piper-menu .ff-piper-use {
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.ff-piper-use-name {
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-piper-stale {
+    color: var(--muted);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.ff-piper-problem {
+    margin: 0;
+    padding: 0.35rem 0.65rem;
+}
+
 /* Import: the Piper diagrams a network's connected to, at the header's top left. */
 .ff-import {
     min-width: 24rem;

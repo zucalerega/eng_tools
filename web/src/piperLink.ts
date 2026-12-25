@@ -31,7 +31,7 @@ export interface PiperSymbolOf {
 }
 
 /** A diagram's model: its parts, at the version of the drawing it was made from, and what it couldn't make of the
- * P&ID (Piper's Simulation mode findings, as text). */
+ * P&ID, as text. */
 export interface PiperModel {
     diagram: number;
     name: string;

@@ -93,8 +93,8 @@ const TOPICS: Topic[] = [
                     <em>Outline style</em> (solid, dashed, dotted, or none), a <em>Weight</em>, and a{" "}
                     <em>Transparency</em>. A line or an arrow has its <em>Arrowheads</em> and a <em>Direction</em>:
                     level, or corner to corner across its box, so sizing it sets its angle (<kbd>R</kbd> turns it).
-                    Lines route straight through shapes, and the parts list, the legend, Find, and the simulation leave
-                    them out.
+                    Lines route straight through shapes, and the parts list, the legend, Find, and FullFlow leave them
+                    out.
                 </li>
                 <li>
                     A <em>Picture</em> shows a PNG or a JPEG of your own (an injector, a TCA, a photo of the stand), up
@@ -134,10 +134,10 @@ const TOPICS: Topic[] = [
                     stem: a handle, or a box with <code>S</code> for a solenoid, <code>P</code> for pneumatic, or{" "}
                     <code>M</code> for a motor. A pneumatic valve's <code>P</code> box has a port on its top for the air
                     that works it, from a 3/2 or 5/2 solenoid valve's port: a line drawn to it is a pneumatic signal,
-                    follows the valve when it moves, and carries none of what flows through the valve, which Simulation
-                    mode leaves it out of. A regulator's line from its diaphragm goes to the pressure it holds; an
-                    orifice is its plate on a short run of pipe, half a valve's length; a vent is the spray of what it
-                    lets go, in its line's color; a pump stands on its base, its discharge leaving its top.
+                    follows the valve when it moves, and carries none of what flows through the valve, which FullFlow
+                    leaves it out of. A regulator's line from its diaphragm goes to the pressure it holds; an orifice is
+                    its plate on a short run of pipe, half a valve's length; a vent is the spray of what it lets go, in
+                    its line's color; a pump stands on its base, its discharge leaving its top.
                 </li>
                 <li>
                     The <em>3/2</em> and <em>5/2 solenoid valves</em> are drawn as pneumatic schematics draw them (ISO
@@ -444,9 +444,9 @@ const TOPICS: Topic[] = [
                     picks the unit of each thing Piper measures, each on its own: length, area, volume, mass, force,
                     pressure, temperature, flow, mass flow, power, voltage, current, flow coefficient (Cv or Kv),
                     density, specific heat, and thermal conductance. Every value, in the panel, the parts list, the
-                    drawing, the exports, and Simulation mode, changes to it at once, and nothing is lost by changing
-                    back. A filter&apos;s microns, a percentage, and a load cell&apos;s mV/V are always in those. A
-                    valve&apos;s <strong>Flow coefficient (Cv)</strong> reads in gpm, and in m³/h as Kv.
+                    drawing, and the exports, changes to it at once, and nothing is lost by changing back. A
+                    filter&apos;s microns, a percentage, and a load cell&apos;s mV/V are always in those. A valve&apos;s{" "}
+                    <strong>Flow coefficient (Cv)</strong> reads in gpm, and in m³/h as Kv.
                 </li>
                 <li>
                     A field takes just the number: its unit is beside it. A number typed with a unit (
@@ -569,59 +569,43 @@ const TOPICS: Topic[] = [
         ),
     },
     {
-        title: "Simulation",
+        title: "FullFlow",
         body: (
             <ul>
                 <li>
-                    <em>Simulation</em>, in the editor's bar (for admins, while it's tried out), makes the P&amp;ID a
-                    model of the system, simulated with <a href="https://github.com/saakethramoju/FullFlow">FullFlow</a>{" "}
-                    against a test from Yorg, to tune it until it matches what was measured. What it adds shows only
-                    while it's on: turn it off, and the editor is as it was.
+                    <em>FullFlow</em>, in the editor's bar, simulates the P&amp;ID as a network in{" "}
+                    <Link to="/fullflow">FullFlow</Link>, beside it. <em>New FullFlow network…</em> makes one, in a
+                    folder of FullFlow's you pick or make; <em>Connect to existing network…</em> picks one there is.
+                    Your changes here are saved, and FullFlow opens with the diagram on its left, asking to connect it:{" "}
+                    <em>Add all parts now</em> brings the whole P&amp;ID.
                 </li>
                 <li>
-                    The P&amp;ID is the model, drawn as any diagram is. Tanks, bottles, the engine, and vents hold the
-                    pressures; valves, regulators, orifices, and venturis carry the flow between them; lines and tees
-                    join into one point. Whether a part carries liquid or gas comes from its lines' fluids, so give each
-                    run of lines its fluid (<em>Carry along its run</em> does the rest).
+                    <em>Connected networks</em> lists the ones this diagram is connected to, to open the same way.{" "}
+                    <em>3 outdated</em> is how many of its parts have changed here since the network took them.
                 </li>
                 <li>
-                    Select a part to set it up in the model, in the inspector's <em>Simulation</em> box, while you're
-                    editing the diagram: what it is (a bottle as a supply, or a vessel that blows down), its CdA,
-                    opening time, a tank's volume and fill. Settings marked <em>tune</em> are knobs. A liquid line can
-                    be modeled as a line, with its friction and its liquid's inertia; a gas line's box sets the tubing
-                    it's part of.
+                    What a part is comes from the drawing. Tanks, bottles, the engine, and vents hold the pressures;
+                    valves, regulators, orifices, venturis, and pumps carry the flow between them; lines and tees join
+                    into one point. Whether a part carries liquid or gas comes from its lines' fluids, so give each run
+                    of lines its fluid (<em>Carry along its run</em> does the rest).
                 </li>
                 <li>
-                    Its channels come from the P&amp;ID: a valve's command is its Test channel (or its tag); a pressure
-                    transducer reads the pressure where it taps (a tank's, the point between two valves); a thermocouple
-                    tapping a tank above its liquid reads its ullage; and a flow meter, the flow through what it's in
-                    line with. A tank's, a supply's, or the engine's chamber's transducer drives it; the others are
-                    compared. A transducer on a port of the engine's injector reads that manifold's pressure: where its
-                    propellant reaches the engine, its <em>Injector stiffness</em> (20 %, or 0.2: the injector's drop
-                    over the chamber's pressure, absolute) above the chamber's. Without one, it's the chamber's; leave
-                    it empty when the injector's drawn as orifices of its own, or its drop counts twice. Uncheck a
-                    channel in its part's <em>Simulation</em> box to leave it out and set the conditions yourself: the
-                    part then does what its settings say (a valve stays where they have it, a tank holds the pressure
-                    set on it).
+                    Its channels do too: a valve's command is its Test channel (or its tag); a pressure transducer reads
+                    the pressure where it taps (a tank's, the point between two valves); a thermocouple tapping a tank
+                    above its liquid reads its ullage; and a flow meter, the flow through what it's in line with. A
+                    transducer on a port of the engine's injector reads that manifold's pressure: its{" "}
+                    <em>Injector stiffness</em> (20 %, or 0.2: the injector's drop over the chamber's pressure,
+                    absolute) above the chamber's. Leave it empty when the injector's drawn as orifices of its own, or
+                    its drop counts twice.
                 </li>
                 <li>
-                    In its panel, pick the test, the run's window (<em>◷</em> takes the time on the timeline), the time
-                    step, and the solver, then <em>Run</em>. Each compared channel is plotted with the model, with how
-                    far apart they are. At the time on the timeline, each instrument's badge on the drawing shows what
-                    the test measured, then the model's value in gold, in the diagram's units; a tank shows its
-                    pressure, and a valve or an orifice what flows through it, while anything does, in gold alone. The
-                    panel lists what keeps the model from running, each with <em>Go to</em>.
+                    Everything else a run needs (a CdA, a tank's volume and fill) is set in FullFlow, where what nobody
+                    has set is blank. A bottle comes over as a supply at a given pressure: for one that blows down, set
+                    its <em>Node</em> there to <em>Interior</em>. The rest of a part's fields here document it.
                 </li>
                 <li>
-                    <em>Tune…</em> fits the knobs you pick (running the model again and again), or anchors each to a
-                    sensor (one run, the knob moved at every time step to match it); <em>Apply to the P&amp;ID</em> puts
-                    what it found on the parts, once you're editing it. Runs, fits, and anchoring don't change the
-                    drawing, so you can run them while it's only looked at. <em>Script</em> shows the FullFlow code that
-                    runs, and <em>How it's modeled</em> how each part is built of FullFlow's components.
-                </li>
-                <li>
-                    <em>New diagram</em> has three P&amp;IDs to simulate: a cold flow, a pressurized flow, and Vespula's
-                    prop system, with its run's data as a test in Yorg.
+                    <em>New diagram</em> has three P&amp;IDs to try it with: a cold flow, a pressurized flow, and
+                    Vespula's prop system, with its run's data as a test in Yorg.
                 </li>
             </ul>
         ),
@@ -692,8 +676,8 @@ const TOPICS: Topic[] = [
                     manifold (any size, its lines anywhere along it, which Piper's own manifold would move), the
                     drawing's key and title block, its words in their colors and sizes. A figure is drawn under the
                     lines; click its edge to select it. The import lists the symbols Piper has no part for, to replace
-                    with parts from the library or keep. A figure isn't simulated: put Piper's tanks in place of drawn
-                    ones to simulate them.
+                    with parts from the library or keep. FullFlow doesn't take a figure: put Piper's tanks in place of
+                    drawn ones to simulate them.
                 </li>
                 <li>
                     Connectors become lines along the routes they had, on the parts' ports where they were glued, and

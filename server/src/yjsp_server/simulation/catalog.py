@@ -51,7 +51,7 @@ class Link:
     only_when: Conditions = ()
     start_when: Conditions | None = None  # a boundary that's a start instead, then: an ullage tank's pressure
     # A FullFlow network's alone: measured in its own right, where a Piper P&ID has no instrument that reads it (a
-    # junction's temperature, an edge's ΔP), so Piper's Simulation mode leaves it out.
+    # junction's temperature, an edge's ΔP), so a P&ID's model leaves it out.
     network_only: bool = False
 
 
@@ -573,8 +573,7 @@ PARTS: tuple[Part, ...] = (
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Opening", "ratio")),
     ),
-    # FullFlow's other edges (M4): a network's. Piper's pumps become pumps in a network made of a P&ID; Piper's
-    # Simulation mode leaves them out.
+    # FullFlow's other edges (M4): a network's. Piper's pumps become pumps in a network made of a P&ID.
     Part(
         "pump",
         "Pump",

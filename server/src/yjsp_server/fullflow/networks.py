@@ -104,7 +104,7 @@ def unpack(data: bytes) -> dict[str, Any]:
 
 def summarize(network: dict[str, Any]) -> dict[str, Any]:
     """What the list shows: how many nodes and edges, how many Piper diagrams it's connected to, and its format; and
-    the Piper parts its parts were taken from (piper_uses), so Piper can mark them."""
+    those diagrams, with the Piper parts its parts were taken from (piper_uses), so Piper can list it and mark them."""
     piper = network.get("piper")
     return {
         "nodes": len(network["nodes"]),
@@ -119,9 +119,15 @@ MAX_PIPER_IDS = 64  # a part's Piper parts and lines: a point between parts is m
 
 
 def piper_uses_of(network: dict[str, Any]) -> dict[str, list[str]]:
-    """The Piper parts and lines a network's parts were taken from (each part's `piper` link, the web app's:
-    web/src/fullflow/network.ts), by their diagram's id (as text, as JSON keys are)."""
+    """The Piper diagrams a network's connected to, by id (as text, as JSON keys are), each with the Piper parts and
+    lines its parts were taken from (none yet, maybe): its `piper` list and each part's `piper` link, the web app's
+    (web/src/fullflow/network.ts)."""
     uses: dict[str, set[str]] = {}
+    connected = network.get("piper")
+    for one in connected if isinstance(connected, list) else []:
+        diagram = one.get("diagram") if isinstance(one, dict) else None
+        if isinstance(diagram, int) and not isinstance(diagram, bool):
+            uses.setdefault(str(diagram), set())
     for part in [*network.get("nodes", []), *network.get("edges", [])]:
         link = part.get("piper") if isinstance(part, dict) else None
         if not isinstance(link, dict):
@@ -134,11 +140,16 @@ def piper_uses_of(network: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def piper_uses(db: Session, diagram_id: int) -> list[tuple[Network, list[str]]]:
-    """The networks (not deleted) with parts taken from a Piper diagram, and the Piper parts and lines they were taken
+    """The networks (not deleted) connected to a Piper diagram, and the Piper parts and lines their parts were taken
     from, the most recently changed first."""
     found = []
     for one in networks(db):
-        ids = (one.summary or {}).get("piper_uses", {}).get(str(diagram_id))
+        summary = one.summary or {}
+        uses = summary.get("piper_uses", {})
+        if summary.get("piper", 0) > len(uses):
+            # Saved before a diagram with no parts taken from it was noted: read from the network itself.
+            uses = piper_uses_of(latest_network(db, one))
+        ids = uses.get(str(diagram_id))
         if ids is not None:
             found.append((one, list(ids)))
     return found

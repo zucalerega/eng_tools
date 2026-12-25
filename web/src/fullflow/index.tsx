@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Notice } from "../components";
+import type { FullflowButtonProps } from "../fullflowLink";
 import { Link } from "../router";
 import { useSession } from "../session";
 import "./fullflow.css";
@@ -14,7 +15,22 @@ const EditorPage = lazy(() => import("./Editor").then((module) => ({ default: mo
 const HelpPage = lazy(() => import("./Help").then((module) => ({ default: module.HelpPage })));
 const LibraryPage = lazy(() => import("./UserDefined").then((module) => ({ default: module.LibraryPage })));
 
+const PiperButton = lazy(() => import("./PiperButton").then((module) => ({ default: module.PiperButton })));
+
 export const FULLFLOW = "FullFlow";
+
+/** FullFlow's button in Piper's bar (fullflowLink.ts), loaded with the first diagram opened. */
+export const fullflowInPiper = (props: FullflowButtonProps) => (
+    <Suspense
+        fallback={
+            <button type="button" className="menu-button" disabled>
+                {FULLFLOW}
+            </button>
+        }
+    >
+        <PiperButton {...props} />
+    </Suspense>
+);
 
 export const inFullflow = (pathname: string): boolean => pathname === "/fullflow" || pathname.startsWith("/fullflow/");
 

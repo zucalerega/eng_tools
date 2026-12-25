@@ -8,7 +8,7 @@ ones whose terms ask for more than a permissive license does, or that the reposi
 
 ## Why the server is GPL
 
-The site's system models (`server/src/yjsp_server/simulation/`, which Piper's Simulation mode runs through Yorg) are built on
+The site's system models (`server/src/yjsp_server/simulation/`, which FullFlow's networks run on) are built on
 [FullFlow](https://github.com/saakethramoju/FullFlow), fullplot, and
 [ThermoProp](https://github.com/saakethramoju/ThermoProp), by Saaketh Ramoju, under the GPL, version 3 only, and through
 them on [PYroMat](https://pypi.org/project/PYroMat/) and [rocketprops](https://pypi.org/project/rocketprops/), under the

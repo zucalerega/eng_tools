@@ -15,12 +15,14 @@ import { HomeDeals } from "./deals";
 import {
     FULLFLOW,
     FULLFLOW_ICON,
+    fullflowInPiper,
     FullflowMark,
     FullflowPage,
     fullflowSection,
     fullflowWholeWindow,
     inFullflow,
 } from "./fullflow";
+import { fullflowLink } from "./fullflowLink";
 import { HelpButton, HelpPanel } from "./help";
 import {
     inPiper,
@@ -48,11 +50,13 @@ import { useStore, useVault, type VaultState } from "./vault/store";
 import { fromPreview, inYorg, isWorkspace, YORG, YORG_ICON, YorgBeside, YorgMark, YorgPage, yorgSection } from "./yorg";
 import { hasLogo, siteName } from "./site";
 
+// FullFlow takes Piper's P&IDs as models (piperLink.ts), and has a button in Piper's bar (fullflowLink.ts): each offers
+// its own, and the apps never import each other.
+piperLink.provide(piperLinker);
+fullflowLink.provide(fullflowInPiper);
+
 // The site's own icon, as on the sign-in pages (the server's signin.py): the gold orbit both marks take from the
 // team's logo, on the top bar's navy.
-// FullFlow takes Piper's P&IDs as models (piperLink.ts): Piper offers them, and the apps never import each other.
-piperLink.provide(piperLinker);
-
 const SITE_ICON =
     "data:image/svg+xml," +
     encodeURIComponent(

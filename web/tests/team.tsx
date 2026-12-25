@@ -23,7 +23,7 @@ import type {
 } from "../src/buildflow/api";
 import type { Diagram, DiagramDetail, DiagramFolder, Revision, Scheme } from "../src/piper/api";
 import { readDocument, readDrawing, type Document, type Drawing } from "../src/piper/drawing";
-import type { Catalog } from "../src/piper/sim/api";
+import type { Catalog } from "../src/systemModels";
 import type { NetworkDetail, NetworkInfo, RunRecord } from "../src/fullflow/api";
 import type { DataFolder, Dataset, DatasetDetail, Formula, SavedView, ViewFolder } from "../src/yorg/api";
 import { CHIEF } from "./server";
@@ -437,11 +437,6 @@ export class Team {
 
     async deleteDiagram(who: Member, id: number): Promise<Diagram> {
         return call<Diagram>("DELETE", `/api/piper/diagrams/${id}`, who.token);
-    }
-
-    /** The parts a simulation's model can have, as Yorg's system models have them (admins': the chief's). */
-    async simCatalog(): Promise<Catalog> {
-        return call<Catalog>("GET", "/api/yorg/models/catalog", this.chief.token);
     }
 
     /** The parts a FullFlow network can have. */

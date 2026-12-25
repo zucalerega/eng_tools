@@ -299,7 +299,8 @@ class NetworkOut(BaseModel):
 
 
 class PiperUseOut(BaseModel):
-    """A network with parts taken from a Piper diagram: which Piper parts and lines (by their ids in the drawing)."""
+    """A network connected to a Piper diagram: which Piper parts and lines (by their ids in the drawing) its parts were
+    taken from, if any yet."""
 
     id: int
     name: str

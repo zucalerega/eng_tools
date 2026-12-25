@@ -1,12 +1,13 @@
 import { emptyDrawing, type Drawing, type LineSim, type Part, type PartSim, type Rotation } from "../drawing";
 import { addPart, connect, updateLine, updatePart } from "../edit";
 import { presetOf } from "../library/index";
-import { ATMOSPHERE, PSI } from "./units";
 
-// P&IDs to simulate (Simulation mode), to start from or learn from: a cold flow, a pressurized flow, and Vespula's prop
+// P&IDs to simulate in FullFlow, to start from or learn from: a cold flow, a pressurized flow, and Vespula's prop
 // system, whose run's data comes with it. Built with the editor's own changes, as the diagrams' example is
 // (example.ts), with each part's settings in the model, in SI units.
 
+const PSI = 6894.757293168; // Pa
+const ATMOSPHERE = 101325; // Pa
 const IN2 = 0.00064516; // m²
 const CM2 = 1e-4; // m²
 

@@ -245,7 +245,7 @@ export function labelBox(drawing: Drawing, part: Part): Box | null {
 }
 
 /**
- * Where a part's live value is drawn (Test data's, a simulation's): its badge, by its middle and its left edge, or its
+ * Where a part's live value is drawn (Test data's): its badge, by its middle and its left edge, or its
  * right edge if it's on the part's left (end); and its leader, the line that ties it to the part, from about the part's
  * outline (toward the corner the badge is off) to the badge's corner nearest the part.
  */

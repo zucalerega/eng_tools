@@ -42,7 +42,7 @@ export const YORG_ICON =
 
 /**
  * Where a link to Yorg's preview (/yorg/dev/..., which was for admins to try what was new) goes now that it's gone: to
- * the page it previewed, and its system models to Piper, whose Simulation mode they're in. Null: it isn't one.
+ * the page it previewed, and its system models to Piper, whose P&IDs they were made of. Null: it isn't one.
  */
 export function fromPreview(pathname: string): string | null {
     if (pathname !== "/yorg/dev" && !pathname.startsWith("/yorg/dev/")) {

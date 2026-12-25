@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TestEvent } from "./testdata";
 
 // A test's timeline: drag it, or play the test (at a tenth of its speed to ten times it), to see the drawing at each
-// moment; its events (a sequence's steps) are marked, to go to. A simulation's run window is shaded on it.
+// moment; its events (a sequence's steps) are marked, to go to.
 
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
 
@@ -22,14 +22,12 @@ export function Timeline({
     end,
     time,
     events,
-    band = null,
     onTime,
 }: {
     start: number;
     end: number;
     time: number;
     events: TestEvent[];
-    band?: [number, number] | null; // a span to shade: a run's window
     onTime: (time: number, settled: boolean) => void; // settled: not mid-drag or mid-play, so it can go in the address
 }) {
     const [playing, setPlaying] = useState(false);
@@ -76,13 +74,6 @@ export function Timeline({
                 {playing ? "❚❚" : "▶"}
             </button>
             <div className="piper-track">
-                {band && band[1] > band[0] && (
-                    <span
-                        className="piper-band"
-                        style={{ left: at(band[0]), width: `calc(${at(band[1])} - ${at(band[0])})` }}
-                        title={`The run: ${formatSeconds(band[0])} to ${formatSeconds(band[1])}`}
-                    />
-                )}
                 <input
                     type="range"
                     aria-label="Time"

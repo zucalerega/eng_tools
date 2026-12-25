@@ -5,16 +5,22 @@ import {
     addTest,
     disconnectDiagram,
     emptyNetwork,
+    isEdge,
     linkedValue,
     linkStateOf,
+    NODE_SETTINGS,
     partsOf,
     partsOfModel,
     readNetwork,
     refreshDiagram,
     revertToLink,
     setInput,
+    setMix,
+    setRole,
     setSetting,
+    settle,
     type Network,
+    type NetworkNode,
     type Part,
     type Taken,
 } from "../src/fullflow/network";
@@ -23,9 +29,8 @@ import { documentOf, emptyDrawing, type Drawing } from "../src/piper/drawing";
 import { addPart, connect, updateLine, updatePart } from "../src/piper/edit";
 import { presetOf } from "../src/piper/library/index";
 import { modelOf } from "../src/piper/linking";
-import type { Catalog } from "../src/piper/sim/api";
-import { coldFlow } from "../src/piper/sim/examples";
-import { buildModel } from "../src/piper/sim/model";
+import { coldFlow, pressurizedFlow } from "../src/piper/sim/examples";
+import type { Catalog } from "../src/systemModels";
 import { Team } from "./team";
 
 // A Piper diagram's parts in a FullFlow network (src/piper/linking.tsx, src/fullflow/network.ts): what each is, where
@@ -86,14 +91,94 @@ test("a P&ID's parts are spread out as FullFlow draws them: none on top of anoth
     }
 });
 
-test("what the P&ID leaves at its default comes over at it, as Simulation mode runs it", () => {
-    const { model } = made(coldFlow());
-    const vent = model.parts.find((one) => one.type === "outlet")!;
-    expect(vent.settings).toEqual({ pressure: 101325, stiffness: 0 });
-    // A tank's only its liquid's settings: not a Custom liquid's.
-    const tank = model.parts.find((one) => one.type === "tank")!;
-    expect(tank.settings.fluid).toBe("Water");
-    expect(tank.settings).not.toHaveProperty("density");
+test("what nobody set in Piper is left blank to fill in, not at a default that looks like Piper's", () => {
+    const { model, made: parts } = made(pressurizedFlow());
+    const blank = (network: Network, name: string) => {
+        const node = named(network, name);
+        const wrong = isEdge(node) ? [] : NODE_SETTINGS.filter((key) => node.settings[key] === undefined);
+        return wrong.sort();
+    };
+    expect(model.parts.find((one) => one.type === "outlet")!.settings).toEqual({});
+    expect(blank(parts, "TK-1")).toEqual(["temperature"]); // its volume and pressure are set in Piper
+    expect(blank(parts, "PT-PRESS")).toEqual(["temperature", "volume"]);
+    expect(blank(parts, "Vent")).toContain("pressure");
+
+    // A tank whose fluid and ullage nobody gave: no water, no nitrogen, and no fraction.
+    const drawing = pressurizedFlow();
+    const bare = made({
+        ...drawing,
+        parts: drawing.parts.map((part) =>
+            part.tag === "TK-1" ? { ...part, sim: undefined, props: { ...part.props, fluid: "" } } : part,
+        ),
+    });
+    const tank = named(bare.made, "TK-1") as NetworkNode;
+    expect(tank.mix!.rows).toEqual([
+        { fluid: "", x: null },
+        { fluid: "gas:Nitrogen", x: null }, // the gas its lines carry
+    ]);
+    expect(blank(bare.made, "TK-1")).toEqual(["pressure", "temperature", "volume"]);
+});
+
+test("what Piper doesn't say, filled in here, is the network's own: not marked, and kept as Piper changes", () => {
+    const drawing = pressurizedFlow();
+    const unsaid = (fluid: string): Drawing => ({
+        ...drawing,
+        parts: drawing.parts.map((part) =>
+            part.tag === "TK-1" ? { ...part, sim: undefined, props: { ...part.props, fluid } } : part,
+        ),
+    });
+    const { model, made: parts } = made(unsaid("water"));
+    let network = addFromPiper(emptyNetwork(), parts, model, null, null).network;
+    const tank = () => named(network, "TK-1") as NetworkNode;
+    network = setSetting(network, tank().id, "pressure", 2e6);
+    network = setMix(network, tank().id, {
+        basis: "volume",
+        rows: [
+            { fluid: "liquid:Water", x: 0.75 },
+            { fluid: "gas:Nitrogen", x: 0.25 },
+        ],
+    });
+    network = settle(network, FLUIDS, kinds);
+    const state = (fresh: Map<string, Taken>) => linkStateOf(tank(), fresh, kinds.get(tank().type));
+    expect(state(freshOf(parts))).toEqual({ edited: false, changed: false, broken: false });
+    expect(linkedValue(tank(), "pressure")).toBeNull();
+    expect(linkedValue(tank(), "mix")).toBe("linked"); // it's the water Piper says
+
+    // Its liquid changed in Piper: refreshed, with what was filled in here kept.
+    const later = freshOf(made(unsaid("ethanol"), 4).made);
+    expect(state(later)?.changed).toBe(true);
+    network = refreshDiagram(network, { diagram: 7, name: "Pressurized", version: 4 }, later, kinds);
+    expect(tank().settings.pressure).toBe(2e6);
+    expect(tank().mix).toEqual({
+        basis: "volume",
+        rows: [
+            { fluid: "liquid:Ethanol", x: 0.75 },
+            { fluid: "gas:Nitrogen", x: 0.25 },
+        ],
+    });
+});
+
+test("a part taken when defaults came over with it isn't marked for their being gone, and keeps them", () => {
+    const { model, made: parts } = made(coldFlow());
+    let network = addFromPiper(emptyNetwork(), parts, model, null, null).network;
+    const vent = network.nodes.find((one) => one.type === "outlet")!;
+    network = {
+        ...network,
+        nodes: network.nodes.map((node) =>
+            node.id === vent.id
+                ? {
+                      ...node,
+                      settings: { pressure: 101325 },
+                      piper: { ...node.piper!, taken: { ...node.piper!.taken, settings: { pressure: 101325 } } },
+                  }
+                : node,
+        ),
+    };
+    const now = () => network.nodes.find((one) => one.id === vent.id)!;
+    const fresh = freshOf(parts);
+    expect(linkStateOf(now(), fresh, kinds.get("outlet"))).toEqual({ edited: false, changed: false, broken: false });
+    network = revertToLink(network, vent.id, fresh.get(vent.piper!.id), kinds.get("outlet"));
+    expect(now().settings.pressure).toBe(101325);
 });
 
 test("an edge brings only what's set in Piper, and what FullFlow has no such setting for is said", () => {
@@ -117,25 +202,26 @@ test("an edge brings only what's set in Piper, and what FullFlow has no such set
 test("each value of a linked part says whether it's as in Piper, or changed here", () => {
     const { model, made: parts } = made(coldFlow());
     const network = addFromPiper(emptyNetwork(), parts, model, null, null).network;
-    const vent = network.nodes.find((one) => one.type === "outlet")!;
+    const tank = network.nodes.find((one) => one.type === "tank")!;
     const at = (of: Network, key: string) => {
-        const part = partsOf(of).find((one) => one.id === vent.id)!;
-        return linkedValue(part, key, kinds.get(part.type));
+        const part = partsOf(of).find((one) => one.id === tank.id)!;
+        return linkedValue(part, key);
     };
     expect([at(network, "name"), at(network, "pressure"), at(network, "mix")]).toEqual(["linked", "linked", "linked"]);
-    expect(at(network, "temperature")).toBeNull(); // Piper's vent has none
-    const changed = setSetting(network, vent.id, "pressure", 2e5);
+    expect(at(network, "temperature")).toBeNull(); // not set in Piper
+    expect(at(setSetting(network, tank.id, "temperature", 280), "temperature")).toBeNull(); // so it's typed here
+    const changed = setSetting(network, tank.id, "pressure", 2e5);
     expect([at(changed, "pressure"), at(changed, "name")]).toEqual(["edited", "linked"]);
     // Over time, it isn't Piper's value either: the part says so too, until it's reverted.
     const rows: [number, number][] = [
         [0, 1e5],
         [1, 2e5],
     ];
-    const followed = setInput(network, vent.id, "pressure", { source: "table", rows });
+    const followed = setInput(network, tank.id, "pressure", { source: "table", rows });
     expect(at(followed, "pressure")).toBe("edited");
-    const part = (of: Network) => partsOf(of).find((one) => one.id === vent.id)!;
-    expect(linkStateOf(part(followed), freshOf(parts), kinds.get("outlet"))?.edited).toBe(true);
-    const back = revertToLink(followed, vent.id);
+    const part = (of: Network) => partsOf(of).find((one) => one.id === tank.id)!;
+    expect(linkStateOf(part(followed), freshOf(parts), kinds.get("tank"))?.edited).toBe(true);
+    const back = revertToLink(followed, tank.id);
     expect([at(back, "pressure"), part(back).inputs]).toEqual(["linked", {}]);
 });
 
@@ -224,7 +310,7 @@ test("changed here, a part's dot goes gray until it's reverted; changed in Piper
     expect(partsOf(let_go).every((one) => one.piper === null)).toBe(true);
 });
 
-test("a pump in liquid lines is FullFlow's pump, but Simulation mode still ends the lines at it", () => {
+test("a pump in liquid lines is FullFlow's pump", () => {
     let drawing = emptyDrawing();
     const place = (preset: string, x: number) => {
         const added = addPart(drawing, presetOf(preset)!, { x, y: 0 });
@@ -247,8 +333,6 @@ test("a pump in liquid lines is FullFlow's pump, but Simulation mode still ends 
     const pumped = model.parts.find((one) => one.type === "pump");
     expect(pumped?.name).toBe("P-1");
     expect(pumped?.settings.rated_flow).toBe(0.002);
-    const simulated = buildModel(documentOf(drawing), catalog, null);
-    expect(simulated.model.edges.some((one) => one.type === "pump")).toBe(false);
 });
 
 test("what Piper's instruments read is what the parts are measured by, once there's a test config", () => {
@@ -270,4 +354,19 @@ test("what Piper's instruments read is what the parts are measured by, once ther
         tests: [{ ...tested.tests[0]!, measured: { [key]: { ...tested.tests[0]!.measured[key]!, channel: "PT-2" } } }],
     };
     expect(measuredFromPiper(mine, kinds).tests[0]!.measured[key]!.channel).toBe("PT-2");
+});
+
+test("a bottle, a supply at a given pressure as it comes over, can be made one that blows down", () => {
+    const { model, made: parts } = made(pressurizedFlow());
+    let network = addFromPiper(emptyNetwork(), parts, model, null, null).network;
+    const bottle = () => named(network, "B-1") as NetworkNode;
+    expect([bottle().role, bottle().type]).toEqual(["boundary", "source"]);
+    network = settle(setRole(network, bottle().id, "interior"), FLUIDS, kinds);
+    expect([bottle().role, bottle().type]).toEqual(["interior", "gas_junction"]);
+    expect(bottle().settings.pressure).toBeCloseTo(2000 * 6894.757293168 + 101325, 0); // what it starts at
+    expect(linkStateOf(bottle(), freshOf(parts), kinds.get("gas_junction"))).toEqual({
+        edited: false,
+        changed: false,
+        broken: false,
+    });
 });

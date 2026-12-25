@@ -229,14 +229,15 @@ in `web/src/yorg/index.tsx`).
   (`fromPreview`), and to its Models, to Piper.
 - **System models** (admins', while they're tried out): a feed system's model, simulated
   with FullFlow (a network solver) and ThermoProp (fluid properties) against a test, to tune
-  it until it matches. Piper's Simulation mode builds each model from a P&ID and keeps it in
-  the diagram's drawing ([piper.md](piper.md#simulation)); Yorg runs it, through its API
-  (`/api/yorg/models`), as any client's, on the site's simulation runner (`yjsp_server/simulation/`, which
-  FullFlow's runs share). `simulation/catalog.py` lists the parts, their
-  settings (SI units; some only when others are set a way, as an ullage's wall only with wall
-  heat transfer), links (followed, starting the model, compared, or commanding a valve), and
-  outputs; Piper draws its settings from it, and `spec.py` checks a model with it (running
-  needs liquid parts between tanks, junctions, and outlets and gas parts between gas
+  it until it matches. Piper's Simulation mode was its client, until FullFlow's networks took its
+  place ([piper.md](piper.md#fullflow)): the web app no longer uses it. The API stays, as APIs do;
+  Yorg runs a model given to it (`/api/yorg/models`), as any client's, on the site's
+  simulation runner (`yjsp_server/simulation/`, which FullFlow's runs share).
+  `simulation/catalog.py` lists the parts, their settings (SI units; some only when others
+  are set a way, as an ullage's wall only with wall heat transfer), links (followed,
+  starting the model, compared, or commanding a valve), and outputs; `spec.py` checks a
+  model with it (running needs liquid parts between tanks, junctions, and outlets and gas
+  parts between gas
   supplies, gas junctions, tanks' ullages, and outlets; every connected set of liquid parts
   reaching a tank, whose liquid it carries, and every set of gas parts a supply or an ullage,
   of one gas). A run is a process of its own (`runner.py`, stopped after 10 minutes; two at a
@@ -350,15 +351,13 @@ in `web/src/yorg/index.tsx`).
   the step it failed (anchored, each would fail as long again), so it holds the knob, and
   the result says for how much of the span. The result has each knob's history (`anchored`)
   and, from where it was anchored, its median and 10th and 90th percentiles (`anchors`),
-  which Piper applies only when asked. What anchoring can't settle is fitted, in the
+  for its client to apply. What anchoring can't settle is fitted, in the
   same process (`fit.tune`, with the fit's time limit): knobs picked to fit alongside the
   anchors, and, falling back (on unless asked not to), each knob whose anchor didn't work:
   it never matched, matched for under a quarter of its span, or settled past its limits.
   The fit is the one above, its runs anchoring the anchors that worked, compared with the
   sensors they don't use; the result is its best run, with its anchors, and the knobs it
-  took over and why (`fit.fallback`). Piper compares each sensor with its output in the
-  diagram's units (`web/src/piper/sim/units.ts`, like `channels.py`) and says the RMS and
-  bias. Yorg keeps no models: Piper's diagrams do. (The models saved while they were in
+  took over and why (`fit.fallback`). Yorg keeps no models. (The models saved while they were in
   Yorg's preview are still JSON files in `YJSP_YORG_DIR/models`, which nothing reads now.)
   The examples are Piper's (`web/src/piper/sim/examples.ts`). Vespula's prop system is Saaketh
   Ramoju's FullFlow model (github.com/saakethramoju/Vespula, `VESPULA_PROP_SYSTEM.py`) as a
@@ -509,10 +508,9 @@ in `web/src/yorg/index.tsx`).
 
 Yorg's endpoints, all under `/api/yorg`. Every one needs sign-in; how errors look, and the
 site's own endpoints, are in [design.md](design.md#api). Piper uses some of them as any client
-would: to show a test on a P&ID (the datasets, a dataset's channels, and their arrays), to
-simulate a P&ID against one (the system models', and adding its example's test), and to make
-links to plots as Copy link does (`?plots=`). They change only as the API's rules say
-([piper.md](piper.md#test-data-from-yorg)).
+would: to show a test on a P&ID (the datasets, a dataset's channels, and their arrays), to add
+its example's test, and to make links to plots as Copy link does (`?plots=`). They change
+only as the API's rules say ([piper.md](piper.md#test-data-from-yorg)).
 
 | Endpoint | Purpose |
 |---|---|

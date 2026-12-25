@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Dialog, Notice, usePopover } from "../components";
 import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import { piperLink, type PiperModel } from "../piperLink";
+import type { PartKind } from "../systemModels";
 import { fullflow, piperDiagrams, type PiperDiagramInfo, type PiperFolderInfo } from "./api";
 import { fluidsOf } from "./fluids";
 import {
     addFromPiper,
     emptyNetwork,
+    linkStateOf,
+    partsOf,
     partsOfModel,
     type LinkState,
     type Network,
@@ -34,6 +37,32 @@ export interface LinkCounts {
 }
 
 export const NO_COUNTS: LinkCounts = { linked: 0, edited: 0, changed: 0, broken: 0 };
+
+/** How each linked part of a network stands with its Piper part, by the part's id, and how many of each diagram's do.
+ * freshOf: a diagram's parts as they are now, by their ids in its model (undefined while it hasn't been read). */
+export function countLinks(
+    network: Network,
+    freshOf: (diagram: number) => ReadonlyMap<string, Taken> | undefined,
+    kinds: ReadonlyMap<string, PartKind>,
+): { states: Map<string, LinkState>; counts: Map<number, LinkCounts> } {
+    const states = new Map<string, LinkState>();
+    const counts = new Map<number, LinkCounts>();
+    for (const part of partsOf(network)) {
+        const state = part.piper ? linkStateOf(part, freshOf(part.piper.diagram), kinds.get(part.type)) : null;
+        if (!state || !part.piper) {
+            continue;
+        }
+        states.set(part.id, state);
+        const count = counts.get(part.piper.diagram) ?? NO_COUNTS;
+        counts.set(part.piper.diagram, {
+            linked: count.linked + 1,
+            edited: count.edited + (state.edited ? 1 : 0),
+            changed: count.changed + (state.changed && !state.edited ? 1 : 0),
+            broken: count.broken + (state.broken ? 1 : 0),
+        });
+    }
+    return { states, counts };
+}
 
 /** A linked part's dot: its class, and what it says. */
 export function linkLook(state: LinkState): { look: "linked" | "edited" | "changed" | "broken"; said: string } {
@@ -224,7 +253,7 @@ export function ImportMenu({
 }
 
 /** Piper's diagrams in their folders, as the pickers show them (a deleted one isn't offered). */
-export function usePiperDiagrams(): {
+function usePiperDiagrams(wanted: boolean): {
     folders: BrowseFolder[] | null;
     items: BrowseItem[] | null;
     diagrams: Map<number, PiperDiagramInfo>;
@@ -233,6 +262,9 @@ export function usePiperDiagrams(): {
     const [found, setFound] = useState<{ diagrams: PiperDiagramInfo[]; folders: PiperFolderInfo[] } | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
+        if (!wanted) {
+            return;
+        }
         let current = true;
         Promise.all([piperDiagrams.list(), piperDiagrams.folders()]).then(
             ([diagrams, folders]) => current && setFound({ diagrams, folders }),
@@ -241,7 +273,7 @@ export function usePiperDiagrams(): {
         return () => {
             current = false;
         };
-    }, []);
+    }, [wanted]);
     return useMemo(() => {
         const live = (found?.diagrams ?? []).filter((one) => !one.deleted_at);
         return {
@@ -265,12 +297,14 @@ export function usePiperDiagrams(): {
     }, [found, problem]);
 }
 
-/** Connect Piper diagram: one picked from Piper's folders, and whether its parts are added now. */
+/** Connect Piper diagram: one picked from Piper's folders (or the one it was opened from: locked, not picked), and
+ * whether its parts are added now. */
 export function ConnectPiperDialog({
     title = "Connect Piper diagram",
     confirm = "Connect",
     connected,
     addChoice = true,
+    locked = null,
     onConnect,
     onCancel,
 }: {
@@ -278,15 +312,16 @@ export function ConnectPiperDialog({
     confirm?: string;
     connected: ReadonlySet<number>;
     addChoice?: boolean; // offer adding its parts now (else they always are)
-    onConnect: (diagram: PiperDiagramInfo, addAll: boolean) => Promise<void>;
+    locked?: Pick<PiperDiagramInfo, "id" | "name"> | null;
+    onConnect: (diagram: Pick<PiperDiagramInfo, "id" | "name">, addAll: boolean) => Promise<void>;
     onCancel: () => void;
 }) {
-    const { folders, items, diagrams, problem } = usePiperDiagrams();
+    const { folders, items, diagrams, problem } = usePiperDiagrams(locked === null);
     const [picked, setPicked] = useState<number | null>(null);
     const [addAll, setAddAll] = useState(false);
     const [busy, setBusy] = useState(false);
     const [failed, setFailed] = useState<string | null>(null);
-    const chosen = picked === null ? undefined : diagrams.get(picked);
+    const chosen = locked ?? (picked === null ? undefined : diagrams.get(picked));
     return (
         <Dialog
             title={title}
@@ -307,26 +342,36 @@ export function ConnectPiperDialog({
             }}
         >
             <p className="muted">
-                FullFlow sees what each part of the P&amp;ID is (Piper&apos;s Simulation mode does the same), with its
-                settings, and keeps each part it takes linked to its Piper part. A change in Piper marks it to refresh.
-                A change here never changes Piper.
+                FullFlow sees what each part of the P&amp;ID is, and keeps each part it takes linked to its Piper part.
+                A change in Piper marks it to refresh. A change here never changes Piper. What Piper doesn&apos;t say is
+                left blank, to fill in here.
             </p>
             <div className="field">
                 <span>Diagram</span>
-                <ItemPicker
-                    label="Piper diagram"
-                    button={chosen ? chosen.name : "Choose a diagram from Piper"}
-                    buttonLabel={`Diagram: ${chosen ? chosen.name : "none yet"}`}
-                    folders={folders}
-                    items={items}
-                    chosen={picked === null ? null : String(picked)}
-                    top="Piper"
-                    findLabel="Find a diagram"
-                    empty="No diagrams in it"
-                    problem={problem && `Piper's diagrams couldn't be listed: ${problem}`}
-                    openAtFirst
-                    onPick={(key) => setPicked(Number(key))}
-                />
+                {locked ? (
+                    <input
+                        className="ff-locked"
+                        aria-label="Diagram"
+                        value={locked.name}
+                        disabled
+                        title="The diagram you came from"
+                    />
+                ) : (
+                    <ItemPicker
+                        label="Piper diagram"
+                        button={chosen ? chosen.name : "Choose a diagram from Piper"}
+                        buttonLabel={`Diagram: ${chosen ? chosen.name : "none yet"}`}
+                        folders={folders}
+                        items={items}
+                        chosen={picked === null ? null : String(picked)}
+                        top="Piper"
+                        findLabel="Find a diagram"
+                        empty="No diagrams in it"
+                        problem={problem && `Piper's diagrams couldn't be listed: ${problem}`}
+                        openAtFirst
+                        onPick={(key) => setPicked(Number(key))}
+                    />
+                )}
             </div>
             {chosen && connected.has(chosen.id) && <p className="muted">It&apos;s connected already.</p>}
             {addChoice && (

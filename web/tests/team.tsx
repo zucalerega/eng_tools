@@ -178,6 +178,11 @@ export class Team {
         return result.files.map((entry) => entry.file);
     }
 
+    /** Put a file in the trash. */
+    async trash(who: Member, relative: string): Promise<void> {
+        await call("POST", "/api/delete", who.token, { files: [this.path(relative)] });
+    }
+
     async checkout(who: Member, relative: string, host: string): Promise<void> {
         await call("POST", "/api/checkout", who.token, { files: [this.path(relative)], host });
     }

@@ -35,6 +35,7 @@ import { followedOf, type YorgChannel } from "./inputs";
 import { anchorsOf, edgeKnob, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
 import { ValueDot } from "./PiperLinks";
+import { vaultValue } from "./solidLinks";
 import { SolidPanel } from "./SolidPanel";
 import { SOLID_KINDS } from "./solids";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
@@ -459,7 +460,7 @@ export function Inspector({
     onFollow: (key: string, channel: string) => void;
     onAddTest: () => void;
     onPickTest: () => void;
-    linkOf?: (part: Part) => ReactNode; // what a part linked to Piper says of it (PiperLinks.tsx)
+    linkOf?: (part: Part) => ReactNode; // what a part linked to Piper (PiperLinks.tsx), or a solid to Vault, says of it
 }) {
     const [problem, setProblem] = useState<string | null>(null);
     const id = selection.size === 1 ? [...selection][0]! : undefined;
@@ -668,6 +669,7 @@ export function Inspector({
                     materials={materials}
                     units={network.units}
                     disabled={readOnly}
+                    mark={(key) => <ValueDot look={isEdge(only) ? null : vaultValue(only, key)} from="Vault" />}
                     onSet={(key, value) => onSetting(only.id, key, value)}
                     onType={(type) =>
                         onType(

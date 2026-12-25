@@ -9,6 +9,7 @@ from typing import Any
 
 from ..simulation import catalog
 from ..simulation.spec import Runnable
+from . import library
 from .runs import NetworkRunIn, RunSettingsIn, made_of
 
 COMMAND = {"opening_time", "closed_value", "open_value"}  # read only where a valve follows a command
@@ -46,6 +47,15 @@ def _defaults(body: NetworkRunIn, checked: Runnable, team: dict[str, dict[str, A
                 {"part": part["id"], "name": part["name"], "key": setting.key, "value": ran["settings"][setting.key]}
             )
     return left
+
+
+def _mass_estimated(node: dict[str, Any]) -> bool:
+    """Whether a solid's mass (or volume) is still the estimate its Vault file gave (web/src/fullflow/network.ts)."""
+    link = node.get("vault")
+    if not isinstance(link, dict) or link.get("estimated") is not True or not isinstance(link.get("taken"), dict):
+        return False
+    settings = node.get("settings", {})
+    return any(key in link["taken"] and settings.get(key) == link["taken"][key] for key in ("mass", "volume"))
 
 
 def assumptions_of(
@@ -234,6 +244,20 @@ def assumptions_of(
             "Solids",
             "Each solid is at one temperature all through, and keeps the specific heat and conductivity its material "
             "has at its starting temperature.",
+        )
+        used = {one["material"] for one in thermal["solids"].values() if not one["boundary"]}
+        for name in sorted(used & library.CORRECTED.keys()):
+            say(
+                "Solids",
+                f"{name}'s specific heat isn't FullFlow's own, which is far too low: it's from "
+                f"{library.CORRECTED[name]['said']}.",
+            )
+    estimated = [one["name"] for one in body.network.get("nodes", []) if _mass_estimated(one)]
+    if estimated:
+        say(
+            "Solids",
+            f"{_named(estimated)}: mass or volume estimated by Vault from the 3D shape, as SolidWorks gave none (a "
+            "curved part comes out a little light).",
         )
     say(
         "Solver",

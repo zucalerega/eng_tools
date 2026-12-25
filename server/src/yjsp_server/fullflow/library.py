@@ -33,6 +33,66 @@ MOST_ROWS = 500  # in a material property's rows
 ROOM = 298.15  # K: where the database's materials are shown
 
 
+# ThermoProp's specific heats that are wrong, and what stands in for them: rows of temperature (K) and J/kg/K, ramped
+# between, with the end rows' held beyond them. Used wherever a material's properties are (material_at, database), and
+# said where they're read: the database's list, and a run's assumptions.
+CORRECTED: dict[str, dict[str, Any]] = {
+    # ThermoProp 2.1.2 has 15 J/kg/K at 25 °C (and 1 below it): 60 times too little. NASA's Materials Data Handbook for
+    # 7075 (1972, 9.23) gives 0.23 cal/g/°C at 100 °C. Colder, it takes 6061-T6's curve (NIST, 4 to 300 K), as the two
+    # alloys are nearly all aluminum; hotter, the handbook's value holds, a little low.
+    "Aluminum 7075": {
+        "rows": [
+            (4.0, 0.292),
+            (10.0, 1.573),
+            (20.0, 8.854),
+            (30.0, 33.45),
+            (40.0, 81.96),
+            (50.0, 148.8),
+            (60.0, 223.6),
+            (80.0, 368.7),
+            (100.0, 492.2),
+            (120.0, 594.1),
+            (150.0, 713.0),
+            (200.0, 835.2),
+            (250.0, 895.0),
+            (300.0, 953.9),
+            (373.15, 962.3),
+        ],
+        "said": "NASA's Materials Data Handbook for 7075 (962 J/kg·K at 100 °C, held above it) and, below 300 K, "
+        "NIST's curve for aluminum 6061-T6",
+    },
+    # ThermoProp 2.1.2 has 297 J/kg/K at 25 °C, held at every colder temperature, and stays low to about 600 K. NIST's
+    # curve for 304 (4 to 300 K, within 5%), then Argonne's ANL-75-55 (0.1122 + 3.222e-5 T cal/g/K, from 300 K to
+    # melting); they meet within NIST's 5%, ramped between 250 and 300 K.
+    "Stainless Steel 304": {
+        "rows": [
+            (4.0, 2.066),
+            (10.0, 5.275),
+            (20.0, 13.45),
+            (30.0, 30.54),
+            (40.0, 58.69),
+            (50.0, 95.69),
+            (60.0, 136.9),
+            (80.0, 215.3),
+            (100.0, 275.5),
+            (120.0, 318.0),
+            (150.0, 362.1),
+            (200.0, 416.4),
+            (250.0, 457.9),
+            (300.0, 509.9),
+            (1700.0, 698.6),
+        ],
+        "said": "NIST's curve for 304 (below 250 K) and Argonne's ANL-75-55 (above 300 K)",
+    },
+}
+
+
+def corrected_specific_heat(name: str, temperature: float) -> float | None:
+    """What stands in for ThermoProp's specific heat of one of its materials (J/kg/K); None: ThermoProp's stands."""
+    found = CORRECTED.get(name)
+    return None if found is None else _curve_at(found, temperature)
+
+
 class BadEntry(ApiError):
     status = 422
     code = "invalid_library_entry"
@@ -145,8 +205,9 @@ def database() -> dict[str, list[dict[str, Any]]]:
                 "density": known(material, "density"),
                 "ultimate_strength": known(material, "ultimate_strength"),
                 "yield_strength": known(material, "yield_strength"),
-                "specific_heat": known(material, "specific_heat"),
+                "specific_heat": corrected_specific_heat(name, ROOM) or known(material, "specific_heat"),
                 "conductivity": known(material, "thermal_conductivity"),
+                "corrected": CORRECTED[name]["said"] if name in CORRECTED else None,  # its specific heat, from where
             }
         )
     return {"gases": gases, "liquids": liquids, "materials": materials}
@@ -307,6 +368,9 @@ def material_at(ref: str, team: dict[str, dict[str, Any]], temperature: float) -
         ("specific_heat", "specific_heat"),
         ("conductivity", "thermal_conductivity"),
     ):
+        if key == "specific_heat" and (instead := corrected_specific_heat(what, temperature)) is not None:
+            found[key] = instead
+            continue
         try:
             found[key] = float(getattr(material, attribute))
         except (PropertyUnavailableError, ValueError) as error:

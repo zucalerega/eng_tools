@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { labelOf, type MaterialInfo } from "./fluids";
 import { isEdge, type Network, type NetworkUnits, type Part } from "./network";
 import { ValueBox } from "./FluidNode";
@@ -24,6 +25,7 @@ export function SolidPanel({
     materials,
     units,
     disabled,
+    mark,
     onSet,
     onType,
 }: {
@@ -32,6 +34,7 @@ export function SolidPanel({
     materials: ReadonlyMap<string, MaterialInfo>; // every material FullFlow and the team have
     units: NetworkUnits;
     disabled: boolean;
+    mark: (key: string) => ReactNode; // the dot of a value its Vault file gives
     onSet: (key: string, value: number | string | undefined) => void;
     onType: (type: HeatKind | null) => void;
 }) {
@@ -139,7 +142,10 @@ export function SolidPanel({
                 className="field ff-field"
                 title="What it's made of: the materials the network uses (Properties > Materials)"
             >
-                <span>Material</span>
+                <span>
+                    Material
+                    {mark("material")}
+                </span>
                 <select
                     value={material}
                     disabled={disabled}
@@ -164,6 +170,7 @@ export function SolidPanel({
             </label>
             <ValueBox
                 label="Mass"
+                mark={mark("mass")}
                 quantity="mass"
                 value={size.typed === "mass" ? size.mass! : undefined}
                 units={units}
@@ -175,6 +182,7 @@ export function SolidPanel({
             />
             <ValueBox
                 label="Volume"
+                mark={mark("volume")}
                 quantity="volume"
                 value={size.typed === "volume" ? size.volume! : undefined}
                 units={units}

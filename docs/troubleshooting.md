@@ -1072,6 +1072,12 @@ a number. A few codes come up in more than one place.
   A boundary value set over time needs times that go up, row by row. Fix what it names, then run it
   again. What a run's model can't be (a liquid line between gas parts, a setting past its limits)
   comes as `bad_model`.
+- **A solid linked to a Vault file has no mass, or no material**: its inspector says why. The part has no
+  material in Vault (SolidWorks would weigh it as water): pick one in FullFlow, or give it one in SolidWorks,
+  check it in, and Refresh. An assembly has a part like that, or one with no 3D shape in Vault: fix the part, check the
+  assembly in again, and Refresh. FullFlow doesn't have the material: add it to User-defined from there.
+  **It couldn't be read now: it's in a folder of Vault you can't see**: what it gave stays; someone who can see
+  the folder can refresh it.
 - **...'s pressure has more than 5000 rows: shorten the file** (`invalid_network`): a network keeps at
   most 5000 rows of each value over time. Thin the CSV file (a row every few milliseconds is more than a
   run needs), or link the test's channel in Yorg instead. A CSV file the editor won't take says which

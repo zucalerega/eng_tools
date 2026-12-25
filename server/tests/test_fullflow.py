@@ -300,6 +300,25 @@ def test_piper_lists_a_network_connected_to_a_diagram_with_no_parts_of_it(team):
     assert team.client.get(path, headers=chief).json() == [use]
 
 
+def test_vault_reads_which_networks_solids_are_linked_to_a_file(team):
+    chief = team.member("chief@x.test", admin=True)
+    bob = team.member("bob@x.test")
+    linked = drawn(
+        node("a", "solid", "Injector", domain="thermal", vault={"file": 7, "taken": {}}),
+        node("b", "solid", "Spare", domain="thermal", vault={"file": 7, "taken": {}}),
+        node("c", "solid", "Wall", domain="thermal", vault={"file": True}),
+    )
+    made = make(team, chief, network=linked)
+    make(team, chief, "Unlinked", network=FEED)
+    uses = team.client.get(f"{API}/vault/7/uses", headers=bob)
+    assert uses.status_code == 200, uses.text
+    assert uses.json() == [{"id": made["id"], "name": "Feed system", "folder": "", "solids": ["Injector", "Spare"]}]
+    assert team.client.get(f"{API}/vault/1/uses", headers=bob).json() == []
+    # Saved without them, it uses none.
+    saved(team, chief, made, FEED, made["version"])
+    assert team.client.get(f"{API}/vault/7/uses", headers=bob).json() == []
+
+
 def test_a_networks_runs_are_its_history_new_or_over_the_last_of_their_mode(team):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     ada = team.member("ada@x.test", analyst=True)
@@ -913,6 +932,18 @@ def test_fullflows_database_lists_its_gases_liquids_and_materials(team):
     assert found["entries"] == [] and found["can_delete"] is True
 
 
+def test_thermoprops_wrong_specific_heats_are_corrected_wherever_theyre_read(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    materials = {one["name"]: one for one in library(team, chief)["database"]["materials"]}
+    assert materials["Aluminum 7075"]["specific_heat"] == pytest.approx(954, abs=5)  # ThermoProp's: 15
+    assert materials["Stainless Steel 304"]["specific_heat"] == pytest.approx(508, abs=5)  # ThermoProp's: 297
+    assert "NASA" in materials["Aluminum 7075"]["corrected"] and materials["Inconel 718"]["corrected"] is None
+    assert library_material("material:Aluminum 7075", 77.0)["specific_heat"] == pytest.approx(347, abs=5)
+    assert library_material("material:Stainless Steel 304", 80.0)["specific_heat"] == pytest.approx(215.3)
+    assert library_material("material:Stainless Steel 304", 1000.0)["specific_heat"] == pytest.approx(604, abs=1)
+    assert library_material("material:Aluminum 7075", 400.0)["density"] == pytest.approx(2810, rel=0.01)
+
+
 def test_the_teams_entries_are_added_changed_and_deleted(team):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     kero = added(team, chief, "liquid", "Jet-A", {"density": 800, "vapor_pressure": 1000})
@@ -1406,6 +1437,24 @@ def library_material(ref: str, temperature: float) -> dict:
     from yjsp_server.fullflow import library as kept
 
     return kept.material_at(ref, {}, temperature)
+
+
+def test_a_run_says_a_corrected_material_and_a_mass_vault_estimated(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    al = "material:Aluminum 7075"
+    link = {"file": 7, "estimated": True, "taken": {"mass": 1.0, "material": al}}
+    network = solids(
+        solid("fin", "Fin", temperature=300.0, mass=1.0, heat=954.0, material=al) | {"vault": link},
+        solid("lug", "Lug", temperature=300.0, mass=2.0) | {"vault": link},  # typed over since
+    )
+    network["materials"] = [INCONEL, al]
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    words = " ".join(one["text"] for one in response.json()["assumptions"]["model"])
+    assert "Aluminum 7075's specific heat isn't FullFlow's own" in words
+    assert "Fin: mass or volume estimated by Vault" in words
+    result = finished(team, chief, response.json()["id"])
+    assert result["series"]["fin.temperature"][-1] == pytest.approx(301.0, abs=0.01)  # 954 W into 954 J/K for 1 s
 
 
 def test_a_solid_held_at_a_boundary_and_a_fluid_take_heat_from_a_solid(team):

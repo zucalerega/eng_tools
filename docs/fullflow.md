@@ -42,8 +42,8 @@ in groups) and its fraction (0 to 1, adding up to 1), with a gold Mass | Volume 
 Steady | Transient's too). It runs as the catalog's part that holds what it holds (`network.ts`
 `runsAs`; `settle` sets its `type` after every change, and as a network's read, keeping its
 settings, values over time, and fits where the new part has them): interior, a liquid and a gas make
-a tank with an ullage, a gas alone a gas junction, a liquid alone a junction (a liquid doesn't compress:
-its volume only holds heat); boundary, a node that flow is drawn only into is an outlet, else a liquid makes a
+a tank with an ullage, a gas alone a gas junction, a liquid alone a junction (a liquid doesn't compress,
+so its volume only holds heat, unless the network says it does: Compressible liquids, below); boundary, a node that flow is drawn only into is an outlet, else a liquid makes a
 tank at a fixed pressure and a gas a gas supply. The type is the server's business, never a limit on the
 node (Luke's M5 notes): every fluid node shows the same fields, a boundary's pressure and temperature
 take values over time whatever its type, and flow goes both ways through all of them. The server fills
@@ -101,6 +101,29 @@ spring feels them, so they're gauge pressures on a valve that vents to the atmos
 - **What it did** (`Run.reliefs`) is in the run's notes: when it cracked, was fully open (or how far it got), and
   shut. History shows a run's notes.
 
+**Compressible liquids** (water hammer; `run.compressible`, Properties > Models, off by default; transient runs only,
+as steady it comes out the same). With it off, the script is what it was. With it on (`runs.compressible_of`, the
+job's `compressible`):
+
+- **Each liquid junction stores mass and energy**: a FullFlow Volume (`script._compressed_volume`), solved for pressure
+  and temperature. Energy matters: held at one temperature, a wave goes at the isothermal speed, 30% slow in warm
+  LOX. A line edge has its liquid's inertia already, so the wave goes from node to node, and a long line is several
+  drawn by hand (cutting one into segments for you comes later). Against the method of characteristics (a 3 m, 1/2 in
+  line, 10 nodes, 0.1 to 0.2 ms), the first spike is within 1% for water, LOX, and a user-defined liquid.
+- **Start from** (`run.start_from`, Properties > Solver): `steady` solves the settled pressures and flows, then the
+  temperatures, with every store (ullages, gas junctions, solids) held at its own values (`library.Run.settle`), and a
+  node with no way through is left at its own pressure; `typed` starts each at its own. A steady solution that isn't
+  found stops the run, and says to type them: it never switches by itself.
+- **It stops at boiling** (`components.Boiling`), keeping the results before that step, with `stopped` (`{part, at}`).
+  Below boiling a liquid's properties go on at its own stiffness (`library.compressible_at`), so that the step that
+  crosses can be solved. Vapor pockets, and the spike as they collapse, are later work.
+- **True peaks**: results are thinned to 2,000 points, so each node's highest and lowest pressure at any step is
+  kept beside them (`peaks`, then the run's `details.peaks`, shown in History).
+- **The time step** goes down to 0.00001 s; a run notes one that's too long for its lines.
+- A user-defined liquid needs its bulk modulus K: its density is ρ₀·exp((P − 1 atm)/K).
+- RP-1 (ThermoProp's Propellant) is slow, about 11 ms a state for its energy, so that's read from a curve fitted to it in
+  cells of 2 MPa by 5 K (`library.quickly`), within 0.02 J/kg.
+
 **Solids** (the thermal domain, shown as Solid; `solids.ts`, `SolidPanel.tsx`; Luke's M3 notes) have no
 type to pick but a heat edge's: `settle` (`settleSolids`) types a solid node `solid` inside the network
 and `solid_boundary` at it, and a heat edge between two solids `conduction`, and clears a heat edge's
@@ -147,7 +170,7 @@ table `fullflow_library`), each by reference: `liquid:Water`, `gas:Helium`, `mat
 `materials`), the team's tagged [custom]; a node's lists offer only those, and a fluid that isn't
 picked makes a node underdefined. **User-defined** (`/fullflow/library`, `UserDefined.tsx`, between
 Networks and Help): a column each for gases (gamma, molecular weight in kg/kmol), liquids (density,
-vapor pressure), edges (none yet), and materials (density, ultimate and yield strengths, and Cp and
+vapor pressure, and, if it's to compress, bulk modulus), edges (none yet), and materials (density, ultimate and yield strengths, and Cp and
 K, each a value or rows of temperature and value, typed or from a CSV file), all SI. Add + saves one
 once each value is typed; a name opens its properties, with Edit; admins delete one (red ×); View
 database shows FullFlow's own (a material's at 25 °C). Two of ThermoProp 2.1.2's specific heats are
@@ -175,7 +198,7 @@ holds the network while it's open (`locked`, as Piper's editing lock).
 
 **Runs** (roadmap 3, first version): the header's **Properties**, beside Run, has tabs: Solver
 (a gold Steady | Transient switch, the run's length and time step, both grayed for a steady run,
-and the solver residual), Models (real gases or ideal), Fluids
+and the solver residual), Models (real gases or ideal, and whether liquids compress), Fluids
 and Materials (what the network uses), and Units. Solver sets: a switch between steady (one operating point) and transient, the run's length
 and time step, and the solver residual (FullFlow has one solver, backward Euler with Newton's method at
 each step; this is the most scaled residual it accepts at each step, typed in from 1e-10 to 0.1,

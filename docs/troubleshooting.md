@@ -1148,6 +1148,18 @@ a number. A few codes come up in more than one place.
   neighbors (a manifold at the atmosphere beside a pressed tank), so the run's first step couldn't be
   solved in one, and was taken in 10 (or 100) shorter ones. The run is fine; a starting pressure or
   temperature nearer its neighbors' lets it start in its own.
+- **The run stopped at ... s, where ... fell to its liquid's boiling pressure**, a note on a run with
+  Compressible liquids on: a pressure wave pulled that node down to where its liquid boils. Vapor in a line isn't
+  modeled, so the run ends there, with its results up to then kept. The real spike as that vapor collapses can be
+  higher than the first. Close the valve slower, or raise the pressure, to keep the line liquid.
+- **A pressure wave crosses this network's liquid lines in ... ms, and the time step is ...**, a note on a run with
+  Compressible liquids on: the time step is too long to follow the wave, so its spikes come out low. Set the one it
+  says (Properties > Solver).
+- **The run couldn't find the steady solution it starts from**, or **... starts at ... psia, and its liquid boils at
+  ... psia there**: a run with Compressible liquids on couldn't start. Check the valves' positions and boundary pressures
+  at the start, or set Properties > Solver > Start from to Typed pressures, and type each liquid node's.
+- **... has no bulk modulus, so it can't compress** (`unrunnable`): a user-defined liquid needs one with Compressible
+  liquids on. Add it (User-defined > the liquid > Edit), or turn Compressible liquids off (Properties > Models).
 
 ### Deals
 

@@ -60,11 +60,15 @@ class RunSettingsIn(BaseModel):
 
     mode: Literal["steady", "transient"] = "transient"
     length: float = Field(default=1.0, gt=0, le=MAX_DURATION)
-    dt: float = Field(default=0.01, ge=0.0005, le=1.0)
+    dt: float = Field(default=0.01, ge=0.00001, le=1.0)
     rtol: float = Field(default=1e-6, ge=1e-10, le=0.1)
     # Every gas's properties (Properties > Models): None in a network from before it had them, whose tanks and gas
     # supplies each have their own.
     gas_model: Literal["real", "ideal"] | None = None
+    # Whether liquid nodes hold compressed liquid (Properties > Models), so a fast valve makes a pressure wave; and
+    # where they then start: from the steady solution, or at their own pressures (Properties > Solver).
+    compressible: bool = False
+    start_from: Literal["steady", "typed"] = "steady"
 
 
 class SeriesIn(BaseModel):
@@ -121,8 +125,8 @@ def _fluid(part: dict[str, Any]) -> bool:
 # A fluid node has no type to pick: it holds fluids (its concentration: each a fluid and its fraction, by mass or by
 # volume), and the web app runs it as the catalog's part that holds them (web/src/fullflow/network.ts, settle): inside
 # the network, a tank with an ullage (a liquid and a gas: the liquid at the bottom), a gas junction (a gas), or a
-# junction (a liquid, which doesn't compress: its volume is of the liquid whose temperature what flows in changes); at
-# its boundary, an outlet (where the edges point only into it), a gas supply (a gas), or a tank at a fixed pressure (a
+# junction (a liquid, which doesn't compress unless the network says it does, compressible_of: its volume is of the
+# liquid whose temperature what flows in changes); at its boundary, an outlet (where the edges point only into it), a gas supply (a gas), or a tank at a fixed pressure (a
 # liquid). Which it is changes nothing it's asked for or can do: each holds its pressure and its temperature, constant
 # or over time, and gives what flows out of it at that temperature, whichever way its edges point. What it holds is
 # filled in here, as the catalog's part takes it: a user-defined liquid as FullFlow's Custom one, and a tank's liquid at
@@ -538,19 +542,54 @@ def model_of(
     return checked, inputs, settings, thermal
 
 
+def compressible_of(
+    body: NetworkRunIn, checked: Runnable, settings: RunSettingsIn, team: dict[str, dict[str, Any]] | None = None
+) -> dict[str, Any] | None:
+    """What a run whose liquids compress needs besides its model (None: they don't, or it's steady, which comes out the
+    same): where its liquid nodes start, each one's own pressure, and each user-defined liquid's bulk modulus, by the
+    node whose liquid it is; or Unrunnable says what's missing."""
+    junctions = [one for one in checked.nodes.values() if one["type"] == "junction"]
+    if not settings.compressible or settings.mode == "steady" or not junctions:
+        return None
+    drawn = {one["id"]: one for one in body.network.get("nodes", [])}
+    pressures = {
+        one["id"]: _number(drawn[one["id"]], "pressure", "pressure at the start (its liquid compresses)")
+        for one in junctions
+    }
+    stiffness: dict[str, float] = {}
+    for tank in sorted({checked.liquid_of[one["id"]] for one in junctions}):
+        if checked.nodes[tank]["settings"]["fluid"] != "Custom":
+            continue
+        rows = (drawn[tank].get("mix") or {}).get("rows", [])
+        entries = [(team or {}).get(str(row.get("fluid"))) for row in rows]
+        entry = next((one for one in entries if one is not None and one["kind"] == "liquid"), None)
+        value = entry["properties"].get("bulk_modulus") if entry else None
+        if value is None:
+            raise Unrunnable(
+                f"{entry['name'] if entry else 'The liquid in ' + drawn[tank]['name']} has no bulk modulus, so it can't "
+                "compress: give it one (User-defined), or turn Compressible liquids off (Properties > Models)"
+            )
+        stiffness[tank] = float(value)
+    return {"start": settings.start_from, "pressures": pressures, "bulk_modulus": stiffness}
+
+
 def job_of(
     checked: Runnable,
     settings: RunSettingsIn,
     anchors: list[AnchorIn] | None = None,
     thermal: dict[str, Any] | None = None,
+    compressible: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A run's job: over the run's length in its time steps, or, steady, one step's operating point; with its anchors
-    (the knobs they move), pins (the nodes' values they hold), and solids (thermal_of)."""
+    (the knobs they move), pins (the nodes' values they hold), solids (thermal_of), and what its liquids need to
+    compress (compressible_of)."""
     steady = settings.mode == "steady"
     end = settings.dt if steady else settings.length
     job = window_job(checked, 0.0, end, settings.dt, "steady" if steady else "transient", settings.rtol)
-    moved, pins = anchored(checked, anchors or [], end, steady)
+    moved, pins = anchored(checked, anchors or [], end, steady, compressible is not None)
     job = {**job, "origin": "fullflow", "anchors": moved, "pins": pins}  # a network's, on the run's own clock
+    if compressible:
+        job["compressible"] = compressible
     return {**job, "thermal": thermal} if thermal else job
 
 
@@ -566,7 +605,7 @@ def _held(part: dict[str, Any], pins: set[tuple[str, str]], steady: bool) -> boo
 
 
 def anchored(
-    checked: Runnable, anchors: list[AnchorIn], end: float, steady: bool
+    checked: Runnable, anchors: list[AnchorIn], end: float, steady: bool, compressible: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """The anchors asked for, checked, as a run's job has them: each edge's knob anchored to its own flow or ΔP over
     its span, and each node's value pinned; or Unrunnable says why one can't be (a link that isn't measured, two on
@@ -620,12 +659,12 @@ def anchored(
                 f"Anchor {parts[part_id]['name']}'s pressure too: a gas's temperature can only be held with its "
                 "pressure"
             )
-    _check_constraints(checked, moved, pins, steady)
+    _check_constraints(checked, moved, pins, steady, compressible)
     return moved, [{"part": part_id, "link": link} for part_id, link in sorted(pins)]
 
 
 def _check_constraints(
-    checked: Runnable, moved: list[dict[str, Any]], pins: set[tuple[str, str]], steady: bool
+    checked: Runnable, moved: list[dict[str, Any]], pins: set[tuple[str, str]], steady: bool, compressible: bool
 ) -> None:
     """Unrunnable if the anchors hold the model tighter than it can be: a junction (with no storage, or any node that
     balances in a steady run) whose every edge's flow is anchored, as what flows in has to flow out; or an edge whose
@@ -641,7 +680,7 @@ def _check_constraints(
                 "instead"
             )
     for node_id, node in checked.nodes.items():
-        balances = node["type"] == "junction" or (steady and node["type"] == "gas_junction")
+        balances = (node["type"] == "junction" and not compressible) or (steady and node["type"] == "gas_junction")
         if not balances or _held(node, pins, steady):
             continue
         around = [edge_id for edge_id, edge in checked.edges.items() if node_id in (edge["source"], edge["target"])]
@@ -677,7 +716,7 @@ def fit_job_of(
     """A fit's job: the network's run, its anchors held in each try, and the knobs to turn until it best matches what
     was measured (but what the anchors hold it to)."""
     checked, inputs, settings, thermal = model_of(body, team)
-    job = job_of(checked, settings, body.anchors, thermal)
+    job = job_of(checked, settings, body.anchors, thermal, compressible_of(body, checked, settings, team))
     parts = {**checked.nodes, **checked.edges}
     knobs: list[dict[str, str]] = []
     for knob in body.knobs:
@@ -706,6 +745,7 @@ def script_of(body: NetworkRunIn, team: dict[str, dict[str, Any]] | None = None)
     """The FullFlow script a run of the network runs, as the server runs it."""
     checked, _, settings, thermal = model_of(body, team)
     try:
-        return script(job_of(checked, settings, body.anchors, thermal))
+        compressible = compressible_of(body, checked, settings, team)
+        return script(job_of(checked, settings, body.anchors, thermal, compressible))
     except ScriptUnrunnable as error:
         raise Unrunnable(str(error)) from error

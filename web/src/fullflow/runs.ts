@@ -23,6 +23,16 @@ export interface RunResult {
     anchored?: Record<string, (number | null)[]>; // each anchored knob's value (part.key), at its times
     anchors?: AnchorFound[];
     fit?: FitFound;
+    peaks?: Record<string, Peak>; // each node of compressed liquid's, by part
+    stopped?: { part: string; at: number }; // the node whose liquid fell to boiling, ending it, and when (s)
+}
+
+/** A node's highest and lowest pressure (Pa) at any step of a run, though its results keep fewer, and when (s). */
+export interface Peak {
+    high: number;
+    high_at: number;
+    low: number;
+    low_at: number;
 }
 
 /** What an anchor found: its knob (part.key) where it held it, the median over its span (null: it never matched), and
@@ -446,7 +456,16 @@ export function detailsOf(
             rms_start: (output && before.get(`${partId}.${output.key}`)) ?? null,
         };
     });
-    return { found, errors, ...(assumptions ? { assumptions } : {}) };
+    const nameOf = (id: string) => partById(network, id)?.name ?? id;
+    const peaks = Object.entries(result.peaks ?? {}).map(([part, peak]) => ({ part, name: nameOf(part), ...peak }));
+    const stopped = result.stopped && { ...result.stopped, name: nameOf(result.stopped.part) };
+    return {
+        found,
+        errors,
+        ...(assumptions ? { assumptions } : {}),
+        ...(peaks.length > 0 ? { peaks } : {}),
+        ...(stopped ? { stopped } : {}),
+    };
 }
 
 /**

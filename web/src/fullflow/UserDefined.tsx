@@ -13,8 +13,9 @@ type Properties = LibraryEntry["properties"];
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Each kind's properties: what it's called, its key, its SI unit, and whether it's a curve over temperature. */
-const FIELDS: Record<Kind, { key: string; label: string; unit: string; curve?: boolean }[]> = {
+/** Each kind's properties: what it's called, its key, its SI unit, whether it's a curve over temperature, and, for one
+ * that can be left out, what it's for. */
+const FIELDS: Record<Kind, { key: string; label: string; unit: string; curve?: boolean; optional?: string }[]> = {
     gas: [
         { key: "gamma", label: "Gamma", unit: "" },
         { key: "molar_mass", label: "Molecular weight", unit: "kg/kmol" },
@@ -22,6 +23,13 @@ const FIELDS: Record<Kind, { key: string; label: string; unit: string; curve?: b
     liquid: [
         { key: "density", label: "Density", unit: "kg/m³" },
         { key: "vapor_pressure", label: "Vapor pressure", unit: "Pa" },
+        {
+            key: "bulk_modulus",
+            label: "Bulk modulus",
+            unit: "Pa",
+            optional:
+                "How stiff it is. Optional: only a network with Compressible liquids on (Properties > Models) needs it, and then takes the density above as at one atmosphere",
+        },
     ],
     material: [
         { key: "density", label: "Density", unit: "kg/m³" },
@@ -245,6 +253,9 @@ function propertiesOf(kind: Kind, typed: Typed): Properties | null {
             }
         } else {
             const value = read(typed.values[field.key]!);
+            if (field.optional && typed.values[field.key]!.trim() === "") {
+                continue; // left out
+            }
             if (!Number.isFinite(value)) {
                 return null;
             }
@@ -364,10 +375,11 @@ export function EntryDialog({
                         onChange={(curve) => setTyped({ ...typed, curves: { ...typed.curves, [field.key]: curve } })}
                     />
                 ) : (
-                    <label key={field.key} className="field">
+                    <label key={field.key} className="field" title={field.optional}>
                         <span>
                             {field.label}
                             {field.unit && <span className="muted"> ({field.unit})</span>}
+                            {field.optional && <span className="muted"> · optional, for compressible liquids</span>}
                         </span>
                         <input
                             inputMode="decimal"

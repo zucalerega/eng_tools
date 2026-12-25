@@ -1920,3 +1920,261 @@ def test_a_nozzle_anchored_to_its_measured_flow_finds_its_throat_area(team):
     (found,) = result["anchors"]
     assert found["key"] == "throat_area"
     assert found["value"] == pytest.approx(1.2e-5, rel=0.01)  # choked: its flow goes as its throat's area
+
+
+# --- compressible liquids (water hammer) ----------------------------------------------------------------------------
+
+LINE, BORE, PIECES = 3.0, 0.0127, 10  # a 3 m, 1/2 in line, drawn as ten
+AREA = math.pi / 4 * BORE**2
+SHUT = 0.004  # s: when its valve starts to close, over 2 ms
+CLOSING = {"name": "MFV", "t": [0.0, SHUT, SHUT + 0.002, 1.0], "v": [1.0, 1.0, 0.0, 0.0]}
+
+
+def feed_line(fluid: str = "liquid:Water", cda: float = 0.05 * AREA, pieces: int = PIECES, **more) -> dict:
+    """A line from a tank at 600 psia to a valve, then 400 psia, cut into pieces with a node after each."""
+    held = {"basis": "mass", "rows": [{"fluid": fluid, "x": 1}]}
+    temperature = more.pop("temperature", 293.15)
+    typed = more.pop("typed", 600 * PSI)
+    outlet = more.pop("outlet", 400 * PSI)
+
+    def at(id: str, type: str, role: str, **settings) -> dict:
+        return node(id, type, role=role, mix=held, settings={"temperature": temperature, **settings})
+
+    return drawn(
+        at("tank", "tank", "boundary", mode="fixed", pressure=600 * PSI),
+        *(at(f"n{i}", "junction", "interior", pressure=typed, volume=AREA * LINE / pieces) for i in range(pieces)),
+        at("out", "outlet", "boundary", pressure=outlet),
+        edges=(
+            *(
+                edge(
+                    f"l{i}",
+                    "tank" if i == 0 else f"n{i - 1}",
+                    f"n{i}",
+                    "line",
+                    settings={"length": LINE / pieces, "diameter": BORE, "friction_factor": 0.02},
+                )
+                for i in range(pieces)
+            ),
+            edge("mfv", f"n{pieces - 1}", "out", "valve", settings={"cda": cda, "opening_time": 1e-3}),
+        ),
+        run={"mode": "transient", "length": 0.012, "dt": 0.0002, "compressible": True, **more},
+    )
+
+
+def textbook(density: float, sound: float, cda: float = 0.05 * AREA, outlet: float = 400 * PSI) -> float:
+    """The first spike at the valve of feed_line, Pa: the method of characteristics, as a textbook has it, with the
+    valve's CdA falling in proportion to its position."""
+    cells = 150
+    step = LINE / cells / sound
+    impedance = sound / AREA
+    friction = 0.02 * (LINE / cells) / (2 * BORE * density * AREA**2)
+    source = 600 * PSI
+    flow = math.sqrt((source - outlet) / (friction * cells + 1 / (2 * density * cda**2)))
+    flows = [flow] * (cells + 1)
+    pressures = [source - friction * i * flow * flow for i in range(cells + 1)]
+    highest = 0.0
+    for tick in range(1, int(0.012 / step)):
+        opened = cda * min(1.0, max(0.0, 1 - (tick * step - SHUT) / 0.002))
+        ahead = [p + (impedance - friction * abs(q)) * q for p, q in zip(pressures[:-1], flows[:-1], strict=True)]
+        behind = [p - (impedance - friction * abs(q)) * q for p, q in zip(pressures[1:], flows[1:], strict=True)]
+        pressures = [source, *((a + b) / 2 for a, b in zip(ahead[:-1], behind[1:], strict=True)), 0.0]
+        flows = [(source - behind[0]) / impedance]
+        flows += [(a - b) / (2 * impedance) for a, b in zip(ahead[:-1], behind[1:], strict=True)]
+        through, drop = 2 * density * opened**2, ahead[-1] - outlet
+        last = (-through * impedance + math.sqrt((through * impedance) ** 2 + 4 * through * abs(drop))) / 2
+        flows.append(math.copysign(last, drop))
+        pressures[-1] = ahead[-1] - impedance * flows[-1]
+        highest = max(highest, pressures[-1])
+    return highest
+
+
+@pytest.mark.parametrize(
+    ("fluid", "temperature", "density", "sound"),
+    [("liquid:Water", 293.15, 1000.0, 1488.0), ("liquid:Oxygen", 95.0, 1130.0, 893.0)],
+)
+def test_a_valve_closing_fast_spikes_as_a_textbook_has_it(team, fluid, temperature, density, sound):
+    """Water hammer, with each node's liquid compressing: the spike at the valve is what the method of characteristics
+    finds with the liquid's own speed of sound. Without it, it comes out nothing like it."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = feed_line(fluid, temperature=temperature)
+    result = ran(team, chief, network, {"mfv.command": CLOSING})
+    peak = result["peaks"]["n9"]
+    assert peak["high"] == pytest.approx(textbook(density, sound), rel=0.015)
+    assert max(result["series"]["n9.pressure"]) == pytest.approx(peak["high"])  # its results keep the spike's top
+    assert SHUT < peak["high_at"] < SHUT + 0.006
+    # It started settled: nothing moves until the valve does.
+    before = [
+        p for t, p in zip(result["times"], result["series"]["n9.pressure"], strict=True) if t < SHUT and p is not None
+    ]
+    assert max(before) - min(before) < 0.1 * PSI
+    assert "stopped" not in result
+    assert set(result["peaks"]) == {f"n{i}" for i in range(PIECES)}
+
+
+def test_a_run_stops_where_a_liquid_boils_and_keeps_what_came_before(team):
+    """A valve that lets three times the flow through: the wave comes back low enough to boil the water at it."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = feed_line(cda=0.15 * AREA, length=0.03)
+    result = ran(team, chief, network, {"mfv.command": CLOSING})
+    assert result["stopped"]["part"] == "n9"
+    assert SHUT < result["times"][-1] <= result["stopped"]["at"] < 0.03
+    assert min(p for p in result["series"]["n9.pressure"] if p is not None) > 0
+    assert result["peaks"]["n9"]["high"] == pytest.approx(textbook(1000.0, 1488.0, 0.15 * AREA), rel=0.015)
+    assert result["notes"][0].startswith("The run stopped at") and "boiling pressure" in result["notes"][0]
+
+
+def test_liquid_nodes_start_from_the_steady_solution_or_as_typed(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    still = {"mfv.command": constant(1.0)}
+    first = {}
+    for start_from in ("steady", "typed"):
+        network = feed_line(pieces=3, typed=500 * PSI, length=0.002, start_from=start_from)
+        first[start_from] = ran(team, chief, network, still)["series"]["n0.pressure"][0]
+    network = feed_line(pieces=3)
+    network["run"] = {"mode": "steady", "dt": 0.01}
+    settled = ran(team, chief, network, still)["series"]["n0.pressure"][-1]
+    assert first["steady"] == pytest.approx(settled, rel=1e-3)
+    assert first["typed"] == pytest.approx(500 * PSI, rel=1e-3)
+
+
+def test_a_node_closed_off_at_the_start_keeps_its_own_pressure(team):
+    """A section trapped between two shut valves has no steady pressure: it starts at what's typed, and says so."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = feed_line(pieces=3, typed=550 * PSI, length=0.004)
+    network["edges"][0] = edge("l0", "tank", "n0", "valve", settings={"cda": 1e-5, "position": 0.0})
+    result = ran(team, chief, network, {"mfv.command": constant(0.0)})
+    for i in range(3):
+        assert result["series"][f"n{i}.pressure"][-1] == pytest.approx(550 * PSI, rel=1e-3)
+    assert any("N0 is closed off at the start" in note for note in result["notes"]), result["notes"]
+
+
+def test_a_time_step_too_long_for_a_pressure_wave_is_said(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    coarse = ran(team, chief, feed_line(pieces=2, length=0.004, dt=0.001), {"mfv.command": constant(1.0)})
+    (said,) = [note for note in coarse["notes"] if note.startswith("A pressure wave crosses")]
+    tried = float(said.split("Try ")[1].split(" s")[0])
+    fine = ran(team, chief, feed_line(pieces=2, length=0.002, dt=tried), {"mfv.command": constant(1.0)})
+    assert not [note for note in fine["notes"] if note.startswith("A pressure wave crosses")]
+
+
+def test_a_user_defined_liquid_compresses_by_its_bulk_modulus(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    oil = added(team, chief, "liquid", "Oil", {"density": 870.0, "vapor_pressure": 100.0})
+    network = feed_line(f"user:{oil['id']}")
+    refused(team, chief, network, {}, [], "Oil has no bulk modulus, so it can't compress")
+    changed = team.client.patch(
+        f"{API}/library/{oil['id']}",
+        json={"name": "Oil", "properties": {"density": 870.0, "vapor_pressure": 100.0, "bulk_modulus": 1.5e9}},
+        headers=chief,
+    )
+    assert changed.status_code == 200, changed.text
+    result = ran(team, chief, network, {"mfv.command": CLOSING})
+    assert result["peaks"]["n9"]["high"] == pytest.approx(textbook(870.0, math.sqrt(1.5e9 / 870.0)), rel=0.015)
+    # Off, it needs none.
+    network["run"]["compressible"] = False
+    assert "compress" not in script_text(team, chief, network).lower().replace("compressibleorifice", "")
+
+
+def test_liquids_compress_only_where_a_network_says_so_over_time(team):
+    """Off, or steady, a network's script is the one it was before liquids could compress."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = feed_line(pieces=2)
+    assert "run.settle(" in script_text(team, chief, network)
+    typed = {**network, "run": {**network["run"], "start_from": "typed"}}
+    assert "run.settle(" not in script_text(team, chief, typed) and "run.compressible(" in script_text(
+        team, chief, typed
+    )
+    for run in ({"mode": "transient", "length": 0.01, "dt": 0.001}, {"mode": "steady", "dt": 0.001}):
+        before = script_text(team, chief, {**network, "run": run})
+        assert "compressible" not in before and "run.settle(" not in before
+        off = {**run, "compressible": run["mode"] == "steady", "start_from": "typed"}
+        assert script_text(team, chief, {**network, "run": off}) == before
+
+
+@pytest.mark.parametrize("extra", [{}, {"reseat_pressure": 200 * PSI}, {"stay_open": "yes"}])
+def test_a_relief_valve_takes_the_top_off_a_water_hammer_spike(team, extra):
+    """One at the end of a line that compresses: shut as the run settles its start, it opens as the valve beside it
+    closes, and the spike comes out lower than without it."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    bare = feed_line(pieces=4)
+    relieved_line = feed_line(pieces=4)
+    relieved_line["nodes"].append(
+        node(
+            "vent", "outlet", role="boundary", mix=relieved_line["nodes"][-1]["mix"], settings={"pressure": ATMOSPHERE}
+        )
+    )
+    settings = {"cda": 1e-5, "set_pressure": 660 * PSI, "cracking_margin": 0.05, **extra}
+    relieved_line["edges"].append(edge("prv", "n3", "vent", "relief_valve", "PRV-1", settings=settings))
+    spike = ran(team, chief, bare, {"mfv.command": CLOSING})["peaks"]["n3"]["high"]
+    result = ran(team, chief, relieved_line, {"mfv.command": CLOSING})
+    assert result["series"]["prv.position"][0] == 0.0
+    assert max(result["series"]["prv.position"]) > 0.1
+    assert 640 * PSI < result["peaks"]["n3"]["high"] < spike - 20 * PSI
+    assert any("cracked" in one for one in result["notes"]), result["notes"]
+
+
+def test_a_tanks_ullage_and_gas_supply_hold_while_its_liquid_line_settles(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = feed_line(pieces=3, length=0.002)
+    network["nodes"][0] = node(
+        "tank",
+        "tank",
+        role="interior",
+        mix={"basis": "volume", "rows": [{"fluid": "liquid:Water", "x": 0.7}, {"fluid": "gas:Nitrogen", "x": 0.3}]},
+        settings={"mode": "ullage", "volume": 0.02, "pressure": 600 * PSI, "temperature": 293.15},
+    )
+    network["nodes"].append(
+        node("gn2", "source", role="boundary", mix=HOLDS_NITROGEN, settings={"pressure": 700 * PSI})
+    )
+    network["edges"].append(edge("reg", "gn2", "tank", "gas_orifice", settings={"cda": 1e-6}))
+    result = ran(team, chief, network, {"mfv.command": constant(1.0)})
+    assert result["series"]["tank.pressure"][0] == pytest.approx(600 * PSI, rel=1e-3)
+    flows = [result["series"][f"{one}.mass_flow"][0] for one in ("l0", "l2", "mfv")]
+    assert flows[0] > 0.1 and flows == pytest.approx([flows[0]] * 3, rel=1e-3)
+
+
+def test_what_a_compressible_run_takes_for_granted_and_finds_is_kept(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = feed_line(pieces=2, length=0.002)
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    said = response.json()["assumptions"]
+    result = finished(team, chief, response.json()["id"])
+    words = " ".join(one["text"] for one in said["model"])
+    for part in (
+        "Liquid compresses in N0 and N1",
+        "from the steady solution",
+        "No line's wall stretches",
+        "stops where",
+    ):
+        assert part in words, words
+    assert "doesn't compress" not in words
+    typed = {**network, "run": {**network["run"], "start_from": "typed"}}
+    response = start(team, chief, typed)
+    finished(team, chief, response.json()["id"])
+    assert "start at the pressures typed" in " ".join(one["text"] for one in response.json()["assumptions"]["model"])
+    made = make(team, chief)
+    peaks = [{"part": part, "name": part, **one} for part, one in result["peaks"].items()]
+    details = {"assumptions": said, "peaks": peaks, "stopped": {"part": "n1", "name": "n1", "at": 0.001}}
+    record = {"mode": "transient", "length": 0.002, "dt": 0.0002, "rtol": 1e-6, "revision": 1, "details": details}
+    kept = team.client.post(f"{API}/networks/{made['id']}/history", json=record, headers=chief)
+    assert kept.status_code == 201, kept.text
+    assert kept.json()["details"]["peaks"] == peaks
+    assert kept.json()["details"]["stopped"]["at"] == 0.001
+
+
+def test_a_compressed_liquid_below_boiling_stays_liquid_as_a_run_goes():
+    """FullFlow's Lookup updates what it was given in place where it can, which for ThermoProp's own state would read
+    vapor's density (0.007 kg/m³) where a step ends below boiling."""
+    code = """
+from fullflow import Lookup, Network, State
+from thermoprop import Fluid
+from yjsp_server.simulation.library import compressible_at
+pressure = State(3e6)
+water = Lookup("water", Network("n"), compressible_at(Fluid), "Water", pressure=pressure, temperature=State(293.15))
+print(water.density.value)
+pressure.value = 1000.0
+print(water.density.value)
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert [round(float(line)) for line in done.stdout.split()] == [1000, 998]

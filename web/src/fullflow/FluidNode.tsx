@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Quantity } from "../systemModels";
 import { labelOf, type FluidInfo } from "./fluids";
-import type { Mix, NetworkUnits, Values } from "./network";
+import type { Mix, NetworkUnits, RunSettings, Values } from "./network";
 import { Switch } from "./Switch";
 import { shownText, typedValue, unitLabel } from "./units";
 
@@ -24,6 +24,23 @@ const NODE_VALUES: { key: string; label: string; quantity: Quantity; help: strin
     },
     { key: "temperature", label: "Temperature", quantity: "temperature", help: "At the start, of all it holds" },
 ];
+
+// A liquid's, where the network's liquids compress (Properties > Models), in place of those above.
+const COMPRESSED: Record<string, string> = {
+    volume: "What it holds fits in: a tank's, a vessel's, the tubing's. A liquid alone compresses in it, so give each node its share of the line's volume: too much, and a spike comes out low",
+};
+const COMPRESSED_PRESSURE: Record<RunSettings["start_from"], string> = {
+    steady: "At the start (absolute). For a liquid alone it's only a first guess, as the run starts from the steady solution (Properties > Solver), unless the node's closed off on all sides then: that one starts at it",
+    typed: "At the start (absolute). A liquid alone starts at exactly this (Properties > Solver, Start from)",
+};
+
+/** What a value is, on hover, as the network runs. */
+function helpOf(one: { key: string; help: string }, run: RunSettings): string {
+    if (!run.compressible || run.mode === "steady") {
+        return one.help;
+    }
+    return one.key === "pressure" ? COMPRESSED_PRESSURE[run.start_from] : (COMPRESSED[one.key] ?? one.help);
+}
 
 /** A number in the network's units, empty until it's typed, set when it's left or Enter is pressed: more than 0 (and
  * at most `most`); emptied, it's let go, where it's clearable. Locked, it shows what it's worked out to, grayed. */
@@ -120,6 +137,7 @@ export function NodeValues({
     interior,
     skip,
     units,
+    run,
     disabled,
     onSet,
     mark,
@@ -128,6 +146,7 @@ export function NodeValues({
     interior: boolean; // a boundary node has no volume
     skip: ReadonlySet<string>; // shown as boundary values instead
     units: NetworkUnits;
+    run: RunSettings;
     disabled: boolean;
     onSet: (key: string, value: number) => void;
     mark: (key: string) => ReactNode;
@@ -142,7 +161,7 @@ export function NodeValues({
                     quantity={one.quantity}
                     value={typeof settings[one.key] === "number" ? (settings[one.key] as number) : undefined}
                     units={units}
-                    help={one.help}
+                    help={interior ? helpOf(one, run) : one.help}
                     disabled={disabled}
                     mark={mark(one.key)}
                     onSet={(value) => value !== undefined && onSet(one.key, value)}

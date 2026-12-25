@@ -406,6 +406,11 @@ export class Team {
         return call<RunRecord[]>("GET", `/api/fullflow/networks/${id}/history`, who.token);
     }
 
+    /** Keep a run in a FullFlow network's history, as the editor does once it's done. */
+    async fullflowRecord(who: Member, id: number, run: Partial<RunRecord>): Promise<RunRecord> {
+        return call<RunRecord>("POST", `/api/fullflow/networks/${id}/history`, who.token, run);
+    }
+
     /** Start editing a FullFlow network, as another window would. */
     async editNetwork(who: Member, id: number): Promise<NetworkInfo> {
         return call<NetworkInfo>("POST", `/api/fullflow/networks/${id}/lock`, who.token, { force: false });

@@ -413,10 +413,31 @@ class AssumptionsIn(BaseModel):
     model: list[AssumedIn] = Field(default_factory=list, max_length=200)
 
 
+class PeakIn(BaseModel):
+    """The highest and lowest pressure (Pa) a node of compressed liquid reached, at any step of the run, and when (s)."""
+
+    part: str = Field(max_length=64)
+    name: str = Field(max_length=200)
+    high: float
+    high_at: float
+    low: float
+    low_at: float
+
+
+class StoppedIn(BaseModel):
+    """The node whose liquid fell to its boiling pressure, which stopped the run, and when (s)."""
+
+    part: str = Field(max_length=64)
+    name: str = Field(max_length=200)
+    at: float
+
+
 class RunDetailsIn(BaseModel):
     found: list[FoundIn] = Field(default_factory=list, max_length=400)
     errors: list[ErrorIn] = Field(default_factory=list, max_length=400)
     assumptions: AssumptionsIn | None = None
+    peaks: list[PeakIn] = Field(default_factory=list, max_length=2000)
+    stopped: StoppedIn | None = None
 
 
 class RunRecordIn(BaseModel):

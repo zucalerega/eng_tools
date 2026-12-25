@@ -4,7 +4,8 @@ admins delete them.
 
 Each kind has its properties, in SI:
 - a gas: its ratio of specific heats (gamma) and molar mass (kg/kmol);
-- a liquid: its density (kg/m³) and vapor pressure (Pa), as FullFlow's Custom liquid takes them;
+- a liquid: its density (kg/m³) and vapor pressure (Pa), as FullFlow's Custom liquid takes them, and, if it has one,
+  its bulk modulus (Pa), for a network whose liquids compress (its density is then at one atmosphere);
 - a material: its density (kg/m³), ultimate and yield strengths (Pa), and specific heat (J/kg/K) and conductivity
   (W/m/K), each a constant or rows of temperature (K) and value, as a CSV file gives them.
 
@@ -109,6 +110,8 @@ class GasProperties(BaseModel):
 class LiquidProperties(BaseModel):
     density: float = Field(ge=1.0, le=30000.0, allow_inf_nan=False)
     vapor_pressure: float = Field(ge=0.0, le=1e8, allow_inf_nan=False)
+    # How stiff it is (Pa): only a network whose liquids compress reads it, and needs it.
+    bulk_modulus: float | None = Field(None, ge=1e6, le=1e12, allow_inf_nan=False)
 
 
 class Curve(BaseModel):
@@ -147,6 +150,7 @@ _PROPERTY_WORDS = {
     "molar_mass": "Its molar mass",
     "density": "Its density",
     "vapor_pressure": "Its vapor pressure",
+    "bulk_modulus": "Its bulk modulus",
     "ultimate_strength": "Its ultimate strength",
     "yield_strength": "Its yield strength",
     "specific_heat": "Its specific heat",

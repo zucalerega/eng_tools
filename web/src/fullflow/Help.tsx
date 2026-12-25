@@ -45,8 +45,8 @@ export function HelpPage() {
                         Fluids picks, and its fraction; the switch says by mass or by volume). Every fluid node has the
                         same fields, whatever it holds. A liquid with a gas is a tank (the liquid at the bottom); a
                         liquid alone doesn&apos;t compress, so what flows in flows out, mixed with what its volume
-                        holds. One liquid and one gas at most, for now. No node has a wall: draw a solid and a
-                        convection edge for one.
+                        holds, unless Compressible liquids is on (below). One liquid and one gas at most, for now. No
+                        node has a wall: draw a solid and a convection edge for one.
                     </li>
                     <li>
                         <strong>Flow goes either way</strong> through every edge, at the temperature and density of the
@@ -109,15 +109,27 @@ export function HelpPage() {
                     <li>
                         <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and
                         time step, and the solver residual: 1e-6 by default; smaller is closer and slower), Models (real
-                        gases, or ideal ones), Fluids, Materials, and Units. Run, the blue button first in the header,
-                        runs the network&apos;s fluid parts on the server, over the last run or in a new file. A
-                        transient run goes to the network&apos;s Yorg folder (Export &gt; Set Yorg path) as a test; a
-                        steady run stays in the network, its pressures, temperatures, and mass flows shown beside each
-                        part. History lists every run; its Assumptions are every setting it took at its default and what
-                        its model leaves out or simplifies, and its red × deletes it, and its Yorg test, once you say
-                        so. A red dot means a part keeps it from running; an orange one, Yorg isn&apos;t set; Run shows
-                        them too. Export saves the last run as a CSV file, and Script shows the FullFlow code a run
-                        runs, to copy or download.
+                        gases, or ideal ones; compressible liquids), Fluids, Materials, and Units. Run, the blue button
+                        first in the header, runs the network&apos;s fluid parts on the server, over the last run or in
+                        a new file. A transient run goes to the network&apos;s Yorg folder (Export &gt; Set Yorg path)
+                        as a test; a steady run stays in the network, its pressures, temperatures, and mass flows shown
+                        beside each part. History lists every run; its Assumptions are every setting it took at its
+                        default and what its model leaves out or simplifies, and its red × deletes it, and its Yorg
+                        test, once you say so. A red dot means a part keeps it from running; an orange one, Yorg
+                        isn&apos;t set; Run shows them too. Export saves the last run as a CSV file, and Script shows
+                        the FullFlow code a run runs, to copy or download.
+                    </li>
+                    <li>
+                        <strong>Water hammer:</strong> tick Compressible liquids in Properties &gt; Models for a
+                        transient run in which each liquid node stores compressed liquid, so a valve that closes fast
+                        sends a pressure wave up its line. Draw a long line as several line edges with a node between
+                        each (5 to 10), each node&apos;s volume its share of the line&apos;s, and shorten the time step
+                        (down to 0.00001 s): a run warns when it&apos;s too long to follow the wave. Without it, a fast
+                        valve&apos;s spike can come out far too high. Properties &gt; Solver then has Start from: the
+                        steady solution, or the pressures typed. History lists each liquid node&apos;s highest and
+                        lowest pressure. The run stops where a liquid falls to its boiling pressure, and keeps its
+                        results up to there: vapor in a line isn&apos;t modeled, nor the spike as it collapses. A
+                        user-defined liquid needs a bulk modulus.
                     </li>
                     <li>
                         <strong>Yorg beside it:</strong> Export &gt; Open Yorg opens the last run in Yorg, beside the

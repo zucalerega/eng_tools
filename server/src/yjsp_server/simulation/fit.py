@@ -131,6 +131,8 @@ def fit(job: dict[str, Any], inputs: dict[str, Series], report: Callable[[dict[s
         for one in compared:
             modeled = np.array([math.nan if value is None else value for value in result["series"][one.output]])
             at = np.interp(one.times, result["times"], modeled)
+            if "stopped" in result:  # where a liquid boiled: past there it modeled nothing
+                at[one.times > result["stopped"]["at"]] = math.nan
             errors.append(at - one.values)
         return errors
 

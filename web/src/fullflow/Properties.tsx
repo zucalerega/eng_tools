@@ -3,14 +3,15 @@ import { usePopover } from "../components";
 import { UnitChoices } from "../diagram/UnitMenu";
 import { Link } from "../router";
 import { labelOf, type FluidInfo, type MaterialInfo } from "./fluids";
-import type { NetworkUnits, RunSettings } from "./network";
+import { SHORTEST_STEP, type NetworkUnits, type RunSettings } from "./network";
 import { Switch } from "./Switch";
 
 // The header's Properties: how the network runs and what it's shown in, in tabs. Solver: a switch between steady (one
 // operating point: what the network settles to with its boundary values at their run-start values) and transient (over
 // time), the run's length and time step (a steady run has neither), and the solver residual: FullFlow has one solver
 // (backward Euler, each step solved by Newton's method), and this is the most (scaled) residual it accepts at each step,
-// typed in (1e-6, or 0.000001). Models: how its gases are worked out, real or ideal, all of them alike. Fluids
+// typed in (1e-6, or 0.000001). Models: how its gases are worked out, real or ideal, all of them alike, and whether its
+// liquids compress; if they do, Solver has where their nodes start, too. Fluids
 // and Materials: those the network uses, from FullFlow's and the team's (User-defined); a node's lists offer only
 // these. Units: the network's, as the inspector's unit menu has them.
 
@@ -147,6 +148,20 @@ const GASES: [RunSettings["gas_model"], string, string][] = [
     ["ideal", "Ideal gas", "pV = mRT: it overstates a gas's mass at bottle pressures"],
 ];
 
+/** Where a run whose liquids compress starts its liquid nodes. */
+const STARTS: [RunSettings["start_from"], string, string][] = [
+    [
+        "steady",
+        "Steady solution",
+        "Liquid nodes start from the settled flow and pressures, with the boundary values and valves as they are at the start. A node that's closed off then keeps its own pressure. Boundary nodes, gas nodes, and tanks with an ullage start at their own values",
+    ],
+    [
+        "typed",
+        "Typed pressures",
+        "Each liquid node starts at the pressure typed in it: any that doesn't match the flow sends a pressure wave of its own at the start",
+    ],
+];
+
 /** Two choices in one pill, the chosen one under a white knob, as a mode switch: Steady | Transient. */
 export function PropertiesMenu({
     run,
@@ -231,11 +246,28 @@ export function PropertiesMenu({
                             <NumberBox
                                 label="Time step"
                                 value={run.dt}
-                                low={0.0005}
+                                low={SHORTEST_STEP}
                                 high={1}
                                 disabled={readOnly || steady}
                                 onSet={(dt) => onChange({ ...run, dt })}
                             />
+                            {run.compressible && !steady && (
+                                <section role="radiogroup" aria-label="Start from" className="ff-start">
+                                    <h3>Start from</h3>
+                                    {STARTS.map(([start, label, help]) => (
+                                        <label key={start} className="ff-check" title={help}>
+                                            <input
+                                                type="radio"
+                                                name="ff-start-from"
+                                                checked={run.start_from === start}
+                                                disabled={readOnly}
+                                                onChange={() => onChange({ ...run, start_from: start })}
+                                            />{" "}
+                                            {label}
+                                        </label>
+                                    ))}
+                                </section>
+                            )}
                             <NumberBox
                                 label="Solver residual"
                                 title="The most residual FullFlow's solver (backward Euler, Newton's method at each step) accepts at each step: smaller is closer and slower. 1e-6 is its own default."
@@ -265,6 +297,22 @@ export function PropertiesMenu({
                                         {label}
                                     </label>
                                 ))}
+                            </section>
+                            <section aria-label="Liquid properties">
+                                <h3>Liquid properties</h3>
+                                <label
+                                    className="ff-check"
+                                    title="Liquid nodes store compressed liquid, so closing a valve fast sends a pressure wave up its line (water hammer). Draw a long line as several nodes and edges, their volumes adding up to the line's, and use a short time step"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={run.compressible}
+                                        disabled={readOnly || steady}
+                                        onChange={(event) => onChange({ ...run, compressible: event.target.checked })}
+                                    />{" "}
+                                    Compressible liquids
+                                </label>
+                                {steady && <p className="muted ff-small">For transient runs: steady is the same.</p>}
                             </section>
                             <p className="muted ff-small">
                                 Everything else a run takes for granted is in History, under its Assumptions.

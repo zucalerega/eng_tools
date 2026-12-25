@@ -74,6 +74,10 @@ export interface RunDetails {
     found?: { part: string; key: string; value: number | null; start: number | null; how: "anchor" | "fit" }[];
     errors?: { name: string; key: string; rms: number | null; rms_start: number | null }[];
     assumptions?: Assumptions; // none kept for a run from before they were
+    // Each node of compressed liquid's highest and lowest pressure (Pa), at any step, and when (s); and the node whose
+    // liquid fell to its boiling pressure, where that stopped the run.
+    peaks?: { part: string; name: string; high: number; high_at: number; low: number; low_at: number }[];
+    stopped?: { part: string; name: string; at: number } | null;
 }
 
 /** What a run took for granted (server: fullflow/assumptions.py): the settings nobody set, each at its default (SI), and

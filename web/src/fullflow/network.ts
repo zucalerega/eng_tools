@@ -71,9 +71,23 @@ export interface RunSettings {
     dt: number;
     rtol: number;
     gas_model: "real" | "ideal"; // how every gas in it is worked out: ThermoProp's properties, or pV = mRT
+    // Whether a liquid alone at a node compresses, so a fast valve makes a pressure wave (over time only: steady, it
+    // comes out the same), and where those nodes then start: from the steady solution, or at their own pressures.
+    compressible: boolean;
+    start_from: "steady" | "typed";
 }
 
-export const DEFAULT_RUN: RunSettings = { mode: "transient", length: 1, dt: 0.01, rtol: 1e-6, gas_model: "real" };
+export const SHORTEST_STEP = 0.00001; // s, as the server takes it
+
+export const DEFAULT_RUN: RunSettings = {
+    mode: "transient",
+    length: 1,
+    dt: 0.01,
+    rtol: 1e-6,
+    gas_model: "real",
+    compressible: false,
+    start_from: "steady",
+};
 
 /**
  * What a part is measured by in a test: one of its channels (a ΔP's can be two pressure channels' difference instead:
@@ -380,9 +394,11 @@ function readRun(value: unknown, ideal: boolean): RunSettings {
     return {
         mode: found.mode === "steady" ? "steady" : "transient",
         length: within(found.length, 1e-6, 600, DEFAULT_RUN.length),
-        dt: within(found.dt, 0.0005, 1, DEFAULT_RUN.dt),
+        dt: within(found.dt, SHORTEST_STEP, 1, DEFAULT_RUN.dt),
         rtol: within(found.rtol, 1e-10, 0.1, DEFAULT_RUN.rtol),
         gas_model: oneOf(found.gas_model, ["real", "ideal"] as const, ideal ? "ideal" : DEFAULT_RUN.gas_model),
+        compressible: found.compressible === true,
+        start_from: oneOf(found.start_from, ["steady", "typed"] as const, DEFAULT_RUN.start_from),
     };
 }
 

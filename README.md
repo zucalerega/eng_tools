@@ -779,7 +779,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   fields, whatever it holds and wherever it came from. What it holds decides how it's worked out: a gas
   stores its mass and energy, a liquid with a gas over it is a tank (the liquid at the bottom, the gas its
   ullage), and a liquid alone doesn't compress, so what flows in flows out, mixed with what its volume
-  holds. **Flow goes either way** through every edge, at the temperature and density of the end it comes
+  holds (unless **Compressible liquids** is on: Water hammer, below). **Flow goes either way** through every edge, at the temperature and density of the end it comes
   from, so an outlet whose pressure rises above what's upstream flows back in, at the outlet's own
   temperature. To stop it, set a gas valve's or a regulator's **Check valve** to yes. (A turbine and a nozzle only run
   forward in FullFlow; a run says when one was pushed backwards.) No node has a wall: draw a solid
@@ -840,7 +840,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
 - **Running it:** **Properties**, beside Run, has tabs: **Solver** switches between steady (one
   operating point) and transient, and sets the run's length and time step (grayed for a steady run)
   and solver residual (the most residual the solver accepts at each step: 1e-6 by default; smaller is
-  closer and slower); **Models** picks real gases (the default) or ideal ones; **Fluids**
+  closer and slower); **Models** picks real gases (the default) or ideal ones, and whether liquids compress; **Fluids**
   and **Materials** pick the ones the network uses, from FullFlow's and the team's (tagged
   [custom]): a node's lists offer only these; **Units** is the unit menu, laid out. **Run**, the blue button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
   file** (**New file** for a steady run). A transient run's results go to the network's Yorg folder
@@ -869,10 +869,22 @@ waits for their fit to finish or be stopped, and a fit for their run.
   it changes as the network does. Yorg beside a network starts with a plot of its pressures and one
   of its flows (and of ΔPs and temperatures, where they're measured); what's measured is dashed, in
   the color of what it's compared with.
+- **Water hammer:** tick **Compressible liquids** in **Properties > Models** (off by default) for a transient
+  run in which each liquid node stores compressed liquid, so a valve that closes fast sends a pressure wave up its
+  line. Draw a long line as several line edges with a node between each (5 to 10), each node's volume its share
+  of the line's, and shorten the time step (down to 0.00001 s): a run warns when it's too long to follow the wave.
+  With it off, a fast valve's spike can come out far too high. **Properties > Solver** then has **Start from**:
+  **Steady solution** starts the liquid nodes from the settled flow and pressures, with the boundary values and valves
+  as they are at the start (a node's own pressure is then only a first guess, unless it's closed off on all sides);
+  **Typed pressures** starts each at its own. Boundary nodes, gas nodes, and tanks with an ullage start at their own
+  values either way. **History** lists each liquid node's highest and lowest pressure, at any time step. The run stops
+  where a node's liquid falls to its boiling pressure, and keeps its results up to there: vapor in a line isn't
+  modeled, nor the spike as it collapses, which can be higher than the first. Pipe walls don't stretch, so in flex
+  hose a real spike is lower. A user-defined liquid needs a bulk modulus. RP-1 runs slower than the rest.
 - **Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
   Carlo.
 - **User-defined** (beside Networks): the team's own gases (assumed ideal: gamma and molecular weight), liquids
-  (density and vapor pressure), and materials (density, ultimate and yield strengths, and Cp and K,
+  (density and vapor pressure, and a bulk modulus if it's to compress), and materials (density, ultimate and yield strengths, and Cp and K,
   each a value or, with **+**, rows of temperature and value, or a CSV file's from the arrow), every
   value in SI. **Add +** under a column adds one, saved once each value is typed; click a name for its
   properties, and **Edit** changes it for the whole team. Admins delete one with its red ×. **View

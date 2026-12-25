@@ -41,6 +41,7 @@ RESERVED = (
     | set(keyword.softkwlist)
     | set(dir(builtins))
     | {"math", "net", "run", "data", "result", "above", "cavitating", "eased", "entering", "leaving", "enthalpy_in"}
+    | {"compressed", "compressible_at", "quickly"}
     | {"liquid_at", "liquid_heat", "mixed", "carried", "properties", "share", "reynolds", "effective_cda"}
     | {"annotations", "dataclass", "dataset_names", "field", "h5py", "hdf5_filename", "hdf5_path", "hdf5_target"}
     | {"inspect", "is_assignable_state_like", "is_state_like", "json", "label_state_refs", "main", "np"}
@@ -184,6 +185,9 @@ class _Writer:
         parts = {**self.nodes, **self.edges}
         # A FullFlow network's solids and heat edges (fullflow/runs.py, thermal_of), beside its system model.
         thermal = job.get("thermal") or {}
+        # Its liquid nodes hold compressed liquid (fullflow/runs.py, compressible_of; None: what flows in flows out).
+        self.compressible: dict[str, Any] | None = None if self.steady else job.get("compressible")
+        self.compressed: dict[str, str] = {}  # the nodes that do: what their steady start is found with (run.settle)
         self.solids: dict[str, dict[str, Any]] = thermal.get("solids", {})
         self.heat_edges: dict[str, dict[str, Any]] = thermal.get("edges", {})
         self.names = _Names()
@@ -235,12 +239,15 @@ class _Writer:
             self._edge(edge)
         self._thermal()
         self._storage()
-        self._guess_junctions()
+        if self.compressible is None:
+            self._guess_junctions()
         if self.network:
             self._details()
         self._record()
         for anchor in self.job.get("anchors", []):
             self._anchor(anchor)
+        if self.compressed:
+            self._compressed()
         self.emit("")
         self.comment("Solve it: the result is what Piper shows (the outputs at each time, and what the run says)")
         self.emit(f"result = run.solve({'' if self.max_points == POINTS else f'max_points={self.max_points}'})")
@@ -454,6 +461,13 @@ class _Writer:
             self.pressure[node_id] = self.liquid_pressure[node_id] = pressure
             self._mixing(node)
             self._liquid(node, pressure)
+        elif self._compresses(node):
+            self.comment(f"{node['name']}: a node of compressed liquid")
+            start = self.starting(node, "pressure", self.compressible["pressures"][node_id])
+            pressure = self.assign(f"{base}_pressure", self.solved(start), self.solving(node, "pressure"))
+            self.pressure[node_id] = self.liquid_pressure[node_id] = pressure
+            self._mixing(node)
+            self._liquid(node, pressure)
         else:
             self.comment(f"{node['name']}: a junction, whose pressure makes what flows in flow out")
             pressure = self.assign(
@@ -462,6 +476,15 @@ class _Writer:
             self.pressure[node_id] = self.liquid_pressure[node_id] = pressure
             self._mixing(node)
             self._liquid(node, pressure)
+
+    def _compresses(self, node: dict[str, Any]) -> bool:
+        """Whether a node holds compressed liquid: a network's liquid junction, where its Properties say so, but one
+        whose pressure is held to what was measured."""
+        return self.compressible is not None and node["type"] == "junction" and not self._pins(node, "pressure")
+
+    def _stiffness(self, tank: str) -> float | None:
+        """A user-defined liquid's bulk modulus, Pa (None: ThermoProp has the liquid, or it doesn't compress)."""
+        return self.compressible["bulk_modulus"].get(tank) if self.compressible is not None else None
 
     def _mixing(self, node: dict[str, Any]) -> None:
         """A network's liquid junction's temperature, which what flows in changes (_storage): solved for, from its
@@ -529,6 +552,8 @@ class _Writer:
             )
             self.line(liquid.render(f"{density}, {vapor} = "), "a liquid of the density and vapor pressure given")
             self.density[tank_id], self.vapor[tank_id] = density, vapor
+            if self._stiffness(tank_id) is not None:
+                self.density[tank_id] = self._squeezed(tank_id, tank_id, liquid_pressure)
         else:
             self.liquid_temperature[tank_id] = self.following(
                 tank, "temperature", settings["temperature"], f"{base}_liquid_temperature"
@@ -604,8 +629,9 @@ class _Writer:
         temperature)."""
         node_id = node["id"]
         tank = self.liquid_of[node_id]
-        if tank not in self.liquid:  # a Custom liquid's density is the same everywhere
-            self.density[node_id] = self.density[tank]
+        if tank not in self.liquid:  # a Custom liquid's density is the same everywhere, unless it compresses
+            squeezed = self._stiffness(tank) is not None
+            self.density[node_id] = self._squeezed(node_id, tank, pressure) if squeezed else self.density[tank]
             return
         kind, name = _thermoprop(self.nodes[tank]["settings"]["fluid"])
         if self.network:
@@ -613,7 +639,11 @@ class _Writer:
                 "Lookup",
                 repr(f"{node_id}:liquid_properties"),
                 "net",
-                f"liquid_at({kind})",
+                f"liquid_at({kind})"
+                if not self._compresses(node)
+                else f"compressible_at(quickly({kind}))"
+                if kind == "Propellant"
+                else f"compressible_at({kind})",
                 repr(name),
                 pressure=pressure,
                 temperature=self.liquid_temperature[node_id],
@@ -621,7 +651,8 @@ class _Writer:
             liquid = self.assign(
                 f"{self.base[node_id]}_liquid",
                 liquid,
-                f"{name}, at its pressure and temperature (where it would boil, just above it)",
+                f"{name}, at its pressure and temperature"
+                + ("" if self._compresses(node) else " (where it would boil, just above it)"),
             )
             self.liquid[node_id], self.density[node_id] = liquid, f"{liquid}.density"
             return
@@ -639,6 +670,15 @@ class _Writer:
             f"{self.nodes[tank]['name']}'s {name}, at its pressure (where it would boil, just above it)",
         )
         self.liquid[node_id], self.density[node_id] = liquid, f"{liquid}.density"
+
+    def _squeezed(self, node_id: str, tank: str, pressure: str) -> str:
+        """A user-defined liquid's density at a node's pressure: a State's name."""
+        density, stiffness = self.nodes[tank]["settings"]["density"], self._stiffness(tank)
+        return self.assign(
+            f"{self.base[node_id]}_density",
+            _call("compressed", _number(density), bulk_modulus=_number(stiffness), pressure=pressure),
+            "kg/m³, at its pressure",
+        )
 
     # --- edges: what flows ----------------------------------------------------------------------------------------
 
@@ -1011,7 +1051,10 @@ class _Writer:
                 liquid_in[edge["target"]].append(self.flow[edge_id])
         for node_id, node in self.nodes.items():
             settings = node["settings"]
-            if node["type"] == "junction" and not self._pins(node, "pressure"):
+            if self._compresses(node):
+                self.emit("")
+                self._compressed_volume(node)
+            elif node["type"] == "junction" and not self._pins(node, "pressure"):
                 self.emit("")
                 self.comment(f"{node['name']}: what flows in flows out")
                 junction = _call(
@@ -1048,6 +1091,93 @@ class _Writer:
             elif node["type"] == "tank" and self._stores(node):
                 self.emit("")
                 self._tank_storage(node, liquid_in[node_id], liquid_out[node_id])
+
+    def _compressed_volume(self, node: dict[str, Any]) -> None:
+        """A node's compressed liquid: a Volume whose mass FullFlow keeps, so its pressure rises as more flows in than
+        out, and whose energy it keeps too, which makes a pressure wave as fast as the liquid's sound (at a constant
+        temperature it would be slower: by a third, in liquid oxygen). A user-defined liquid has no temperature: its
+        bulk modulus is all it has."""
+        node_id = node["id"]
+        base, liquid = self.base[node_id], self.liquid.get(node_id)
+        self.comment(f"{node['name']}: its liquid, whose pressure rises as more flows in than out")
+        lines = self.assign(
+            f"{base}_lines",
+            _listed("[", self._lines(node_id, "liquid", self.liquid), "]"),
+            "each line's flow, 1.0 if it flows in (-1.0 out), and the enthalpy at its other end",
+        )
+        energy: dict[str, object] = {}
+        if liquid is not None:
+            energy = {
+                "temperature": self.liquid_temperature[node_id],
+                "internal_energy": f"{liquid}.internal_energy",
+                "enthalpy": f"{liquid}.enthalpy",
+                "energy_variable": '"temperature"',
+                "total_enthalpy_in": _derived("0.0", f"enthalpy_in({lines}, {liquid}.enthalpy)"),
+            }
+            heat = self._heated(node_id, None)
+            if heat:
+                energy["heat_rate"] = heat
+        volume = _call(
+            "Volume",
+            repr(node_id),
+            "net",
+            pressure=self.pressure[node_id],
+            volume=_number(node["settings"]["volume"]),
+            density=self.density[node_id],
+            mass_flow_in=_derived("0.0", f"entering({lines})"),
+            mass_flow_out=_derived("0.0", f"leaving({lines})"),
+            **energy,
+        )
+        self.compressed[node_id] = f"({self.assign(base, volume, own=True)}, {liquid}, {lines})"
+
+    def _compressed(self) -> None:
+        """Where the nodes of compressed liquid start, and what the run watches of them."""
+        if self.compressible["start"] == "steady":
+            known = [
+                f"{node_id!r}: {self.liquid_pressure[node_id]}"
+                for node_id in self.liquid_pressure
+                if node_id not in self.compressed
+            ]
+            edges = [
+                f"({edge['source']!r}, {edge['target']!r}, {self.outputs.get(f'{edge_id}.position', 'None')})"
+                for edge_id, edge in self.edges.items()
+                if BY_TYPE[edge["type"]].phase != "gas"
+            ]
+            self.emit("")
+            self.comment(
+                "They start from the steady solution: their flows balanced, with the boundary values and valves as they "
+                "are at the start (each path: its ends, and its valve's position)"
+            )
+            nodes = [f"{node_id!r}: {code}" for node_id, code in self.compressed.items()]
+            self.emit(
+                _call(
+                    "run.settle",
+                    _listed("{", nodes, "}"),
+                    known=_listed("{", known, "}"),
+                    edges=_listed("[", edges, "]"),
+                ).render()
+            )
+
+        def of(node_id: str) -> tuple[str, str]:
+            """A node's liquid (its Lookup, or a user-defined one's density and bulk modulus), and its vapor pressure."""
+            tank, liquid = self.liquid_of[node_id], self.liquid.get(node_id)
+            if liquid is None:
+                return f"({self.density[node_id]}, {_number(self._stiffness(tank))})", self.vapor[tank]
+            return liquid, f"{liquid}.saturation_pressure"
+
+        watched = [f"{node_id!r}: ({self.pressure[node_id]}, {of(node_id)[1]})" for node_id in self.compressed]
+        lines = []
+        for edge in self.edges.values():
+            at = next((one for one in (edge["source"], edge["target"]) if one in self.compressed), None)
+            if edge["type"] == "line" and at is not None:
+                length = _number(edge["settings"]["length"])
+                lines.append(f"({edge['source']!r}, {edge['target']!r}, {length}, {of(at)[0]})")
+        self.emit("")
+        self.comment(
+            "It stops where one boils (vapor in a line isn't modeled), reports each one's highest and lowest pressure, "
+            "and says whether its time step follows a pressure wave down its lines"
+        )
+        self.emit(_call("run.compressible", _listed("{", watched, "}"), lines=_listed("[", lines, "]")).render())
 
     def _liquid_mixing(self, node: dict[str, Any]) -> None:
         """A network's liquid junction's temperature: its volume of liquid, warmed or cooled by what flows in, from
@@ -1509,7 +1639,7 @@ class _Writer:
                 later[key + temperature] = (
                     f"{_number(self.nodes[tank]['settings']['temperature'])} + 0 * {s_('pressure')}"
                 )
-                out[key + "density"], out[key + "vapor_pressure"] = self.density[tank], self.vapor[tank]
+                out[key + "density"], out[key + "vapor_pressure"] = self.density[node_id], self.vapor[tank]
             else:
                 if kind == "tank":
                     out[key + temperature] = self.liquid_temperature[tank]

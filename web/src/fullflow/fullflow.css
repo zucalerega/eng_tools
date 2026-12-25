@@ -849,12 +849,14 @@
     margin: 0.4rem 0 0;
 }
 
-.ff-models h3 {
+.ff-models h3,
+.ff-start h3 {
     margin: 0 0 0.3rem;
     font-size: 0.85rem;
 }
 
-.ff-models .ff-check {
+.ff-models .ff-check,
+.ff-start .ff-check {
     display: flex;
     margin: 0.15rem 0;
     font-size: 0.85rem;
@@ -1519,6 +1521,20 @@
 
 .ff-history-found {
     margin-top: 0.3rem;
+}
+
+/* Each liquid node's highest and lowest pressure: a long line has many, which scroll. */
+.ff-peaks {
+    max-height: 14rem;
+    overflow-y: auto;
+}
+
+.ff-peaks th:not(:first-child) {
+    text-align: right;
+}
+
+.ff-peaks :is(th, td) + :is(th, td) {
+    padding-left: 0.8rem;
 }
 
 .ff-fit-knobs {

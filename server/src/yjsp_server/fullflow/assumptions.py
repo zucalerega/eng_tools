@@ -5,6 +5,7 @@ it says only what bears on this network, and kept with the run.
 A change to what simulation/ assumes belongs here too, in the same change: nothing that moves a result goes unsaid.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 from ..simulation import catalog
@@ -46,6 +47,60 @@ def _defaults(body: NetworkRunIn, checked: Runnable, team: dict[str, dict[str, A
                 {"part": part["id"], "name": part["name"], "key": setting.key, "value": ran["settings"][setting.key]}
             )
     return left
+
+
+def _compressible(
+    say: Callable[[str, str], None],
+    names: Callable[[list[dict[str, Any]]], str],
+    checked: Runnable,
+    settings: RunSettingsIn,
+    junctions: list[dict[str, Any]],
+    stores: bool,
+    thermal: dict[str, Any] | None,
+) -> None:
+    """What a run whose liquids compress (Properties > Models) takes for granted of the nodes that hold them."""
+    say(
+        "Liquids",
+        f"Liquid compresses in {names(junctions)}, each by its own volume of it. A line's liquid moves as one slug, so "
+        "a pressure wave goes from node to node: a long line needs several nodes along it, their volumes adding up to "
+        "its own.",
+    )
+    say(
+        "Liquids",
+        "No line's wall stretches, and no liquid has gas dissolved or trapped in it. Both would slow a pressure wave "
+        "and lower its spike: a little in metal tube, much more in flex hose.",
+    )
+    say(
+        "Liquids",
+        "The run stops where a node's liquid falls to its boiling pressure. Vapor in a line isn't modeled, nor the "
+        "spike as it collapses, which can be higher than the first.",
+    )
+    say(
+        "Solver",
+        "Each time step damps a pressure wave a little (backward Euler), so later swings die out sooner than they "
+        "would. A shorter time step damps them less.",
+    )
+    if settings.start_from == "typed":
+        say(
+            "Start",
+            f"{names(junctions)} {'starts' if len(junctions) == 1 else 'start'} at the pressures typed. Where they "
+            "don't match the flow, they send a pressure wave of their own at the start.",
+        )
+    else:
+        say(
+            "Start",
+            f"{names(junctions)} {'starts' if len(junctions) == 1 else 'start'} from the steady solution, with the "
+            "boundary values and valves as they are at the start: the pressures typed are only for a node that's "
+            "closed off then."
+            + (" Tanks with an ullage and gas nodes hold the values typed for it." if stores else "")
+            + (" No heat edge acts until the run starts." if thermal else ""),
+        )
+    if any(checked.nodes[checked.liquid_of[one["id"]]]["settings"]["fluid"] == "RP1" for one in junctions):
+        say(
+            "Liquids",
+            "RP-1's energy is read from a curve through ThermoProp's own values, within about 0.02 J/kg, as working "
+            "it out each time would take far longer.",
+        )
 
 
 def assumptions_of(
@@ -90,13 +145,18 @@ def assumptions_of(
             "No node has a wall: no heat comes in or goes out but through the solids and heat edges drawn.",
         )
 
+    gas_nodes = [one for one in nodes.values() if one["id"] in checked.gas_of]
     junctions = nodes_of("junction")
     liquid_edges = [one for one in edges.values() if catalog.BY_TYPE[one["type"]].phase == "liquid"]
-    if junctions:
+    compressible = settings.compressible and not steady and bool(junctions)
+    if compressible:
+        _compressible(say, names, checked, settings, junctions, bool(ullages or gas_nodes), thermal)
+    elif junctions:
         say(
             "Liquids",
             f"Liquid doesn't compress in {names(junctions)}: what flows in flows out at once, so their starting "
-            "pressures are worked out from the pressures around them, not read from the nodes.",
+            "pressures are worked out from the pressures around them, not read from the nodes."
+            + ("" if steady else " A fast valve makes no pressure wave, and its spike can come out far too high."),
         )
         custom = [one for one in junctions if nodes[checked.liquid_of[one["id"]]]["settings"]["fluid"] == "Custom"]
         if len(custom) < len(junctions) and not steady:
@@ -108,7 +168,8 @@ def assumptions_of(
     if liquid_edges:
         say(
             "Liquids",
-            "Liquid stays liquid: where a pressure falls below its vapor pressure, it's read as liquid just above "
+            ("Outside the nodes of compressed liquid, liquid stays liquid:" if compressible else "Liquid stays liquid:")
+            + " where a pressure falls below its vapor pressure, it's read as liquid just above "
             "boiling, with no flashing"
             + (" (a cavitating venturi's throat is the exception)." if edges_of("venturi") else "."),
         )
@@ -136,8 +197,13 @@ def assumptions_of(
     if custom_tanks:
         say(
             "Liquids",
-            f"The user-defined liquid in {names(custom_tanks)} has one density at every pressure and temperature, and "
-            "the lines it's in have no temperature of their own.",
+            f"The user-defined liquid in {names(custom_tanks)} has one density at every "
+            + (
+                "temperature, its own at one atmosphere, and compresses by its bulk modulus alone, and "
+                if compressible
+                else "pressure and temperature, and "
+            )
+            + "the lines it's in have no temperature of their own.",
         )
     if ullages:
         say(
@@ -153,7 +219,6 @@ def assumptions_of(
         if steady:
             say("Tanks", f"Steady, {names(ullages)} {'holds' if len(ullages) == 1 else 'hold'} the starting pressure.")
 
-    gas_nodes = [one for one in nodes.values() if one["id"] in checked.gas_of]
     if gas_nodes:
         models = {checked.gas_model_of.get(one["id"], "real") for one in gas_nodes}
         say(

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { channelToSI, followedOf, readCsv, seriesOf, windowOf } from "../src/fullflow/inputs";
-import { channelName, liveColumns, resultCsv } from "../src/fullflow/runs";
+import { channelName, detailsOf, liveColumns, resultCsv } from "../src/fullflow/runs";
 import {
     addPart,
     emptyNetwork,
@@ -173,7 +173,15 @@ test("a network's values over time and its Properties are read back, and what's 
         },
         other: { source: "yorg", dataset: 3, channel: "PT", test: "CF", start: -1 },
     });
-    expect(read.run).toEqual({ mode: "steady", length: 1, dt: 0.02, rtol: 1e-6, gas_model: "real" }); // 900 s is past the most
+    expect(read.run).toEqual({
+        mode: "steady",
+        length: 1,
+        dt: 0.02,
+        rtol: 1e-6,
+        gas_model: "real",
+        compressible: false,
+        start_from: "steady",
+    }); // 900 s is past the most
 });
 
 test("a setting out of its limits makes a part underdefined, and a Yorg channel not set or gone is said", () => {
@@ -248,4 +256,14 @@ test("a run's channels are each part's outputs and details, named by part, as wr
         times: [0, 0.5],
         columns: [{ name: "Chamber · Pressure", unit: "psia", values: [ATMOSPHERE / PSI, null] }],
     });
+});
+
+test("a run keeps each liquid node's highest and lowest pressure by name, and where it stopped", () => {
+    const network = { ...emptyNetwork(), nodes: [{ id: "n1", name: "MFV inlet" }] } as unknown as Network;
+    const peak = { high: 7e6, high_at: 0.0064, low: 1e5, low_at: 0.01 };
+    const result = { times: [0], series: {}, notes: [], steps: 1, elapsed: 1 };
+    const found = detailsOf(network, KINDS, { ...result, peaks: { n1: peak }, stopped: { part: "n1", at: 0.01 } }, {});
+    expect(found.peaks).toEqual([{ part: "n1", name: "MFV inlet", ...peak }]);
+    expect(found.stopped).toEqual({ part: "n1", name: "MFV inlet", at: 0.01 });
+    expect(detailsOf(network, KINDS, result, {})).toEqual({ found: [], errors: [] }); // nothing compressed: neither
 });

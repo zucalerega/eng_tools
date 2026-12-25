@@ -704,6 +704,85 @@ test("Properties run it steady, its values are shown beside each part, and its s
     );
 }, 90000);
 
+test("liquids compress where Properties says so, starting from the steady solution or as typed", async () => {
+    const team = await Team.create();
+    const wet = { basis: "mass", rows: [{ fluid: "liquid:Water", x: 1 }] };
+    const line = {
+        ...DRAIN,
+        nodes: [
+            ...DRAIN.nodes,
+            {
+                ...part,
+                id: "p4",
+                domain: "fluid",
+                role: "interior",
+                type: "junction",
+                name: "Line end",
+                x: 150,
+                y: 100,
+                settings: { volume: 1e-4, pressure: 101325 + 300 * PSI, temperature: 293.15 },
+                mix: wet,
+            },
+        ],
+    };
+    const made = await team.network(team.chief, "Hammer", line);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Properties" }));
+    const properties = within(screen.getByRole("dialog", { name: "Properties" }));
+    expect(properties.queryByRole("radiogroup", { name: "Start from" })).toBeNull();
+    await userEvent.click(properties.getByRole("tab", { name: "Models" }));
+    const box = properties.getByRole("checkbox", { name: "Compressible liquids" }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await userEvent.click(box);
+    await userEvent.click(properties.getByRole("tab", { name: "Solver" }));
+    const starts = within(properties.getByRole("radiogroup", { name: "Start from" }));
+    const steady = starts.getByRole("radio", { name: "Steady solution" }) as HTMLInputElement;
+    expect(steady.checked).toBe(true);
+    const step = properties.getByRole("textbox", { name: "Time step (s)" });
+    await userEvent.clear(step);
+    await userEvent.type(step, "0.0001{Enter}");
+    // The node's Pressure says what it's for.
+    await userEvent.click(screen.getByRole("img", { name: /^Line end/ }));
+    const said = () => screen.getByRole("textbox", { name: /^Pressure/ }).closest("label")!.title;
+    expect(said()).toMatch(/only a first guess/);
+    await userEvent.click(screen.getByRole("button", { name: "Properties" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Typed pressures" }));
+    expect(said()).toMatch(/starts at exactly this/);
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as { run?: object };
+        expect(saved.run).toMatchObject({ compressible: true, start_from: "typed", dt: 0.0001 });
+    });
+    // Steady, nothing compresses: neither shows, or can be set.
+    await userEvent.click(screen.getByRole("switch", { name: "Transient" }));
+    expect(screen.queryByRole("radiogroup", { name: "Start from" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Models" }));
+    const off = screen.getByRole("checkbox", { name: "Compressible liquids" }) as HTMLInputElement;
+    expect([off.checked, off.disabled]).toEqual([true, true]);
+});
+
+test("a run's highest and lowest liquid pressures, and where it stopped, are in its history", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Hammer", DRAIN);
+    await team.fullflowRecord(team.chief, made.id, {
+        mode: "transient",
+        length: 0.04,
+        dt: 0.0001,
+        rtol: 1e-6,
+        revision: 1,
+        details: {
+            peaks: [{ part: "n9", name: "MFV inlet", high: 1000 * PSI, high_at: 0.0064, low: 20 * PSI, low_at: 0.01 }],
+            stopped: { part: "n9", name: "MFV inlet", at: 0.0101 },
+        },
+    });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "History" }));
+    const table = await screen.findByRole("table", { name: "Highest and lowest liquid pressures in run 1" });
+    expect(within(table).getByRole("row", { name: /^MFV inlet/ }).textContent).toBe(
+        "MFV inlet1000 at 6.4 ms20 at 10 ms",
+    );
+    expect(screen.getByText(/^Stopped at 10\.1 ms: MFV inlet's liquid fell/)).toBeTruthy();
+});
+
 test("a linked channel's start is its test's T0, where this browser's Yorg has one", async () => {
     const team = await Team.create();
     const test = await team.data(team.chief, "Cold flow", "Time (s),PT-ATM (psig)\n-1,0\n0,10\n1,20\n");
@@ -927,6 +1006,22 @@ test("User-defined keeps the team's own gases, liquids, and materials, which a n
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     dialog = within(await screen.findByRole("dialog", { name: jet }));
     expect(dialog.getByText("810")).toBeTruthy();
+    // Its bulk modulus, which only a network whose liquids compress needs, was left out: it can be given, and taken out.
+    expect(dialog.getByText("—")).toBeTruthy();
+    for (const [typed, shown] of [
+        ["1.4e9", "1400000000"],
+        ["", "—"],
+    ] as const) {
+        await userEvent.click(dialog.getByRole("button", { name: "Edit" }));
+        const stiffness = screen.getByRole("textbox", { name: "Bulk modulus (Pa)" });
+        await userEvent.clear(stiffness);
+        if (typed) {
+            await userEvent.type(stiffness, typed);
+        }
+        await userEvent.click(screen.getByRole("button", { name: "Save" }));
+        dialog = within(await screen.findByRole("dialog", { name: jet }));
+        expect(dialog.getByText(shown)).toBeTruthy();
+    }
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));
 
     // A material's conductivity over temperature: + adds a row, and a temperature column beside it.

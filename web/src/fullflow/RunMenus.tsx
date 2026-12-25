@@ -6,7 +6,7 @@ import type { Assumptions, RunRecord } from "./api";
 import { yorg, type YorgFolder, type YorgTest } from "./inputs";
 import { channelName, outputsOf, type RunAs } from "./runs";
 import type { PartKind } from "../systemModels";
-import { partById, partsOf, type Network } from "./network";
+import { partById, partsOf, type Network, type NetworkUnits } from "./network";
 import { differenceText, shownText, unitLabel } from "./units";
 
 // The header's run menus. Run opens a dropdown: "Overwrite last run file" (over the last run of its mode) or "Run in
@@ -199,6 +199,13 @@ function SteadyValues({
     );
 }
 
+/** A time in a run, short: 6.4 ms, or 1.25 s. */
+const time = (seconds: number) =>
+    seconds < 1 ? `${Number((seconds * 1e3).toPrecision(3))} ms` : `${Number(seconds.toPrecision(4))} s`;
+/** A pressure in a run's peaks, short, as a table of them has little room. */
+const peakText = (value: number, units: NetworkUnits) =>
+    String(Number(Number(shownText("pressure", value, units)).toPrecision(4)));
+
 /** What a run found (its anchors' knobs, where they held them; a fit's knobs) and how far it was from each channel
  * it's measured by; Apply sets what it found (one change, to undo at once), each marked Fitted. */
 function RunFound({
@@ -250,11 +257,50 @@ function RunFound({
             before: one.rms_start === null ? null : said(one.rms_start),
         };
     });
-    if (found.length === 0 && errors.length === 0) {
+    const peaks = run.details.peaks ?? [];
+    const stopped = run.details.stopped;
+    if (found.length === 0 && errors.length === 0 && peaks.length === 0 && !stopped) {
         return null;
     }
     return (
         <div className="ff-history-found">
+            {stopped && (
+                <p className="ff-small">
+                    Stopped at {time(stopped.at)}: {stopped.name}&apos;s liquid fell to its boiling pressure.
+                </p>
+            )}
+            {peaks.length > 0 && (
+                <div className="ff-peaks">
+                    <table
+                        className="ff-values"
+                        aria-label={`Highest and lowest liquid pressures in run ${run.number}`}
+                        title="At any time step of the run: a plot keeps fewer, so it can miss a spike's top"
+                    >
+                        <thead>
+                            <tr>
+                                <th scope="col">Pressure ({unitLabel("pressure", network.units)})</th>
+                                <th scope="col">Highest</th>
+                                <th scope="col">Lowest</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {peaks.map((one) => (
+                                <tr key={one.part}>
+                                    <td>{partById(network, one.part)?.name ?? one.name}</td>
+                                    <td className="ff-values-value">
+                                        {peakText(one.high, network.units)}{" "}
+                                        <span className="muted">at {time(one.high_at)}</span>
+                                    </td>
+                                    <td className="ff-values-value">
+                                        {peakText(one.low, network.units)}{" "}
+                                        <span className="muted">at {time(one.low_at)}</span>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
             {found.length > 0 && (
                 <>
                     <table className="ff-values" aria-label={`What run ${run.number} found`}>

@@ -754,6 +754,7 @@ export function Inspector({
                             interior={only.role === "interior"}
                             skip={hidden}
                             units={network.units}
+                            run={network.run}
                             disabled={readOnly}
                             mark={mark}
                             onSet={(key, value) => onSetting(only.id, key, value)}

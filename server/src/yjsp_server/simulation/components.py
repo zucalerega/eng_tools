@@ -51,6 +51,52 @@ class Anchor(Sensor):
         return target
 
 
+class Boiling(Component):
+    """Stops a transient run, cleanly, at the first step where a liquid is at or below the pressure it boils at: a node
+    that holds compressed liquid holds no vapor, so what comes after isn't modeled. FullFlow asks each of its Sequences,
+    as a step is done, whether to stop there, and takes for one whatever answers as they do (command_trace_records,
+    check_abort); its own Sequence.abort takes only a condition on a test's channel."""
+
+    def __init__(self, name, network):
+        self._watched = {}  # by node: its pressure, and its liquid's vapor pressure
+        self._found = None
+        self.setup()
+
+    def watch(self, node, pressure, boiling) -> None:
+        self._watched[node] = (pressure, boiling)
+
+    @property
+    def found(self):
+        """The first node that boiled, and when (None: none has)."""
+        return self._found
+
+    def boils(self) -> str | None:
+        """The node furthest below where its liquid boils, now (None: every one's above it)."""
+        worst, deepest = None, 0.0
+        for node, (pressure, boiling) in self._watched.items():
+            floor = boiling.value
+            if floor is None or not math.isfinite(floor):  # above its critical point, it doesn't boil
+                continue
+            depth = float(floor) - float(pressure.value)
+            if depth >= 0.0 and (worst is None or depth > deepest):
+                worst, deepest = node, depth
+        return worst
+
+    def evaluate_states(self):
+        pass
+
+    def command_trace_records(self):
+        return []
+
+    def check_abort(self, time_value=None):
+        node = self.boils()
+        if node is None:
+            return None
+        time = float(self.network.time.value if time_value is None else time_value)
+        self._found = (node, time)
+        return {"status": "aborted", "sequence": self.name, "time": time, "message": f"{node} boils"}
+
+
 class Recorder(Component):
     """Reports the values a run's results need (nodes' pressures, edges' flows), each under a name of its own
     (part.output), so they can be read back by part and output; and tells how far the run has got.

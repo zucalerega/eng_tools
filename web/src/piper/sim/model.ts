@@ -16,7 +16,7 @@ import { kindOf, titleOf } from "../library/index";
 import { isTopPort } from "../library/vessels";
 import { isSignalEnd } from "../ports";
 import { channelNames } from "../testdata";
-import { applies, type Catalog, type PartKind } from "../../systemModels";
+import { applies, defaultsOf, type Catalog, type PartKind } from "../../systemModels";
 
 // The P&ID as a model of its fluid system, as FullFlow takes it (linking.tsx, docs/piper.md). Its nodes are points with
 // a pressure (tanks, gas supplies and vessels, outlets, and the points between parts, where lines and tees join), and
@@ -51,6 +51,7 @@ export type SimRole =
     | "vessel" // a vessel of gas that blows down: a COPV, a bottle
     | "outlet" // where flow leaves: an engine's chamber, the atmosphere
     | "valve"
+    | "relief" // a relief valve, opened by its inlet's pressure
     | "check" // a valve gas flows through only the way it points
     | "regulator"
     | "orifice"
@@ -63,7 +64,7 @@ export type SimRole =
     | "none"; // not in the model: its ports are ends (a three-way valve, a note)
 
 const NODE_ROLES = new Set<SimRole>(["tank", "supply", "vessel", "outlet"]);
-const EDGE_ROLES = new Set<SimRole>(["valve", "check", "regulator", "orifice", "venturi", "pump"]);
+const EDGE_ROLES = new Set<SimRole>(["valve", "relief", "check", "regulator", "orifice", "venturi", "pump"]);
 
 /** What each kind can be in the model, the first what it is unless it's set otherwise. A kind not here is a plain
  * connection if what flows in flows out of it, and isn't in the model if not. */
@@ -75,7 +76,7 @@ const ROLES: Record<string, SimRole[]> = {
     valve: ["valve", "through", "none"],
     angle: ["valve", "through", "none"],
     check: ["check", "through", "none"],
-    relief: ["valve", "none"],
+    relief: ["relief", "none"],
     burst: ["none", "valve"],
     qd: ["through", "valve", "none"],
     regulator: ["regulator", "through", "none"],
@@ -116,6 +117,10 @@ export function roleChoices(part: Part, fluids: Drawing): SimRole[] {
 export function roleOf(part: Part, fluids: Drawing): SimRole {
     const choices = roleChoices(part, fluids);
     const asked = part.sim?.as as SimRole | undefined;
+    // A relief valve whose own channel is named was worked by it: a valve that follows its channel, not its pressure.
+    if (part.kind === "relief" && asked !== "none" && part.props.channel?.trim() && !part.sim?.unlinked) {
+        return "valve";
+    }
     return asked && choices.includes(asked) ? asked : choices[0]!;
 }
 
@@ -628,13 +633,15 @@ export function buildModel(document: Document, catalog: Catalog): Built {
                       ? phase === "liquid"
                           ? "venturi"
                           : null
-                      : itemRole === "valve" || itemRole === "check"
-                        ? phase === "gas"
-                            ? "gas_valve"
-                            : "valve"
-                        : phase === "gas"
-                          ? "gas_orifice"
-                          : "orifice";
+                      : itemRole === "relief"
+                        ? "relief_valve"
+                        : itemRole === "valve" || itemRole === "check"
+                          ? phase === "gas"
+                              ? "gas_valve"
+                              : "valve"
+                          : phase === "gas"
+                            ? "gas_orifice"
+                            : "orifice";
         const kind = type === null ? undefined : kinds.get(type);
         if (type === null || !kind) {
             problem(
@@ -653,8 +660,17 @@ export function buildModel(document: Document, catalog: Catalog): Built {
         origins.set(id, { part: part ? item : null, lines: line ? [item] : [] });
         const settings = keep(kind, part ? (part.sim?.settings ?? {}) : (line!.sim?.line ?? {}));
         if (part && (type === "valve" || type === "gas_valve") && settings.position === undefined) {
-            // Without a command, where it normally is: a normally closed valve, a relief valve, a burst disc, shut.
+            // Without a command, where it normally is: a normally closed valve, a burst disc, shut, and so is a relief valve
+            // worked by its channel.
             settings.position = part.props.normal === "NC" || ["relief", "burst"].includes(part.kind) ? 0 : 1;
+        }
+        // Its Set field's: a gauge pressure, as its nameplate has it, which is what FullFlow's is over its outlet.
+        const setPressure = part?.props.set?.trim() ?? "";
+        if (type === "relief_valve" && settings.set_pressure === undefined && isKept(setPressure)) {
+            const value = Number(setPressure);
+            if (value > 0) {
+                settings.set_pressure = value;
+            }
         }
         const ratedFlow = Number(part?.props.flow ?? "");
         if (type === "pump" && settings.rated_flow === undefined && ratedFlow > 0 && Number.isFinite(ratedFlow)) {
@@ -769,7 +785,12 @@ export function buildModel(document: Document, catalog: Catalog): Built {
     for (const part of edgeParts) {
         const id = edgeOf.get(part.id);
         const edge = id ? modelParts.get(id) : undefined;
-        const key = part.kind === "flowmeter" ? "flow" : edge?.type.endsWith("valve") ? "command" : null;
+        const key =
+            part.kind === "flowmeter"
+                ? "flow"
+                : edge?.type === "valve" || edge?.type === "gas_valve"
+                  ? "command"
+                  : null;
         if (!edge || !key) {
             continue;
         }
@@ -965,5 +986,5 @@ function pointName(net: Net, parts: Map<string, Part>, taken: Set<string>): stri
 
 /** A part's settings with each one that isn't set at its default. */
 function withDefaults(kind: PartKind, settings: SimValues): SimValues {
-    return Object.fromEntries(kind.settings.map((setting) => [setting.key, settings[setting.key] ?? setting.default]));
+    return { ...defaultsOf(kind), ...keep(kind, settings) };
 }

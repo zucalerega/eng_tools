@@ -5,6 +5,9 @@ import type { NetworkUnits } from "./network";
 // A network keeps its values in SI (Pa absolute, K, m, m², m³, kg/s), as Yorg's models do, and shows them in its unit
 // setup (diagram/units.ts), pressures always absolute.
 
+/** The CdA (m²) of a Cv of 1: what passes 1 US gpm of water at 60 °F (999.0 kg/m³) with a 1 psi drop, Q √(ρ / 2ΔP). */
+export const CDA_OF_CV = (3.785411784e-3 / 60) * Math.sqrt(999.0 / (2 * 6894.757293168));
+
 /** A quantity's unit as a linear map from SI, and what's written beside it; null where the number is what's shown. */
 function unitIn(quantity: Quantity, units: NetworkUnits): { label: string; scale: number; offset: number } | null {
     if (quantity === "time") {
@@ -30,6 +33,10 @@ function unitIn(quantity: Quantity, units: NetworkUnits): { label: string; scale
         return ["in", "ft"].includes(unitOf("length", units.setup).label)
             ? { label: "ft/s", scale: 1 / 0.3048, offset: 0 }
             : { label: "m/s", scale: 1, offset: 0 };
+    }
+    // Kept as a CdA: its Cv or Kv, whichever the setup has, named by its field.
+    if (quantity === "flow_coefficient") {
+        return { label: "", scale: unitOf("flowCoef", units.setup).fromSI(1) / CDA_OF_CV, offset: 0 };
     }
     const dimension = QUANTITY_DIMENSIONS[quantity];
     if (!dimension) {

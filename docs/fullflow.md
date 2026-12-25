@@ -28,7 +28,7 @@ on the right is a grid of blocks, a column for each domain (Fluid, Solid, Electr
 a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
 (a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
 part of the network. Below it, with a space between, the **inspector**: a part's name, then, for an
-edge, its **type** (a fluid edge: Yorg's 7 edge parts, or FullFlow's pump, gas line, gas turbine, or nozzle; a heat edge: conduction, convection, or
+edge, its **type** (a fluid edge: Yorg's 7 edge parts, a relief valve, or FullFlow's pump, gas line, gas turbine, or nozzle; a heat edge: conduction, convection, or
 radiation; electrical has none yet), which
 decides its settings from the catalog, in the network's units; an edge's From (inlet), To (outlet),
 and Reverse the flow; a custom part's own fields (name, value, unit) instead; and its description at
@@ -81,6 +81,25 @@ a P&ID's, which is as it was; the catalog's network parts are `catalog.IN_NETWOR
 
 Still so, and listed there: one phase at each node (no flashing, no chilldown), one liquid and one gas in each connected set
 of lines, a tank's liquid at its starting temperature, and no elevation.
+
+**A relief valve** (`relief_valve`, a phase of `any`: `spec.py` `_phase` says which it carries, by its nodes) has
+an opening between 0 and 1 that multiplies its `cda`. Its pressures are its inlet's over its outlet's, as a
+spring feels them, so they're gauge pressures on a valve that vents to the atmosphere. Its settings start blank
+(a catalog default of null), and one of `cracking_pressure` and `cracking_margin` has to be set, not both
+(`network.ts` `reliefProblem`, `spec.py` `_check_relief`; `crackingOf` works out the other, shown grayed).
+
+- **As it's set by default**, the opening is a clipped `State`: 0 at cracking, 1 at the set pressure, a straight
+  line between, up and down.
+- **Reseat pressure**: the opening holds as the pressure falls, until it meets the line from fully open at the set
+  pressure to shut at the reseat pressure, which it then follows (`library.Run.reseating`). A `Sequence` keeps the
+  opening of the last step.
+- **Stay open after pop**: fully open from the end of the step it cracks in, for good (`Run.popping`, a `Sequence`
+  that reads its own last command). A steady run has no history, so there both are left out: the opening is the
+  plain line, which the assumptions say.
+- **Its size** is kept as a CdA. `size_by` only says how it's shown: a Cv is the CdA that passes the same water
+  (`units.ts` `CDA_OF_CV`), so for a gas it's an approximation, which the assumptions say.
+- **What it did** (`Run.reliefs`) is in the run's notes: when it cracked, was fully open (or how far it got), and
+  shut. History shows a run's notes.
 
 **Solids** (the thermal domain, shown as Solid; `solids.ts`, `SolidPanel.tsx`; Luke's M3 notes) have no
 type to pick but a heat edge's: `settle` (`settleSolids`) types a solid node `solid` inside the network
@@ -515,7 +534,7 @@ From Luke's drawings (December 2026):
    (it needs the liquid's density where it leaves), the diffuser (meaningless between two volumes at
    rest), a rotor coupling a turbine to a pump (speeds are held instead), actuators (valves already
    have an opening time), sequences and sensors (with subroutines), and a thrust chamber, which
-   FullFlow 5.0.1 doesn't have; relief valves and PID controllers would be written in the script.
+   FullFlow 5.0.1 doesn't have; PID controllers would be written in the script. A relief valve is an edge (done).
 6. **Piper** (in progress, M5): Piper beside FullFlow, its parts dragged in and linked (done); a
    Piper diagram's model opened as a network (done); instruments as what parts are measured by, and
    FullFlow's mark in Piper (done); FullFlow's button in Piper, in place of its Simulation mode (done).

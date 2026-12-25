@@ -3,7 +3,7 @@ mode shows (its Script).
 
 The script is the model as FullFlow's own models are written: FullFlow's components, with each fluid's properties from
 ThermoProp through FullFlow's Lookup. Gas valves, orifices, and regulators are CompressibleOrifices; liquid valves and
-orifices DischargeCoefficients; lines DarcyWeisbach; venturis CavitatingVenturis; a valve's travel an Actuator. What a
+orifices DischargeCoefficients; a relief valve either, by what it carries; lines DarcyWeisbach; venturis CavitatingVenturis; a valve's travel an Actuator. What a
 node holds is a Volume: a junction's balance, a gas junction's gas, and a tank's liquid and ullage gas, which a Balance
 holds at one pressure, beside its wall (a Solid) and the heat through it (Convection). A gas is real or ideal at its
 node's pressure and temperature; a liquid is its tank's at each node's pressure. Yorg's own (library.py and
@@ -28,7 +28,7 @@ import textwrap
 from dataclasses import dataclass, field
 from typing import Any
 
-from .catalog import BY_TYPE, applies, in_words, output_of
+from .catalog import BY_TYPE, applies, cracking_pressure, in_words, output_of
 
 POINTS = 2000  # results per output, unless asked for fewer (library.MAX_POINTS)
 WIDTH = 110  # a line's length, past which a call is broken into one argument a line
@@ -72,6 +72,11 @@ PROPELLANTS = {"RP1": "RP-1"}
 def _thermoprop(fluid: str) -> tuple[str, str]:
     """A liquid's ThermoProp class, and its name there."""
     return ("Propellant", PROPELLANTS[fluid]) if fluid in PROPELLANTS else ("Fluid", fluid)
+
+
+def _phase(edge: dict[str, Any]) -> str:
+    """What an edge carries, liquid or gas: its type's, or, where that's either, what the model's check found (spec.py)."""
+    return edge.get("phase") or BY_TYPE[edge["type"]].phase
 
 
 class Unrunnable(Exception):
@@ -222,6 +227,7 @@ class _Writer:
         self.heat: dict[str, str] = {}  # the heat into each walled gas (a tank's ullage, a vessel's gas), W
         self.heated: dict[str, list[str]] = {}  # the heat edges' heat into each fluid node's gas, W (_thermal)
         self.leaves: dict[str, str] = {}  # what a gas edge gives the gas past it, where it isn't what's before it
+        self.reliefs: dict[str, bool] = {}  # the relief valves, by id: whether each stays open once it pops
         self.probes: dict[str, str] = {}
 
     # --- writing ---------------------------------------------------------------------------------------------------
@@ -239,6 +245,8 @@ class _Writer:
         if self.network:
             self._details()
         self._record()
+        if self.reliefs and not self.steady:
+            self.line(f"run.reliefs({self.reliefs!r})", "it says when each cracked and shut (True: it stays open)")
         for anchor in self.job.get("anchors", []):
             self._anchor(anchor)
         self.emit("")
@@ -591,8 +599,7 @@ class _Writer:
     def _gives_gas(self, node_id: str) -> bool:
         """Whether gas can flow out of a node into the lines: from it, or back through a line with no check valve."""
         for edge in self.edges.values():
-            kind = edge["type"]
-            if BY_TYPE[kind].phase != "gas" or node_id not in (edge["source"], edge["target"]):
+            if _phase(edge) != "gas" or node_id not in (edge["source"], edge["target"]):
                 continue
             checked = edge["settings"].get("check") == "yes"
             if edge["source"] == node_id or not checked:
@@ -658,13 +665,15 @@ class _Writer:
         if kind == "pump":
             self._pump(edge)
             return
-        if BY_TYPE[kind].phase == "gas":
+        if _phase(edge) == "gas":
             upstream, downstream = self.pressure[source], self.pressure[target]
-            position: str | None = None  # a valve's or a regulator's: 0 closed, 1 open
+            position: str | None = None  # a valve's, a regulator's, or a relief valve's: 0 closed, 1 open
             if kind == "regulator":
                 position, check = self._regulator(edge), settings["check"] == "yes"
             elif kind == "gas_valve":
                 position, check = self._opening(edge), settings["check"] == "yes"
+            elif kind == "relief_valve":
+                position, check = self._relief(edge, upstream, downstream), False
             else:  # a gas orifice
                 check = False
             opening = position or "State(1.0)"
@@ -736,8 +745,13 @@ class _Writer:
                 friction_factor=friction,
             )
             self.flow[edge_id] = f"{self.assign(base, line, own=True)}.mass_flow"
-        elif kind in ("valve", "orifice"):
-            opening = self._opening(edge) if kind == "valve" else "State(1.0)"
+        elif kind in ("valve", "orifice", "relief_valve"):
+            if kind == "valve":
+                opening = self._opening(edge)
+            elif kind == "relief_valve":
+                opening = self._relief(edge, upstream, downstream)
+            else:
+                opening = "State(1.0)"
             discharge = self.eased(base, opening, upstream, downstream)
             cda = self.knob(edge, "cda")
             restriction = _call(
@@ -751,7 +765,7 @@ class _Writer:
                 cross_sectional_area=cda,
             )
             self.flow[edge_id] = f"{self.assign(base, restriction, own=True)}.mass_flow"
-            if kind == "valve":
+            if kind != "orifice":
                 self.outputs[f"{edge_id}.position"] = opening
         else:  # a cavitating venturi
             vapor = self.vapor[tank]
@@ -998,6 +1012,50 @@ class _Writer:
             f"{base}_position", f"(({setpoint} - {sensed}) / {droop}).clip(0.0, 1.0)", "0 closed, 1 open"
         )
 
+    def _relief(self, edge: dict[str, Any], upstream: str, downstream: str) -> str:
+        """A relief valve's opening: where its inlet's pressure over its outlet's puts it, between its cracking and its
+        set pressure, solved with the rest in each step, as a regulator's is. Reseating below where it cracks, or
+        staying open, it also depends on what it did before (library.Run.reseating, popping), which a steady run, one
+        operating point, has none of."""
+        edge_id, settings = edge["id"], edge["settings"]
+        base = self.base[edge_id]
+        setpoint = self.knob(edge, "set_pressure")
+        if settings["cracking_pressure"] is not None:
+            cracking = self.assign(
+                f"{base}_cracking", f"State({_number(settings['cracking_pressure'])})", "Pa: where it starts to open"
+            )
+        else:
+            cracking = self.assign(
+                f"{base}_cracking",
+                f"{setpoint} * (1.0 - {_number(settings['cracking_margin'])})",
+                "Pa: its margin below its set pressure, where it starts to open",
+            )
+        over = self.assign(
+            f"{base}_over", f"{upstream} - {downstream}", "Pa: its inlet's pressure over its outlet's, which lifts it"
+        )
+        reseats = settings["reseat_pressure"]
+        if not self.steady and settings["stay_open"] == "yes":
+            self.comment("It pops fully open when it cracks, and stays open")
+            opening = str(_call("run.popping", repr(edge_id), over, cracking))
+        elif not self.steady and reseats is not None and reseats < cracking_pressure(settings):
+            self.comment(
+                "It opens from its cracking pressure to its set pressure, and as the pressure falls holds its opening "
+                "until it's on the line from fully open at its set pressure to shut at its reseat pressure"
+            )
+            opening = str(_call("run.reseating", repr(edge_id), over, setpoint, cracking, _number(reseats)))
+        else:
+            self.comment("It opens from its cracking pressure to its set pressure, and closes the same way")
+            opening = f"(({over} - {cracking}) / ({setpoint} - {cracking})).clip(0.0, 1.0)"
+        position = self.assign(f"{base}_position", opening, "0 closed, 1 open")
+        self.reliefs[edge_id] = settings["stay_open"] == "yes"
+        inlet = self.nodes[edge["source"]]
+        if self.steady and inlet["type"] == "gas_junction" and not self._holds(inlet):
+            self.line(
+                f"run.start_relieving({upstream}, {downstream}, {setpoint}, {cracking})",
+                "where the solver looks from: with it shut, no pressure there may move any flow",
+            )
+        return position
+
     # --- what nodes hold ------------------------------------------------------------------------------------------
 
     def _storage(self) -> None:
@@ -1006,7 +1064,7 @@ class _Writer:
         liquid_in: dict[str, list[str]] = {node_id: [] for node_id in self.nodes}
         liquid_out: dict[str, list[str]] = {node_id: [] for node_id in self.nodes}
         for edge_id, edge in self.edges.items():
-            if BY_TYPE[edge["type"]].phase != "gas":
+            if _phase(edge) != "gas":
                 liquid_out[edge["source"]].append(self.flow[edge_id])
                 liquid_in[edge["target"]].append(self.flow[edge_id])
         for node_id, node in self.nodes.items():
@@ -1360,7 +1418,7 @@ class _Writer:
         each node's Lookup; None: nothing comes back from there), as code."""
         lines = []
         for edge_id, edge in self.edges.items():
-            if (BY_TYPE[edge["type"]].phase == "gas") != (phase == "gas"):
+            if (_phase(edge) == "gas") != (phase == "gas"):
                 continue
             for end, other, sign in (("target", "source", "1.0"), ("source", "target", "-1.0")):
                 if edge[end] == node_id:
@@ -1462,9 +1520,7 @@ class _Writer:
             f"({edge_id!r}, {edge[end]!r}, {sign}, {self.liquid[edge[end]]})"
             for edge_id, edge in self.edges.items()
             for end, sign in (("source", "1.0"), ("target", "-1.0"))
-            if BY_TYPE[edge["type"]].phase != "gas"
-            and self.nodes[edge[end]]["type"] == "outlet"
-            and edge[end] in self.liquid
+            if _phase(edge) != "gas" and self.nodes[edge[end]]["type"] == "outlet" and edge[end] in self.liquid
         ]
         if one_way or ends:
             self.emit("")
@@ -1568,7 +1624,7 @@ class _Writer:
         flow, upstream, downstream = f"s[{key + 'mass_flow'!r}]", f"s[{self._at(source)!r}]", f"s[{self._at(target)!r}]"
         later[key + "inlet_pressure"], later[key + "outlet_pressure"] = upstream, downstream
         later[key + "pressure_drop"] = f"{upstream} - {downstream}"
-        gas = BY_TYPE[kind].phase == "gas"
+        gas = _phase(edge) == "gas"
 
         def density_at(node_id: str) -> str | None:
             """The output that's the density of what a node gives the edge, or None where it isn't reported."""
@@ -1649,7 +1705,7 @@ class _Writer:
         if reading is None and link.key == "pressure_drop" and anchor["sensor"] in self.edges:
             # Its ΔP, which a run otherwise works out after it's solved: as a State here, for FullFlow to match.
             edge = self.edges[anchor["sensor"]]
-            ends = self.pressure if BY_TYPE[edge["type"]].phase == "gas" else self.liquid_pressure
+            ends = self.pressure if _phase(edge) == "gas" else self.liquid_pressure
             upstream, downstream = ends[edge["source"]], ends[edge["target"]]
             reading = self.assign(
                 f"{self.base[anchor['sensor']]}_pressure_drop",

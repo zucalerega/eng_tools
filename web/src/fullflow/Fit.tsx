@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Dialog } from "../components";
-import { applies, type PartKind, type Setting } from "../systemModels";
+import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import { anchorsOf, edgeKnob, measuredOf, measuredName } from "./measured";
 import { isEdge, partById, partsOf, type Network, type Part } from "./network";
 import type { FitProgress, RunResult } from "./runs";
@@ -46,7 +46,7 @@ export function knobsOf(network: Network, kinds: ReadonlyMap<string, PartKind>):
             return [];
         }
         const settings = {
-            ...Object.fromEntries(kind.settings.map((one) => [one.key, one.default])),
+            ...defaultsOf(kind),
             ...part.settings,
         };
         return kind.settings

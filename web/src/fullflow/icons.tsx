@@ -113,6 +113,13 @@ const GLYPHS: Record<string, ReactElement> = {
             <path d="M0 3v-8M-5 -5a5 4 0 0 1 10 0z" />
         </>
     ),
+    // A relief valve: a bowtie, held shut by its spring.
+    relief_valve: (
+        <>
+            <path d="M-9 -2v10l18 -10v10z" />
+            <path d="M0 3v-3.5l-4 -2l8 -3l-8 -3l4 -2M-5 -11h10" />
+        </>
+    ),
     // A pump: a circle, its flow leaving at the top.
     pump: (
         <>

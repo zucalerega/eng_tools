@@ -1,6 +1,6 @@
 import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
 import { snapToGrid, type Point, type Rotation } from "../diagram/geometry";
-import { applies, type PartKind } from "../systemModels";
+import { applies, defaultsOf, type PartKind } from "../systemModels";
 import { phaseOf, type FluidInfo, type MaterialInfo, type Phase } from "./fluids";
 import { settleSolids, solidProblem } from "./solids";
 import type { PiperModel, PiperSymbolOf } from "../piperLink";
@@ -298,6 +298,7 @@ const FLUID: Record<Role | "edge", TypeChoice[]> = {
         { type: "gas_valve", label: "Gas valve", fixed: {} },
         { type: "gas_orifice", label: "Gas orifice", fixed: {} },
         { type: "regulator", label: "Regulator", fixed: {} },
+        { type: "relief_valve", label: "Relief valve", fixed: {} },
         { type: "pump", label: "Pump", fixed: {} },
         { type: "gas_line", label: "Gas line", fixed: {} },
         { type: "turbine", label: "Gas turbine", fixed: {} },
@@ -1649,7 +1650,7 @@ export function linkedValue(part: Part, key: string): "linked" | "edited" | null
 /** Whether a value a part was taken with was only a default, which parts came over with (as if Piper said it) until
  * they came over with what the P&ID says alone. Its being gone since is no change in Piper. */
 const wasDefault = (kind: PartKind | undefined, key: string, value: number | string | undefined): boolean =>
-    sameValue(value, kind?.settings.find((one) => one.key === key)?.default);
+    sameValue(value, kind?.settings.find((one) => one.key === key)?.default ?? undefined);
 
 /** Whether what a node holds is the same in Piper as when it was taken, but for a default it was taken with. */
 function sameMix(now: Mix | null, then: Mix | null): boolean {
@@ -1835,25 +1836,70 @@ export function setFollows(network: Network, key: string, channel: string | null
  * out of its limits; the settings that don't apply as it's set up aren't read. Its starting values too: an interior
  * node's pressure and temperature, say. */
 function settingProblem(part: Part, kind: PartKind): string | null {
-    const all: Values = { ...Object.fromEntries(kind.settings.map((one) => [one.key, one.default])), ...part.settings };
+    const all: Values = { ...defaultsOf(kind), ...part.settings };
     for (const setting of kind.settings) {
         if (!applies(setting.only_when, all)) {
             continue;
         }
         const value = all[setting.key];
         if (value === undefined || value === "" || (typeof value === "number" && !Number.isFinite(value))) {
-            return `Set its ${setting.label.toLowerCase()}`;
+            if (setting.optional) {
+                continue;
+            }
+            return `Set its ${nameIn(setting.label)}`;
         }
         if (typeof value === "number") {
             if (
                 (setting.minimum !== null && value < setting.minimum) ||
                 (setting.maximum !== null && value > setting.maximum)
             ) {
-                return `Its ${setting.label.toLowerCase()} is out of its limits`;
+                return `Its ${nameIn(setting.label)} is out of its limits`;
             }
         } else if (setting.choices.length > 0 && !setting.choices.includes(value)) {
-            return `Its ${setting.label.toLowerCase()} isn't one it can be`;
+            return `Its ${nameIn(setting.label)} isn't one it can be`;
         }
+    }
+    return part.type === "relief_valve" ? reliefProblem(part.settings) : null;
+}
+
+/** A setting's label as it reads in a sentence, its symbols as they are: "set pressure", "CdA fully open". */
+const nameIn = (label: string): string =>
+    label
+        .split(" ")
+        .map((word) => (word.length === 1 || /[A-Z]/.test(word.slice(1)) ? word : word.toLowerCase()))
+        .join(" ");
+
+const pressureOf = (value: number | string | undefined): number | null => (typeof value === "number" ? value : null);
+
+/**
+ * Where a relief valve starts to open and how far that is below its set pressure (a share of it), one from the other:
+ * whichever is set (server: catalog.cracking_pressure). Null: what it takes isn't set yet.
+ */
+export function crackingOf(settings: Values): { pressure: number | null; margin: number | null } {
+    const full = pressureOf(settings.set_pressure);
+    const pressure = pressureOf(settings.cracking_pressure);
+    const margin = pressureOf(settings.cracking_margin);
+    return {
+        pressure: pressure ?? (full !== null && margin !== null ? full * (1 - margin) : null),
+        margin: margin ?? (full !== null && full > 0 && pressure !== null ? 1 - pressure / full : null),
+    };
+}
+
+/** What keeps a relief valve from running, past each setting's own limits, as the server checks it (spec.py). */
+function reliefProblem(settings: Values): string | null {
+    if (settings.cracking_pressure === undefined && settings.cracking_margin === undefined) {
+        return "Set its cracking pressure, or its cracking margin";
+    }
+    if (settings.cracking_pressure !== undefined && settings.cracking_margin !== undefined) {
+        return "It has a cracking pressure and a cracking margin: clear one";
+    }
+    const { pressure, margin } = crackingOf(settings);
+    if (margin !== null && margin < 0.001 - 1e-9) {
+        return "Its cracking pressure has to be below its set pressure, by 0.1% of it at least";
+    }
+    const reseat = pressureOf(settings.reseat_pressure);
+    if (settings.stay_open !== "yes" && reseat !== null && pressure !== null && reseat > pressure * (1 + 1e-9)) {
+        return "Its reseat pressure can't be above its cracking pressure";
     }
     return null;
 }

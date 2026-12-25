@@ -611,7 +611,9 @@ the keys.
   and tees join into one point; and whether it's liquid or gas comes from its lines' fluids, so
   give each run of lines its fluid. An engine's **Injector stiffness** (20 %, or 0.2: the
   injector's drop over the chamber's pressure, absolute) goes with it (leave it empty when the
-  injector's drawn as orifices of its own, or its drop counts twice). Everything else a run needs
+  injector's drawn as orifices of its own, or its drop counts twice). A relief valve goes with its **Set**
+  pressure, and opens by it; one with a Test data channel of its own goes as a valve that follows the
+  channel. Everything else a run needs
   (a CdA, a tank's volume and fill) is set in FullFlow. A bottle comes over as a supply at a given
   pressure: for one that blows down, set its **Node** there to *Interior*. **New diagram** has a cold flow, a
   pressurized flow, and Vespula's prop system (Saaketh's FullFlow model), with its run's data,
@@ -790,6 +792,17 @@ waits for their fit to finish or be stopped, and a fit for their run.
   thrust, and its specific impulse). Speeds stay as set through a run. Anchoring one to a measured
   flow fits a pump's shutoff head, a gas line's friction factor, a turbine's flow parameter, or a
   nozzle's throat area.
+  A **Relief valve**, in gas or liquid lines, is shut until its cracking pressure, opens in proportion
+  to the pressure past that, and is fully open at its **Set pressure** (both gauge pressures, as on its
+  nameplate). Type its **Cracking pressure** or its **Cracking margin**, how far below the set pressure it
+  cracks, as a percentage: the other is worked out and grayed (clear one to type the other). Its size is
+  a CdA or a Cv, by the small switch beside its name, each worked out
+  from the other (a Kv, where the units have that); it's kept as the CdA that passes the same water, so for a
+  gas it's approximate. It carries what's at its ends; straight from a tank with an ullage to an outlet
+  that's the gas, so for the liquid put a node that holds it between them. It closes the way it opened, or, with a **Reseat pressure**, holds its opening
+  as the pressure falls and shuts at that. With **Stay open after pop** ticked, it goes fully open as it cracks
+  and stays open for the rest of the run. Each run says when it cracked, when it was fully open or how
+  far it got, and when it shut (over the canvas as the run ends, and under the run in **History**).
   **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
   onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
   is its inlet, and the arrow shows the flow); drag from one onto another node to put a new edge,

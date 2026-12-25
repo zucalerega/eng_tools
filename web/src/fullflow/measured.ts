@@ -1,4 +1,4 @@
-import { applies, type Link, type Output, type PartKind, type Quantity } from "../systemModels";
+import { applies, defaultsOf, type Link, type Output, type PartKind, type Quantity } from "../systemModels";
 import { channelToSI, windowOf, yorg, type Series, type YorgTestDetail } from "./inputs";
 import {
     activeTest,
@@ -43,7 +43,7 @@ export interface MeasuredLink {
 }
 
 const settingsOf = (part: Part, kind: PartKind): Values => ({
-    ...Object.fromEntries(kind.settings.map((one) => [one.key, one.default])),
+    ...defaultsOf(kind),
     ...part.settings,
 });
 

@@ -53,6 +53,7 @@ PSI = 6894.757  # Pa
 MAX_POINTS = 2000  # results per output: plenty to plot, small to send
 BOILING = 1.0001  # a liquid's properties are read this much above where it would boil, if its node's pressure is below
 EASE = 500.0  # Pa (0.07 psi): within this pressure drop of none, a restriction's flow turns linear (see eased)
+SHUT = 1e-3  # a relief valve open less than this is shut, as the run says when it cracked and shut
 TRICKLE = 1e-6  # kg/s: what flows into a liquid node in a steady run is mixed with this much of what it held
 RECORDER = "results"  # the component whose attributes are a run's outputs
 KNOB = "knob:"  # what an anchored knob is recorded under, before its part.key
@@ -340,6 +341,7 @@ class Run:
         self.initial: list[dict[str, Any]] = []  # values the run started from, taken from channels
         self.probes: dict[str, State] = {}  # what it reports, by part.output
         self.anchors: list[dict[str, Any]] = []
+        self.relief_valves: dict[str, bool] = {}
         self.recorder = Recorder(RECORDER, self.net)
         self.recorder.on_progress(progress)
         if not steady:
@@ -410,6 +412,78 @@ class Run:
         state = State(points_v[0])
         Sequence(f"{part}:command", self.net, target=state, times=points_t, values=points_v)
         return state
+
+    # --- relief valves -------------------------------------------------------------------------------------------
+
+    def popping(self, part: str, over: Any, cracking: Any) -> State:
+        """The opening of a relief valve that pops fully open when it cracks (over, its inlet's pressure over its
+        outlet's, at its cracking pressure) and stays open: a command FullFlow keeps from step to step, as its own relief
+        valve example does, so it pops at the end of the step it cracks in."""
+        opening = State(0.0)
+
+        def popped(t: float, pressure: float, cracks: float, before: float) -> float:
+            return 1.0 if before >= 1.0 or pressure >= cracks else 0.0
+
+        Sequence(f"{part}:pop", self.net, target=opening, function=popped, inputs=[over, cracking, opening])
+        return opening
+
+    def reseating(self, part: str, over: Any, setpoint: Any, cracking: Any, reseat: float) -> State:
+        """The opening of a relief valve that reseats below where it cracks. Rising, it's on the line from shut at its
+        cracking pressure to fully open at its set pressure; falling, it holds its opening until it's on the line from
+        there to shut at its reseat pressure. Between the two it stays as open as the last step left it (held), so it
+        has no jumps, and the solver settles it with the pressure that opens it."""
+        held = State(0.0)
+
+        def opening() -> float:
+            pressure, full = over.value, setpoint.value
+            rising = min(max((pressure - cracking.value) / (full - cracking.value), 0.0), 1.0)
+            falling = min(max((pressure - reseat) / (full - reseat), 0.0), 1.0)
+            return min(max(held.value, rising), falling)
+
+        position = State(0.0).derive_from(opening)
+        Sequence(f"{part}:held", self.net, target=held, function=lambda t, before: before, inputs=[position])
+        return position
+
+    def start_relieving(self, inlet: Any, outlet: Any, setpoint: Any, cracking: Any) -> None:
+        """Have a steady run look for a gas node's pressure (inlet) from where a relief valve on it is half open, if it
+        starts lower: with the valve shut and what fills it choked, no pressure moves any flow, so the solver would have
+        nothing to go by. Where it settles doesn't depend on it: steady, a node's starting pressure is only a guess."""
+        inlet.value = max(inlet.value, outlet.value + 0.5 * (setpoint.value + cracking.value))
+
+    def reliefs(self, stays: dict[str, bool]) -> None:
+        """Say, once the run's solved, when each relief valve (by id: whether it stays open once it pops) cracked, was
+        fully open, and shut."""
+        self.relief_valves = dict(stays)
+
+    def _relieved(self, tracked: dict[str, Any]) -> list[str]:
+        """What each relief valve did, from its opening at every step FullFlow took."""
+        notes = []
+        for part, stays in self.relief_valves.items():
+            name, found = self.names.get(part, part), tracked.get(f"{part}.position")
+            if found is None:
+                continue
+            times, opening = np.asarray(found["time"], dtype=float), np.asarray(found["values"], dtype=float)
+            is_open = opening > SHUT
+            if not is_open.any():
+                notes.append(f"{name} stayed shut: it never reached its cracking pressure.")
+                continue
+            at = [f"{self.start + float(t):.4g} s" for t in times]
+            first = int(np.argmax(is_open))
+            if stays:
+                notes.append(f"{name} cracked and popped at {at[first]}, and stayed open.")
+                continue
+            full = np.flatnonzero(opening >= 1.0 - SHUT)
+            most = (
+                f"was fully open at {at[full[0]]}"
+                if len(full)
+                else f"was {float(opening.max()):.0%} open at most, at {at[int(opening.argmax())]}"
+            )
+            shuts = np.flatnonzero(is_open[:-1] & ~is_open[1:]) + 1
+            cracks = int(is_open[0]) + int(np.count_nonzero(~is_open[:-1] & is_open[1:]))
+            end = f"shut at {at[shuts[-1]]}" if not is_open[-1] else "was open at the run's end"
+            said = f"{name} cracked at {at[first]}, {most}, and {end}."
+            notes.append(said if cracks == 1 else f"{said} It opened {cracks} times.")
+        return notes
 
     # --- properties ----------------------------------------------------------------------------------------------
 
@@ -705,7 +779,7 @@ class Run:
             "series": {name: [_finite(values.get(t)) for t in times] for name, values in series.items()},
             "liquids": self.liquids,
             "initial": self.initial,
-            "notes": self.notes + self._dry(series),
+            "notes": self.notes + self._relieved(solved["tracked"]) + self._dry(series),
             "steps": len(times),
             "elapsed": elapsed,
         }

@@ -95,6 +95,7 @@ export type RunStatus =
 export interface Started {
     id: string;
     assumptions: Assumptions;
+    warnings: string[]; // those of them to say as it starts (a node run as lossless between its segments)
 }
 
 // Each takes the network as it's kept, or spread out already: what's run, and what a run gave, is by segment (segments.ts).

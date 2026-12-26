@@ -640,23 +640,129 @@ def compressible_of(
     return {"start": settings.start_from, "pressures": pressures, "bulk_modulus": stiffness}
 
 
+LOSSLESS = 1e-3  # of its pressure: the most a segmentized gas node may lose to friction, to run as lossless
+CHOKED = 0.73  # ṁ √(R T) / (P A) of choked flow, at most (a monatomic gas's: the most of any)
+
+
+def _opening(edge: dict[str, Any]) -> float | None:
+    """The most area a gas edge passes gas through (m²), or None where its settings don't say."""
+    settings = edge["settings"]
+    if edge["type"] == "gas_line":
+        return math.pi * float(settings["diameter"]) ** 2 / 4
+    found = next((settings[key] for key in ("cda", "throat_area", "flow_parameter") if settings.get(key)), None)
+    return None if found is None else float(found)
+
+
+def _crossing(gas: str, temperature: float, length: float) -> float:
+    """How long sound takes to go so far through a gas (s), as an ideal gas."""
+    from thermoprop import IdealGas  # noqa: PLC0415 (slow: only when it's wanted)
+
+    held = IdealGas(gas, "mass", pressure=catalog.ATMOSPHERE, temperature=temperature)
+    return length / math.sqrt(float(held.gamma) * 8.314462618 / float(held.molar_mass) * temperature)
+
+
+def lossless_of(
+    body: NetworkRunIn, checked: Runnable, settings: RunSettingsIn, anchors: list[dict[str, Any]], pins: list[dict]
+) -> list[dict[str, Any]]:
+    """The segmentized gas nodes whose segments run at one pressure, with nothing lost between them: each one's id, name,
+    segments, and the lines between them, in order. In a wide vessel (a COPV), friction from one segment to the next is a
+    fraction of a pascal in hundreds of bar: too little for FullFlow to solve for, so its solver fails and falls back on
+    one that takes minutes a step.
+
+    It's done where friction can't matter: even with every opening of the node choked at once (a flow it can't pass),
+    its lines would lose no more than LOSSLESS of its pressure, which comes to f L/D (CHOKED ΣA/A)²/2, whatever the
+    gas. And only in time steps longer than sound takes to cross the node, as the gas's inertia is left out too: shorter
+    ones could follow a pressure wave along it (and make its lines solvable as they are)."""
+    if settings.mode == "steady":
+        return []
+    held = {one["part"] for one in [*anchors, *pins]}
+    cut: dict[str, tuple[dict[int, str], dict[int, str]]] = {}
+    names: dict[str, str] = {}
+    for at, parts in enumerate((body.network.get("nodes", []), body.network.get("edges", []))):
+        for part in parts:
+            found = segment_of(part)
+            if found is None or part.get("id") not in (checked.edges if at else checked.nodes):
+                continue
+            if found["kind"] == ("edge" if at else "segment"):
+                cut.setdefault(found["of"], ({}, {}))[at][found["index"]] = part["id"]
+                if not at and found["index"] == 1:
+                    names[found["of"]] = str(part["name"]).removesuffix("-segment-1")
+    lossless = []
+    for of, (segments, lines) in cut.items():
+        count = len(segments)
+        if count < 2 or set(segments) != set(range(1, count + 1)) or set(lines) != set(range(1, count)):
+            continue
+        nodes = [segments[at] for at in range(1, count + 1)]
+        edges = [lines[at] for at in range(1, count)]
+        ends = [(checked.edges[one]["source"], checked.edges[one]["target"]) for one in edges]
+        if ends != list(zip(nodes, nodes[1:], strict=False)) or held & {*nodes, *edges}:
+            continue
+        if any(checked.nodes[one]["type"] != "gas_junction" for one in nodes):
+            continue
+        # Each starts at its channel's reading, where one's measured: one pressure can't start at two.
+        if any(checked.nodes[one]["links"].get("pressure") for one in nodes[1:]):
+            continue
+        if any(checked.edges[one]["type"] != "gas_line" for one in edges):
+            continue
+        most = _most_lost(body, checked, nodes, edges)
+        first = checked.nodes[nodes[0]]["settings"]
+        length = sum(float(checked.edges[one]["settings"]["length"]) for one in edges)
+        if most is None or most > LOSSLESS:
+            continue
+        if settings.dt < _crossing(checked.gas_of[nodes[0]], float(first["temperature"]), length):
+            continue
+        lossless.append({"of": of, "name": names[of], "nodes": nodes, "edges": edges})
+    return lossless
+
+
+def _most_lost(body: NetworkRunIn, checked: Runnable, nodes: list[str], edges: list[str]) -> float | None:
+    """The most of its pressure a segmentized node's lines could lose to friction, with all its openings choked (None:
+    one's area isn't known). What flows in from a higher pressure is as much more."""
+    measured = body.series.get(f"{nodes[0]}.pressure")  # where it starts, if a channel says
+    pressure = max(measured.v[0] if measured else float(checked.nodes[nodes[0]]["settings"]["pressure"]), 1.0)
+    opening = 0.0
+    for edge_id, edge in checked.edges.items():
+        ends = {edge["source"], edge["target"]}
+        if edge_id in edges or not ends & set(nodes):
+            continue
+        area = _opening(edge)
+        if area is None:
+            return None
+        outside = 0.0
+        for other in ends - set(nodes):
+            series = body.series.get(f"{other}.pressure")
+            outside = max(
+                float(checked.nodes[other]["settings"].get("pressure") or 0.0), *(series.v if series else [0.0])
+            )
+        opening += area * max(1.0, outside / pressure)
+    lost = 0.0
+    for edge_id in edges:
+        line = checked.edges[edge_id]["settings"]
+        diameter = float(line["diameter"])
+        across = CHOKED * opening / (math.pi * diameter**2 / 4)
+        lost += float(line["friction_factor"]) * float(line["length"]) / diameter * across**2 / 2
+    return lost
+
+
 def job_of(
+    body: NetworkRunIn,
     checked: Runnable,
     settings: RunSettingsIn,
-    anchors: list[AnchorIn] | None = None,
     thermal: dict[str, Any] | None = None,
     compressible: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A run's job: over the run's length in its time steps, or, steady, one step's operating point; with its anchors
-    (the knobs they move), pins (the nodes' values they hold), solids (thermal_of), and what its liquids need to
-    compress (compressible_of)."""
+    (the knobs they move), pins (the nodes' values they hold), solids (thermal_of), what its liquids need to
+    compress (compressible_of), and the segmentized nodes that run as lossless (lossless_of)."""
     steady = settings.mode == "steady"
     end = settings.dt if steady else settings.length
     job = window_job(checked, 0.0, end, settings.dt, "steady" if steady else "transient", settings.rtol)
-    moved, pins = anchored(checked, anchors or [], end, steady, compressible is not None)
+    moved, pins = anchored(checked, body.anchors, end, steady, compressible is not None)
     job = {**job, "origin": "fullflow", "anchors": moved, "pins": pins}  # a network's, on the run's own clock
     if compressible:
         job["compressible"] = compressible
+    if lossless := lossless_of(body, checked, settings, moved, pins):
+        job["lossless"] = lossless
     return {**job, "thermal": thermal} if thermal else job
 
 
@@ -797,7 +903,7 @@ def fit_job_of(
     """A fit's job: the network's run, its anchors held in each try, and the knobs to turn until it best matches what
     was measured (but what the anchors hold it to)."""
     checked, inputs, settings, thermal = model_of(body, team)
-    job = job_of(checked, settings, body.anchors, thermal, compressible_of(body, checked, settings, team))
+    job = job_of(body, checked, settings, thermal, compressible_of(body, checked, settings, team))
     parts = {**checked.nodes, **checked.edges}
     knobs: list[dict[str, Any]] = []
     for knob in body.knobs:
@@ -819,6 +925,8 @@ def fit_job_of(
             if one not in parts or parts[one]["type"] != part["type"]:
                 raise Unrunnable(f"{named} can't be fitted as one with {parts[one]['name'] if one in parts else one}'s")
         knobs.append({"part": knob.part, "key": knob.key, "also": knob.also})
+    turned = {part for one in knobs if one["key"] == "friction_factor" for part in (one["part"], *one["also"])}
+    job["lossless"] = [one for one in job.get("lossless", []) if not turned & set(one["edges"])]
     compared = compared_of(checked, job)
     if not compared:
         raise Unrunnable(
@@ -833,7 +941,7 @@ def script_of(body: ScriptIn, team: dict[str, dict[str, Any]] | None = None) -> 
     checked, inputs, settings, thermal = model_of(body, team)
     try:
         compressible = compressible_of(body, checked, settings, team)
-        text = script(job_of(checked, settings, body.anchors, thermal, compressible))
+        text = script(job_of(body, checked, settings, thermal, compressible))
         return standalone(text, inputs) if body.standalone else text
     except ScriptUnrunnable as error:
         raise Unrunnable(str(error)) from error

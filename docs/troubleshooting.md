@@ -1153,6 +1153,14 @@ a number. A few codes come up in more than one place.
   test config measured but isn't anchored. Measure a part by a channel and leave it unanchored. **... is
   anchored, so it can't be fitted too**: an anchor already moves that knob in each run; take the anchor off
   to fit it.
+- **... is treated as lossless between its segments**, as a run starts: a wide gas vessel cut into segments loses so little to
+  friction from one to the next (less than 0.1% of its pressure, even with every opening choked) that the solver can't work with
+  it, and took minutes a step trying. Its segments share one pressure instead, each with its own temperature, and its friction
+  factor and the gas's inertia aren't used. Steps shorter than sound takes to cross the vessel keep both, and so does a vessel
+  with a test's pressure on a segment past its first, one held to a pressure measured, and a fit of its friction factor.
+- **... ran as lossless between its segments, but at the flow it had ...**, a note on a run: more flowed through than could at
+  the pressures it started at (a neighbor's pressure rose), so friction left out would have mattered. Use a time step shorter
+  than sound takes to cross the vessel (its length over about 350 m/s, for nitrogen), which keeps the friction.
 - **The run took its first time step in shorter ones**, a note on a run: a node started far from its
   neighbors (a manifold at the atmosphere beside a pressed tank), so the run's first step couldn't be
   solved in one, and was taken in 10 (or 100) shorter ones. The run is fine; a starting pressure or

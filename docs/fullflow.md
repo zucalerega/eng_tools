@@ -169,6 +169,17 @@ first; everything that changes one changes the whole.
 - **Tests:** a channel is one segment's (`measured` by `p3-s2.pressure`); a solid's Thermocouple is compared, and fitted to,
   not anchored; the lines between segments can't be anchored either. A fit has one knob for a whole's friction factor, and one for its heat edges'
   coefficient (`also`: the parts that turn together).
+- **Lossless between segments** (`runs.lossless_of`, sent as the job's `lossless`; Luke, 2026-12-26). A 55 L, 0.25 m wide COPV at 310
+  bar, in 4 segments, loses under a thousandth of a pascal to friction between them: below what the solver can resolve, so Newton's
+  method fails and FullFlow falls back on least squares, at up to minutes a step. Such a node's segments share one pressure State,
+  and each past the first is a `components.Joined`, whose mass is kept by the flow into it from the one before: that flow is solved
+  for as what fills it, with no pressure drop to find it from. (Taking the friction out and keeping the line wouldn't do: its
+  inertia is as hard to solve for.) It's done for gas, over time, where friction can't matter: with every opening of the node choked
+  at once (`_most_lost`: f L/D · (0.73 ΣA/A)²/2, more for a higher pressure outside), under 0.1% of the pressure; and where the time
+  step is no shorter than sound takes to cross the node, as inertia goes too. Shorter steps make the lines solvable as they are.
+  Nodes held to, or started from, a segment's own pressure channel, and a fit of the friction factor, keep their lines. `POST /runs`
+  and `/fits` say it in `warnings`, which the editor shows as the run starts, and `assumptions` lists it; after, `check_lossless` works
+  out what friction would have taken at the flows there were, and a note says if that's over 0.1%. Liquids' segments aren't done.
 - **A node with a liquid and a gas** can't be segmentized yet. Over 15 segments, the inspector says runs over time get slow
   (a second of 20 gas segments with a wall took about 3 minutes; 10, 3 seconds).
 

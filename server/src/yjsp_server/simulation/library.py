@@ -35,11 +35,12 @@ from fullflow import (
 )
 from fullplot import Trace
 
-from .components import Anchor, Boiling, Recorder
+from .components import Anchor, Boiling, Joined, Recorder
 
 __all__ = [
     "ATMOSPHERE",
     "Anchor",
+    "Joined",
     "ModelError",
     "Recorder",
     "Run",
@@ -69,6 +70,7 @@ PSI = 6894.757  # Pa
 MAX_POINTS = 2000  # results per output: plenty to plot, small to send
 BOILING = 1.0001  # a liquid's properties are read this much above where it would boil, if its node's pressure is below
 EASE = 500.0  # Pa (0.07 psi): within this pressure drop of none, a restriction's flow turns linear (see eased)
+LOSSLESS = 1e-3  # of the pressure: the most friction a segmentized node's lines may lose, to be left out
 SHUT = 1e-3  # a relief valve open less than this is shut, as the run says when it cracked and shut
 TRICKLE = 1e-6  # kg/s: what flows into a liquid node in a steady run is mixed with this much of what it held
 RECORDER = "results"  # the component whose attributes are a run's outputs
@@ -1168,6 +1170,25 @@ class Run:
             series[name] = [_finite(float(value)) for value in values]
         for name in [name for name in series if name.split(".", 1)[-1].startswith("_")]:
             del series[name]
+
+    def check_lossless(
+        self, result: dict[str, Any], node: str, lines: list[tuple[str, str, str, float, float]]
+    ) -> None:
+        """Check a segmentized node run as lossless against the flows it had: say so if the friction left out would have
+        been more than LOSSLESS of its pressure. lines: each one, its ends, its area, and its f L/D."""
+        series = {name: np.array(values, dtype=float) for name, values in result["series"].items()}
+        lost = np.zeros(len(result["times"]))
+        for line, source, target, area, factor in lines:
+            flow = series[f"{line}.mass_flow"]
+            density = carried(flow, series[f"{source}.density"], series[f"{target}.density"])
+            lost += factor * flow**2 / (2.0 * density * area**2)
+        share = lost / series[f"{lines[0][1]}.pressure"]
+        if np.any(np.isfinite(share)) and (most := float(np.nanmax(share))) > LOSSLESS:
+            when = result["times"][int(np.nanargmax(share))]
+            result["notes"].append(
+                f"{node} ran as lossless between its segments, but at the flow it had at {when:.3g} s, friction would "
+                f"have taken {most:.2g} of its pressure ({most:.1%}): its segments' pressures are that far off."
+            )
 
     def look_back(self, result: dict[str, Any], one_way: list[str], ends: list[tuple[str, str, float, Any]]) -> None:
         """Say where flow went a way the model has only roughly: a turbine or a nozzle (one_way) with the pressure

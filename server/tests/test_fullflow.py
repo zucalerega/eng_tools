@@ -2427,3 +2427,91 @@ class Refuse:
 sys.meta_path.insert(0, Refuse())
 runpy.run_path(sys.argv[1], run_name="__main__")
 """
+
+
+# --- segments run as lossless -------------------------------------------------------------------------------------------
+
+
+def copv(count: int = 4, dt: float = 0.01, length: float = 0.05, **tubing) -> dict:
+    """A 55 L nitrogen vessel at 310 bar, 0.25 m wide, in so many segments (1: in one piece), blowing down to the air."""
+    made = {"volume": 0.055, "length": 1.1303, "pressure": 3.1e7, "temperature": 293.0, **tubing}
+    whole = {key: value for key, value in made.items() if key not in ("length", "friction")}
+    parts = (
+        tube("c", "COPV", count, **made)
+        if count > 1
+        else [node("c-s1", "gas_junction", "COPV", role="interior", mix=N2, settings=whole)]
+    )
+    return drawn(
+        node("out", "outlet", "Out", role="boundary", mix=N2, settings={"pressure": 1e5, "temperature": 293.0}),
+        *(one for one in parts if "source" not in one),
+        edges=(
+            edge("ex", f"c-s{count}", "out", "gas_orifice", "Exit", settings={"cda": 2.8e-5}),
+            *(one for one in parts if "source" in one),
+        ),
+        fluids=["gas:Nitrogen"],
+        run={"mode": "transient", "length": length, "dt": dt},
+    )
+
+
+def test_a_wide_vessels_segments_run_as_lossless(team):
+    """Friction between them is too little to solve for: they share a pressure, come out as the vessel in one piece does,
+    and the run says so as it starts, and in what it takes for granted."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    started = start(team, chief, copv(length=0.5)).json()
+    [warning] = started["warnings"]
+    assert warning.startswith("COPV is treated as lossless between its segments")
+    assert {"about": "Segments", "text": warning} in started["assumptions"]["model"]
+    cut_up = finished(team, chief, started["id"])
+    whole = start(team, chief, copv(1, length=0.5)).json()
+    assert whole["warnings"] == []
+    whole = finished(team, chief, whole["id"])
+    series = cut_up["series"]
+    assert series["c-s1.pressure"] == series["c-s4.pressure"]
+    assert series["c-s4.pressure"][-1] < 2.95e7
+    for output in ("pressure", "temperature"):
+        assert series[f"c-s4.{output}"][-1] == pytest.approx(whole["series"][f"c-s1.{output}"][-1], rel=1e-5)
+    # Each line carries what the segments before it gave up: a quarter, a half, and three quarters of what leaves.
+    for at in (1, 2, 3):
+        assert series[f"c-e{at}.mass_flow"][-1] == pytest.approx(series["ex.mass_flow"][-1] * at / 4, rel=0.02)
+    assert not any("lossless" in note for note in cut_up["notes"])
+
+
+@pytest.mark.parametrize(
+    "network",
+    [
+        cooled(coefficient=500.0),  # a tube as narrow as its openings: its friction matters
+        copv(dt=0.001),  # shorter than sound takes to cross it: a pressure wave could be followed
+        copv(volume=0.0003),
+    ],
+    ids=["tube", "short steps", "narrow vessel"],
+)
+def test_segments_keep_their_friction_where_it_could_matter(team, network):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    assert start(team, chief, network).json()["warnings"] == []
+
+
+def test_a_run_says_if_friction_it_left_out_would_have_mattered(team):
+    """A small bottle, empty at the start, filled at once from a far higher pressure, feeds the vessel far faster than
+    where it started says it could."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = copv(pressure=1e5, friction=0.04)
+    boundary = {"pressure": 3e7, "temperature": 293.0}
+    network["nodes"] += [
+        node("up", "source", "Supply", role="boundary", mix=N2, settings=boundary),
+        node(
+            "b",
+            "gas_junction",
+            "Bottle",
+            role="interior",
+            mix=N2,
+            settings={"volume": 0.01, **boundary, "pressure": 1e5},
+        ),
+    ]
+    network["edges"] += [
+        edge("fill", "up", "b", "gas_orifice", "Fill", settings={"cda": 3e-3}),
+        edge("feed", "b", "c-s1", "gas_orifice", "Feed", settings={"cda": 5e-3}),
+    ]
+    started = start(team, chief, network).json()
+    assert started["warnings"]
+    notes = finished(team, chief, started["id"])["notes"]
+    assert any(note.startswith("COPV ran as lossless between its segments, but at the flow it had") for note in notes)

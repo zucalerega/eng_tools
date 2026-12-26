@@ -790,8 +790,10 @@ waits for their fit to finish or be stopped, and a fit for their run.
   the first and leaves the last; drag a wire to another segment for a tee. A solid connected to a segmentized fluid node is
   segmentized with it, an edge between each two, set up as one: type its **Total area**. What's linked this way always has the
   same number of segments (of two that differ, the one the wire's drawn from decides), and FullFlow asks before a change that
-  would lose a segment's test channels. More segments are closer and slower: 5 to 10 is a good start. A node with a liquid and a
-  gas can't be segmentized yet.
+  would lose a segment's test channels. More segments are closer and slower: 5 to 10 is a good start. In a
+  wide gas vessel (a COPV), friction from one segment to the next can be too little for the solver to work with. A run over time
+  then treats the vessel as lossless between its segments: they share one pressure, and its friction factor and the gas's inertia
+  are left out. It says so as it starts, and in its Assumptions. A node with a liquid and a gas can't be segmentized yet.
   Besides Yorg's edges, a fluid edge can be one of FullFlow's: a **Pump** (liquid: its speed, its
   rated speed, its head at no flow, **Shutoff head**, and at its **Rated flow**, **Rated head**, and
   its efficiency; it reports its head and power), a **Gas line** (length, diameter, and friction

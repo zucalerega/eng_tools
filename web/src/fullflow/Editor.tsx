@@ -312,6 +312,7 @@ export function EditorPage({ id }: { id: number }) {
     const [testDetail, setTestDetail] = useState<YorgTestDetail | null>(null); // the picked config's test
     const [starting, setStarting] = useState(false);
     const [last, setLast] = useState<LastRun | null>(null);
+    const [runWarnings, setRunWarnings] = useState<string[]>([]); // what the last run or fit started takes for granted
     const [runProblem, setRunProblem] = useState<string | null>(null);
     const [piperProblem, setPiperProblem] = useState<string | null>(null);
     const [history, setHistory] = useState<RunRecord[] | null>(null);
@@ -1266,11 +1267,13 @@ export function EditorPage({ id }: { id: number }) {
             return;
         }
         setRunProblem(null);
+        setRunWarnings([]);
         setStarting(true);
         try {
             const series = await runSeries(network, byType);
             const started = await runsApi.start(network, series, anchorsOf(network, byType));
             const measured = measuredPart(network, byType, series);
+            setRunWarnings(started.warnings);
             setRunning({
                 id: started.id,
                 network,
@@ -1304,6 +1307,7 @@ export function EditorPage({ id }: { id: number }) {
             return;
         }
         setFitting(null);
+        setRunWarnings([]);
         try {
             const series = await runSeries(network, byType);
             const started = await runsApi.fit(
@@ -1312,6 +1316,7 @@ export function EditorPage({ id }: { id: number }) {
                 anchorsOf(network, byType),
                 knobs.map((knob) => knobSent(network, knob)),
             );
+            setRunWarnings(started.warnings);
             setFitting({
                 id: started.id,
                 network,
@@ -1889,6 +1894,16 @@ export function EditorPage({ id }: { id: number }) {
                     <Notice tone="error">
                         {runProblem}{" "}
                         <button type="button" className="button-small" onClick={() => setRunProblem(null)}>
+                            OK
+                        </button>
+                    </Notice>
+                </div>
+            )}
+            {runWarnings.length > 0 && (
+                <div className="ff-banner">
+                    <Notice tone="warning">
+                        {runWarnings.join(" ")}{" "}
+                        <button type="button" className="button-small" onClick={() => setRunWarnings([])}>
                             OK
                         </button>
                     </Notice>

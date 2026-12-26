@@ -6,7 +6,7 @@ custom components: constructor arguments become states in setup(), and evaluate_
 import math
 
 import numpy as np
-from fullflow import Component, Sensor
+from fullflow import Component, Sensor, Volume
 
 
 class Anchor(Sensor):
@@ -95,6 +95,21 @@ class Boiling(Component):
         time = float(self.network.time.value if time_value is None else time_value)
         self._found = (node, time)
         return {"status": "aborted", "sequence": self.name, "time": time, "message": f"{node} boils"}
+
+
+class Joined(Volume):
+    """A gas node at the same pressure as the one before it, with nothing lost between the two: a segment of a wide
+    vessel. Both have one pressure State, which the first's own mass is kept by; this one's mass is kept by the flow
+    that joins them (through), so FullFlow solves for that flow as what fills it, not from a pressure drop between
+    them that's too small to solve for."""
+
+    def through(self, flow) -> None:
+        self._joining = flow
+
+    @property
+    def dynamics(self):
+        (_, *mass), *energy = super().dynamics
+        return [(self._joining, *mass), *energy]
 
 
 class Recorder(Component):

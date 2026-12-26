@@ -243,3 +243,38 @@ test("a fluid node goes from inside the network to its boundary, and back, by a 
     await pick(/^Wall, /);
     expect(inspector().queryByRole("button", { name: /^Convert to/ })).toBeNull();
 });
+
+test("a wide vessel in segments runs as lossless, and says so as it starts", async () => {
+    const nitrogen = { basis: "mass", rows: [{ fluid: "gas:Nitrogen", x: 1 }] };
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Tube", {
+        format: 1,
+        nodes: [
+            node(
+                "p1",
+                "Tube",
+                "gas_junction",
+                0,
+                { volume: 0.055, length: 1.13, friction_factor: 0.00015, pressure: 3.1e7, temperature: 293 },
+                { role: "interior", mix: nitrogen, segments: 4 },
+            ),
+            node("p2", "Air", "outlet", 600, { pressure: 101325, temperature: 293 }, { mix: nitrogen }),
+        ],
+        edges: [{ ...orifice("p3", "Exit", 300, "p1", "p2"), type: "gas_orifice" }],
+        notes: [],
+        fluids: ["gas:Nitrogen"],
+        run: { mode: "transient", length: 0.05, dt: 0.01, rtol: 1e-6 },
+    });
+    const runs = await team.dataFolder(team.chief, "FullFlow runs");
+    await team.fullflowYorgPath(team.chief, made.id, runs.id);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Run" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Run in new Yorg file" }));
+    const said = await screen.findByText(/^Tube is treated as lossless between its segments/, {}, { timeout: 20000 });
+    await waitFor(async () => expect(await team.fullflowHistory(team.chief, made.id)).toHaveLength(1), {
+        timeout: 60000,
+    });
+    // It stays until it's read.
+    await userEvent.click(within(said.closest(".ff-banner")!).getByRole("button", { name: "OK" }));
+    expect(screen.queryByText(/is treated as lossless/)).toBeNull();
+}, 90000);

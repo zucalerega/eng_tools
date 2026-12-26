@@ -76,7 +76,9 @@ export function HelpPage() {
                         node is segmentized with it, with an edge between each two, set up as one by its total area.
                         Linked nodes have as many segments: of two that differ, the one the wire&apos;s drawn from
                         decides. Gnielinski, Petukhov, Sieder-Tate, and Dittus-Boelter then work out the coefficient
-                        from the flow. A node with a liquid and a gas can&apos;t be segmentized yet.
+                        from the flow. A wide gas vessel (a COPV) runs as lossless between its segments, at one
+                        pressure, where friction is too little for the solver to work with: a run says so as it starts,
+                        and in its Assumptions. A node with a liquid and a gas can&apos;t be segmentized yet.
                     </li>
                     <li>
                         <strong>FullFlow&apos;s edges</strong>, besides Yorg&apos;s: a pump (liquid: its speed, shutoff

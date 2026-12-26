@@ -233,6 +233,15 @@ class _Writer:
         self.heat: dict[str, str] = {}  # the heat into each walled gas (a tank's ullage, a vessel's gas), W
         self.heated: dict[str, list[str]] = {}  # the heat edges' heat into each fluid node's gas, W (_thermal)
         self.leaves: dict[str, str] = {}  # what a gas edge gives the gas past it, where it isn't what's before it
+        # The segmentized gas nodes that run as lossless (fullflow/runs.py, lossless_of): each segment past the first, and
+        # the line that joins it to the one before.
+        self.lossless: list[dict[str, Any]] = job.get("lossless", [])
+        self.joined: dict[str, str] = {
+            node_id: edge_id
+            for one in self.lossless
+            for node_id, edge_id in zip(one["nodes"][1:], one["edges"], strict=True)
+        }
+        self.leads: dict[str, str] = {node_id: one["nodes"][0] for one in self.lossless for node_id in one["nodes"][1:]}
         self.reliefs: dict[str, bool] = {}  # the relief valves, by id: whether each stays open once it pops
         self.probes: dict[str, str] = {}
 
@@ -456,8 +465,13 @@ class _Writer:
             self.outputs[f"{node_id}.temperature"] = temperature
         elif kind == "gas_junction":
             self.comment(f"{node['name']}: a gas junction, holding the gas in the tubing around it")
-            start = self.starting(node, "pressure", settings["pressure"], low=1000.0)
-            pressure = self.assign(f"{base}_pressure", self.solved(start), self.solving(node, "pressure"))
+            if node_id in self.leads:
+                lead = self.leads[node_id]
+                note = f"{self.nodes[lead]['name']}'s: nothing's lost between them"
+                pressure = self.assign(f"{base}_pressure", self.pressure[lead], note)
+            else:
+                start = self.starting(node, "pressure", settings["pressure"], low=1000.0)
+                pressure = self.assign(f"{base}_pressure", self.solved(start), self.solving(node, "pressure"))
             start = self.starting(node, "temperature", settings["temperature"])
             temperature = self.assign(f"{base}_temperature", self.solved(start), self.solving(node, "temperature"))
             self._gas(node, pressure, temperature)
@@ -923,6 +937,10 @@ class _Writer:
             past = {"downstream_density": f"{self.gas[target]}.density"} if target in self.gas else {}
             flow = f"State({_number(self._first_flow(settings, 100.0))})"
             friction = self.knob(edge, "friction_factor")
+            if edge_id in self.joined.values():
+                self.comment("Run as lossless: its friction is too little to solve for, so its ends share a pressure")
+                self.flow[edge_id] = self.assign(f"{base}_flow", "State(0.0)", "kg/s, solved for: what fills the next")
+                return
             if self.network:
                 flow = self.assign(f"{base}_flow", flow, "kg/s, solved for")
                 self.comment("FlowTube's friction reads its inlet's density: flowing back, it's scaled to its outlet's")
@@ -1647,7 +1665,7 @@ class _Writer:
             self.comment("Of the pressurant that flows in, 1 / collapse factor stays as gas")
         extra = {"heat_rate": heat} if heat else {}
         volume_call = _call(
-            "Volume",
+            "Joined" if node_id in self.joined else "Volume",
             repr(f"{node_id}:gas"),
             "net",
             pressure=self.pressure[node_id],
@@ -1662,7 +1680,10 @@ class _Writer:
             mass_flow_out=_derived("0.0", f"leaving({at})"),
             **extra,
         )
-        return self.assign(name, volume_call, own=name == self.base[node_id])
+        kept = self.assign(name, volume_call, own=name == self.base[node_id])
+        if node_id in self.joined:
+            self.line(f"{kept}.through({self.flow[self.joined[node_id]]})", "the flow that fills it")
+        return kept
 
     def _guess_junctions(self) -> None:
         junctions = [
@@ -1715,6 +1736,20 @@ class _Writer:
 
     def _look_back(self) -> None:
         """What the run says where flow went a way FullFlow's component, or a node's liquid, can't be right about."""
+        for one in self.lossless:
+            lines = []
+            for edge_id in one["edges"]:
+                edge = self.edges[edge_id]
+                diameter = float(edge["settings"]["diameter"])
+                area, long = math.pi * diameter**2 / 4, float(edge["settings"]["length"]) / diameter
+                factor = float(edge["settings"]["friction_factor"]) * long
+                lines.append(
+                    f"({edge_id!r}, {edge['source']!r}, {edge['target']!r}, {_number(area)}, {_number(factor)})"
+                )
+            self.emit("")
+            self.comment("What friction would have taken at the flows it had, and a note if that isn't next to nothing")
+            call = _call("run.check_lossless", "result", repr(one["name"]), _listed("[", lines, "]"))
+            self.emit(call.render())
         one_way = [edge_id for edge_id, edge in self.edges.items() if edge["type"] in ("turbine", "nozzle")]
         ends = [
             f"({edge_id!r}, {edge[end]!r}, {sign}, {self.liquid[edge[end]]})"

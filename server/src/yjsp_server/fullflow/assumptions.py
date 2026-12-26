@@ -12,7 +12,7 @@ from ..simulation import catalog
 from ..simulation.script import LAMINAR
 from ..simulation.spec import Runnable
 from . import library
-from .runs import NetworkRunIn, RunSettingsIn, made_of, segment_of
+from .runs import LOSSLESS, NetworkRunIn, RunSettingsIn, made_of, segment_of
 
 COMMAND = {"opening_time", "closed_value", "open_value"}  # read only where a valve follows a command
 RESTRICTIONS = {"valve", "orifice", "venturi", "gas_valve", "gas_orifice", "regulator", "relief_valve"}
@@ -121,7 +121,22 @@ def _whole(part: dict[str, Any]) -> str:
     return str(part["name"]).removesuffix(ending)
 
 
-def _segments(body: NetworkRunIn, say: Callable[[str, str], None]) -> None:
+def warnings_of(lossless: list[dict[str, Any]]) -> list[str]:
+    """What a run takes for granted that's said as it starts, not only listed with it: the segmentized nodes it runs as
+    lossless (runs.py, lossless_of)."""
+    if not lossless:
+        return []
+    names = _named([one["name"] for one in lossless])
+    one = len(lossless) == 1
+    return [
+        f"{names} {'is' if one else 'are'} treated as lossless between {'its' if one else 'their'} segments: they share "
+        "one pressure, and the lines' friction factor and the gas's inertia are left out. Even with every opening "
+        f"choked, friction there would take less than {LOSSLESS:.1%} of the pressure, too little for the solver to work "
+        "with."
+    ]
+
+
+def _segments(body: NetworkRunIn, lossless: list[dict[str, Any]], say: Callable[[str, str], None]) -> None:
     """What nodes cut into segments (Auto Segmentize) take for granted."""
     wholes: dict[str, list[str]] = {}
     for one in body.network.get("nodes", []):
@@ -135,6 +150,8 @@ def _segments(body: NetworkRunIn, say: Callable[[str, str], None]) -> None:
             "its length, as wide as a round tube of its volume and length, all with its friction factor and no "
             "fittings' losses.",
         )
+        for text in warnings_of(lossless):
+            say("Segments", text)
         say(
             "Segments",
             "Each segment starts at its node's pressure and temperature: over time, what's past it reaches it as the "
@@ -226,6 +243,7 @@ def assumptions_of(
     settings: RunSettingsIn,
     thermal: dict[str, Any] | None,
     team: dict[str, dict[str, Any]],
+    lossless: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """What a run takes for granted: its settings left at their defaults, and the model's own assumptions, each about
     something (about) in words (text)."""
@@ -421,7 +439,7 @@ def assumptions_of(
         )
     if thermal and thermal["edges"]:
         _heat_edges(body, thermal, say)
-    _segments(body, say)
+    _segments(body, lossless, say)
     if thermal and any(not one["boundary"] for one in thermal["solids"].values()):
         say(
             "Solids",

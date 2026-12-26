@@ -263,7 +263,7 @@ in `web/src/yorg/index.tsx`).
   network is a script (`script.py` writes it from the checked model; see a model's script,
   below), written as FullFlow's own models are: FullFlow's components, each fluid's
   properties from ThermoProp through FullFlow's `Lookup`. Yorg adds only what joins a model
-  to a test (`library.py`, `components.py`: the channels in,
+  to a test (`library.py`, `components.py`, and `twophase.py`, for FullFlow: the channels in,
   anchors, the results out). A fixed tank, supply, or outlet is a pressure that follows its
   channel (a `Sequence`); an outlet with an injector stiffness (an engine's, from Piper) is
   reached at its injector manifold's pressure, a `State` derived as its own times one plus the
@@ -379,7 +379,7 @@ in `web/src/yorg/index.tsx`).
   Its variables are named for the parts. The script imports FullFlow and `yorg_models`:
   `library.py` (`Run`: the test's channels into the network, as `following`, `starting`,
   `command`, and `liquid`; the outputs recorded; knobs anchored; the network solved, and the
-  result Piper shows) and `components.py`, which import nothing of the server's. Piper asks
+  result Piper shows), `components.py`, and `twophase.py`, which import nothing of the server's. Piper asks
   for the script (`POST /api/yorg/models/script`, anchors checked as an anchored run's), and
   for `yorg_models` and the versions of FullFlow and ThermoProp the server has
   (`GET /api/yorg/models/library`), to show them.

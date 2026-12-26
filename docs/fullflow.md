@@ -79,7 +79,7 @@ a P&ID's, which is as it was; the catalog's network parts are `catalog.IN_NETWOR
   the run's id, the web app keeps it with the run (`details.assumptions`), and History > Assumptions shows it. A
   change to what `simulation/` assumes belongs there in the same PR.
 
-Still so, and listed there: one phase at each node (no flashing, no chilldown), one liquid and one gas in each connected set
+Still so, and listed there: without Two-phase flow, one phase at each node (no flashing, no chilldown), one liquid and one gas in each connected set
 of lines, a tank's liquid at its starting temperature, and no elevation.
 
 **A relief valve** (`relief_valve`, a phase of `any`: `spec.py` `_phase` says which it carries, by its nodes) has
@@ -116,13 +116,41 @@ job's `compressible`):
   found stops the run, and says to type them: it never switches by itself.
 - **It stops at boiling** (`components.Boiling`), keeping the results before that step, with `stopped` (`{part, at}`).
   Below boiling a liquid's properties go on at its own stiffness (`library.compressible_at`), so that the step that
-  crosses can be solved. Vapor pockets, and the spike as they collapse, are later work.
+  crosses can be solved. Vapor pockets, and the spike as they collapse, take Two-phase flow, below.
 - **True peaks**: results are thinned to 2,000 points, so each node's highest and lowest pressure at any step is
   kept beside them (`peaks`, then the run's `details.peaks`, shown in History).
 - **The time step** goes down to 0.00001 s; a run notes one that's too long for its lines.
 - A user-defined liquid needs its bulk modulus K: its density is ρ₀·exp((P − 1 atm)/K).
 - RP-1 (ThermoProp's Propellant) is slow, about 11 ms a state for its energy, so that's read from a curve fitted to it in
   cells of 2 MPa by 5 K (`library.quickly`), within 0.02 J/kg.
+
+**Two-phase flow** (`run.two_phase`, Properties > Models, off by default, and grayed until Compressible liquids is on: `boils`
+in `network.ts` and `runs.py`). With it off, the script is what it was. With it on, whatever holds one of the fluids of the
+catalog's `BOILS` (nitrous oxide, oxygen, nitrogen, methane, carbon dioxide, water, methanol, ethanol) runs on the site's own
+components, `simulation/twophase.py`; the rest (RP-1, a user-defined liquid, other gases) runs as before. `spec.py`
+`_boiling` finds the circuits of one such fluid (`boils_of`, by node and edge); a tank of a liquid under another gas is
+split between its liquid's circuit and its gas's.
+
+- **A node** (`Stored`, and `Kept`, its mass and energy) is solved for density and temperature, which fix the state inside the
+  dome and out, from CoolProp's equations of state (the ones ThermoProp has), liquid and vapor in equilibrium. It reports
+  `gas_fraction` and `gas_volume_fraction`, which a run's Yorg test has as channels.
+- **A tank of a liquid and its own gas** starts at its boiling pressure at its temperature, not the one typed (a run says so),
+  and follows the saturation curve: down as it empties, up as warm pressurant of the same fluid condenses in it. Its liquid
+  edges draw liquid and its gas edges vapor, until one runs out (`Drawn`). Equilibrium understates how well a real, stratified
+  tank holds its pressure on warm gas.
+- **Restrictions** (`Restriction`): the homogeneous-equilibrium flux, the most along an isentrope down to the outlet's
+  pressure, so it chokes by itself, or Dyer's mix of it and the incompressible one (`run.two_phase_flow`; Dyer is the default).
+  **Lines** (`Passage`): friction at the mean density, and the pressure that speeding up takes.
+- **Chilldown**: the convection correlation **Boiling** (`WallBoiling`), film, transition, or nucleate boiling by how hot the wall
+  is, needs a segmentized node. Materials' specific heats follow temperature where ThermoProp has them cold; where it
+  doesn't, the Assumptions say so. Against NBS's 200 ft copper line in liquid nitrogen at 75 psig (NTRS 19680009845, whose
+  own calculation is 84 s), 8 segments chill in 73 s with subcooled liquid and 103 s with saturated.
+- **The start**: as compressible liquids' (`Run._settle_boiling`); where the solver can't go straight to a steady solution, the
+  network is run over time to near it first (`_run_on`).
+- **The solver**: where a fluid starts to boil its slopes jump, so `Stepping` keeps the last step that worked and at most doubles
+  it, and `brisk` skips FullFlow's slow least-squares fallback, but where something's anchored, which needs it.
+- **A node anchored to its pressure** (`Pinned`) isn't held to its mass, and boils as what flows in has it.
+- **It stops at freezing** (`Freezing`): dry ice isn't modeled. `stopped` then has `why: "freezing"`.
 
 **Solids** (the thermal domain, shown as Solid; `solids.ts`, `SolidPanel.tsx`; Luke's M3 notes) have no
 type to pick but a heat edge's: `settle` (`settleSolids`) types a solid node `solid` inside the network
@@ -169,13 +197,13 @@ first; everything that changes one changes the whole.
 - **Tests:** a channel is one segment's (`measured` by `p3-s2.pressure`); a solid's Thermocouple is compared, and fitted to,
   not anchored; the lines between segments can't be anchored either. A fit has one knob for a whole's friction factor, and one for its heat edges'
   coefficient (`also`: the parts that turn together).
-- **A node with a liquid and a gas** can't be segmentized yet. Over 15 segments, the inspector says runs over time get slow
+- **A node with a liquid and a gas** is a tank, so it can't be segmentized; a line that boils holds either one. Over 15 segments, the inspector says runs over time get slow
   (a second of 20 gas segments with a wall took about 3 minutes; 10, 3 seconds).
 
 **Flow correlations** (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter: `runs.FLOWING`, `script._forced`) read the flow past a
 segment of a fluid node: that of the line after it (the last's, before it), through the lines' diameter. Laminar flow's
 coefficient (Nu 3.66) is used where it's more, as they're for turbulent flow and fall to nothing as it stops. A node in one piece
-has no such flow, so they need Auto Segmentize. Miropolskii (film boiling) and Bartz (a chamber's gas) are listed, grayed, with why.
+has no such flow, so they need Auto Segmentize. Boiling is for two-phase flow, above. Miropolskii (film boiling) and Bartz (a chamber's gas) are listed, grayed, with why.
 
 **FullFlow's other edges** (M4; the catalog's `pump`, `gas_line`, `turbine`, `nozzle`, which Piper draws
 none of yet): a **pump** (liquid) is FullFlow's ConstantDensityPump, its head a parabola through its
@@ -271,8 +299,8 @@ plots its test. What's worked out after the solve (below) comes with the test, n
 temperature, density, enthalpy, vapor pressure and margin above it (a liquid's); a tank's liquid
 and ullage gas masses and their mass fractions, fill (%), ullage volume and density, and heat into
 the ullage; edges' mass and volume flow, inlet and outlet pressure, pressure drop, effective CdA (a
-liquid's), and a line's velocity and Reynolds number. FullFlow 5 holds one phase at each node, so
-there's no two-phase quality yet. Fluid properties and what's worked out from them are worked out
+liquid's), and a line's velocity and Reynolds number. With Two-phase flow, each
+node's gas mass and volume fractions too, and whether a restriction is choked. Fluid properties and what's worked out from them are worked out
 after the solve (`run.work_out`, `properties` in `simulation/library.py`, from ThermoProp at the
 reported pressures and temperatures): reported as FullFlow's States, they'd be evaluated in each of
 its iterations, three times slower. A steady run shows P, T and ṁ beside the parts; History's **All
@@ -280,7 +308,7 @@ values** lists every one. Export's FullFlow
 script and Copy diagram image are grayed out until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
 as the server writes it, colored as an editor colors Python, with Copy and Download, written again
 a moment after each change. **Download** gives one that runs on its own (`simulation/standalone.py`): with the site's own code
-(`library.py`, `components.py`) and the data it follows in it, it needs only Python and FullFlow, and writes its results as a
+(`library.py`, `components.py`, `twophase.py`) and the data it follows in it, it needs only Python and FullFlow, and writes its results as a
 CSV file beside itself. Copy copies what's shown, which imports the site's code.
 
 **Boundary or interior:** a button at the bottom of a fluid node's inspector converts it to the other (grayed while it's

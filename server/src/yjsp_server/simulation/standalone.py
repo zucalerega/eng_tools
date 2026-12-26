@@ -1,5 +1,5 @@
-"""A model's script (script.py) made one that runs on its own: with what it imports of the site's (library.py and
-components.py, as yorg_models) and its data written into it, so that it needs only Python and FullFlow. It's what the script's
+"""A model's script (script.py) made one that runs on its own: with what it imports of the site's (library.py, components.py, and
+twophase.py, as yorg_models) and its data written into it, so that it needs only Python and FullFlow. It's what the script's
 Download gives."""
 
 from collections.abc import Mapping, Sequence
@@ -8,20 +8,25 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 
-# The site's sources are quoted in ''', which neither has.
+# The site's sources are quoted in ''', which none has.
 LOADER = """
 import sys
 import types
 
-# What it uses of the site's own, as the site has it: yorg_models, put together from the two sources here.
+# What it uses of the site's own, as the site has it: yorg_models, put together from the sources here.
 _COMPONENTS = r'''%s'''
+
+_TWO_PHASE = r'''%s'''
 
 _LIBRARY = r'''%s'''
 
 _package = sys.modules["yorg_models"] = types.ModuleType("yorg_models")
 _parts = sys.modules["yorg_models.components"] = types.ModuleType("yorg_models.components")
-_package.__path__, _package.__package__, _parts.__package__ = [], "yorg_models", "yorg_models"
+_boils = sys.modules["yorg_models.twophase"] = types.ModuleType("yorg_models.twophase")
+_package.__path__ = []
+_package.__package__ = _parts.__package__ = _boils.__package__ = "yorg_models"
 exec(compile(_COMPONENTS, "yorg_models/components.py", "exec"), _parts.__dict__)
+exec(compile(_TWO_PHASE, "yorg_models/twophase.py", "exec"), _boils.__dict__)
 exec(compile(_LIBRARY, "yorg_models/library.py", "exec"), _package.__dict__)
 
 # Its values over time, by part.link: the times (s, from the run's start), and the values (SI units).
@@ -53,6 +58,6 @@ def standalone(text: str, inputs: Mapping[str, tuple[Sequence[float], Sequence[f
         raise ValueError("That isn't a script the site wrote")
     packages = " ".join(f"{name}=={version(name)}" for name in ("fullflow", "thermoprop"))
     needs = f"\n# To run it: Python 3.13, and pip install {packages}\n"
-    sources = [(HERE / name).read_text(encoding="utf-8") for name in ("components.py", "library.py")]
+    sources = [(HERE / name).read_text(encoding="utf-8") for name in ("components.py", "twophase.py", "library.py")]
     rows = "".join(f"    {key!r}: ({list(t)!r}, {list(v)!r}),\n" for key, (t, v) in inputs.items())
     return head + needs + LOADER % (*sources, rows) + found.lstrip("\n") + rest + RESULTS

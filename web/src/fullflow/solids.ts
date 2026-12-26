@@ -1,6 +1,6 @@
 import type { Link, Output, PartKind, Quantity, Setting } from "../systemModels";
 import type { MaterialInfo } from "./fluids";
-import type { Network, NetworkEdge, NetworkNode, Part, Values } from "./network";
+import { boils, type Network, type NetworkEdge, type NetworkNode, type Part, type Values } from "./network";
 import { diameterOf } from "./segments";
 
 // A network's solids (the Solid domain): solid nodes, the walls and parts that hold heat, and heat edges between them
@@ -28,23 +28,32 @@ export const HEAT_LABELS: Record<HeatKind, string> = {
 // What a heat edge's circle shows, once its type is picked.
 export const HEAT_GLYPHS: Record<HeatKind, string> = { conduction: "CD", convection: "CV", radiation: "R" };
 
-/** A convection edge's coefficient: given, or one of FullFlow's correlations, and what it needs: a length, or a flow past the
+/** A convection edge's coefficient: given, or one of FullFlow's correlations or the site's own (boiling), and what it needs: a length, or a flow past the
  * solid (as fast, and through as wide a tube, as a segmentized node's lines have it). */
 export interface Correlation {
     key: string;
     label: string;
     needs: "coefficient" | "flow" | "characteristic_length";
     unread?: string; // why a run can't use it yet
+    boils?: boolean; // only for a fluid that boils (Properties > Models, Two-phase flow)
+    help?: string; // what it's for, on hover
 }
 
 export const CORRELATIONS: Correlation[] = [
     { key: "user", label: "User-specified", needs: "coefficient" },
     { key: "Gnielinski", label: "Gnielinski", needs: "flow" },
     {
+        key: "Boiling",
+        label: "Boiling",
+        needs: "flow",
+        boils: true,
+        help: "A warm wall chilling down, or one that boils what flows past it: film, transition, or nucleate boiling, by how hot the wall is, and Gnielinski's with only liquid or gas",
+    },
+    {
         key: "Miropolskii",
         label: "Miropolskii",
         needs: "flow",
-        unread: "It's for a liquid boiling under a film of its vapor, and FullFlow runs one phase in a node for now",
+        unread: "It's only for film boiling. Boiling covers that and what follows as the wall cools",
     },
     { key: "Petukhov", label: "Petukhov", needs: "flow" },
     { key: "SiederTate", label: "Sieder-Tate", needs: "flow" },
@@ -395,6 +404,9 @@ export function solidProblem(
     if (part.type === "convection" && correlation.needs === "flow") {
         if (correlation.unread) {
             return `${correlation.label} can't be used yet. ${correlation.unread}`;
+        }
+        if (correlation.boils && !boils(network.run)) {
+            return `${correlation.label} needs Two-phase flow: turn it on in Properties > Models`;
         }
         const fluid = ends.find((one) => one !== undefined && !solid(one));
         if (fluid && flowPast(network, part) === undefined) {

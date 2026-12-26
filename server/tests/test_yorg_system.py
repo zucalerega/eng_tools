@@ -544,5 +544,5 @@ def test_a_scripts_library_is_the_sites_simulation_code(team):
     response = team.client.get("/api/yorg/models/library", headers=chief)
     assert response.status_code == 200, response.text
     files = response.json()["files"]
-    assert sorted(files) == ["yorg_models/__init__.py", "yorg_models/components.py"]
+    assert sorted(files) == ["yorg_models/__init__.py", "yorg_models/components.py", "yorg_models/twophase.py"]
     assert "class Run" in files["yorg_models/__init__.py"]

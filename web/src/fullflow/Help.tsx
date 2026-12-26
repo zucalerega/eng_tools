@@ -100,6 +100,17 @@ export function HelpPage() {
                         got, and when it shut.
                     </li>
                     <li>
+                        <strong>Two-phase flow</strong> (Properties &gt; Models, grayed until Compressible liquids is
+                        on) lets nitrous oxide, oxygen, nitrogen, methane, carbon dioxide, water, and the alcohols boil
+                        and condense, whether their node holds the liquid or the gas. Each node reports its gas mass
+                        fraction and gas volume fraction. A tank of a liquid and its own gas (saturated nitrous, or
+                        liquid nitrogen pushed by warm nitrogen) stays at the liquid&apos;s boiling pressure, up and
+                        down with its temperature. For a warm line chilling down, segmentize it and its wall, and give
+                        the convection edge between them the Boiling correlation. Flow while boiling picks how much gets
+                        through a valve, an orifice, or an injector: Dyer, for short holes, or Homogeneous equilibrium,
+                        the least.
+                    </li>
+                    <li>
                         <strong>User-defined</strong>, beside Networks, keeps the team&apos;s own gases (assumed ideal),
                         liquids, and materials (all in SI), which Piper&apos;s Material fields list too: Add + under a
                         column, click a name for its properties and Edit, and View database for FullFlow&apos;s own.
@@ -137,16 +148,16 @@ export function HelpPage() {
                     <li>
                         <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and
                         time step, and the solver residual: 1e-6 by default; smaller is closer and slower), Models (real
-                        gases, or ideal ones; compressible liquids), Fluids, Materials, and Units. Run, the blue button
-                        first in the header, runs the network&apos;s fluid parts on the server, over the last run or in
-                        a new file. A transient run goes to the network&apos;s Yorg folder (Export &gt; Set Yorg path)
-                        as a test; a steady run stays in the network, its pressures, temperatures, and mass flows shown
-                        beside each part. History lists every run; its Assumptions are every setting it took at its
-                        default and what its model leaves out or simplifies, and its red × deletes it, and its Yorg
-                        test, once you say so. A red dot means a part keeps it from running; an orange one, Yorg
-                        isn&apos;t set; Run shows them too. Export saves the last run as a CSV file, and Script shows
-                        the FullFlow code a run runs, to copy or download (what&apos;s downloaded runs on its own, with
-                        only FullFlow installed).
+                        gases, or ideal ones; compressible liquids; two-phase flow), Fluids, Materials, and Units. Run,
+                        the blue button first in the header, runs the network&apos;s fluid parts on the server, over the
+                        last run or in a new file. A transient run goes to the network&apos;s Yorg folder (Export &gt;
+                        Set Yorg path) as a test; a steady run stays in the network, its pressures, temperatures, and
+                        mass flows shown beside each part. History lists every run; its Assumptions are every setting it
+                        took at its default and what its model leaves out or simplifies, and its red × deletes it, and
+                        its Yorg test, once you say so. A red dot means a part keeps it from running; an orange one,
+                        Yorg isn&apos;t set; Run shows them too. Export saves the last run as a CSV file, and Script
+                        shows the FullFlow code a run runs, to copy or download (what&apos;s downloaded runs on its own,
+                        with only FullFlow installed).
                     </li>
                     <li>
                         <strong>Water hammer:</strong> tick Compressible liquids in Properties &gt; Models for a
@@ -234,7 +245,7 @@ export function HelpPage() {
             <section aria-labelledby="ff-help-next">
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
-                    <li>Segments for nodes with a liquid and a gas, and correlations for boiling and for chambers.</li>
+                    <li>Segments for nodes with a liquid and a gas, and correlations for chambers.</li>
                     <li>A rotor that couples a turbine to a pump, and sequences with aborts.</li>
                     <li>Uploading a FullFlow script to make a network of it.</li>
                 </ul>

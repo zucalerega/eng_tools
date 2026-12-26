@@ -1088,7 +1088,7 @@ a number. A few codes come up in more than one place.
   tank a boundary node (a tank at a fixed pressure) for a steady run.
 - **... starts at ... K, not its ... K**, a note on a run: the node's liquid would be a gas (or solid) at the temperature you
   gave it, as a warm manifold ahead of a cryogenic liquid is. A node holds one phase, so it starts at its tank's
-  temperature, and chilling it down isn't modeled.
+  temperature, and chilling it down isn't modeled. With Two-phase flow (Properties > Models) it starts warm, and chills down.
 - **...'s outlet was above its inlet's pressure from ...**, a note on a run: the pressures would push flow back through a
   turbine or a nozzle, which FullFlow only runs forward. Don't trust its flow from then on. **... flowed back through
   ..., where ... is a gas**: a boundary in liquid lines flowed back at a temperature where its liquid boils; take what follows
@@ -1118,7 +1118,7 @@ a number. A few codes come up in more than one place.
 - **...: FullFlow's ... correlation needs a flow past the solid** (`unrunnable`): the correlations that
   read a flow (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter) need a fluid node cut into segments, whose lines say how
   fast it flows: tick Auto Segmentize on it. Or give the edge's coefficient, or use Natural convection or Churchill-Chu.
-  Miropolskii and Bartz don't run yet: they're for a boiling liquid and a chamber's gas.
+  Miropolskii and Bartz don't run: Boiling covers the first, and the second is for a chamber's gas.
 - **Set its length, to segmentize it**, **Set its friction factor, to segmentize it**, **Its segments are too short, or too
   long**, **Its volume and its length make a line 0.1 mm across at least, and 2 m at most**: a node with Auto Segmentize on
   needs its length from end to end, and, for a fluid, its friction factor. Its diameter is worked out from its volume and length,
@@ -1160,7 +1160,16 @@ a number. A few codes come up in more than one place.
 - **The run stopped at ... s, where ... fell to its liquid's boiling pressure**, a note on a run with
   Compressible liquids on: a pressure wave pulled that node down to where its liquid boils. Vapor in a line isn't
   modeled, so the run ends there, with its results up to then kept. The real spike as that vapor collapses can be
-  higher than the first. Close the valve slower, or raise the pressure, to keep the line liquid.
+  higher than the first. Close the valve slower, or raise the pressure, to keep the line liquid, or turn on Two-phase flow
+  (Properties > Models), which goes on through it.
+- **Two-phase flow is gray** (Properties > Models): it needs Compressible liquids on, above it.
+- **...'s boiling correlation needs a fluid that can boil** (`unrunnable`): the convection edge's coefficient is from Boiling, and
+  Two-phase flow is off, or its node holds something that doesn't boil here (helium, RP-1, a user-defined fluid).
+- **... starts at ... psia, where ... boils at its ... K, not at the ... psia typed**, a note on a run with Two-phase flow: a
+  tank of a liquid under its own vapor is at its boiling pressure, whatever's typed. Change its temperature to change it.
+- **The run stopped at ... s, where ... got as cold as ... freezes**, a note on a run with Two-phase flow: carbon dioxide, below
+  about 75 psia, turns to dry ice, which isn't modeled. The results up to there are kept.
+- **... starts at ... K, where ... is frozen** (Two-phase flow): that fluid is solid at the temperature typed. Raise it.
 - **A pressure wave crosses this network's liquid lines in ... ms, and the time step is ...**, a note on a run with
   Compressible liquids on: the time step is too long to follow the wave, so its spikes come out low. Set the one it
   says (Properties > Solver).

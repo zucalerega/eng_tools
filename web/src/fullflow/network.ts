@@ -85,7 +85,14 @@ export interface RunSettings {
     // comes out the same), and where those nodes then start: from the steady solution, or at their own pressures.
     compressible: boolean;
     start_from: "steady" | "typed";
+    // Whether its fluids boil and condense, which takes compressible liquids too (boils); and how much of one that boils
+    // on its way flows through a valve, an orifice, or an injector: Dyer's model, or homogeneous equilibrium.
+    two_phase: boolean;
+    two_phase_flow: "dyer" | "equilibrium";
 }
+
+/** Whether a run's fluids boil and condense: Two-phase flow stays as it was set, grayed, while liquids don't compress. */
+export const boils = (run: RunSettings): boolean => run.two_phase && run.compressible;
 
 export const SHORTEST_STEP = 0.00001; // s, as the server takes it
 
@@ -97,6 +104,8 @@ export const DEFAULT_RUN: RunSettings = {
     gas_model: "real",
     compressible: false,
     start_from: "steady",
+    two_phase: false,
+    two_phase_flow: "dyer",
 };
 
 /**
@@ -431,6 +440,8 @@ function readRun(value: unknown, ideal: boolean): RunSettings {
         gas_model: oneOf(found.gas_model, ["real", "ideal"] as const, ideal ? "ideal" : DEFAULT_RUN.gas_model),
         compressible: found.compressible === true,
         start_from: oneOf(found.start_from, ["steady", "typed"] as const, DEFAULT_RUN.start_from),
+        two_phase: found.two_phase === true,
+        two_phase_flow: oneOf(found.two_phase_flow, ["dyer", "equilibrium"] as const, DEFAULT_RUN.two_phase_flow),
     };
 }
 

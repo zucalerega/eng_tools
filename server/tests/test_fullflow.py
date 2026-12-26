@@ -2342,7 +2342,7 @@ def test_a_flow_correlation_needs_a_segmentized_node(team):
         one.pop("segment", None)
     refused(team, chief, network, {}, [], "turn on Auto Segmentize for Tube-segment-1")
     refused(team, chief, cooled(correlation="Bartz"), {}, [], "needs a chamber's combustion gas")
-    refused(team, chief, cooled(correlation="Miropolskii"), {}, [], "one phase in a node")
+    refused(team, chief, cooled(correlation="Miropolskii"), {}, [], "one part of what Boiling")
 
 
 def test_one_knob_turns_every_segments_coefficient(team):

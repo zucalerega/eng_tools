@@ -298,7 +298,9 @@ def post_run(body: runs.NetworkRunIn, user: AnalystUser, db: DB, model_runs: Net
     team = library.team_entries(db)
     checked, inputs, settings, thermal = runs.model_of(body, team)
     compressible = runs.compressible_of(body, checked, settings, team)
-    job = runs.job_of(checked, settings, body.anchors, thermal, compressible)
+    job = runs.job_of(
+        checked, settings, body.anchors, thermal, compressible, runs.two_phase_of(body, checked, settings)
+    )
     # Its own kind: a FullFlow run replaces your last FullFlow run still going, never a Yorg run.
     assumptions = assumptions_of(body, checked, settings, thermal, team)
     started = model_runs.start(user.id, job, inputs, kind="fullflow", alone=ONE_AT_A_TIME)

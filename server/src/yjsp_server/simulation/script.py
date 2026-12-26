@@ -41,7 +41,7 @@ RESERVED = (
     | set(keyword.softkwlist)
     | set(dir(builtins))
     | {"math", "net", "run", "data", "result", "above", "cavitating", "eased", "entering", "leaving", "enthalpy_in"}
-    | {"compressed", "compressible_at", "quickly"}
+    | {"compressed", "compressible_at", "quickly", "boiling_at", "fluid_property", "heat_capacity"}
     | {"liquid_at", "liquid_heat", "mixed", "carried", "properties", "share", "reynolds", "effective_cda"}
     | {"annotations", "dataclass", "dataset_names", "field", "h5py", "hdf5_filename", "hdf5_path", "hdf5_target"}
     | {"inspect", "is_assignable_state_like", "is_state_like", "json", "label_state_refs", "main", "np"}
@@ -189,6 +189,16 @@ class _Writer:
         self.liquid_of: dict[str, str] = job["liquid_of"]
         self.gas_of: dict[str, str] = dict(job.get("gas_of", {}))
         self.gas_model_of: dict[str, str] = dict(job.get("gas_model_of", {}))
+        # With two-phase flow (a network's), the parts whose fluid can boil (spec.py, boils_of), and how they run
+        # (fullflow/runs.py, two_phase_of): the custom components of twophase.py hold them, and carry them.
+        self.boils: dict[str, str] = dict(job.get("boils_of", {}))
+        self.two_phase: dict[str, Any] = job.get("two_phase") or {}
+        self.stored: dict[str, str] = {}  # each such node that keeps what it holds: its Stored
+        self.kept: dict[str, str] = {}  # and its balance: its Kept (or Pinned)
+        self.measured_at: dict[str, str] = {}  # the measured pressure it's held to, where it is
+        self.passages: dict[str, str] = {}  # each such line: its Passage
+        self.ports: dict[tuple[str, str, str], dict[str, str]] = {}  # what each such node gives an edge (_port)
+        self.carries: dict[str, str] = {}  # what a correlation reads of each such node: its Carried
         parts = {**self.nodes, **self.edges}
         # A FullFlow network's solids and heat edges (fullflow/runs.py, thermal_of), beside its system model.
         thermal = job.get("thermal") or {}
@@ -247,6 +257,8 @@ class _Writer:
             self._edge(edge)
         self._thermal()
         self._storage()
+        if self.boils:
+            self._two_phase()
         if self.compressible is None:
             self._guess_junctions()
         if self.network:
@@ -413,7 +425,9 @@ class _Writer:
         node_id, kind, settings = node["id"], node["type"], node["settings"]
         base = self.base[node_id]
         self.emit("")
-        if kind == "tank":
+        if node_id in self.boils and kind != "outlet":
+            self._boiling_node(node)
+        elif kind == "tank":
             self._tank(node)
         elif kind == "source":
             self.comment(f"{node['name']}: a gas supply")
@@ -490,7 +504,12 @@ class _Writer:
     def _compresses(self, node: dict[str, Any]) -> bool:
         """Whether a node holds compressed liquid: a network's liquid junction, where its Properties say so, but one
         whose pressure is held to what was measured."""
-        return self.compressible is not None and node["type"] == "junction" and not self._pins(node, "pressure")
+        return (
+            self.compressible is not None
+            and node["type"] == "junction"
+            and node["id"] not in self.boils
+            and not self._pins(node, "pressure")
+        )
 
     def _stiffness(self, tank: str) -> float | None:
         """A user-defined liquid's bulk modulus, Pa (None: ThermoProp has the liquid, or it doesn't compress)."""
@@ -701,6 +720,9 @@ class _Writer:
             f"{edge['name']}: {'an' if label[:1] in 'aeiou' else 'a'} {label}, "
             f"from {self.nodes[source]['name']} to {self.nodes[target]['name']}"
         )
+        if edge_id in self.boils and kind not in ("pump", "turbine", "nozzle"):
+            self._boiling_edge(edge)
+            return
         if kind in ("gas_line", "turbine", "nozzle"):
             self._gas_machine(edge)
             return
@@ -865,7 +887,9 @@ class _Writer:
         raises the pressure before it to the pressure past it."""
         edge_id, settings = edge["id"], edge["settings"]
         base = self.base[edge_id]
-        density = self.density[edge["source"]]
+        boils = edge_id in self.boils
+        before = self._port(edge["source"], edge) if boils else {}
+        density = before["density"] if boils else self.density[edge["source"]]
         upstream, downstream = self.liquid_pressure[edge["source"]], self.liquid_pressure[edge["target"]]
         flow = self.assign(
             f"{base}_flow",
@@ -902,11 +926,12 @@ class _Writer:
         self.assign(base, pump, own=True)
         self.flow[edge_id] = flow
         source = edge["source"]
-        if self.network and source in self.liquid:
+        enthalpy = before["enthalpy"] if boils else f"{self.liquid[source]}.enthalpy" if source in self.liquid else None
+        if self.network and enthalpy:
             # What its shaft puts in goes on with the liquid: its head's work over its efficiency.
             work = f"9.80665 * {head}.value / {_number(settings['efficiency'])}"
             self.leaves[edge_id] = self.assign(
-                f"{base}_leaves", _derived("0.0", f"{self.liquid[source]}.enthalpy.value + {work}"), "J/kg: past it"
+                f"{base}_leaves", _derived("0.0", f"{enthalpy}.value + {work}"), "J/kg: past it"
             )
         self.outputs[f"{edge_id}.head"] = head
 
@@ -918,7 +943,23 @@ class _Writer:
         base = self.base[edge_id]
         source, target = edge["source"], edge["target"]
         upstream, downstream = self.pressure[source], self.pressure[target]
-        gas, temperature = self.gas[source], self.temperature[source]
+        temperature = self.temperature[source]
+        if edge_id in self.boils:
+            before = self._port(source, edge)
+            lookup = _call(
+                "Lookup",
+                repr(f"{edge_id}:gas_properties"),
+                "net",
+                "IdealGas",
+                repr(self.boils[edge_id]),
+                pressure=upstream,
+                temperature=temperature,
+            )
+            gas = self.assign(f"{base}_gas", lookup, "what's before it, as an ideal gas")
+            enthalpy = before["enthalpy"]
+        else:
+            gas = self.gas[source]
+            enthalpy = f"{gas}.enthalpy"
         if kind == "gas_line":
             past = {"downstream_density": f"{self.gas[target]}.density"} if target in self.gas else {}
             flow = f"State({_number(self._first_flow(settings, 100.0))})"
@@ -974,7 +1015,7 @@ class _Writer:
                 downstream_pressure=downstream,
                 gas_constant=f"{gas}.gas_constant",
                 specific_heat_ratio=f"{gas}.specific_heat_ratio",
-                upstream_total_enthalpy=f"{gas}.enthalpy",
+                upstream_total_enthalpy=enthalpy,
             )
             name = self.assign(base, turbine, own=True)
             self.flow[edge_id] = f"{name}.mass_flow"
@@ -992,7 +1033,7 @@ class _Writer:
                 gas_constant=f"{gas}.gas_constant",
                 throat_area=self.knob(edge, "throat_area"),
                 expansion_ratio=_number(settings["expansion_ratio"]),
-                upstream_total_enthalpy=f"{gas}.enthalpy",
+                upstream_total_enthalpy=enthalpy,
             )
             name = self.assign(base, nozzle, own=True)
             self.flow[edge_id] = f"{name}.mass_flow"
@@ -1091,7 +1132,7 @@ class _Writer:
         position = self.assign(f"{base}_position", opening, "0 closed, 1 open")
         self.reliefs[edge_id] = settings["stay_open"] == "yes"
         inlet = self.nodes[edge["source"]]
-        if self.steady and inlet["type"] == "gas_junction" and not self._holds(inlet):
+        if self.steady and inlet["type"] == "gas_junction" and not self._holds(inlet) and edge_id not in self.boils:
             self.line(
                 f"run.start_relieving({upstream}, {downstream}, {setpoint}, {cracking})",
                 "where the solver looks from: with it shut, no pressure there may move any flow",
@@ -1111,7 +1152,11 @@ class _Writer:
                 liquid_in[edge["target"]].append(self.flow[edge_id])
         for node_id, node in self.nodes.items():
             settings = node["settings"]
-            if self._compresses(node):
+            if node_id in self.boils:
+                if node_id in self.stored and not (self.steady and node["type"] == "tank"):
+                    self.emit("")
+                    self._boiling_balance(node)
+            elif self._compresses(node):
                 self.emit("")
                 self._compressed_volume(node)
             elif node["type"] == "junction" and not self._pins(node, "pressure"):
@@ -1334,6 +1379,389 @@ class _Writer:
             return terms[0] if terms else None
         return self.assign(f"{self.base[node_id]}_heat", " + ".join(terms).replace("+ -", "- "), "W: into its gas")
 
+    # --- two-phase flow -------------------------------------------------------------------------------------------
+
+    def _boiling_node(self, node: dict[str, Any]) -> None:
+        """A node whose fluid can be liquid, vapor, or both (twophase.py): inside the network, a Stored, whose density
+        and temperature the run solves for, and its pressure with them; at the boundary, or held to what was measured, its
+        pressure and temperature, which _port reads its fluid at."""
+        node_id, kind, settings = node["id"], node["type"], node["settings"]
+        base, fluid = self.base[node_id], self.boils[node_id]
+        tank = kind == "tank" and settings["mode"] == "ullage"
+        if tank and self._pins(node, "pressure"):
+            self.comment(f"{node['name']}: a tank of {fluid} under its own vapor, held to the pressure measured")
+            pressure = self.following(node, "pressure", settings["pressure"], f"{base}_pressure")
+            temperature = self.assign(
+                f"{base}_temperature", _call("boiling_at", repr(fluid), pressure), "K: where it boils"
+            )
+        elif kind in ("source", "tank") and not tank:
+            self.comment(f"{node['name']}: a {'gas supply' if kind == 'source' else 'tank at a pressure'}, of {fluid}")
+            pressure = self.following(node, "pressure", settings["pressure"], f"{base}_pressure")
+            temperature = self.following(node, "temperature", settings["temperature"], f"{base}_temperature")
+        elif (kind == "gas_junction" and self._holds(node)) or (
+            kind == "junction" and self._pins(node, "pressure") and self.linked(node, "temperature") is not None
+        ):
+            self.comment(f"{node['name']}: a node of {fluid}, held to the pressure measured, at a temperature given")
+            pressure = self.following(node, "pressure", settings.get("pressure", 101325.0), f"{base}_pressure")
+            temperature = self.following(node, "temperature", settings["temperature"], f"{base}_temperature")
+        else:
+            what = f"a tank of {fluid} under its own vapor" if tank else f"a node of {fluid}"
+            self.comment(
+                f"{node['name']}: {what}, liquid, vapor, or both, in equilibrium: its density and temperature are solved "
+                "for"
+            )
+            start = self.starting(
+                node, "pressure", self.two_phase["pressures"].get(node_id, settings.get("pressure")), low=1000.0
+            )
+            first = self.starting(node, "temperature", settings["temperature"])
+            temperature = self.assign(f"{base}_temperature", self.solved(first), "K, solved for")
+            extra: dict[str, object] = {"liquid": repr(kind != "gas_junction")}
+            if tank:
+                extra = {"liquid_share": _number(settings["liquid_volume"] / settings["volume"])}
+            stored = _call(
+                "Stored",
+                repr(f"{node_id}:fluid"),
+                "net",
+                repr(fluid),
+                volume=_number(settings["volume"]),
+                starts_at=start,
+                temperature=temperature,
+                **extra,
+            )
+            self.stored[node_id] = self.assign(f"{base}_fluid", stored)
+            pressure = f"{self.stored[node_id]}.pressure"
+            if self._pins(node, "pressure"):
+                self.measured_at[node_id] = self.following(
+                    node, "pressure", settings.get("pressure", 101325.0), f"{base}_measured"
+                )
+        self.pressure[node_id] = self.liquid_pressure[node_id] = pressure
+        self.temperature[node_id] = self.liquid_temperature[node_id] = temperature
+        if kind in ("source", "tank") and not tank:
+            held = self._port(node_id, {"id": node_id, "type": "line", "phase": "liquid" if kind == "tank" else "gas"})
+            self.line(
+                f"run.holds({node_id!r}, {held['name']}, liquid={kind == 'tank'})", "a check that it's that phase"
+            )
+
+    def _port(self, node_id: str, edge: dict[str, Any]) -> dict[str, str]:
+        """What a node gives an edge whose fluid can boil: its fluid's density, temperature, and enthalpy, as code. A
+        tank gives its liquid to a liquid's edge and its vapor to a gas's."""
+        node, fluid = self.nodes[node_id], self.boils[edge["id"]]
+        base = self.base[node_id]
+        tank = node["type"] == "tank" and node["settings"]["mode"] == "ullage"
+        side = ("vapor" if _phase(edge) == "gas" else "liquid") if tank else ""
+        key = (node_id, fluid, side)
+        if key in self.ports:
+            return self.ports[key]
+        density = "density"
+        if node_id in self.stored and not tank:
+            name = self.stored[node_id]
+        elif node_id in self.stored:
+            stored = self.stored[node_id]
+            draw = _call(
+                "Drawn",
+                repr(f"{node_id}:{side}"),
+                "net",
+                repr(fluid),
+                density=f"{stored}.density",
+                temperature=self.temperature[node_id],
+                bottom=repr(side == "liquid"),
+            )
+            name = self.assign(
+                f"{base}_{side}",
+                draw,
+                f"what leaves {node['name']} by its {'bottom: its liquid' if side == 'liquid' else 'top: its vapor'}, "
+                "while it has any",
+            )
+            density = "drawn"
+        else:
+            liquid = side == "liquid" or node["type"] in ("tank", "junction") and side != "vapor"
+            pressure = self.liquid_pressure[node_id] if liquid else self.pressure[node_id]
+            temperature = self.liquid_temperature if liquid or node_id not in self.temperature else self.temperature
+            extra = {"liquid": "True"} if liquid else {}
+            if tank and liquid and node_id not in self.boils:
+                extra["always"] = "True"  # its ullage's model has it stay so
+            held = _call(
+                "Held",
+                repr(f"{node_id}:{fluid}{f':{side}' if side else ''}"),
+                "net",
+                repr(fluid),
+                pressure=pressure,
+                temperature=temperature[node_id],
+                **extra,
+            )
+            name = self.assign(f"{base}_{side or 'fluid'}", held, f"{fluid}, at its pressure and temperature")
+        self.ports[key] = {
+            "name": name,
+            "density": f"{name}.{density}",
+            "temperature": self.liquid_temperature[node_id] if side != "vapor" else self.temperature[node_id],
+            "enthalpy": f"{name}.enthalpy",
+        }
+        return self.ports[key]
+
+    def _boiling_edge(self, edge: dict[str, Any]) -> None:
+        """An edge whose fluid can boil: a line (Passage), or anything with a CdA (Restriction), at what's at the end the
+        flow comes from."""
+        edge_id, kind, settings = edge["id"], edge["type"], edge["settings"]
+        base, fluid = self.base[edge_id], self.boils[edge_id]
+        source, target = edge["source"], edge["target"]
+        ends = self.pressure if _phase(edge) == "gas" else self.liquid_pressure
+        upstream, downstream = ends[source], ends[target]
+        before, past = self._port(source, edge), self._port(target, edge)
+        states = {
+            "upstream_pressure": upstream,
+            "upstream_density": before["density"],
+            "upstream_temperature": before["temperature"],
+            "downstream_pressure": downstream,
+            "downstream_density": past["density"],
+            "downstream_temperature": past["temperature"],
+        }
+        if kind in ("line", "gas_line"):
+            first = self._first_flow(settings, 1000.0 if kind == "line" else 100.0)
+            flow = self.assign(f"{base}_flow", f"State({_number(first)})", "kg/s, solved for")
+            losses = {"friction_factor": self.knob(edge, "friction_factor")}
+            if kind == "line":
+                losses["loss_coefficient"] = self.knob(edge, "loss_coefficient")
+            passage = _call(
+                "Passage",
+                repr(edge_id),
+                "net",
+                repr(fluid),
+                mass_flow=flow,
+                **states,
+                length=_number(settings["length"]),
+                hydraulic_diameter=_number(settings["diameter"]),
+                **losses,
+            )
+            self.passages[edge_id] = self.assign(base, passage, own=True)
+            self.flow[edge_id] = flow
+            return
+        position: str | None = None
+        extra: dict[str, object] = {}
+        model = self.two_phase["flow"]
+        if kind in ("valve", "gas_valve"):
+            position = self._opening(edge)
+        elif kind == "regulator":
+            position = self._regulator(edge)
+        elif kind == "relief_valve":
+            position = self._relief(edge, upstream, downstream)
+        elif kind == "venturi":
+            extra["recovery"] = self.knob(edge, "recovery")
+            model = "equilibrium"  # its throat's long enough to boil in, and it chokes there
+        if position is not None:
+            extra["opening"] = position
+        if settings.get("check") == "yes":
+            extra["one_way"] = "True"
+        restriction = _call(
+            "Restriction",
+            repr(edge_id),
+            "net",
+            repr(fluid),
+            **states,
+            effective_area=self.knob(edge, "cda"),
+            model=repr(model),
+            **extra,
+        )
+        name = self.assign(base, restriction, own=True)
+        self.flow[edge_id] = f"{name}.mass_flow"
+        if position is not None:
+            self.outputs[f"{edge_id}.position"] = position
+        self.outputs[f"{edge_id}.{'cavitating' if kind == 'venturi' else 'choked'}"] = f"{name}.choked"
+
+    def _boiling_balance(self, node: dict[str, Any]) -> None:
+        """The mass and energy of a node whose fluid can boil (Kept), with what flows in bringing the enthalpy of where it
+        came from."""
+        node_id = node["id"]
+        base = self.base[node_id]
+        lines = []
+        for edge_id, edge in self.edges.items():
+            for end, other, sign in (("target", "source", "1.0"), ("source", "target", "-1.0")):
+                if edge[end] == node_id:
+                    there = self._port(edge[other], edge)["enthalpy"]
+                    if end == "target" and edge_id in self.leaves:
+                        there = self.leaves[edge_id]  # what a pump's or a turbine's shaft did to it
+                    lines.append(f"({self.flow[edge_id]}, {sign}, {there}, {self._port(node_id, edge)['enthalpy']})")
+        self.comment(f"{node['name']}: its mass and energy")
+        at = self.assign(
+            f"{base}_lines",
+            _listed("[", lines, "]"),
+            "each line's flow, 1.0 if it flows in (-1.0 out), the enthalpy at its other end, and what it takes from here",
+        )
+        extra: dict[str, object] = {}
+        heat = self._heated(node_id, None)
+        if heat:
+            self.heat[node_id] = extra["heat"] = heat
+        if self.steady:
+            extra["steady"] = "True"
+        balance = "Kept"
+        if node_id in self.measured_at:
+            balance, extra["pinned"] = "Pinned", self.measured_at[node_id]
+        kept = _call(balance, repr(node_id), "net", self.stored[node_id], at, **extra)
+        self.kept[node_id] = self.assign(base, kept, own=True)
+
+    def _two_phase(self) -> None:
+        """Where the nodes whose fluid can boil start, and what the run watches of them."""
+        kinds = {"junction": "liquid", "gas_junction": "gas", "tank": "tank"}
+        nodes = [
+            f"{node_id!r}: ({kinds[self.nodes[node_id]['type']]!r}, {name})" for node_id, name in self.kept.items()
+        ]
+        known = [f"{node_id!r}: {name}" for node_id, name in self.liquid_pressure.items() if node_id not in self.kept]
+        known += [
+            f"{node_id!r}: {name}"
+            for node_id, name in self.pressure.items()
+            if node_id not in self.kept and node_id not in self.liquid_pressure
+        ]
+        edges = [
+            f"({edge['source']!r}, {edge['target']!r}, {self.outputs.get(f'{edge_id}.position', 'None')})"
+            for edge_id, edge in self.edges.items()
+            if edge_id in self.boils
+        ]
+        lines = [
+            f"({self.edges[edge_id]['source']!r}, {self.edges[edge_id]['target']!r}, "
+            f"{_number(self.edges[edge_id]['settings']['length'])}, {name})"
+            for edge_id, name in self.passages.items()
+        ]
+        ullages = {
+            node_id: self.boils[edge_id]
+            for edge_id, edge in self.edges.items()
+            for node_id in (edge["source"], edge["target"])
+            if edge_id in self.boils
+            and _phase(edge) != "gas"
+            and self.nodes[node_id]["type"] == "tank"
+            and node_id not in self.boils
+        }
+        wet = [
+            (edge_id, edge["source"])
+            for edge_id, edge in self.edges.items()
+            if edge_id in self.boils and edge["type"] in ("turbine", "nozzle")
+        ]
+        extra: dict[str, object] = {}
+        if ullages:
+            extra["ullages"] = repr(ullages)
+        if wet:
+            extra["wet"] = repr(wet)
+        self.emit("")
+        self.comment(
+            "Where the nodes whose fluid can boil start: a liquid's from the steady solution, or as typed, and a gas's and "
+            "a tank's as typed (known: the pressures held; edges: each one's ends, and its valve's position; lines: each "
+            "one's ends and length)"
+        )
+        self.emit(
+            _call(
+                "run.two_phase",
+                _listed("{", nodes, "}"),
+                known=_listed("{", known, "}"),
+                edges=_listed("[", edges, "]"),
+                lines=_listed("[", lines, "]"),
+                steady=repr(self.two_phase["start"] == "steady"),
+                **extra,
+            ).render()
+        )
+
+    def _carries(self, node_id: str) -> str:
+        """What a correlation reads of a node whose fluid can boil: a Carried's name."""
+        if node_id not in self.carries:
+            edge = {"id": node_id, "type": "line", "phase": "liquid"}
+            held = self._port(node_id, edge) if node_id not in self.stored else {"name": self.stored[node_id]}
+            self.carries[node_id] = self._carried_by(
+                f"{node_id}:properties", held["name"], node_id, f"{self.base[node_id]}_properties"
+            )
+        return self.carries[node_id]
+
+    def _carried_by(self, component: str, holds: str, node_id: str, wanted: str) -> str:
+        carried = _call(
+            "Carried",
+            repr(component),
+            "net",
+            repr(self.boils[node_id]),
+            density=f"{holds}.density",
+            temperature=f"{holds}.temperature",
+        )
+        return self.assign(wanted, carried, "its fluid's properties (boiling, its liquid's and vapor's, mixed by mass)")
+
+    def _chilled(self, edge_id: str, edge: dict[str, Any], wall: str) -> str:
+        """The coefficient of a wall a fluid that can boil flows past, through every regime of a chilldown."""
+        node_id = edge["b"]
+        if node_id not in self.boils:
+            raise Unrunnable(
+                f"{edge['name']}'s boiling correlation needs a fluid that can boil: turn on Two-phase flow (Properties > "
+                f"Models), and hold one in {self.nodes[node_id]['name']}"
+            )
+        held = (
+            self.stored.get(node_id) or self._port(node_id, {"id": node_id, "type": "line", "phase": "liquid"})["name"]
+        )
+        found = self.assign(
+            f"{self.base[edge_id]}_boiling",
+            _call(
+                "WallBoiling",
+                repr(f"{edge_id}:coefficient"),
+                "net",
+                repr(self.boils[node_id]),
+                wall_temperature=wall,
+                density=f"{held}.density",
+                temperature=f"{held}.temperature",
+                mass_flow=self.flow[edge["flow"]],
+                hydraulic_diameter=_number(edge["hydraulic_diameter"]),
+            ),
+            "W/m²·K: a film of vapor, transition, nucleate boiling, or no boiling, by how hot the wall is",
+        )
+        return f"{found}.convection_coefficient"
+
+    def _warm(self, node_id: str) -> str:
+        """The output that's a node's temperature, as an edge of a fluid that can boil finds it."""
+        sided = self.nodes[node_id]["type"] == "tank"
+        return f"s[{f'{node_id}.liquid_temperature' if sided else f'{node_id}.temperature'!r}]"
+
+    def _boiling_details(self, node: dict[str, Any]) -> None:
+        """What a node whose fluid can boil reports besides its pressure: what its component works out as it goes, and
+        what's worked out from that after the solve."""
+        node_id, kind, settings = node["id"], node["type"], node["settings"]
+        fluid, out, later = self.boils[node_id], self.outputs, self.worked_out
+        key = f"{node_id}."
+        if kind == "outlet" and len({one for one in self.ports if one[0] == node_id}) != 1:
+            return  # more than one fluid goes there: neither's properties are its own
+        tank = kind == "tank"
+        at = f"s[{key + 'liquid_temperature' if tank else key + 'temperature'!r}]"
+        out[key + ("liquid_temperature" if tank else "temperature")] = self.liquid_temperature[node_id]
+        if tank and settings["mode"] == "ullage":
+            out[key + "gas_temperature"] = self.temperature[node_id]
+            if node_id not in self.stored:
+                return
+            stored, total = self.stored[node_id], _number(settings["volume"])
+            out[key + "_mean_density"] = f"{stored}.density"
+            out[key + "gas_fraction"] = f"{stored}.quality"
+
+            def of(what: str) -> str:
+                return f"fluid_property({fluid!r}, s[{key + '_mean_density'!r}], {at}, {what!r})"
+
+            later[key + "vapor_pressure"] = of("vapor_pressure")
+            later[key + "margin"] = f"s[{key + 'pressure'!r}] - s[{key + 'vapor_pressure'!r}]"
+            later[key + "density"], later[key + "gas_density"] = of("liquid_density"), of("vapor_density")
+            later[key + "gas_volume_fraction"] = of("void")
+            mass, vapor = f"s[{key + '_mean_density'!r}] * {total}", f"s[{key + 'gas_fraction'!r}]"
+            later[key + "liquid_fraction"] = f"1.0 - {vapor}"
+            later[key + "liquid_mass"], later[key + "gas_mass"] = f"{mass} * (1.0 - {vapor})", f"{mass} * {vapor}"
+            later[key + "ullage_volume"] = f"s[{key + 'gas_volume_fraction'!r}] * {total}"
+            later[key + "fill"] = f"1.0 - s[{key + 'gas_volume_fraction'!r}]"
+            later[key + "liquid_volume"] = f"{total} - s[{key + 'ullage_volume'!r}]"
+        else:
+            held = self.stored.get(node_id) or next(
+                one["name"] for name, one in self.ports.items() if name[0] == node_id
+            )
+            out[key + "density"], out[key + "enthalpy"] = f"{held}.density", f"{held}.enthalpy"
+            out[key + "gas_fraction"] = f"{held}.quality"
+            of_it = f"{fluid!r}, s[{key + 'density'!r}], {at}"
+            later[key + "gas_volume_fraction"] = f"fluid_property({of_it}, 'void')"
+            if kind in ("tank", "junction"):
+                later[key + "vapor_pressure"] = f"fluid_property({of_it}, 'vapor_pressure')"
+                later[key + "margin"] = f"s[{key + 'pressure'!r}] - s[{key + 'vapor_pressure'!r}]"
+            if kind == "gas_junction":
+                later[key + "gas_mass"] = (
+                    f"s[{key + 'density'!r}] * s[{key + 'gas_fraction'!r}] * {_number(settings['volume'])}"
+                )
+        if node_id in self.heat and kind != "junction":
+            out[key + "_heat_out"] = self.heat[node_id].removeprefix("-")
+            later[key + "heat"] = f"{'-' if self.heat[node_id].startswith('-') else ''}s[{key + '_heat_out'!r}]"
+
     # --- a FullFlow network's solids --------------------------------------------------------------------------------
 
     def _thermal(self) -> None:
@@ -1396,11 +1824,25 @@ class _Writer:
                     "net",
                     temperature=temperature[solid_id],
                     mass=_number(solid["mass"]),
-                    specific_heat=_number(solid["specific_heat"]),
+                    specific_heat=self._heat_capacity(solid_id, temperature[solid_id]),
                     heat_rate=total,
                 ).render(),
-                f"{solid['material']}: its specific heat at its starting temperature",
+                f"{solid['material']}: its specific heat at its "
+                + ("temperature" if solid.get("specific_heats") else "starting temperature"),
             )
+
+    def _heat_capacity(self, solid_id: str, temperature: str) -> str:
+        """A solid's specific heat: at its starting temperature, or, with two-phase flow, at its temperature as it goes."""
+        solid = self.solids[solid_id]
+        curve = solid.get("specific_heats")
+        if not curve:
+            return _number(solid["specific_heat"])
+        points = _listed("[", [f"({_number(at)}, {_number(cp)})" for at, cp in curve], "]")
+        return self.assign(
+            f"{self.base[solid_id]}_specific_heat",
+            _call("heat_capacity", temperature, points),
+            f"J/kg·K: {solid['material']}'s, from its value at each of these temperatures (K)",
+        )
 
     def _solid_start(self, solid_id: str) -> float:
         """The temperature a solid starts from. Steady, where it settles doesn't depend on it: it's only a guess, and
@@ -1422,6 +1864,8 @@ class _Writer:
         node = self.nodes[node_id]
         if node_id in self.mixes:
             return True
+        if node_id in self.boils:
+            return node_id in self.stored and not (self.steady and node["type"] == "tank")
         if node["type"] == "gas_junction":
             return not self._holds(node)
         return node["type"] == "tank" and self._stores(node)
@@ -1473,6 +1917,8 @@ class _Writer:
             coefficient = (
                 _number(edge["coefficient"])
                 if edge["correlation"] == "user"
+                else self._chilled(edge_id, edge, temperature[a])
+                if edge["correlation"] == "Boiling"
                 else self._forced(edge_id, edge, temperature[a])
                 if "flow" in edge
                 else self._natural(edge_id, edge, temperature[a], hot)
@@ -1491,6 +1937,8 @@ class _Writer:
     def _properties(self, edge: dict[str, Any]) -> str:
         """The properties of what a heat edge's fluid node holds, as its correlation reads them: a Lookup's name."""
         node_id = edge["b"]
+        if node_id in self.boils:
+            return self._carries(node_id)
         lookup = self.gas.get(node_id) or self.liquid.get(node_id)
         if lookup is None:
             raise Unrunnable(
@@ -1542,6 +1990,19 @@ class _Writer:
 
     def _at_wall(self, edge_id: str, node_id: str, wall: str) -> str:
         """What a fluid node holds, at its own pressure and a wall's temperature: a Lookup's name. A liquid stays liquid."""
+        if node_id in self.boils:
+            held = _call(
+                "Held",
+                repr(f"{edge_id}:at_wall"),
+                "net",
+                repr(self.boils[node_id]),
+                pressure=self.pressure[node_id],
+                temperature=wall,
+            )
+            held = self.assign(f"{self.base[edge_id]}_at_wall", held, "the fluid, at the wall's temperature")
+            return self._carried_by(
+                f"{edge_id}:wall_properties", held, node_id, f"{self.base[edge_id]}_wall_properties"
+            )
         if node_id in self.gas:
             what, pressure = self._gas_of(node_id), self.pressure[node_id]
         else:
@@ -1623,6 +2084,8 @@ class _Writer:
             for end, other, sign in (("target", "source", "1.0"), ("source", "target", "-1.0")):
                 if edge[end] == node_id:
                     enthalpy = f"{holds[edge[other]]}.enthalpy" if edge[other] in holds else "None"
+                    if edge_id in self.boils:
+                        enthalpy = self._port(edge[other], edge)["enthalpy"]
                     if end == "target" and edge_id in self.leaves:
                         # A turbine's gas, cooled by what its shaft took; a pump's liquid, by what its shaft put in.
                         enthalpy = self.leaves[edge_id]
@@ -1668,7 +2131,7 @@ class _Writer:
         junctions = [
             node_id
             for node_id, node in self.nodes.items()
-            if node["type"] == "junction" and not self._pins(node, "pressure")
+            if node["type"] == "junction" and not self._pins(node, "pressure") and node_id not in self.boils
         ]
         if not junctions:
             return
@@ -1750,6 +2213,9 @@ class _Writer:
     def _node_details(self, node: dict[str, Any]) -> None:
         """A node's: its fluid's properties, at its pressure and temperature, from ThermoProp after the solve (library.
         properties); FullFlow's own Lookups of them, reported, would be evaluated in each of its iterations."""
+        if node["id"] in self.boils:
+            self._boiling_details(node)
+            return
         node_id, kind, settings = node["id"], node["type"], node["settings"]
         out, later = self.outputs, self.worked_out
         key = f"{node_id}."
@@ -1794,6 +2260,7 @@ class _Writer:
                 later[key + "gas_fraction"] = f"share({gas_mass}, {liquid_mass} + {gas_mass})"
                 later[key + "fill"] = f"{volume} / {total}"
                 later[key + "ullage_volume"] = f"{total} - {volume}"
+                later[key + "gas_volume_fraction"] = f"1.0 - {volume} / {total}"
         elif kind == "outlet":
             liquid = self._liquid_of(self.liquid_of[node_id]) if node_id in self.liquid_of else None
             if node_id in self.gas_of and node_id in self.liquid_of:
@@ -1863,6 +2330,15 @@ class _Writer:
         if kind == "line":
             diameter = float(settings["diameter"])
             later[key + "velocity"] = f"{flow} / ({density} * {_number(math.pi * diameter * diameter / 4.0)})"
+            if edge_id in self.boils:
+
+                def thickness_at(node_id: str) -> str:
+                    fluid = self.boils[edge_id]
+                    return f"fluid_property({fluid!r}, {density_at(node_id)}, {self._warm(node_id)}, 'viscosity')"
+
+                viscosity = through(thickness_at(source), thickness_at(target))
+                later[key + "reynolds"] = f"reynolds({flow}, {_number(diameter)}, {viscosity})"
+                return
             liquid = self._liquid_of(self.liquid_of[edge_id])
             if liquid is not None:
 

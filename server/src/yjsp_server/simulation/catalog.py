@@ -11,9 +11,24 @@ ATMOSPHERE = 101325.0
 
 # Liquids and gases as ThermoProp has them (script.py says which of its classes, by name). "Custom" is a liquid of a
 # density you give: IPA, Jet-A, or anything ThermoProp doesn't have.
-LIQUIDS = ("Water", "Ethanol", "Methanol", "RP1", "Oxygen", "Nitrogen", "NitrousOxide", "Methane", "Custom")
+LIQUIDS = (
+    "Water",
+    "Ethanol",
+    "Methanol",
+    "RP1",
+    "Oxygen",
+    "Nitrogen",
+    "NitrousOxide",
+    "Methane",
+    "CarbonDioxide",
+    "Custom",
+)
 LIQUID_LABELS = tuple("RP-1" if liquid == "RP1" else liquid for liquid in LIQUIDS)
-GASES = ("Nitrogen", "Helium", "Air")
+GASES = ("Nitrogen", "Helium", "Air", "Oxygen", "NitrousOxide", "Methane", "CarbonDioxide")
+# Those a FullFlow network can run as liquid, vapor, or both at once (Properties > Models, Two-phase flow): the pure
+# fluids a run is likely to take across their boiling line. RP-1 and a user-defined liquid have no equation of state to do
+# it with, air is a mix, and helium never comes near its own.
+BOILS = frozenset({"Water", "Ethanol", "Methanol", "Oxygen", "Nitrogen", "NitrousOxide", "Methane", "CarbonDioxide"})
 
 # When a setting or link matters: (setting, value) pairs that must all hold. None of them: always.
 Conditions = tuple[tuple[str, str], ...]
@@ -747,7 +762,7 @@ PARTS: tuple[Part, ...] = (
 )
 
 # What else a FullFlow network's run reports of each part, besides its outputs: worked out from what FullFlow solves
-# (script.py, for a job from FullFlow). FullFlow 5 holds one phase at each node, so a liquid's margin above its vapor
+# (script.py, for a job from FullFlow). Its nodes hold one phase each, unless Two-phase flow is on, so a liquid's margin above its vapor
 # pressure is how near it is to flashing, and a tank's mass fractions are its liquid's and its ullage gas's.
 # Quantities beyond Setting's: enthalpy (J/kg), volume_flow (m³/s), velocity (m/s), power (W), force (N), and percent
 # (a share, 0 to 1, shown as %).
@@ -761,12 +776,18 @@ _GAS_HERE = (
     Output("density", "Density", "density"),
     Output("enthalpy", "Enthalpy", "enthalpy"),
 )
+# Where a network's fluids can boil (Two-phase flow), how much of what a node holds is gas.
+_VAPOR_HERE = (
+    Output("gas_fraction", "Gas mass fraction", "ratio"),
+    Output("gas_volume_fraction", "Gas volume fraction", "ratio"),
+)
 _THROUGH = (
     Output("inlet_pressure", "Inlet pressure", "pressure"),
     Output("outlet_pressure", "Outlet pressure", "pressure"),
     Output("pressure_drop", "Pressure drop", "pressure_drop"),
     Output("volume_flow", "Volume flow", "volume_flow"),
 )
+_CHOKED = Output("choked", "Choked: 1 yes, 0 no", "number")  # where a network's fluids can boil
 _LIQUID_THROUGH = (*_THROUGH, Output("effective_cda", "Effective CdA", "area"))
 DETAILS: dict[str, tuple[Output, ...]] = {
     "tank": (
@@ -779,27 +800,33 @@ DETAILS: dict[str, tuple[Output, ...]] = {
         Output("gas_mass", "Ullage gas mass", "mass"),
         Output("liquid_fraction", "Liquid mass fraction", "ratio"),
         Output("gas_fraction", "Gas mass fraction", "ratio"),
+        Output("gas_volume_fraction", "Gas volume fraction", "ratio"),
         Output("fill", "Fill", "percent"),
         Output("ullage_volume", "Ullage volume", "volume"),
         Output("gas_density", "Ullage density", "density"),
         Output("heat", "Heat into the ullage", "power"),
     ),
-    "source": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE),
-    "junction": (Output("temperature", "Temperature", "temperature"), *_LIQUID_HERE),
-    "outlet": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE),
-    "gas_junction": (*_GAS_HERE, Output("gas_mass", "Gas mass", "mass"), Output("heat", "Heat into the gas", "power")),
+    "source": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE, *_VAPOR_HERE),
+    "junction": (Output("temperature", "Temperature", "temperature"), *_LIQUID_HERE, *_VAPOR_HERE),
+    "outlet": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE, *_VAPOR_HERE),
+    "gas_junction": (
+        *_GAS_HERE,
+        *_VAPOR_HERE,
+        Output("gas_mass", "Gas mass", "mass"),
+        Output("heat", "Heat into the gas", "power"),
+    ),
     "line": (
         *_LIQUID_THROUGH,
         Output("velocity", "Velocity", "velocity"),
         Output("reynolds", "Reynolds number", "number"),
     ),
-    "valve": _LIQUID_THROUGH,
-    "orifice": _LIQUID_THROUGH,
+    "valve": (*_LIQUID_THROUGH, _CHOKED),
+    "orifice": (*_LIQUID_THROUGH, _CHOKED),
     "venturi": _LIQUID_THROUGH,
-    "gas_valve": _THROUGH,
-    "gas_orifice": _THROUGH,
-    "regulator": _THROUGH,
-    "relief_valve": _LIQUID_THROUGH,  # its effective CdA in liquid lines alone
+    "gas_valve": (*_THROUGH, _CHOKED),
+    "gas_orifice": (*_THROUGH, _CHOKED),
+    "regulator": (*_THROUGH, _CHOKED),
+    "relief_valve": (*_LIQUID_THROUGH, _CHOKED),  # its effective CdA in liquid lines alone
     "pump": (*_LIQUID_THROUGH, Output("power", "Shaft power", "power")),
     "gas_line": (*_THROUGH, Output("velocity", "Velocity", "velocity")),
     "turbine": _THROUGH,

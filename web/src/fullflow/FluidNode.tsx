@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Quantity } from "../systemModels";
 import { labelOf, type FluidInfo } from "./fluids";
-import type { Mix, NetworkUnits, RunSettings, Values } from "./network";
+import { boils, type Mix, type NetworkUnits, type RunSettings, type Values } from "./network";
 import { Switch } from "./Switch";
 import { shownText, typedValue, unitLabel } from "./units";
 
@@ -34,12 +34,17 @@ const COMPRESSED_PRESSURE: Record<RunSettings["start_from"], string> = {
     typed: "At the start (absolute). A liquid alone starts at exactly this (Properties > Solver, Start from)",
 };
 
+// Where its fluids boil and condense (Two-phase flow).
+const BOILING_PRESSURE =
+    ". A tank of a liquid and its own gas starts at that liquid's boiling pressure at its temperature instead";
+
 /** What a value is, on hover, as the network runs. */
 function helpOf(one: { key: string; help: string }, run: RunSettings): string {
+    const own = one.key === "pressure" && boils(run) ? BOILING_PRESSURE : "";
     if (!run.compressible || run.mode === "steady") {
-        return one.help;
+        return one.help + own;
     }
-    return one.key === "pressure" ? COMPRESSED_PRESSURE[run.start_from] : (COMPRESSED[one.key] ?? one.help);
+    return one.key === "pressure" ? COMPRESSED_PRESSURE[run.start_from] + own : (COMPRESSED[one.key] ?? one.help);
 }
 
 /** A number in the network's units, empty until it's typed, set when it's left or Enter is pressed: more than 0 (and

@@ -141,7 +141,7 @@ test("a node's cut into segments in the inspector, its wall with it, and runs as
     await userEvent.click(inspector().getByRole("button", { name: "Edit Film" }));
     expect((inspector().getByRole("textbox", { name: /^Total area/ }) as HTMLInputElement).value).toBe("77.5002");
     const from = inspector().getByRole("combobox", { name: "Coefficient from" }) as HTMLSelectElement;
-    expect([...from.options].filter((one) => one.disabled).map((one) => one.value)).toEqual(["Miropolskii", "Bartz"]);
+    expect([...from.options].filter((one) => one.disabled).map((one) => one.value)).toEqual(["Boiling", "Miropolskii", "Bartz"]);
     await userEvent.selectOptions(from, "Gnielinski");
     const through = inspector().getByRole("textbox", { name: /^Hydraulic diameter/ }) as HTMLInputElement;
     expect([through.disabled, through.value]).toEqual([true, wide.value]);

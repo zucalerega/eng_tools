@@ -71,6 +71,15 @@ class RunSettingsIn(BaseModel):
     # where they then start: from the steady solution, or at their own pressures (Properties > Solver).
     compressible: bool = False
     start_from: Literal["steady", "typed"] = "steady"
+    # Whether its pure fluids can be liquid, vapor, or both at once (Properties > Models), which needs its liquids to
+    # compress; and how much of one that boils on its way flows through a valve, an orifice, or an injector: Dyer's model,
+    # or homogeneous equilibrium (simulation/twophase.py).
+    two_phase: bool = False
+    two_phase_flow: Literal["dyer", "equilibrium"] = "dyer"
+
+    @property
+    def boils(self) -> bool:
+        return self.two_phase and self.compressible
 
 
 class SeriesIn(BaseModel):
@@ -164,9 +173,10 @@ def _held_fluid(ref: Any, team: dict[str, dict[str, Any]], name: str) -> tuple[s
     raise Unrunnable(f"{name} holds {entry['name']}, which is a material, not a fluid")
 
 
-def made_of(part: dict[str, Any], team: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def made_of(part: dict[str, Any], team: dict[str, dict[str, Any]], boils: bool = False) -> dict[str, Any]:
     """A fluid node with what it holds filled into its settings, as the catalog's part it runs as takes it; a node
-    typed by hand (in a network from before nodes held fluids) as it is."""
+    typed by hand (in a network from before nodes held fluids) as it is. boils: whether its fluids can (two-phase flow),
+    so a tank of a liquid and its own gas holds them where it boils."""
     mix = part.get("mix")
     if not isinstance(mix, dict):
         return part
@@ -201,7 +211,7 @@ def made_of(part: dict[str, Any], team: dict[str, dict[str, Any]]) -> dict[str, 
                 raise Unrunnable(f"{name} holds no gas, so it has no ullage")
             settings.update(gases[0][1])
             settings["gas_temperature"] = settings.get("temperature", 293.15)  # one temperature for all it holds
-            settings["liquid_volume"] = _liquid_volume(name, settings, liquids[0], gases[0], mix.get("basis"))
+            settings["liquid_volume"] = _liquid_volume(name, settings, liquids[0], gases[0], mix.get("basis"), boils)
     elif kind == "source":
         if not gases:
             raise Unrunnable(f"{name} holds no gas, so it can't supply one")
@@ -245,6 +255,7 @@ def _liquid_volume(
     liquid: tuple[str, dict[str, Any], float],
     gas: tuple[str, dict[str, Any], float],
     basis: Any,
+    boils: bool = False,
 ) -> float:
     """How much of a tank's volume its liquid fills at the start (m³), from its fractions: by volume, as they are; by
     mass, through each one's density at the tank's pressure and temperature."""
@@ -254,12 +265,15 @@ def _liquid_volume(
         return volume * x_liquid / (x_liquid + x_gas)
     pressure, temperature = float(now["pressure"]), float(now["temperature"])
     try:
-        rho_liquid = (
-            float(now["density"])
-            if now["fluid"] == "Custom"
-            else library.liquid_density(now["fluid"], pressure, temperature)
-        )
-        rho_gas = library.gas_density(now["gas"], now.get("gas_model", "real") == "real", pressure, temperature)
+        if boils and now["fluid"] == now["gas"] and now["fluid"] in catalog.BOILS:
+            rho_liquid, rho_gas = library.boiling_densities(now["fluid"], temperature)
+        else:
+            rho_liquid = (
+                float(now["density"])
+                if now["fluid"] == "Custom"
+                else library.liquid_density(now["fluid"], pressure, temperature)
+            )
+            rho_gas = library.gas_density(now["gas"], now.get("gas_model", "real") == "real", pressure, temperature)
     except Exception as error:  # ThermoProp's, past its range: say which node, and what it said
         raise Unrunnable(f"{name}'s fluids have no density at its pressure and temperature: {error}") from None
     liquid_part, gas_part = x_liquid / rho_liquid, x_gas / rho_gas
@@ -279,10 +293,10 @@ def _liquid_volume(
 HEAT_KINDS = ("conduction", "convection", "radiation")
 NATURAL = ("NaturalConvection", "ChurchillChu")  # correlations from the fluid's properties alone, which runs read
 # These need a flow past the solid too, along a tube: a segmentized node's, from each segment to the next.
-FLOWING = ("Gnielinski", "Petukhov", "SiederTate", "DittusBoelter")
+FLOWING = ("Gnielinski", "Petukhov", "SiederTate", "DittusBoelter", "Boiling")
 # And these, more than a run has: why not, in words.
 UNREAD = {
-    "Miropolskii": "is for a liquid boiling under a film of its vapor, and FullFlow runs one phase in a node for now",
+    "Miropolskii": "is for a film of vapor alone, one part of what Boiling (two-phase flow's) covers",
     "Bartz": "needs a chamber's combustion gas, which FullFlow doesn't have yet",
 }
 
@@ -347,10 +361,12 @@ def thermal_of(
     body: NetworkRunIn,
     team: dict[str, dict[str, Any]],
     fluid_nodes: dict[str, dict[str, Any]],
+    boils: bool = False,
 ) -> tuple[dict[str, Any] | None, dict[str, tuple[array, array]]]:
     """A network's solids as a run's job has them (None: it has none), and the series they follow by part.link (a
     solid's heat source, a solid boundary's temperature); or Unrunnable says what keeps them from running.
-    fluid_nodes: the network's fluid nodes, by id, as they're run."""
+    fluid_nodes: the network's fluid nodes, by id, as they're run; boils: whether their fluids can (two-phase flow), so
+    a wall may be chilled a long way, with its specific heat as it is at each temperature on the way."""
     nodes = {one["id"]: one for one in network.get("nodes", []) if one.get("domain") == "thermal"}
     edges = [one for one in network.get("edges", []) if one.get("domain") == "thermal"]
     if not nodes and not edges:
@@ -408,6 +424,7 @@ def thermal_of(
             "conductivity": made["conductivity"],
             "heat": float(heat),
             "volume": mass / made["density"],
+            **({"specific_heats": library.specific_heats(material, team)} if boils else {}),
             # A thermocouple's, compared with its temperature (compared_of).
             "measured": f"{node_id}.temperature" in inputs,
         }
@@ -471,6 +488,11 @@ def thermal_of(
             elif correlation in NATURAL:
                 made["characteristic_length"] = _number(edge, "characteristic_length", "characteristic length")
             elif correlation in FLOWING:
+                if correlation == "Boiling" and not boils:
+                    raise Unrunnable(
+                        f"{name}'s boiling correlation needs a fluid that can boil: turn on Two-phase flow (Properties > "
+                        "Models), or use another"
+                    )
                 line = _past(network, drawn[b])
                 if line is None:
                     raise Unrunnable(
@@ -541,12 +563,12 @@ def model_of(
                         f"{part['name']}'s {said} is connected to {names.get(attach['node'], attach['node'])}, which "
                         "isn't a fluid node"
                     )
-        made = made_of(part, team or {}) if kind.kind == "node" else part
+        made = made_of(part, team or {}, settings.boils) if kind.kind == "node" else part
         given[part["id"]] = made.get("settings", {})
         parts.append(_in_network(made, settings))
     known = {part["id"]: part for part in parts}
     thermal, inputs = thermal_of(
-        network, body, team or {}, {one["id"]: one for one in parts if one["id"] in fluid_nodes}
+        network, body, team or {}, {one["id"]: one for one in parts if one["id"] in fluid_nodes}, settings.boils
     )
     solid = set(thermal["solids"]) if thermal else set()
     for key, series in body.series.items():
@@ -602,7 +624,15 @@ def model_of(
         raise Unrunnable(f"That's more than {MAX_STEPS} time steps: make the time step longer, or the run shorter")
     # Solids alone are a model of their own: no fluid to check.
     holding = {part["id"]: part["holds"]["gas"] for part in parts if part.get("holds", {}).get("gas")}
-    checked = Runnable(nodes={}, edges={}) if not parts and thermal else runnable(model, holding)
+    held = {part["id"]: part["holds"]["liquid"] or part["holds"]["gas"] for part in parts if part.get("holds")}
+    two_phase = held if settings.boils else None
+    checked = Runnable(nodes={}, edges={}) if not parts and thermal else runnable(model, holding, two_phase)
+    for edge in thermal["edges"].values() if thermal else ():
+        if edge.get("correlation") == "Boiling" and edge["b"] not in checked.boils_of:
+            raise Unrunnable(
+                f"{edge['name']}'s boiling correlation needs a fluid that can boil, which {names[edge['b']]} doesn't hold: "
+                "use another"
+            )
     if settings.gas_model is not None:
         checked.gas_model_of = dict.fromkeys(checked.gas_model_of, settings.gas_model)
     _warmed(checked, parts, given)
@@ -615,7 +645,9 @@ def compressible_of(
     """What a run whose liquids compress needs besides its model (None: they don't, or it's steady, which comes out the
     same): where its liquid nodes start, each one's own pressure, and each user-defined liquid's bulk modulus, by the
     node whose liquid it is; or Unrunnable says what's missing."""
-    junctions = [one for one in checked.nodes.values() if one["type"] == "junction"]
+    junctions = [
+        one for one in checked.nodes.values() if one["type"] == "junction" and one["id"] not in checked.boils_of
+    ]
     if not settings.compressible or settings.mode == "steady" or not junctions:
         return None
     drawn = {one["id"]: one for one in body.network.get("nodes", [])}
@@ -640,23 +672,40 @@ def compressible_of(
     return {"start": settings.start_from, "pressures": pressures, "bulk_modulus": stiffness}
 
 
+def two_phase_of(body: NetworkRunIn, checked: Runnable, settings: RunSettingsIn) -> dict[str, Any] | None:
+    """What a run whose fluids can boil needs besides its model (None: none does): how much flows through a restriction,
+    and where its liquid nodes start, each one's own pressure; or Unrunnable says what's missing."""
+    if not checked.boils_of:
+        return None
+    drawn = {one["id"]: one for one in body.network.get("nodes", [])}
+    pressures = {
+        one["id"]: _number(drawn[one["id"]], "pressure", "pressure at the start (its liquid compresses)")
+        for one in checked.nodes.values()
+        if one["type"] == "junction" and one["id"] in checked.boils_of
+    }
+    return {"flow": settings.two_phase_flow, "start": settings.start_from, "pressures": pressures}
+
+
 def job_of(
     checked: Runnable,
     settings: RunSettingsIn,
     anchors: list[AnchorIn] | None = None,
     thermal: dict[str, Any] | None = None,
     compressible: dict[str, Any] | None = None,
+    two_phase: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A run's job: over the run's length in its time steps, or, steady, one step's operating point; with its anchors
     (the knobs they move), pins (the nodes' values they hold), solids (thermal_of), and what its liquids need to
-    compress (compressible_of)."""
+    compress (compressible_of), and its fluids to boil (two_phase_of)."""
     steady = settings.mode == "steady"
     end = settings.dt if steady else settings.length
     job = window_job(checked, 0.0, end, settings.dt, "steady" if steady else "transient", settings.rtol)
-    moved, pins = anchored(checked, anchors or [], end, steady, compressible is not None)
+    moved, pins = anchored(checked, anchors or [], end, steady, compressible is not None or two_phase is not None)
     job = {**job, "origin": "fullflow", "anchors": moved, "pins": pins}  # a network's, on the run's own clock
     if compressible:
         job["compressible"] = compressible
+    if two_phase:
+        job["two_phase"] = two_phase
     return {**job, "thermal": thermal} if thermal else job
 
 
@@ -797,7 +846,8 @@ def fit_job_of(
     """A fit's job: the network's run, its anchors held in each try, and the knobs to turn until it best matches what
     was measured (but what the anchors hold it to)."""
     checked, inputs, settings, thermal = model_of(body, team)
-    job = job_of(checked, settings, body.anchors, thermal, compressible_of(body, checked, settings, team))
+    compressible = compressible_of(body, checked, settings, team)
+    job = job_of(checked, settings, body.anchors, thermal, compressible, two_phase_of(body, checked, settings))
     parts = {**checked.nodes, **checked.edges}
     knobs: list[dict[str, Any]] = []
     for knob in body.knobs:
@@ -833,7 +883,8 @@ def script_of(body: ScriptIn, team: dict[str, dict[str, Any]] | None = None) -> 
     checked, inputs, settings, thermal = model_of(body, team)
     try:
         compressible = compressible_of(body, checked, settings, team)
-        text = script(job_of(checked, settings, body.anchors, thermal, compressible))
+        two_phase = two_phase_of(body, checked, settings)
+        text = script(job_of(checked, settings, body.anchors, thermal, compressible, two_phase))
         return standalone(text, inputs) if body.standalone else text
     except ScriptUnrunnable as error:
         raise Unrunnable(str(error)) from error

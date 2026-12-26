@@ -181,6 +181,8 @@ test("a network's values over time and its Properties are read back, and what's 
         gas_model: "real",
         compressible: false,
         start_from: "steady",
+        two_phase: false,
+        two_phase_flow: "dyer",
     }); // 900 s is past the most
 });
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { labelOf, type MaterialInfo } from "./fluids";
-import { isEdge, type Network, type NetworkUnits, type Part } from "./network";
+import { boils, isEdge, type Network, type NetworkUnits, type Part } from "./network";
 import { ValueBox } from "./FluidNode";
 import { countOf } from "./segments";
 import {
@@ -95,7 +95,10 @@ export function SolidPanel({
                         {kind === "convection" && (
                             <label
                                 className="field ff-field"
-                                title="The convection coefficient: one you give, or one of FullFlow's correlations"
+                                title={
+                                    correlation.help ??
+                                    "The convection coefficient: one you give, or one worked out by a correlation"
+                                }
                             >
                                 <span>Coefficient from</span>
                                 <select
@@ -112,8 +115,13 @@ export function SolidPanel({
                                         <option
                                             key={one.key}
                                             value={one.key}
-                                            disabled={one.unread !== undefined}
-                                            title={one.unread}
+                                            disabled={one.unread !== undefined || (one.boils && !boils(network.run))}
+                                            title={
+                                                one.unread ??
+                                                (one.boils && !boils(network.run)
+                                                    ? "Turn on Two-phase flow first (Properties > Models)"
+                                                    : one.help)
+                                            }
                                         >
                                             {one.label}
                                         </option>

@@ -1,7 +1,7 @@
 """yorg_models: what a Yorg model's script needs besides FullFlow and ThermoProp.
 
 Yorg writes each model as a FullFlow script (script.py) and runs it on the server, and gives the script and these files
-(with components.py, the package yorg_models) to read. The script builds the model from FullFlow's own components, with
+(with components.py and twophase.py, the package yorg_models) to read. The script builds the model from FullFlow's own components, with
 ThermoProp's properties through FullFlow's Lookup; Run does the rest. It reads the test's channels into the model
 (data["part.link"]: a linked channel's times on the test's clock, and its values in SI units), keeps what Piper says
 about the run (where it started from, its liquids, its notes), anchors knobs (components.Anchor), and solves it.
@@ -20,6 +20,7 @@ from typing import Any
 
 import numpy as np
 from fullflow import (
+    Actuator,
     Balance,
     DarcyWeisbach,
     DerivativeError,
@@ -36,14 +37,43 @@ from fullflow import (
 from fullplot import Trace
 
 from .components import Anchor, Boiling, Recorder
+from .twophase import (
+    LEAST,
+    Carried,
+    Drawn,
+    Freezing,
+    Held,
+    Kept,
+    Passage,
+    Pinned,
+    Restriction,
+    Stepping,
+    Stored,
+    WallBoiling,
+    boiling_at,
+    brisk,
+    fluid_named,
+    fluid_property,
+    heat_capacity,
+)
 
 __all__ = [
     "ATMOSPHERE",
     "Anchor",
+    "Carried",
+    "Drawn",
+    "Held",
+    "Kept",
     "ModelError",
+    "Passage",
+    "Pinned",
     "Recorder",
+    "Restriction",
     "Run",
+    "Stored",
+    "WallBoiling",
     "above",
+    "boiling_at",
     "carried",
     "cavitating",
     "compressed",
@@ -52,6 +82,8 @@ __all__ = [
     "effective_cda",
     "enthalpy_in",
     "entering",
+    "fluid_property",
+    "heat_capacity",
     "leaving",
     "liquid_at",
     "liquid_heat",
@@ -70,6 +102,7 @@ MAX_POINTS = 2000  # results per output: plenty to plot, small to send
 BOILING = 1.0001  # a liquid's properties are read this much above where it would boil, if its node's pressure is below
 EASE = 500.0  # Pa (0.07 psi): within this pressure drop of none, a restriction's flow turns linear (see eased)
 SHUT = 1e-3  # a relief valve open less than this is shut, as the run says when it cracked and shut
+FLASHED = 1e-6  # the share of a node's mass that has to be vapor (or liquid) to say there's any
 TRICKLE = 1e-6  # kg/s: what flows into a liquid node in a steady run is mixed with this much of what it held
 RECORDER = "results"  # the component whose attributes are a run's outputs
 KNOB = "knob:"  # what an anchored knob is recorded under, before its part.key
@@ -493,6 +526,10 @@ class Run:
         self.relief_valves: dict[str, bool] = {}
         self.boiling: Boiling | None = None  # what stops it where a compressed liquid boils
         self.compressed: list[str] = []  # the nodes that hold compressed liquid
+        self.phases: dict[str, tuple[str, Kept]] = {}  # the nodes whose fluid can boil: what each starts as, by id
+        self.ullages: dict[str, str] = {}  # the tanks of such a liquid under another gas: the liquid, by id
+        self.wet: list[tuple[str, str]] = []  # the edges an ideal gas flows through, and the node each is fed by
+        self.freezing: Freezing | None = None  # what stops it where one of them would freeze
         self.recorder = Recorder(RECORDER, self.net)
         self.recorder.on_progress(progress)
         if not steady:
@@ -820,7 +857,7 @@ class Run:
         components, balances = list(self.net.component_list), list(self.net.balance_list)
         for one in components:
             idle = isinstance(one, DarcyWeisbach) and any(one.mass_flow is flow for flow in still)
-            if isinstance(one, Volume | Solid | Sensor) or idle:
+            if isinstance(one, Volume | Solid | Sensor | Kept | Passage) or idle:
                 self.net.remove_component(one)
         for node, (volume, _, lines) in settled.items():
             Volume(
@@ -902,6 +939,11 @@ class Run:
             took = length / _sound(liquid)
             for pair in ((source, target), (target, source)):
                 times[pair] = min(took, times.get(pair, math.inf))
+        self._follows_waves(times)
+
+    def _follows_waves(self, times: dict[tuple[str, str], float]) -> None:
+        """Say if the time step is too long to follow a pressure wave across the network's liquid lines (times: how long
+        it takes down each, by its ends, both ways)."""
         longest = 0.0
         for first in {pair[0] for pair in times}:  # the furthest apart two nodes are, the shortest way between them
             reached, waiting = {first: 0.0}, [first]
@@ -920,6 +962,258 @@ class Run:
                 f"{self.dt * 1e3:.3g} ms: too long to follow it well, so spikes come out low and die out too soon. Try "
                 f"{enough:g} s or shorter (Properties > Solver)."
             )
+
+    # --- two-phase flow --------------------------------------------------------------------------------------------
+
+    def holds(self, node: str, held: Held, liquid: bool) -> None:
+        """Check a boundary's fluid at the run's start (held): that it has properties there, and that it's the phase the
+        network says it holds; if it isn't, it's run as what it is, which the run says."""
+        fluid, name = held.called, self.names.get(node, node)
+        pressure, temperature = held.pressure.value, held.temperature.value
+        try:
+            held.evaluate_states()
+        except ValueError as error:
+            raise ModelError(
+                f"{name}: {fluid} has no properties at {temperature:.1f} K and {pressure / PSI:.1f} psia ({error})"
+            ) from error
+        vapor = held.quality.value >= 1.0
+        if vapor == liquid:
+            self.notes.append(
+                f"{name} is said to hold {fluid} as a {'liquid' if liquid else 'gas'}, but at {temperature:.1f} K and "
+                f"{pressure / PSI:.1f} psia it's {'a gas' if vapor else 'liquid'}, which is what flows from it."
+            )
+
+    def two_phase(
+        self,
+        nodes: dict[str, tuple[str, Kept]],
+        known: dict[str, State],
+        edges: list[tuple[str, str, State | None]],
+        lines: list[tuple[str, str, float, Passage]],
+        steady: bool,
+        ullages: dict[str, str] | None = None,
+        wet: list[tuple[str, str]] | None = None,
+    ) -> None:
+        """Start the nodes whose fluid can boil (nodes, by id: what each starts as, "liquid", "gas", or a "tank" of both,
+        and its balance), and watch them. Those that start as liquid start from the steady solution (steady), as a node
+        of compressed liquid does (settle), or as typed; the rest as typed. known: the pressures held, by node; edges:
+        each one's ends, and its valve's position; lines: each one's ends, its length, and its Passage; ullages: the
+        tanks of a liquid under another gas, and the liquid; wet: the edges that take what they're fed for an ideal gas,
+        and the node each is fed by."""
+        self.phases, self.ullages, self.wet = dict(nodes), dict(ullages or {}), list(wet or [])
+        self.freezing = Freezing("freezing", self.net)
+        for node, (_, kept) in nodes.items():
+            self.freezing.watch(node, kept.holds)
+        node = self.freezing.freezes()
+        if node is not None:
+            held = nodes[node][1].holds
+            raise ModelError(
+                f"{self.names.get(node, node)} starts at {held.temperature.value:.1f} K, where {held.pure.name} is "
+                f"frozen: below {held.pure.freezes:.1f} K it isn't a fluid"
+            )
+        for node, (starts, kept) in nodes.items():
+            held = kept.holds
+            if starts == "tank":
+                typed = float(held.starts_at.value)
+                if abs(held.pressure.value / typed - 1.0) > 0.02:
+                    self.notes.append(
+                        f"{self.names.get(node, node)} starts at {held.pressure.value / PSI:.1f} psia, where "
+                        f"{held.pure.name} boils at its {held.temperature.value:.1f} K, not at the {typed / PSI:.1f} "
+                        "psia typed: a liquid under its own vapor is at its boiling pressure."
+                    )
+            elif starts == "gas" and held.quality.value < 1.0:
+                self.notes.append(
+                    f"{self.names.get(node, node)} is said to start as a gas, but {held.pure.name} at "
+                    f"{held.temperature.value:.1f} K and {held.pressure.value / PSI:.1f} psia is liquid, so it starts as "
+                    "one."
+                )
+        liquid = {node: kept for node, (starts, kept) in nodes.items() if starts == "liquid"}
+        everything = {**known, **{node: kept.holds.pressure for node, (_, kept) in nodes.items() if node not in liquid}}
+        if self.steady:
+            self._guess_liquid(liquid, everything, edges)
+            return
+        if steady and liquid:
+            self._settle_boiling(liquid, everything, edges, lines)
+        for node, kept in liquid.items():
+            held = kept.holds
+            if held.quality.value > 0.0 and not steady:
+                self.notes.append(
+                    f"{self.names.get(node, node)} is said to start as a liquid, but {held.pure.name} at "
+                    f"{held.temperature.value:.1f} K and {held.pressure.value / PSI:.1f} psia is a gas, so it starts as "
+                    "one."
+                )
+        self.compressed += list(liquid)
+        times: dict[tuple[str, str], float] = {}
+        for source, target, length, _ in lines:
+            at = next((nodes[end][1].holds for end in (source, target) if end in liquid), None)
+            if at is None or 0.0 < at.quality.value < 1.0:
+                continue
+            took = length / at.pure.sound(at.density.value, at.temperature.value)
+            for pair in ((source, target), (target, source)):
+                times[pair] = min(took, times.get(pair, math.inf))
+        self._follows_waves(times)
+
+    def _guess_liquid(
+        self, nodes: dict[str, Kept], known: dict[str, State], edges: list[tuple[str, str, State | None]]
+    ) -> None:
+        """Start liquid nodes from the average of the pressures around them, as liquid, at their own temperatures."""
+        guesses = {node: State(ATMOSPHERE) for node in nodes}
+        self.guess_junctions(guesses, known, edges)
+        for node, kept in nodes.items():
+            kept.holds.start(guesses[node].value, kept.holds.temperature.value, stays=True)
+
+    def _settle_boiling(
+        self,
+        nodes: dict[str, Kept],
+        known: dict[str, State],
+        edges: list[tuple[str, str, State | None]],
+        lines: list[tuple[str, str, float, Passage]],
+    ) -> None:
+        """Start nodes of a liquid that can boil from the network's steady solution (as settle does those of compressed
+        liquid): what flows in flows out, with the energy it brings, so one that boils as its pressure falls along a line
+        starts with that much vapor in it. All else holds what it starts with, and no heat edge acts."""
+        reached = set(known)
+        while True:
+            more = {
+                other
+                for source, target, position in edges
+                if position is None or position.value > 0.0
+                for one, other in ((source, target), (target, source))
+                if one in reached and other in nodes and other not in reached
+            }
+            if not more:
+                break
+            reached |= more
+        settled = {node: kept for node, kept in nodes.items() if node in reached}
+        for node, kept in nodes.items():
+            if node not in reached:
+                self.notes.append(
+                    f"{self.names.get(node, node)} is closed off at the start, so it starts at its own pressure: "
+                    f"{kept.holds.pressure.value / PSI:.1f} psia."
+                )
+        if not settled:
+            return
+        components, balances = list(self.net.component_list), list(self.net.balance_list)
+        moving = [
+            (one, settled[source if source in settled else target].holds)
+            for source, target, _, one in lines
+            if source in settled or target in settled
+        ]
+        for one in components:
+            idle = isinstance(one, Kept) and all(one is not kept for kept in settled.values())
+            idle = idle or (isinstance(one, Passage) and all(one is not line for line, _ in moving))
+            if isinstance(one, Volume | Solid | Sensor | DarcyWeisbach) or idle:
+                self.net.remove_component(one)
+        self.net.balance_list.clear()
+        typed = {
+            node: (float(kept.holds.starts_at.value), float(kept.holds.temperature.value))
+            for node, kept in settled.items()
+        }
+        failed: Exception | None = None
+        for guessed in (True, False):  # from the pressures around each, or else from their own
+            for node, kept in settled.items():
+                kept.holds.start(*typed[node], stays=True)
+                kept.settling(typed[node][1], heats=False)
+            if guessed:
+                self._guess_liquid(settled, known, edges)
+            for one, held in moving:  # at about 1 m/s: friction has no slope at none
+                one.mass_flow.value = held.density.value * math.pi / 4.0 * one.hydraulic_diameter.value**2
+            self.net.mark_structure_changed()
+            try:
+                SteadyState(self.net).solve(rtol=self.rtol)
+                failed = None
+                break
+            except (FullFlowError, ValueError, ArithmeticError) as error:
+                failed = error
+        if failed is not None and self._waited(settled, known, edges, moving, typed):
+            failed = None
+        if failed is not None:
+            raise ModelError(
+                "The run couldn't find the steady solution it starts from, with its boundary values and valves as they "
+                "are at the start. Check them, or start from the nodes' own pressures: Properties > Solver > Start "
+                "from > Typed pressures."
+            ) from failed
+        for kept in settled.values():
+            kept.settling(None)
+            kept.holds.rebase()
+        self.net.component_list[:] = components
+        self.net.balance_list[:] = balances
+        self.net.mark_structure_changed()
+
+    def _waited(
+        self,
+        settled: dict[str, Kept],
+        known: dict[str, State],
+        edges: list[tuple[str, str, State | None]],
+        moving: list[tuple[Passage, Any]],
+        typed: dict[str, tuple[float, float]],
+    ) -> bool:
+        """Find the steady solution by waiting for it, where the solver can't go straight there (a line that boils along
+        most of its length): run the network over time, with nothing changing, until what each node holds has been
+        through a few times, and settle it from there. Whether it did."""
+        for node, kept in settled.items():
+            kept.holds.start(*typed[node], stays=True)
+        self._guess_liquid(settled, known, edges)
+        for one, _ in moving:
+            one.mass_flow.value = 0.0
+        try:
+            self._run_on(list(settled.values()), heats=False)
+            for node, kept in settled.items():
+                kept.settling(typed[node][1], heats=False)
+            SteadyState(self.net).solve(rtol=self.rtol)
+        except (FullFlowError, ValueError, ArithmeticError):
+            return False
+        return True
+
+    def _roughly(self, series: dict[str, dict[float, float]]) -> list[str]:
+        """The tanks of a liquid under its own vapor that ran out of it, and what the model has only roughly where a fluid
+        can boil."""
+        notes = []
+
+        def quality(node: str) -> list[tuple[float, float]]:
+            return sorted((t, one) for t, one in series.get(f"{node}.gas_fraction", {}).items() if math.isfinite(one))
+
+        for node, (kind, kept) in self.phases.items():
+            if kind != "tank":
+                continue
+            held = series.get(f"{node}._mean_density", {})
+            fluid, warm = kept.holds.pure.name, series.get(f"{node}.liquid_temperature", {})
+            times = sorted(t for t, one in held.items() if math.isfinite(one) and t in warm)
+            filled = 1.0 - fluid_property(
+                fluid, np.array([held[t] for t in times]), np.array([warm[t] for t in times]), "void"
+            )
+            empty = next((t for t, one in zip(times, filled, strict=True) if one < LEAST), None)
+            if empty is not None:
+                notes.append(
+                    f"{self.names.get(node, node)} ran out of liquid at {self.start + empty:.4g} s: under "
+                    f"{LEAST:.0%} of it was liquid, so what leaves it from then is mostly gas."
+                )
+        for tank, liquid in self.ullages.items():
+            fluid = fluid_named(liquid)
+            pressures, temperatures = (series.get(f"{tank}.{key}", {}) for key in ("pressure", "liquid_temperature"))
+            below = next(
+                (
+                    t
+                    for t, p in sorted(pressures.items())
+                    if (warm := temperatures.get(t)) is not None
+                    and fluid.freezes < warm < fluid.critical_temperature
+                    and p < fluid.saturated(warm)[0]
+                ),
+                None,
+            )
+            if below is not None:
+                notes.append(
+                    f"{self.names.get(tank, tank)}'s ullage fell below its liquid's boiling pressure at "
+                    f"{self.start + below:.4g} s. Its {liquid} would boil then, and hold the pressure up, which isn't "
+                    "modeled under a different gas: take what follows as rough."
+                )
+        for edge, node in self.wet:
+            since = next((t for t, x in quality(node) if x < 1.0 - FLASHED), None)
+            if since is not None:
+                notes.append(
+                    f"{self.names.get(edge, edge)} was fed liquid from {self.start + since:.4g} s, and it's modeled for "
+                    "an ideal gas: take its results from then as rough."
+                )
+        return notes
 
     # --- what it reports ------------------------------------------------------------------------------------------
 
@@ -1079,7 +1373,7 @@ class Run:
             "series": {name: [_finite(values.get(t)) for t in times] for name, values in series.items()},
             "liquids": self.liquids,
             "initial": self.initial,
-            "notes": self.notes + self._relieved(solved["tracked"]) + self._dry(series),
+            "notes": self.notes + self._relieved(solved["tracked"]) + self._dry(series) + self._roughly(series),
             "steps": len(times),
             "elapsed": elapsed,
         }
@@ -1096,6 +1390,17 @@ class Run:
                 f"The run stopped at {self.start + at:.4g} s of {self.end:.4g} s, where {self.names.get(node, node)} "
                 "fell to its liquid's boiling pressure: vapor in a liquid line isn't modeled, nor the spike as it "
                 "collapses, which can be higher than the first. The results up to there are kept.",
+            )
+        if self.freezing is not None and self.freezing.found is not None:
+            node, at = self.freezing.found
+            fluid = self.phases[node][1].holds.pure
+            result["stopped"] = {"part": node, "at": self.start + at, "why": "freezing"}
+            result["notes"].insert(
+                0,
+                f"The run stopped at {self.start + at:.4g} s of {self.end:.4g} s, where {self.names.get(node, node)} got "
+                f"as cold as {fluid.name} freezes, {fluid.freezes:.1f} K: solid isn't modeled"
+                + (" (dry ice)" if fluid.name == "CarbonDioxide" else "")
+                + ". The results up to there are kept.",
             )
         if anchors:
             result["anchored"] = {key: [values.get(t) for t in times] for key, values in knobs.items()}
@@ -1121,13 +1426,65 @@ class Run:
         return peaks
 
     def _solved(self) -> dict[str, Any]:
+        """FullFlow's solve over the window, quicker to shorten a step where a fluid can boil (twophase.brisk), but where
+        something's anchored: an anchor is off for the shorter ones, and what it takes to reach one is what's tried last."""
+        if not self.phases or self.anchors:
+            return self._stepped()
+        with brisk():
+            return self._stepped()
+
+    def _settled(self) -> dict[str, Any]:
+        return SteadyState(self.net).solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
+
+    def _ran_on(self) -> bool:
+        """Where a steady run's solver can't go straight to its solution (a regulator or a relief valve, open only in a
+        narrow band of its node's pressure): run the network over time from where its nodes start, with nothing
+        changing, to near it, for the solver to go on from there. Whether it could."""
+        components = list(self.net.component_list)
+        kept = [(one, float(one.holds.starts_at.value), one.settles_from) for _, one in self.phases.values()]
+        for one, pressure, temperature in kept:
+            one.holds.start(pressure, temperature)
+        try:
+            self._run_on([one for one, _, _ in kept])
+        except (FullFlowError, ValueError, ArithmeticError):
+            return False
+        finally:
+            for one, _, temperature in kept:
+                one.settling(temperature)
+            self.net.component_list[:] = components
+            self.net.mark_structure_changed()
+        return True
+
+    def _run_on(self, nodes: list[Kept], heats: bool = True) -> None:
+        """Run the network over time, with nothing changing, until what each node holds has been through a few times."""
+        for kept in nodes:
+            kept.settling(None, heats)
+        for one in list(self.net.component_list):
+            if isinstance(one, Sequence | Actuator | Recorder | Freezing | Boiling):
+                self.net.remove_component(one)
+        self.net.mark_structure_changed()
+        now = float(self.net.time.value)
+        try:
+            with brisk():
+                for step, steps in ((0.002, 50), (0.02, 50), (0.2, 50)):
+                    self.net.time.value = now
+                    Stepping(self.net).solve(dt=step, t_final=now + step * steps, rtol=1e-5)
+        finally:
+            self.net.time.value = now
+
+    def _stepped(self) -> dict[str, Any]:
         """FullFlow's solve over the window. A transient's first step is taken once, at the whole time step, to find
         how fast everything starts to change, and FullFlow doesn't retry it in shorter steps as it does the rest: a
         start far from settled (a manifold at the atmosphere beside a pressed tank) can't be solved in it. Then the
         first time step is taken in STARTS shorter ones (or more), and the run goes on from there in its own."""
         if self.steady:
-            return SteadyState(self.net).solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
-        transient = Transient(self.net)
+            try:
+                return self._settled()
+            except FullFlowError:
+                if not self.phases or self.anchors or not self._ran_on():
+                    raise
+                return self._settled()
+        transient = Stepping(self.net) if self.phases else Transient(self.net)
         try:
             return transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
         except DerivativeError as error:
@@ -1147,7 +1504,9 @@ class Run:
                 "(a node's starting pressure or temperature far from its neighbors'). Starting values nearer theirs "
                 "would let it start in its own."
             )
-            if first >= self.duration or (self.boiling is not None and self.boiling.found is not None):
+            if first >= self.duration or any(
+                one is not None and one.found is not None for one in (self.boiling, self.freezing)
+            ):
                 return started
             rest = transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
             return {"tracked": _joined(started["tracked"], rest["tracked"])}

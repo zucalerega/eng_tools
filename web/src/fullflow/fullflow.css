@@ -868,6 +868,15 @@
     color: var(--muted);
 }
 
+.ff-models .ff-check:has(input:disabled) {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.ff-models .ff-start {
+    margin: 0.4rem 0 0 1.4rem;
+}
+
 /* Steady | Transient: a gold pill, the chosen half under a white knob. */
 .ff-mode-row {
     margin-bottom: 0.7rem;

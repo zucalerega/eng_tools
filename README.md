@@ -882,6 +882,15 @@ waits for their fit to finish or be stopped, and a fit for their run.
   where a node's liquid falls to its boiling pressure, and keeps its results up to there: vapor in a line isn't
   modeled, nor the spike as it collapses, which can be higher than the first. Pipe walls don't stretch, so in flex
   hose a real spike is lower. A user-defined liquid needs a bulk modulus. RP-1 runs slower than the rest.
+- **Two-phase flow:** tick **Two-phase flow** in **Properties > Models** (grayed until **Compressible liquids** is on)
+  for fluids that boil and condense: nitrous oxide, oxygen, nitrogen, methane, carbon dioxide, water, methanol, and
+  ethanol. A bubble in a line no longer stops a run, warm nitrogen can cool until it's liquid, and each node has a **Gas mass
+  fraction** and **Gas volume fraction**, in Yorg too. A tank of a liquid and its own gas (saturated nitrous, or liquid
+  nitrogen pushed by warm nitrogen) stays at its boiling pressure, up and down with its temperature. **Flow while boiling** picks
+  how much gets through a valve, orifice, or injector: **Dyer** (for short holes, the default) or **Homogeneous
+  equilibrium** (the least). For a warm line chilling down, turn on Auto Segmentize for the line and its wall, and set the
+  convection edge between them to **Boiling**; expect its time within about 25%. A run stops where carbon dioxide would
+  turn to dry ice.
 - **Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
   Carlo.
 - **User-defined** (beside Networks): the team's own gases (assumed ideal: gamma and molecular weight), liquids

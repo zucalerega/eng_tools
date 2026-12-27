@@ -145,6 +145,12 @@ split between its liquid's circuit and its gas's.
   is, needs a segmentized node. Materials' specific heats follow temperature where ThermoProp has them cold; where it
   doesn't, the Assumptions say so. Against NBS's 200 ft copper line in liquid nitrogen at 75 psig (NTRS 19680009845, whose
   own calculation is 84 s), 8 segments chill in 73 s with subcooled liquid and 103 s with saturated.
+- **Checked against tests** (2026-12-27). NASA TP-1484's choked nitrogen (table IX, 44 readings, 96 to 136 K, 16 to 90 bar): homogeneous
+  equilibrium is within 7% of 38 of the 39 more than 25% above their boiling pressure (2% high on average), and low by up to
+  44% nearer it, where a liquid hasn't time to boil; Dyer's comes within 17% low to 28% high there. Nitrous
+  oxide through 1.5 mm orifices at 52 bar chokes at 40 to 45 g/s (±5; Aerospace 2021, 8, 317): equilibrium gives 47, with
+  the water Cd of 0.9, and Dyer's 64 at the same pressure drop, so for a warm self-pressurized injector it's the high one. Zilliac and
+  Karabeyoglu's nitrous tank (20 kg, 35.4 L) ran out of liquid at about 5 s: Dyer's gives 4.5 s, and equilibrium 9.5 s.
 - **The start**: as compressible liquids' (`Run._settle_boiling`); where the solver can't go straight to a steady solution, the
   network is run over time to near it first (`_run_on`).
 - **The solver**: where a fluid starts to boil its slopes jump, so `Stepping` keeps the last step that worked and at most doubles

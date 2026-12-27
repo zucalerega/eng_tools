@@ -164,6 +164,34 @@ def test_an_injector_flows_as_its_model_has_it(team, chief, model):
     assert flow / cda == pytest.approx(expected, rel=0.01)
 
 
+@pytest.mark.parametrize(
+    ("temperature", "pressure", "measured"),
+    [(111.8, 49.2, 62900), (119.6, 54.6, 60100), (125.0, 43.4, 40800), (130.3, 52.7, 42100), (136.0, 86.0, 64700)],
+)
+def test_nitrogen_chokes_as_nasa_measured_it(team, chief, temperature, pressure, measured):
+    """Subcooled and supercritical nitrogen through a nozzle's throat (kg/s·m²): NASA TP-1484 (1979), table IX."""
+    drawn = network(
+        [held("Nitrogen", pressure * BAR, temperature), out("Nitrogen")],
+        [edge("throat", "tank", "out", "orifice", cda=2e-5)],
+        mode="steady",
+        two_phase_flow="equilibrium",
+    )
+    assert last(ran(team, chief, drawn, {}), "throat.mass_flow") / 2e-5 == pytest.approx(measured, rel=0.07)
+
+
+def test_a_nitrous_tank_empties_about_as_fast_as_one_did(team, chief):
+    """20 kg of nitrous oxide out of a 35.4 L tank at 285.5 K, through a CdA of 0.75 cm²: its liquid lasted about 5 s in
+    Zilliac and Karabeyoglu's test (AIAA 2005-3549)."""
+    volume, temperature = 0.0354, 285.5
+    liquid, vapor = (CP.PropsSI("D", "T", temperature, "Q", q, "NitrousOxide") for q in (0, 1))
+    tank = saturated("NitrousOxide", temperature, (20.0 / volume - vapor) / (liquid - vapor), volume)
+    valve = edge("v", "tank", "out", "valve", cda=7.5e-5, opening_time=0.001)
+    result = ran(team, chief, network([tank, out("NitrousOxide")], [valve], length=6.0, dt=0.05), {})
+    left = result["series"]["tank.liquid_mass"]
+    gone = next(t for t, mass in zip(result["times"], left, strict=True) if mass < 0.02 * left[0])
+    assert gone == pytest.approx(5.0, abs=0.75)
+
+
 def test_warm_nitrogen_goes_from_a_gas_to_a_liquid_as_its_bottle_empties(team, chief):
     """All the way down: a 300 bar bottle at 20 °C, blown down fast, condenses, and stops at nothing."""
     nitrogen = {"gas:Nitrogen": 1}

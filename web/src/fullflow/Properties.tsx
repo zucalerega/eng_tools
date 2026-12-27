@@ -3,7 +3,7 @@ import { usePopover } from "../components";
 import { UnitChoices } from "../diagram/UnitMenu";
 import { Link } from "../router";
 import { labelOf, type FluidInfo, type MaterialInfo } from "./fluids";
-import { SHORTEST_STEP, type NetworkUnits, type RunSettings } from "./network";
+import { boils, SHORTEST_STEP, type NetworkUnits, type RunSettings } from "./network";
 import { Switch } from "./Switch";
 
 // The header's Properties: how the network runs and what it's shown in, in tabs. Solver: a switch between steady (one
@@ -11,7 +11,8 @@ import { Switch } from "./Switch";
 // time), the run's length and time step (a steady run has neither), and the solver residual: FullFlow has one solver
 // (backward Euler, each step solved by Newton's method), and this is the most (scaled) residual it accepts at each step,
 // typed in (1e-6, or 0.000001). Models: how its gases are worked out, real or ideal, all of them alike, and whether its
-// liquids compress; if they do, Solver has where their nodes start, too. Fluids
+// liquids compress; if they do, Solver has where their nodes start, too, and its fluids can boil and condense
+// (Two-phase flow, grayed until then). Fluids
 // and Materials: those the network uses, from FullFlow's and the team's (User-defined); a node's lists offer only
 // these. Units: the network's, as the inspector's unit menu has them.
 
@@ -162,6 +163,20 @@ const STARTS: [RunSettings["start_from"], string, string][] = [
     ],
 ];
 
+/** How much of a fluid that boils on its way flows through a valve, an orifice, or an injector. */
+const TWO_PHASE_FLOWS: [RunSettings["two_phase_flow"], string, string][] = [
+    [
+        "dyer",
+        "Dyer",
+        "For short holes, like an injector's: a mix of what flows if none of it has time to boil and what flows if it all boils at once, by how far it is from boiling",
+    ],
+    [
+        "equilibrium",
+        "Homogeneous equilibrium",
+        "It boils at once all the way through: the least flow, closer for a long hole or a pipe's end",
+    ],
+];
+
 /** Two choices in one pill, the chosen one under a white knob, as a mode switch: Steady | Transient. */
 export function PropertiesMenu({
     run,
@@ -307,12 +322,49 @@ export function PropertiesMenu({
                                     <input
                                         type="checkbox"
                                         checked={run.compressible}
-                                        disabled={readOnly || steady}
+                                        disabled={readOnly}
                                         onChange={(event) => onChange({ ...run, compressible: event.target.checked })}
                                     />{" "}
                                     Compressible liquids
                                 </label>
-                                {steady && <p className="muted ff-small">For transient runs: steady is the same.</p>}
+                                {steady && (
+                                    <p className="muted ff-small">
+                                        On its own it changes nothing in a steady run, but Two-phase flow needs it.
+                                    </p>
+                                )}
+                                <label
+                                    className="ff-check"
+                                    title={
+                                        run.compressible
+                                            ? "Nitrous oxide, oxygen, nitrogen, methane, carbon dioxide, water, and the alcohols boil and condense wherever their pressure and temperature say, and each node reports its gas's share of the mass and of the volume. Slower to run"
+                                            : "Turn on Compressible liquids first"
+                                    }
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={run.two_phase}
+                                        disabled={readOnly || !run.compressible}
+                                        onChange={(event) => onChange({ ...run, two_phase: event.target.checked })}
+                                    />{" "}
+                                    Two-phase flow
+                                </label>
+                                {boils(run) && (
+                                    <section role="radiogroup" aria-label="Flow while boiling" className="ff-start">
+                                        <h3 title="Through valves, orifices, and injectors">Flow while boiling</h3>
+                                        {TWO_PHASE_FLOWS.map(([model, label, help]) => (
+                                            <label key={model} className="ff-check" title={help}>
+                                                <input
+                                                    type="radio"
+                                                    name="ff-two-phase-flow"
+                                                    checked={run.two_phase_flow === model}
+                                                    disabled={readOnly}
+                                                    onChange={() => onChange({ ...run, two_phase_flow: model })}
+                                                />{" "}
+                                                {label}
+                                            </label>
+                                        ))}
+                                    </section>
+                                )}
                             </section>
                             <p className="muted ff-small">
                                 Everything else a run takes for granted is in History, under its Assumptions.

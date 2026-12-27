@@ -2342,7 +2342,7 @@ def test_a_flow_correlation_needs_a_segmentized_node(team):
         one.pop("segment", None)
     refused(team, chief, network, {}, [], "turn on Auto Segmentize for Tube-segment-1")
     refused(team, chief, cooled(correlation="Bartz"), {}, [], "needs a chamber's combustion gas")
-    refused(team, chief, cooled(correlation="Miropolskii"), {}, [], "one phase in a node")
+    refused(team, chief, cooled(correlation="Miropolskii"), {}, [], "one part of what Boiling")
 
 
 def test_one_knob_turns_every_segments_coefficient(team):
@@ -2488,6 +2488,20 @@ def test_a_wide_vessels_segments_run_as_lossless(team):
 def test_segments_keep_their_friction_where_it_could_matter(team, network):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     assert start(team, chief, network).json()["warnings"] == []
+
+
+def test_a_vessel_whose_gas_can_boil_keeps_the_lines_between_its_segments(team):
+    """With two-phase flow, nitrogen runs on parts of its own, which solve for so little friction: nothing's left out, and
+    the segments still come out as the vessel in one piece."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    ends = []
+    for count in (4, 1):
+        network = copv(count, length=0.2)
+        network["run"].update(compressible=True, two_phase=True)
+        started = start(team, chief, network).json()
+        assert started["warnings"] == []
+        ends.append(finished(team, chief, started["id"])["series"][f"c-s{count}.pressure"][-1])
+    assert ends[0] == pytest.approx(ends[1], rel=1e-4)
 
 
 def test_a_run_says_if_friction_it_left_out_would_have_mattered(team):

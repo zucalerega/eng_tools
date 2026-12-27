@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ..errors import ApiError
-from .catalog import BY_TYPE, applies, cracking_pressure, in_words, settings_of
+from .catalog import BOILS, BY_TYPE, applies, cracking_pressure, in_words, settings_of
 
 _ID = r"^[A-Za-z0-9_-]{1,40}$"
 # Where liquid and gas can go: an ullage tank holds both, an outlet takes either.
@@ -84,6 +84,9 @@ class Runnable:
     liquid_of: dict[str, str] = field(default_factory=dict)  # liquid node or edge id: the id of the tank it's from
     gas_of: dict[str, str] = field(default_factory=dict)  # gas node or edge id: the gas in it (Nitrogen)
     gas_model_of: dict[str, str] = field(default_factory=dict)  # and its properties: real or ideal
+    # With two-phase flow (a FullFlow network's), each part whose fluid can be liquid, vapor, or both: the fluid. They're
+    # in none of the three above, but for a tank's or an outlet's other side.
+    boils_of: dict[str, str] = field(default_factory=dict)
 
 
 def _settings(part: PartIn) -> dict[str, Any]:
@@ -153,11 +156,15 @@ def _phase(edge: dict[str, Any], source: dict[str, Any], target: dict[str, Any])
     )
 
 
-def runnable(model: SystemModelIn, holding: dict[str, str] | None = None) -> Runnable:
+def runnable(
+    model: SystemModelIn, holding: dict[str, str] | None = None, two_phase: dict[str, str] | None = None
+) -> Runnable:
     """Check a model can be simulated: each part set up within its limits; liquid paths between tanks, junctions,
     and outlets, and gas paths between gas supplies, gas junctions, tanks' ullages, and outlets; every liquid path
     reaching a tank (whose liquid it carries), and every gas path a gas supply or an ullage (whose gas it carries).
-    holding: the gas each other node says it holds (a FullFlow network's), which a gas path with neither carries."""
+    holding: the gas each other node says it holds (a FullFlow network's), which a gas path with neither carries.
+    two_phase: a FullFlow network's whose fluids may boil: what every node says it holds, by id. Its paths of one of
+    BOILS then go anywhere that fluid is, whether an edge is a liquid's or a gas's."""
     check_shape(model)
     if not model.nodes:
         raise BadModel("Draw the system first: tanks, lines, valves, and where they lead")
@@ -181,11 +188,18 @@ def runnable(model: SystemModelIn, holding: dict[str, str] | None = None) -> Run
         settings = node["settings"]
         if _ullage(node) and settings["liquid_volume"] >= settings["volume"]:
             raise BadModel(f"{node['name']} has no room for its ullage: its liquid fills it")
+    checked = Runnable(nodes, edges)
+    if two_phase is not None:
+        _boiling(checked, two_phase)
     liquid_edges: dict[str, list[str]] = {node_id: [] for node_id in nodes}
     gas_edges: dict[str, list[str]] = {node_id: [] for node_id in nodes}
     for edge in edges.values():
         source, target = nodes[edge["source"]], nodes[edge["target"]]
         edge["phase"] = _phase(edge, source, target)
+        if edge["id"] in checked.boils_of:
+            if edge["type"] == "regulator" and target["type"] not in ("gas_junction", "junction", "tank"):
+                raise BadModel(f"{edge['name']} holds the pressure where it flows to: connect it to a node inside")
+            continue
         if edge["phase"] == "gas":
             for end in (source, target):
                 if end["type"] not in _GAS_ENDS:
@@ -211,10 +225,77 @@ def runnable(model: SystemModelIn, holding: dict[str, str] | None = None) -> Run
             ends = liquid_edges
         ends[source["id"]].append(edge["id"])
         ends[target["id"]].append(edge["id"])
-    checked = Runnable(nodes, edges)
     _liquids(checked, liquid_edges)
     _gases(checked, gas_edges, holding or {})
     return checked
+
+
+def _sided(node: dict[str, Any]) -> bool:
+    """Whether a tank holds a liquid under another fluid's gas: two paths' fluids, which its ullage keeps apart."""
+    return _ullage(node) and node["settings"]["fluid"] != node["settings"]["gas"]
+
+
+def _boiling(checked: Runnable, holding: dict[str, str]) -> None:
+    """The parts whose fluid can be liquid, vapor, or both (checked.boils_of): each connected run of parts of one fluid
+    of BOILS, whatever phase its edges are drawn for. What's in a run is what its tanks and supplies hold, or, with
+    neither, its nodes inside, or its ends. An outlet ends one: what flows back from it is the run's own fluid. A run of
+    more than one fluid, or of another, is left to the rules for one phase, which say what's wrong with it."""
+    nodes, edges = checked.nodes, checked.edges
+    # Each node's places in a run: its own, but for a tank of two fluids, a side of it for each phase; and an outlet,
+    # one for each edge.
+    around: dict[tuple[str, str], list[str]] = {}
+    places: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {}
+    for edge_id, edge in edges.items():
+        ends = nodes[edge["source"]], nodes[edge["target"]]
+        phase = _phase(edge, *ends)
+        places[edge_id] = tuple(
+            (end["id"], phase if _sided(end) else edge_id if end["type"] == "outlet" else "") for end in ends
+        )
+        for place in places[edge_id]:
+            around.setdefault(place, []).append(edge_id)
+    for node_id, node in nodes.items():
+        if node["type"] != "outlet" and not _sided(node):
+            around.setdefault((node_id, ""), [])
+
+    def held(place: tuple[str, str]) -> str | None:
+        node, side = nodes[place[0]], place[1]
+        if node["type"] == "tank":
+            return node["settings"]["gas" if side == "gas" else "fluid"]
+        return node["settings"]["gas"] if node["type"] == "source" else holding.get(node["id"])
+
+    seen: set[tuple[str, str]] = set()
+    for start in around:
+        if start in seen:
+            continue
+        run, through, pending = [], set(), [start]
+        while pending:
+            here = pending.pop()
+            if here in seen:
+                continue
+            seen.add(here)
+            run.append(here)
+            for edge_id in around[here]:
+                through.add(edge_id)
+                pending.extend(places[edge_id])
+        kinds = (("tank", "source"), ("junction", "gas_junction"), ("outlet",))
+        by_kind = [[one for one in run if nodes[one[0]]["type"] in types] for types in kinds]
+        deciding = next(group for group in by_kind if group)
+        fluids = {held(one) for one in deciding}
+        fluid = next(iter(fluids))
+        if len(fluids) > 1 or fluid not in BOILS:
+            continue
+        for place in by_kind[1]:
+            other = held(place)
+            if other not in (None, fluid) and nodes[place[0]]["type"] == "gas_junction":
+                raise BadModel(
+                    f"{nodes[place[0]]['name']} holds {other}, in lines of {fluid}: a node holds one fluid, so fill it "
+                    f"with {fluid} at the start (as a gas, if it's warm)"
+                )
+        for edge_id in through:
+            checked.boils_of[edge_id] = fluid
+        for place in run:
+            if not _sided(nodes[place[0]]):
+                checked.boils_of[place[0]] = fluid
 
 
 def _circuit(checked: Runnable, start: str, ends: dict[str, list[str]]) -> tuple[set[str], list[str]]:
@@ -236,6 +317,8 @@ def _circuit(checked: Runnable, start: str, ends: dict[str, list[str]]) -> tuple
 def _liquids(checked: Runnable, ends: dict[str, list[str]]) -> None:
     """Each connected run of liquid parts carries one tank's liquid."""
     for node_id, node in checked.nodes.items():
+        if node_id in checked.boils_of and not ends[node_id]:
+            continue
         if node_id in checked.liquid_of or not (node["type"] in ("tank", "junction") or ends[node_id]):
             continue
         circuit, found = _circuit(checked, node_id, ends)
@@ -256,6 +339,8 @@ def _gases(checked: Runnable, ends: dict[str, list[str]], holding: dict[str, str
     """Each connected run of gas parts carries one gas: its supplies' and ullages', or, with neither, what the nodes
     in it hold (those inside before those at its ends)."""
     for node_id, node in checked.nodes.items():
+        if node_id in checked.boils_of and not ends[node_id]:
+            continue
         if node_id in checked.gas_of or not (node["type"] in ("source", "gas_junction") or ends[node_id]):
             continue
         circuit, found = _circuit(checked, node_id, ends)

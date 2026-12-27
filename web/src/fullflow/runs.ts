@@ -25,7 +25,8 @@ export interface RunResult {
     anchors?: AnchorFound[];
     fit?: FitFound;
     peaks?: Record<string, Peak>; // each node of compressed liquid's, by part
-    stopped?: { part: string; at: number }; // the node whose liquid fell to boiling, ending it, and when (s)
+    // The node whose liquid fell to boiling, or whose fluid got as cold as it freezes (why), ending it, and when (s).
+    stopped?: { part: string; at: number; why?: "freezing" | null };
 }
 
 /** A node's highest and lowest pressure (Pa) at any step of a run, though its results keep fewer, and when (s). */

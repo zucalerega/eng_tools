@@ -267,7 +267,10 @@ function RunFound({
         <div className="ff-history-found">
             {stopped && (
                 <p className="ff-small">
-                    Stopped at {time(stopped.at)}: {stopped.name}&apos;s liquid fell to its boiling pressure.
+                    Stopped at {time(stopped.at)}: {stopped.name}
+                    {stopped.why === "freezing"
+                        ? " got as cold as its fluid freezes."
+                        : "'s liquid fell to its boiling pressure."}
                 </p>
             )}
             {peaks.length > 0 && (

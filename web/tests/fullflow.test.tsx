@@ -852,12 +852,39 @@ test("liquids compress where Properties says so, starting from the steady soluti
         const saved = (await team.fullflowNetwork(team.chief, made.id)).network as { run?: object };
         expect(saved.run).toMatchObject({ compressible: true, start_from: "typed", dt: 0.0001 });
     });
-    // Steady, nothing compresses: neither shows, or can be set.
+    // Steady, nothing compresses, so there's no start to pick; the box stays, as Two-phase flow needs it.
     await userEvent.click(screen.getByRole("switch", { name: "Transient" }));
     expect(screen.queryByRole("radiogroup", { name: "Start from" })).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: "Models" }));
-    const off = screen.getByRole("checkbox", { name: "Compressible liquids" }) as HTMLInputElement;
-    expect([off.checked, off.disabled]).toEqual([true, true]);
+    const kept = screen.getByRole("checkbox", { name: "Compressible liquids" }) as HTMLInputElement;
+    expect([kept.checked, kept.disabled]).toEqual([true, false]);
+});
+
+test("two-phase flow is grayed until liquids compress, then has its flow model, and unlocks Boiling", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Nitrous", DRAIN);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Properties" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Models" }));
+    const compressible = screen.getByRole("checkbox", { name: "Compressible liquids" });
+    const box = screen.getByRole("checkbox", { name: "Two-phase flow" }) as HTMLInputElement;
+    expect([box.checked, box.disabled]).toEqual([false, true]);
+    expect(box.closest("label")!.title).toBe("Turn on Compressible liquids first");
+    await userEvent.click(compressible);
+    expect([box.checked, box.disabled]).toEqual([false, false]); // never ticked for them
+    expect(screen.queryByRole("radiogroup", { name: "Flow while boiling" })).toBeNull();
+    await userEvent.click(box);
+    const models = within(screen.getByRole("radiogroup", { name: "Flow while boiling" }));
+    expect((models.getByRole("radio", { name: "Dyer" }) as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(models.getByRole("radio", { name: "Homogeneous equilibrium" }));
+    await waitFor(async () => {
+        const saved = (await team.fullflowNetwork(team.chief, made.id)).network as { run?: object };
+        expect(saved.run).toMatchObject({ compressible: true, two_phase: true, two_phase_flow: "equilibrium" });
+    });
+    // Liquids that don't compress gray it again, as it was set.
+    await userEvent.click(compressible);
+    expect([box.checked, box.disabled]).toEqual([true, true]);
+    expect(screen.queryByRole("radiogroup", { name: "Flow while boiling" })).toBeNull();
 });
 
 test("a run's highest and lowest liquid pressures, and where it stopped, are in its history", async () => {
@@ -1178,7 +1205,8 @@ test("User-defined keeps the team's own gases, liquids, and materials, which a n
     const properties = within(screen.getByRole("dialog", { name: "Properties" }));
     await userEvent.click(properties.getByRole("tab", { name: "Fluids" }));
     const custom = await properties.findByRole("checkbox", { name: `${jet} [custom]` });
-    expect((properties.getByRole("checkbox", { name: "Oxygen" }) as HTMLInputElement).checked).toBe(true);
+    const liquids = within(properties.getByRole("region", { name: "Liquids" }));
+    expect((liquids.getByRole("checkbox", { name: "Oxygen" }) as HTMLInputElement).checked).toBe(true);
     await userEvent.click(custom);
     await userEvent.click(properties.getByRole("tab", { name: "Materials" }));
     await userEvent.click(properties.getByRole("checkbox", { name: `${steel} [custom]` }));

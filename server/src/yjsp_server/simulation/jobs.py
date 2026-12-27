@@ -17,6 +17,7 @@ def window_job(
         "liquid_of": checked.liquid_of,
         "gas_of": checked.gas_of,
         "gas_model_of": checked.gas_model_of,
+        **({"boils_of": checked.boils_of} if checked.boils_of else {}),
         "start": start,
         "end": end,
         "dt": dt,

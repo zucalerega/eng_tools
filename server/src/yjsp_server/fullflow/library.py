@@ -328,6 +328,17 @@ def gas_density(gas: str, real: bool, pressure: float, temperature: float) -> fl
     return float(IdealGas(gas, "mass", pressure=pressure, temperature=temperature).density)
 
 
+def boiling_densities(fluid: str, temperature: float) -> tuple[float, float]:
+    """A liquid's density and its vapor's (kg/m³) where it boils, at a temperature (K). ValueError: it doesn't there."""
+    from ..simulation.twophase import fluid_named  # noqa: PLC0415 (slow: only when it's wanted)
+
+    pure = fluid_named(fluid)
+    if not pure.freezes <= temperature < pure.critical_temperature:
+        raise ValueError(f"{fluid} has no boiling point at {temperature:g} K")
+    _, liquid, vapor = pure.saturated(temperature)
+    return liquid[0], vapor[0]
+
+
 class NoProperty(Exception):
     """A material without a property a run needs: the message says which, and of what."""
 
@@ -380,6 +391,45 @@ def material_at(ref: str, team: dict[str, dict[str, Any]], temperature: float) -
         except (PropertyUnavailableError, ValueError) as error:
             raise NoProperty(f"{what} has no {_PROPERTY_WORDS[key][4:]} at {temperature:g} K ({error})") from None
     return found
+
+
+# Where a material's specific heat is read for a wall that's chilled down (K): closest where a metal's falls fastest.
+CHILLED = (
+    20,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    90,
+    100,
+    120,
+    140,
+    160,
+    180,
+    200,
+    230,
+    260,
+    293.15,
+    350,
+    400,
+    500,
+    700,
+    900,
+    1200,
+)
+
+
+def specific_heats(ref: str, team: dict[str, dict[str, Any]]) -> list[tuple[float, float]] | None:
+    """A material's specific heat (J/kg/K) at each of CHILLED (K), where it has one (None: it's the same at all of them)."""
+    found = []
+    for temperature in CHILLED:
+        try:
+            found.append((float(temperature), material_at(ref, team, float(temperature))["specific_heat"]))
+        except NoProperty:
+            continue
+    return found if len({value for _, value in found}) > 1 else None
 
 
 def team_entries(db: Session) -> dict[str, dict[str, Any]]:

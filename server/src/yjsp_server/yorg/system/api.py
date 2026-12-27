@@ -31,7 +31,11 @@ MAX_DURATION = 600.0  # simulated seconds in one run
 MAX_STEPS = 200_000
 MAX_KNOBS = 8  # a fit's: each costs a run per try
 # What a script imports as yorg_models, a package (library.py is its __init__.py): its files, by where they go in it.
-LIBRARY = {"yorg_models/__init__.py": "library.py", "yorg_models/components.py": "components.py"}
+LIBRARY = {
+    "yorg_models/__init__.py": "library.py",
+    "yorg_models/components.py": "components.py",
+    "yorg_models/twophase.py": "twophase.py",
+}
 PACKAGES = ("fullflow", "thermoprop")  # and what to install from PyPI to run it, as the server has them
 
 

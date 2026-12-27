@@ -326,7 +326,10 @@ def _two_phase(
     ):
         say("Two-phase flow", "Nitrous oxide's viscosity and conductivity are ESDU 91022's, along its boiling line.")
     if thermal and any(one.get("correlation") == "Boiling" for one in thermal["edges"].values()):
-        say("Convection", "Boiling's correlations are for a pool or a long tube: a chilldown's time can be 25% off, or more.")
+        say(
+            "Convection",
+            "Boiling's correlations are for a pool or a long tube: a chilldown's time can be 25% off, or more.",
+        )
 
 
 def assumptions_of(

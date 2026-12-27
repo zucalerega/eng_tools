@@ -747,13 +747,13 @@ waits for their fit to finish or be stopped, and a fit for their run.
 - **The editor:** everything is drawn in black. Nodes are boxes (a boundary node, a box in a box)
   and edges are circles; a solid part's outline is thick, and an electrical one's box has
   shaded corners. Node boxes are empty; an edge's circle shows its type. Drag a block from the library
-  on the right (a column for each domain: Fluid, Solid, Electric, Custom; a row for interior node,
+  on the right (a column for each domain, Fluid and Solid, with Electric and Custom to come; a row for interior node,
   boundary node, and edge) onto the canvas,
   or click it. An edge's **type** (a valve, an orifice, ...) is picked in the inspector below, and
   decides its settings. A fluid node has no type: give it a **volume** (inside the network), a
   **pressure** (absolute), and a **temperature**, which a new node starts without, and what it
   holds, its **Fluid concentration**: **+** adds a row, a fluid (from those the network uses,
-  Properties > Fluids) and its fraction, from 0 to 1, adding up to 1; the switch beside the title
+  Properties > Fluids; a new node has its first row ready) and its fraction, from 0 to 1, adding up to 1; the switch beside the title
   says whether they're by mass or by volume. Every fluid node has the same
   fields, whatever it holds and wherever it came from. What it holds decides how it's worked out: a gas
   stores its mass and energy, a liquid with a gas over it is a tank (the liquid at the bottom, the gas its
@@ -774,8 +774,9 @@ waits for their fit to finish or be stopped, and a fit for their run.
   boundary node holds a temperature. A heat edge's type is **Conduction** (between two solids,
   picked for you: its area and the distance through), **Convection** (between a solid and a fluid:
   its area, and a coefficient you give, or one of FullFlow's correlations: Natural
-  convection or Churchill-Chu, with the surface's characteristic length, or, for a segmentized fluid node (below), Gnielinski,
-  Petukhov, Sieder-Tate, or Dittus-Boelter, from its flow), or **Radiation** (between
+  convection or Churchill-Chu, with the surface's characteristic length, or Gnielinski,
+  Petukhov, Sieder-Tate, or Dittus-Boelter, from the flow past it: a segment's own (below), or, for a node in one piece, the
+  average of what flows in and out, through the **Inner diameter** you type, with its **Absolute roughness** for the first two), or **Radiation** (between
   a solid and a fluid: its area, the view factor, 1 until you type one, and each side's
   emissivity); the types its nodes rule out are grayed, and its circle shows CD, CV, or R. A solid
   boundary connects only to solids inside the network; heat to the surroundings is a fluid boundary
@@ -783,34 +784,38 @@ waits for their fit to finish or be stopped, and a fit for their run.
   warms it; a liquid, a boundary, and a held node stay at their temperature. A solid's
   specific heat and conductivity are its material's at its starting temperature.
   **Auto Segmentize**, under the settings of a node inside the network, cuts it into segments: a long tube, or its wall. Tick
-  it, say how many, and give its **Length** (and a fluid's **Friction factor**). A fluid node's segments share its volume and are
+  it, say how many, and give its **Length** (and a fluid's **Absolute roughness**). A fluid node's segments share its volume and are
   joined by lines, as wide as a round tube of its volume and length; a solid's share its mass and heat source, joined by
   conduction. They're drawn in a dotted box that moves as one, numbered; click one for its name (*Tube-segment-1*,
   *Tube-edge-1*), its share, and what a test measures it by. Runs, Yorg, and the script use those names. What flows in goes to
-  the first and leaves the last; drag a wire to another segment for a tee. A solid connected to a segmentized fluid node is
-  segmentized with it, an edge between each two, set up as one: type its **Total area**. What's linked this way always has the
-  same number of segments (of two that differ, the one the wire's drawn from decides), and FullFlow asks before a change that
-  would lose a segment's test channels. More segments are closer and slower: 5 to 10 is a good start. In a
+  the first and leaves the last; drag a wire to another segment for a tee. Click the dotted box for a point on each of its 4
+  sides. A wire from a node to a segment is one edge; from a node to one of those points, an edge to every segment; and from one
+  dotted box to another, segment to segment, which gives both the same number (the one the wire's drawn from decides), and
+  FullFlow asks before a change that would lose a segment's test channels. It's the same for fluids and solids. Edges drawn
+  together are set up as one: heat edges share the **Total area** you type, and fluid edges each have the settings you type.
+  More segments are closer and slower: 5 to 10 is a good start. In a
   wide gas vessel (a COPV), friction from one segment to the next can be too little for the solver to work with. A run over time
-  then treats the vessel as lossless between its segments: they share one pressure, and its friction factor and the gas's inertia
+  then treats the vessel as lossless between its segments: they share one pressure, and friction and the gas's inertia between them
   are left out. It says so as it starts, and in its Assumptions. A node with a liquid and a gas can't be segmentized yet.
   Besides Yorg's edges, a fluid edge can be one of FullFlow's: a **Pump** (liquid: its speed, its
   rated speed, its head at no flow, **Shutoff head**, and at its **Rated flow**, **Rated head**, and
-  its efficiency; it reports its head and power), a **Gas line** (length, diameter, and friction
-  factor; it reports the gas's velocity), a **Gas turbine** (its speed, its flow parameter, the flow
+  its efficiency; it reports its head and power), a **Gas line** (length, diameter, and absolute
+  roughness; it reports the gas's velocity), a **Gas turbine** (its speed, its flow parameter, the flow
   it passes per unit of upstream pressure over √(R·T), and its efficiency; what its shaft takes cools
   the gas past it, and it reports its power), or a **Nozzle** (its throat area and expansion ratio,
   out to its downstream node's pressure; it reports its exit Mach number, pressure, and velocity, its
   thrust, and its specific impulse). Speeds stay as set through a run. Anchoring one to a measured
-  flow fits a pump's shutoff head, a gas line's friction factor, a turbine's flow parameter, or a
+  flow fits a pump's shutoff head, a gas line's fittings' loss coefficient, a turbine's flow parameter, or a
   nozzle's throat area.
+  **Sizes** start blank, and red until you type them. The switch at the start of a valve's, orifice's, or injector's size picks
+  how: a **CdA**, a **Cv** (a Kv, where the units have that), or a **Cd** and an **orifice diameter**. It's kept as a CdA; a Cv
+  is the CdA that passes the same water, so for a gas it's approximate. A **line's** friction is worked out as it runs, from its
+  **Absolute roughness** and its Reynolds number (Colebrook's equation; laminar below 2300, and a blend up to 4000). A network
+  from before had a friction factor there: type each line's roughness.
   A **Relief valve**, in gas or liquid lines, is shut until its cracking pressure, opens in proportion
   to the pressure past that, and is fully open at its **Set pressure** (both gauge pressures, as on its
   nameplate). Type its **Cracking pressure** or its **Cracking margin**, how far below the set pressure it
-  cracks, as a percentage: the other is worked out and grayed (clear one to type the other). Its size is
-  a CdA or a Cv, by the small switch beside its name, each worked out
-  from the other (a Kv, where the units have that); it's kept as the CdA that passes the same water, so for a
-  gas it's approximate. It carries what's at its ends; straight from a tank with an ullage to an outlet
+  cracks, as a percentage: the other is worked out and grayed (clear one to type the other). It carries what's at its ends; straight from a tank with an ullage to an outlet
   that's the gas, so for the liquid put a node that holds it between them. It closes the way it opened, or, with a **Reseat pressure**, holds its opening
   as the pressure falls and shuts at that. With **Stay open after pop** ticked, it goes fully open as it cracks
   and stays open for the rest of the run. Each run says when it cracked, when it was fully open or how
@@ -818,7 +823,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
   onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
   is its inlet, and the arrow shows the flow); drag from one onto another node to put a new edge,
-  with no type yet, between them. Click a wire to select it, then Delete (or right-click > Delete)
+  with no type yet, between them, or let go over nothing for a new edge and a new node there. Click a wire to select it, then Delete (or right-click > Delete)
   disconnects it; the edge stays. A wire between two solids, or a solid and a fluid node, is a heat
   edge. A red dot marks a part with no type yet, or an edge that isn't connected at both ends.
   Click a part to set its name (no two can share one, as FullFlow needs), its settings, in the
@@ -883,25 +888,31 @@ waits for their fit to finish or be stopped, and a fit for their run.
   values either way. **History** lists each liquid node's highest and lowest pressure, at any time step. The run stops
   where a node's liquid falls to its boiling pressure, and keeps its results up to there: vapor in a line isn't
   modeled, nor the spike as it collapses, which can be higher than the first. Pipe walls don't stretch, so in flex
-  hose a real spike is lower. A user-defined liquid needs a bulk modulus. RP-1 runs slower than the rest.
+  hose a real spike is lower. A user-defined liquid needs a bulk modulus here, and a viscosity in any line. RP-1 runs
+  slower than the rest.
 - **Two-phase flow:** tick **Two-phase flow** in **Properties > Models** (grayed until **Compressible liquids** is on)
   for fluids that boil and condense: nitrous oxide, oxygen, nitrogen, methane, carbon dioxide, water, methanol, and
   ethanol. A bubble in a line no longer stops a run, warm nitrogen can cool until it's liquid, and each node has a **Gas mass
   fraction** and **Gas volume fraction**, in Yorg too. A tank of a liquid and its own gas (saturated nitrous, or liquid
   nitrogen pushed by warm nitrogen) stays at its boiling pressure, up and down with its temperature. **Flow while boiling** picks
   how much gets through a valve, orifice, or injector: **Dyer** (for short holes, the default) or **Homogeneous
-  equilibrium** (the least). For a warm line chilling down, turn on Auto Segmentize for the line and its wall, and set the
-  convection edge between them to **Boiling**; expect its time within about 25%. A run stops where carbon dioxide would
+  equilibrium** (the least). For a warm line chilling down, turn on Auto Segmentize for the line and its wall, wire one dotted
+  box to the other, and set the edge between them to **Boiling**; expect its time within about 25%. A run stops where carbon dioxide would
   turn to dry ice.
-- **Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
+- **Non-mixed tanks:** tick it in **Properties > Models** and each tank of a liquid and its own gas (liquid nitrogen under
+  warm nitrogen) has a **Non-mixed tank** toggle under its concentration. On, the gas has its own temperature and the two only
+  trade heat and boil or condense at the surface between them, by the **Liquid's surface area**
+  and **Surface heat transfer coefficient** you type. Off, they're mixed: one temperature, at the boiling pressure. A liquid drained fast can get warmer than it boils
+  here, as nothing boils inside it (a run says so), and the run stops when the liquid or the gas runs out.
+- **Tests/Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
   Carlo.
 - **User-defined** (beside Networks): the team's own gases (assumed ideal: gamma and molecular weight), liquids
-  (density and vapor pressure, and a bulk modulus if it's to compress), and materials (density, ultimate and yield strengths, and Cp and K,
+  (density and vapor pressure, a viscosity if it's to run in a line, and a bulk modulus if it's to compress), and materials (density, ultimate and yield strengths, and Cp and K,
   each a value or, with **+**, rows of temperature and value, or a CSV file's from the arrow), every
   value in SI. **Add +** under a column adds one, saved once each value is typed; click a name for its
   properties, and **Edit** changes it for the whole team. Admins delete one with its red ×. **View
   database** shows FullFlow's own. Edges take none yet.
-- **Against a test:** **Studies > Tests** keeps a test config for each test of the system, to
+- **Against a test:** **Tests/Studies > Tests** keeps a test config for each test of the system, to
   compare several in one network: **Add a test config** (a copy of the picked one's channels), pick its
   Yorg test and where in it the run starts (**Pick test…**, **Change test…**), **Rename**, **Delete**, or
   None. The one picked is what runs and fits read. In the inspector, a part's **Measured by** rows pick
@@ -915,7 +926,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   every flow anchored, a ΔP held at both ends, a gas's temperature without its pressure). Each run writes
   what was measured beside its own channels ("Injector · Mass flow (measured)") and each anchored knob
   ("Injector · CdA (anchored)"), and **History** shows the test config, what each anchor found (**Apply**
-  sets it), and how far the run was from each channel (RMS). **Studies > Fit to Data** turns up to 8 knobs
+  sets it), and how far the run was from each channel (RMS). **Tests/Studies > Fit to Data** turns up to 8 knobs
   you tick until the model best matches what's measured and not anchored, run after run, as Properties
   say (up to 30 minutes; you can keep editing, and **Stop** keeps the best so far): it shows each knob's
   start and what it found, and how far the model was from each channel before and after. **Apply** sets

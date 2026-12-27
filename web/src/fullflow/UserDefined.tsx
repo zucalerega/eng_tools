@@ -24,6 +24,12 @@ const FIELDS: Record<Kind, { key: string; label: string; unit: string; curve?: b
         { key: "density", label: "Density", unit: "kg/m³" },
         { key: "vapor_pressure", label: "Vapor pressure", unit: "Pa" },
         {
+            key: "viscosity",
+            label: "Viscosity",
+            unit: "Pa·s",
+            optional: "Optional: only a line needs it, to work out its friction. Water's is about 0.001",
+        },
+        {
             key: "bulk_modulus",
             label: "Bulk modulus",
             unit: "Pa",

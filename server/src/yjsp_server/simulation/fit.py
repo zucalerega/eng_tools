@@ -24,6 +24,7 @@ from .catalog import BY_TYPE, in_words
 from .network import ModelError, Series, run
 
 POINTS = 300  # a compared channel's samples, averaged down to at most this many
+SPREADS = {"roughness": 1000.0}  # but a line's roughness, which matters by its logarithm, by this much
 SPREAD = 30.0  # a knob that starts above 0 is searched from 1/SPREAD to SPREAD times its start, within its limits
 ZERO_TOP = 100.0  # and one that starts at 0, up to this (or its limit)
 TRIES = 12  # least squares' iterations at most (each is a run for every knob, and one more)
@@ -66,7 +67,8 @@ def _knob(part: dict[str, Any], key: str) -> _Knob:
     minimum = setting.minimum if setting.minimum is not None else -math.inf
     maximum = setting.maximum if setting.maximum is not None else math.inf
     if start > 0.0:
-        low, high = max(start / SPREAD, minimum), min(start * SPREAD, maximum)
+        spread = SPREADS.get(key, SPREAD)
+        low, high = max(start / spread, minimum), min(start * spread, maximum)
         if low > 0.0 and high > low:
             return _Knob(part["id"], key, start, math.log(low), math.log(high), True)
     low, high = max(minimum, 0.0 if start >= 0.0 else start * SPREAD), min(maximum, ZERO_TOP)

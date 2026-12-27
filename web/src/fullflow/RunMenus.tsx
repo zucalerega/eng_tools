@@ -270,7 +270,9 @@ function RunFound({
                     Stopped at {time(stopped.at)}: {stopped.name}
                     {stopped.why === "freezing"
                         ? " got as cold as its fluid freezes."
-                        : "'s liquid fell to its boiling pressure."}
+                        : stopped.why === "emptied"
+                          ? " ran out of its liquid or its gas."
+                          : "'s liquid fell to its boiling pressure."}
                 </p>
             )}
             {peaks.length > 0 && (

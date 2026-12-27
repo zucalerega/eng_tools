@@ -30,7 +30,22 @@ import {
     wireOf,
 } from "./network";
 import { clumpsOf, wholeOf, wholesOf } from "./segments";
-import { endHandle, HALF, nearestPort, noteBox, outlineOf, PORT_LABELS, portLocal, portPoint, RADIUS } from "./shapes";
+import {
+    BOX,
+    endHandle,
+    HALF,
+    nearestPort,
+    noteBox,
+    outlineOf,
+    PORT_LABELS,
+    portLocal,
+    portOn,
+    portPoint,
+    RADIUS,
+    SIDES,
+    sidePoint,
+    sideToward,
+} from "./shapes";
 
 // The network drawn, all in black: its nodes as boxes (a boundary node's, a box in a box) and its edges as circles,
 // nodes empty, an edge with its type's glyph once it has one, each with its name under it; the wires from each edge to the nodes it's
@@ -44,10 +59,14 @@ import { endHandle, HALF, nearestPort, noteBox, outlineOf, PORT_LABELS, portLoca
 // grid, and dragging on nothing selects what's in the box. A node's 8 points, and an edge's free ends, show on hover:
 // a wire dragged from a node's point to an edge (or from an edge's free end to a node) connects them, the wire running
 // from the node's point to the edge's middle, under its circle; dragged from a node's point to another node, it puts a
-// new edge between them. A click on a wire selects it, to delete. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
+// new edge between them; and let go on nothing, a new node there and an edge to it. In the box around a node's segments but
+// on none of them, it connects to them all, as one drawn from the middle of one of the box's sides does (its points, shown
+// once it's selected). A click on a wire selects it, to delete. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
 // or ⌘. A block or a shape from the library dropped on the canvas is put there. A right-click opens a menu.
 
 const CATCH = 10; // how near a point a wire's let go to connect there
+const CATCH_SEGMENT = 5; // and a segment's: past it, what's in the box around them all is all of them
+const NEW_NODE = 2.5 * BOX; // how far from its node a wire's let go on nothing to put a new node there
 
 export const BLOCK_DRAG = "application/x-fullflow-block"; // a library block: "fluid:interior"
 export const NOTE_DRAG = "application/x-fullflow-note"; // a note's kind: "text", "rect", ...
@@ -95,6 +114,7 @@ export function Canvas({
     onSelect,
     onMove,
     onWire,
+    onWireNew,
     onView,
     onSize,
     onDropBlock,
@@ -116,6 +136,7 @@ export function Canvas({
     onSelect: (ids: string[]) => void;
     onMove: (ids: ReadonlySet<string>, dx: number, dy: number) => void;
     onWire: (from: Hook, to: Hook) => void;
+    onWireNew: (from: Hook, at: Point) => void; // let go on nothing: a new node there, and an edge to it
     onView: (view: View) => void;
     onSize: (size: Size) => void;
     onDropBlock: (block: Block, at: Point) => void;
@@ -129,7 +150,7 @@ export function Canvas({
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
     const [offset, setOffset] = useState<Point | null>(null); // what's being moved, how far, before it's let go
-    const [wiring, setWiring] = useState<{ from: Point; at: Point; to: Hook | null } | null>(null);
+    const [wiring, setWiring] = useState<{ from: Point; at: Point; to: Hook | null; fresh: Point | null } | null>(null);
     const [marquee, setMarquee] = useState<Box | null>(null);
     const [space, setSpace] = useState(false);
     const viewRef = useRef(view);
@@ -238,7 +259,7 @@ export function Canvas({
 
     /** What a wire let go at `at` connects to: from a node, the edge it's on, or else another node's point within
      * reach, or the nearest point of the node it's on; from an edge, a node's point or node in the same way. */
-    function hookNear(at: Point, from: Hook): Hook | null {
+    function hookNear(at: Point, from: Hook, start: Point): Hook | null {
         if ("port" in from) {
             const edge = network.edges.find((one) => !one.segment && inBox(at, grow(outlineOf(shown(one)), 6)));
             if (edge) {
@@ -252,7 +273,7 @@ export function Canvas({
             for (const port of PORTS) {
                 const point = portPoint(node, port);
                 const far = Math.hypot(point.x - at.x, point.y - at.y);
-                if (far <= least) {
+                if (far <= Math.min(least, node.segment ? CATCH_SEGMENT : CATCH)) {
                     least = far;
                     best = { part: node.id, port };
                 }
@@ -261,8 +282,20 @@ export function Canvas({
         if (best) {
             return best;
         }
-        const on = nodes.find((node) => inBox(at, grow(outlineOf(node), 6)));
-        return on ? { part: on.id, port: nearestPort(on, at) } : null;
+        const on = nodes.find((node) => inBox(at, grow(outlineOf(node), node.segment ? 1 : 6)));
+        if (on) {
+            return { part: on.id, port: nearestPort(on, at) };
+        }
+        const around = clumpsOf(nodes).find((one) => inBox(at, one.box));
+        const first = around && nodes.find((node) => node.segment?.of === around.whole);
+        return first ? { part: around.whole, port: portOn(first, sideToward(around.box, start)), all: true } : null;
+    }
+
+    /** Where a wire let go at `at`, on nothing, puts a new node: null, too near its own node, or from an edge. */
+    function newNodeAt(at: Point, from: Hook): Point | null {
+        const nodes = network.nodes.filter((one) => wholeOf(one.id).whole === wholeOf(from.part).whole);
+        const clear = nodes.every((one) => Math.hypot(one.x - at.x, one.y - at.y) >= NEW_NODE);
+        return "port" in from && clear ? snapPoint(at) : null;
     }
 
     function onPointerDown(event: PointerEvent<SVGSVGElement>) {
@@ -281,14 +314,23 @@ export function Canvas({
             const [part, which] = (hook.getAttribute("data-port") ?? hook.getAttribute("data-end") ?? "").split(":");
             const node = network.nodes.find((one) => one.id === part);
             const edge = network.edges.find((one) => one.id === part);
+            const area = SIDES.find((one) => one === hook.getAttribute("data-side"));
+            const around = area && clumpsOf(network.nodes).find((one) => one.whole === part);
+            if (area && around) {
+                const first = network.nodes.find((one) => one.segment?.of === part)!;
+                const from = { part: around.whole, port: portOn(first, area), all: true };
+                drag.current = { kind: "wire", from, start: at };
+                setWiring({ from: sidePoint(around.box, area), at, to: null, fresh: null });
+                return;
+            }
             if (node && hook.hasAttribute("data-port")) {
                 drag.current = { kind: "wire", from: { part: node.id, port: which as Port }, start: at };
-                setWiring({ from: portPoint(node, which as Port), at, to: null });
+                setWiring({ from: portPoint(node, which as Port), at, to: null, fresh: null });
                 return;
             }
             if (edge) {
                 drag.current = { kind: "wire", from: { part: edge.id, end: which as End }, start: at };
-                setWiring({ from: { x: edge.x, y: edge.y }, at, to: null }); // from its middle
+                setWiring({ from: { x: edge.x, y: edge.y }, at, to: null, fresh: null }); // from its middle
                 return;
             }
         }
@@ -345,7 +387,8 @@ export function Canvas({
             now.moved = now.moved || dx !== 0 || dy !== 0;
             setOffset({ x: dx, y: dy });
         } else if (now.kind === "wire") {
-            setWiring((wire) => wire && { ...wire, at, to: hookNear(at, now.from) });
+            const to = hookNear(at, now.from, now.start);
+            setWiring((wire) => wire && { ...wire, at, to, fresh: to ? null : newNodeAt(at, now.from) });
         } else {
             const box = {
                 x0: Math.min(now.start.x, at.x),
@@ -371,9 +414,12 @@ export function Canvas({
             if (Math.hypot(at.x - now.start.x, at.y - now.start.y) < 3) {
                 onSelect([now.from.part]); // a click on a point: its part
             } else {
-                const to = hookNear(at, now.from);
+                const to = hookNear(at, now.from, now.start);
+                const fresh = to ? null : newNodeAt(at, now.from);
                 if (to) {
                     onWire(now.from, to);
+                } else if (fresh) {
+                    onWireNew(now.from, fresh);
                 }
             }
         }
@@ -463,7 +509,7 @@ export function Canvas({
             const target = wiring?.to?.part === part.id && "port" in wiring.to && wiring.to.port === port;
             return (
                 <g key={port} data-port={`${part.id}:${port}`} className="ff-port-hit">
-                    <title>{`${part.name}, ${PORT_LABELS[port]}: drag to an edge`}</title>
+                    <title>{`${part.name}, ${PORT_LABELS[port]}: drag to a node or an edge, or to nothing for a new node`}</title>
                     <circle className="ff-port-catch" cx={at.x} cy={at.y} r={7} />
                     <circle className={`ff-port${target ? " ff-port-target" : ""}`} cx={at.x} cy={at.y} r={3} />
                 </g>
@@ -564,7 +610,9 @@ export function Canvas({
                     <g
                         key={whole}
                         data-item={whole}
-                        className={`ff-clump${edges ? " ff-clump-edges" : ""}${selection.has(whole) ? " ff-selected" : ""}`}
+                        className={`ff-clump${edges ? " ff-clump-edges" : ""}${selection.has(whole) ? " ff-selected" : ""}${
+                            wiring?.to?.part === whole ? " ff-clump-target" : ""
+                        }`}
                         role="img"
                         aria-label={`${names.get(whole) ?? ""}, its segments`}
                     >
@@ -604,6 +652,17 @@ export function Canvas({
                         x2={wiring.at.x}
                         y2={wiring.at.y}
                     />
+                )}
+                {wiring?.fresh && (
+                    // What letting go here makes: a node, and an edge halfway to it.
+                    <g className="ff-fresh" aria-hidden="true">
+                        <rect x={wiring.fresh.x - HALF} y={wiring.fresh.y - HALF} width={BOX} height={BOX} />
+                        <circle
+                            cx={(wiring.from.x + wiring.fresh.x) / 2}
+                            cy={(wiring.from.y + wiring.fresh.y) / 2}
+                            r={RADIUS}
+                        />
+                    </g>
                 )}
                 {placed.map((part) => {
                     const place = isEdge(part) ? "edge" : part.role;
@@ -714,6 +773,24 @@ export function Canvas({
                             >
                                 {names.get(whole)}
                             </text>
+                            {!edges &&
+                                !readOnly &&
+                                (selection.has(whole) || wiring?.to?.part === whole) &&
+                                SIDES.map((side) => {
+                                    const at = sidePoint(box, side);
+                                    return (
+                                        <g
+                                            key={side}
+                                            data-port={`${whole}:${side}`}
+                                            data-side={side}
+                                            className="ff-area-port"
+                                        >
+                                            <title>{`${names.get(whole) ?? ""}, all its segments: drag to a node or an edge, or to nothing for a new node`}</title>
+                                            <circle className="ff-port-catch" cx={at.x} cy={at.y} r={6} />
+                                            <circle className="ff-port" cx={at.x} cy={at.y} r={3} />
+                                        </g>
+                                    );
+                                })}
                             {mark && <PiperMark x={middle} right={box.x1} top={box.y0} mark={mark} />}
                             {dots.map((dot, index) => (
                                 <circle key={dot} className={dot} cx={box.x1 - 3 - index * 9} cy={box.y0 + 1} r={3.5} />

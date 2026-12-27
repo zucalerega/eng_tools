@@ -63,8 +63,10 @@ test("someone who isn't an analyst edits a network, with Run and Fit to Data gra
     const run = screen.getByRole("button", { name: "Run" });
     expect(run.hasAttribute("disabled")).toBe(true);
     expect(run.parentElement!.title).toBe("Only analysts can run networks. Ask an admin.");
-    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
-    const fit = within(screen.getByRole("menu", { name: "Studies" })).getByRole("menuitem", { name: "Fit to Data" });
+    await userEvent.click(screen.getByRole("button", { name: "Tests/Studies" }));
+    const fit = within(screen.getByRole("menu", { name: "Tests/Studies" })).getByRole("menuitem", {
+        name: "Fit to Data",
+    });
     expect(fit.hasAttribute("disabled")).toBe(true);
     expect(fit.title).toBe("Only analysts can run networks. Ask an admin.");
     // They still edit it, and its script is theirs to see too: the server writes it for them (this one says what keeps
@@ -148,7 +150,7 @@ const FEED = {
             name: "LOX MOV",
             x: 150,
             y: 0,
-            settings: {},
+            settings: { cda: 5e-5 },
             source: { node: "p1", port: "e" },
             target: { node: "p2", port: "w" },
         },
@@ -160,7 +162,7 @@ const FEED = {
             name: "Vent line",
             x: 150,
             y: 120,
-            settings: {},
+            settings: { roughness: 1.5e-6 },
             source: { node: "p1", port: "s" },
             target: null,
         },
@@ -191,14 +193,14 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     expect(await screen.findByRole("img", { name: "LOX tank, Tank" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Chamber, Outlet" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeTruthy(); // in the header
-    // The library: a block for each domain and place.
+    // The library: a block for each domain FullFlow runs, and place.
     const library = within(screen.getByRole("group", { name: "Parts" }));
-    expect(library.getAllByRole("button")).toHaveLength(12);
+    expect(library.getAllByRole("button")).toHaveLength(6);
     expect(library.getByRole("button", { name: "Solid boundary node" })).toBeTruthy();
     expect(await screen.findByRole("status")).toBeTruthy();
     // Studies: Fit to Data, Tests, and what's to come, grayed out.
-    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
-    const studies = within(screen.getByRole("menu", { name: "Studies" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tests/Studies" }));
+    const studies = within(screen.getByRole("menu", { name: "Tests/Studies" }));
     expect(
         studies.getAllByRole("menuitem").map((item) => [item.textContent, (item as HTMLButtonElement).disabled]),
     ).toEqual([
@@ -207,7 +209,7 @@ test("the editor draws a network, says what keeps it from running, and saves a p
         ["Sweeps▸", true],
         ["Monte Carlo▸", true],
     ]);
-    await userEvent.click(screen.getByRole("button", { name: "Studies" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tests/Studies" }));
 
     // Selected (as a click on the canvas does): its type, its ends, and its settings, in the network's units.
     const vent = screen.getByRole("img", { name: "Vent line, Line" });
@@ -230,7 +232,7 @@ test("the editor draws a network, says what keeps it from running, and saves a p
         const saved = await team.fullflowNetwork(team.chief, made.id);
         const line = (saved.network as typeof FEED).edges.find((edge) => edge.id === "p4")!;
         expect(line.target).toEqual({ node: "p2", port: "sw" }); // it is below and left of it
-        expect(line.settings).toEqual({ length: 0.6096 });
+        expect(line.settings).toEqual({ length: 0.6096, roughness: 1.5e-6 });
     });
     expect(vent.querySelector(".ff-problem")).toBeNull();
 
@@ -292,7 +294,7 @@ test("a fluid node has no type to pick: it runs as what it holds, once that and 
     expect(inspector.getByRole("button", { name: "Add a row to temperature" })).toBeTruthy();
 
     // What it holds: the network's fluids (Properties > Fluids), liquids and gases apart.
-    await userEvent.click(inspector.getByRole("button", { name: "Add a fluid" }));
+    // There's a row for one already, blank.
     const fluid = inspector.getByRole("combobox", { name: "Fluid 1" }) as HTMLSelectElement;
     await waitFor(() =>
         expect([...fluid.querySelectorAll("optgroup")].map((group) => group.label)).toEqual(["Liquids", "Gases"]),
@@ -322,10 +324,26 @@ test("a fluid node has no type to pick: it runs as what it holds, once that and 
             mix: { basis: "volume", rows: [{ fluid: "liquid:Oxygen", x: 1 }] },
         });
     });
+});
 
-    // A custom part has fields of its own instead.
-    await userEvent.click(screen.getByRole("button", { name: "Custom interior node" }));
-    await screen.findByRole("img", { name: "Node 2, no type yet" });
+test("a custom part a network has has fields of its own, though the library doesn't offer one", async () => {
+    const team = await Team.create();
+    const custom = {
+        ...FEED.nodes[0],
+        id: "p90",
+        name: "Node 2",
+        domain: "custom",
+        type: "",
+        x: 0,
+        y: 300,
+        settings: {},
+    };
+    const made = await team.network(team.chief, "Feed system", { ...FEED, nodes: [...FEED.nodes, custom] });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const part = await screen.findByRole("img", { name: "Node 2, no type yet" });
+    expect(screen.queryByRole("button", { name: "Custom interior node" })).toBeNull();
+    await userEvent.pointer({ keys: "[MouseLeft]", target: part.querySelector("rect")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
     expect(inspector.queryByRole("combobox", { name: "Type" })).toBeNull();
     await userEvent.click(inspector.getByRole("button", { name: "Add a field" }));
     await userEvent.type(inspector.getByRole("textbox", { name: "Field 1's name" }), "Heat leak{Enter}");
@@ -400,12 +418,23 @@ test("a relief valve takes a cracking pressure or a margin, a CdA or a Cv, and c
     // A Cv is kept as the CdA that passes the same water: 1 is 0.02632 in². Either's worked out from the other as it's
     // switched, one still being typed too.
     await userEvent.type(box("CdA fully open (in²)"), "0.05264");
-    await userEvent.click(inspector.getByRole("switch", { name: "Size as a Cv" }));
+    await userEvent.click(inspector.getByRole("radio", { name: "Cv" }));
     await waitFor(() => expect(Number(box("Cv fully open").value)).toBeCloseTo(2, 3));
     await type("Cv fully open", "1");
     await waitFor(async () => expect((await saved()).cda).toBeCloseTo(1.698e-5, 8));
-    await userEvent.click(inspector.getByRole("switch", { name: "Size as a Cv" }));
-    expect(Number(box("CdA fully open (in²)").value)).toBeCloseTo(0.02632, 5);
+    // A Cd, with its orifice's diameter: the first diameter tells the Cd, and either then changes the CdA.
+    await userEvent.click(inspector.getByRole("radio", { name: "Cd" }));
+    expect(box("Cd fully open").value).toBe("");
+    expect(box("Orifice diameter (in)").getAttribute("aria-invalid")).toBe("true");
+    await type("Orifice diameter (in)", "0.25");
+    await waitFor(() => expect(Number(box("Cd fully open").value)).toBeCloseTo(0.02632 / (Math.PI / 64), 3));
+    await type("Cd fully open", "0.6");
+    await waitFor(async () => expect((await saved()).cda).toBeCloseTo((0.6 * Math.PI * 0.00635 ** 2) / 4, 10));
+    await type("Orifice diameter (in)", "0.5");
+    await waitFor(async () => expect((await saved()).cda).toBeCloseTo((0.6 * Math.PI * 0.0127 ** 2) / 4, 10));
+    expect(box("Cd fully open").value).toBe("0.6");
+    await userEvent.click(inspector.getByRole("radio", { name: "CdA" }));
+    expect(Number(box("CdA fully open (in²)").value)).toBeCloseTo((0.6 * Math.PI) / 16, 5);
 
     // It reseats, unless it stays open.
     await type("Reseat pressure (psi)", "350");
@@ -418,6 +447,62 @@ test("a relief valve takes a cracking pressure or a margin, a CdA or a Cv, and c
         expect(settings).not.toHaveProperty("cracking_margin");
         expect(settings).not.toHaveProperty("size_by");
     });
+});
+
+test("a liquid under its own gas can be a non-mixed tank, where the network lets nodes be", async () => {
+    const team = await Team.create();
+    const tank = FEED.nodes[0]!;
+    const own = [
+        { fluid: "liquid:Oxygen", x: 0.75 },
+        { fluid: "gas:Oxygen", x: 0.25 },
+    ];
+    const made = await team.network(team.chief, "Feed system", {
+        ...FEED,
+        nodes: [
+            { ...tank, mix: { basis: "volume", rows: own } },
+            { ...tank, id: "p9", name: "Fuel tank", y: 300 }, // under another gas
+            FEED.nodes[1],
+        ],
+        fluids: [...FEED.fluids, "gas:Oxygen"],
+    });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const pick = async (name: string) => {
+        const node = await screen.findByRole("img", { name });
+        await userEvent.pointer({ keys: "[MouseLeft]", target: node.querySelector("rect")! });
+        return node;
+    };
+    const drawn = await pick("LOX tank, Tank");
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    const toggle = () => inspector.queryByRole("checkbox", { name: "Non-mixed tank" }) as HTMLInputElement | null;
+    expect(toggle()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Properties" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Models" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Non-mixed tanks" }));
+    await userEvent.click(screen.getByRole("button", { name: "Properties" }));
+
+    await userEvent.click(toggle()!);
+    const box = (name: RegExp) => inspector.getByRole("textbox", { name }) as HTMLInputElement;
+    expect(box(/^Liquid's surface area/).getAttribute("aria-invalid")).toBe("true");
+    expect(drawn.querySelector("title")!.textContent).toContain("Set its liquid's surface area");
+    await userEvent.type(box(/^Liquid's surface area/), "100{Enter}");
+    expect(drawn.querySelector("title")!.textContent).toContain("Set its surface heat transfer coefficient");
+    await userEvent.type(box(/^Surface heat transfer coefficient/), "0{Enter}"); // nothing crosses it
+    expect(box(/^Gas temperature/).placeholder).toBe("90"); // blank: the node's own
+    expect(box(/^Gas temperature/).getAttribute("aria-invalid")).toBe("false");
+    await userEvent.type(box(/^Gas temperature/), "250{Enter}");
+    await waitFor(() => expect(drawn.querySelector(".ff-problem")).toBeNull());
+    await waitFor(async () => {
+        const { network } = await team.fullflowNetwork(team.chief, made.id);
+        expect((network as { run: object }).run).toMatchObject({ unmixed_tanks: true });
+        expect((network as typeof FEED).nodes[0]!.settings).toMatchObject({
+            mixing: "apart",
+            surface_area: Number((100 * 0.0254 ** 2).toPrecision(12)),
+            surface_coefficient: 0,
+            gas_temperature: 250,
+        });
+    });
+    await pick("Fuel tank, Tank");
+    expect(toggle()!.disabled).toBe(true); // oxygen under nitrogen
 });
 
 test("a relief valve's Cv is a Kv where the network's units have that", async () => {
@@ -435,7 +520,7 @@ test("a relief valve's Cv is a Kv where the network's units have that", async ()
     const valve = await screen.findByRole("img", { name: "PRV-1, Relief valve" });
     await userEvent.pointer({ keys: "[MouseLeft]", target: valve.querySelector("circle")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
-    expect(inspector.getByRole("switch", { name: "Size as a Kv" }).textContent).toBe("CdAKv");
+    expect(inspector.getAllByRole("radio").map((one) => one.textContent)).toEqual(["CdA", "Kv", "Cd"]);
     // A Cv of 1 is a Kv of 0.865.
     const size = inspector.getByRole("textbox", { name: "Kv fully open" }) as HTMLInputElement;
     expect(Number(size.value)).toBeCloseTo(0.865, 3);
@@ -772,7 +857,7 @@ test("Properties run it steady, its values are shown beside each part, and its s
     const assumed = within(screen.getByRole("dialog", { name: "What run 1 assumed" }));
     expect(assumed.getByRole("region", { name: "Settings left at their defaults" })).toBeTruthy();
     expect(assumed.getByRole("region", { name: "Flow direction" }).textContent).toMatch(/Flow goes either way/);
-    expect(assumed.getByRole("region", { name: "Nodes" }).textContent).toMatch(/No node has a wall/);
+    expect(assumed.getByRole("region", { name: "Nodes" }).textContent).toMatch(/well mixed/);
     await userEvent.click(assumed.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "What run 1 assumed" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
@@ -1134,10 +1219,11 @@ test("User-defined keeps the team's own gases, liquids, and materials, which a n
     dialog = within(await screen.findByRole("dialog", { name: jet }));
     expect(dialog.getByText("810")).toBeTruthy();
     // Its bulk modulus, which only a network whose liquids compress needs, was left out: it can be given, and taken out.
-    expect(dialog.getByText("—")).toBeTruthy();
-    for (const [typed, shown] of [
-        ["1.4e9", "1400000000"],
-        ["", "—"],
+    // So is its viscosity, which only a line needs.
+    expect(dialog.getAllByText("—")).toHaveLength(2);
+    for (const [typed, shown, blank] of [
+        ["1.4e9", "1400000000", 1],
+        ["", "—", 2],
     ] as const) {
         await userEvent.click(dialog.getByRole("button", { name: "Edit" }));
         const stiffness = screen.getByRole("textbox", { name: "Bulk modulus (Pa)" });
@@ -1147,7 +1233,8 @@ test("User-defined keeps the team's own gases, liquids, and materials, which a n
         }
         await userEvent.click(screen.getByRole("button", { name: "Save" }));
         dialog = within(await screen.findByRole("dialog", { name: jet }));
-        expect(dialog.getByText(shown)).toBeTruthy();
+        expect(dialog.getAllByText(shown)).toBeTruthy();
+        expect(dialog.getAllByText("—")).toHaveLength(blank);
     }
     await userEvent.click(dialog.getByRole("button", { name: "Close" }));
 

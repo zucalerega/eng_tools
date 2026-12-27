@@ -1,5 +1,15 @@
 import { usePopover } from "../components";
-import { CHOSEN, DIMENSION_NAMES, UNITS, sameSetup, setupText, type UnitSetup } from "./units";
+import {
+    CHOSEN,
+    DIMENSION_NAMES,
+    FULLFLOW_NAMES,
+    UNITS,
+    sameSetup,
+    setupText,
+    unitOf,
+    type FullFlows,
+    type UnitSetup,
+} from "./units";
 
 // The unit menu, Piper's and FullFlow's: a unit for each thing measured, each chosen on its own, with a check beside the
 // one in use, as engineering software has them. In Piper, choosing changes what's shown, to the person who chose it,
@@ -19,19 +29,22 @@ function Check({ on }: { on: boolean }) {
 export function UnitChoices({
     setup,
     disabled = false,
+    also = [],
     onChoose,
 }: {
     setup: UnitSetup;
     disabled?: boolean;
+    also?: readonly FullFlows[]; // FullFlow's own, after those
     onChoose: (setup: UnitSetup) => void;
 }) {
+    const names: Partial<Record<keyof UnitSetup, string>> = { ...DIMENSION_NAMES, ...FULLFLOW_NAMES };
     return (
         <div className="unit-sections">
-            {CHOSEN.map((dimension) => (
-                <div key={dimension} role="group" aria-label={DIMENSION_NAMES[dimension]}>
-                    <p className="menu-label">{DIMENSION_NAMES[dimension]}</p>
+            {[...CHOSEN, ...also].map((dimension) => (
+                <div key={dimension} role="group" aria-label={names[dimension]}>
+                    <p className="menu-label">{names[dimension]}</p>
                     {UNITS[dimension].map((unit) => {
-                        const on = setup[dimension] === unit.label;
+                        const on = unitOf(dimension, setup) === unit;
                         return (
                             <button
                                 key={unit.label}
@@ -58,6 +71,7 @@ export function UnitMenu({
     saved = setup,
     canSave = false,
     disabled = false,
+    also,
     onChoose,
     onSave,
     onReset,
@@ -66,6 +80,7 @@ export function UnitMenu({
     saved?: UnitSetup; // the diagram's, where what's shown can differ from it
     canSave?: boolean; // it's being edited
     disabled?: boolean; // only to look at
+    also?: readonly FullFlows[]; // FullFlow's own, after those
     onChoose: (setup: UnitSetup) => void;
     onSave?: (setup: UnitSetup) => void;
     onReset?: () => void;
@@ -87,7 +102,7 @@ export function UnitMenu({
             </button>
             {open && (
                 <div className="menu unit-menu" role="menu" aria-label="Units">
-                    <UnitChoices setup={setup} disabled={disabled} onChoose={onChoose} />
+                    <UnitChoices setup={setup} disabled={disabled} also={also} onChoose={onChoose} />
                     {differs && (
                         <div className="unit-actions">
                             {canSave && onSave && (

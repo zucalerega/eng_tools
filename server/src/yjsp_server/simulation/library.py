@@ -36,20 +36,24 @@ from fullflow import (
 )
 from fullplot import Trace
 
-from .components import Anchor, Boiling, Joined, Recorder
+from .components import TURBULENT_FROM, Anchor, Boiling, Friction, Joined, Recorder, tube_friction
 from .twophase import (
     LEAST,
     Carried,
     Drawn,
+    Emptied,
     Freezing,
     Held,
     Kept,
+    Layered,
+    LayersKept,
     Passage,
     Pinned,
     Restriction,
     Stepping,
     Stored,
     WallBoiling,
+    _nitrous,
     boiling_at,
     brisk,
     fluid_named,
@@ -62,9 +66,12 @@ __all__ = [
     "Anchor",
     "Carried",
     "Drawn",
+    "Friction",
     "Held",
     "Joined",
     "Kept",
+    "Layered",
+    "LayersKept",
     "ModelError",
     "Passage",
     "Pinned",
@@ -84,17 +91,22 @@ __all__ = [
     "enthalpy_in",
     "entering",
     "fluid_property",
+    "friction_along",
     "heat_capacity",
     "leaving",
     "liquid_at",
     "liquid_heat",
     "mixed",
+    "nitrous_viscosity",
+    "passing",
     "properties",
     "pump_head",
     "quickly",
     "reynolds",
     "share",
+    "side_of",
     "turbine_torque",
+    "turbulent_friction",
 ]
 
 ATMOSPHERE = 101325.0  # Pa
@@ -103,6 +115,7 @@ MAX_POINTS = 2000  # results per output: plenty to plot, small to send
 BOILING = 1.0001  # a liquid's properties are read this much above where it would boil, if its node's pressure is below
 EASE = 500.0  # Pa (0.07 psi): within this pressure drop of none, a restriction's flow turns linear (see eased)
 LOSSLESS = 1e-3  # of the pressure: the most friction a segmentized node's lines may lose, to be left out
+WARMER = 2.0  # K: how far over where it boils a tank's liquid gets before the run says so (check_layers)
 SHUT = 1e-3  # a relief valve open less than this is shut, as the run says when it cracked and shut
 FLASHED = 1e-6  # the share of a node's mass that has to be vapor (or liquid) to say there's any
 TRICKLE = 1e-6  # kg/s: what flows into a liquid node in a steady run is mixed with this much of what it held
@@ -210,6 +223,20 @@ class _Stretched(_Read):
         self.density = edge.density * math.exp((pressure - edge.pressure) / stiffness)
         self.internal_energy = edge.internal_energy
         self.enthalpy = edge.internal_energy + pressure / self.density
+
+
+def side_of(kind: Any, liquid: bool) -> Callable[..., Any]:
+    """A ThermoProp class (kind) for a Lookup of a tank's liquid, or of its own gas over it, not mixed: which it is, even
+    where its pressure would have it the other, as it is just before it would boil or condense."""
+
+    def state(fluid: str, pressure: float, temperature: float) -> Any:
+        pure = fluid_named(fluid)
+        if temperature < pure.critical_temperature:
+            boils = pure.saturated(temperature)[0]
+            pressure = max(pressure, boils * BOILING) if liquid else min(pressure, boils * (2.0 - BOILING))
+        return _Read(kind(fluid, pressure=pressure, temperature=temperature))
+
+    return state
 
 
 class _Energy:
@@ -349,6 +376,38 @@ def eased(coefficient: Any, upstream: Any, downstream: Any) -> State:
     return State(value()).derive_from(value)
 
 
+def nitrous_viscosity(temperature: Any, liquid: bool) -> State:
+    """Real nitrous oxide's viscosity (Pa·s) at a temperature: ESDU's, as ThermoProp has none."""
+
+    def value() -> float:
+        return _nitrous(temperature.value, liquid)[0]
+
+    return State(value()).derive_from(value)
+
+
+def turbulent_friction(reynolds: Any, roughness: Any, diameter: float) -> State:
+    """A round tube's friction factor for a turbulent flow's correlation: Colebrook's, as if turbulent where it's slower
+    (laminar flow's would take Petukhov's through a division by 0)."""
+
+    def value() -> float:
+        rough = roughness.value if isinstance(roughness, State) else roughness
+        return tube_friction(max(reynolds.value, TURBULENT_FROM), rough, diameter)
+
+    return State(value()).derive_from(value)
+
+
+def passing(flows: list[tuple[Any, float]], boundary: bool = False) -> State:
+    """The flow along a node (kg/s), from its edges' (each flow, 1.0 if it flows in, -1.0 out): the average of what flows
+    in and what flows out; or, at a boundary, where one of them is outside the network, the larger."""
+
+    def value() -> float:
+        into = sum(max(sign * flow.value, 0.0) for flow, sign in flows)
+        out = sum(max(-sign * flow.value, 0.0) for flow, sign in flows)
+        return max(into, out) if boundary else (into + out) / 2.0
+
+    return State(0.0).derive_from(value)  # nothing has flowed yet
+
+
 def pump_head(
     flow: Any, density: Any, speed: Any, rated_speed: float, shutoff: Any, rated_head: Any, rated_flow: float
 ) -> State:
@@ -419,6 +478,8 @@ def properties(
                     if boiling is not None and math.isfinite(boiling) and p < boiling * BOILING:
                         state = kind(fluid, pressure=float(boiling * BOILING), temperature=float(t))
                 value = getattr(state, name)
+                if value is None and (fluid, name) == ("NitrousOxide", "dynamic_viscosity"):
+                    value = _nitrous(float(t), "liquid" in str(state.phase).lower())[0]
                 cache[(p, t)] = math.nan if value is None else float(value)
             except Exception:  # out of ThermoProp's range there, or above a liquid's critical point
                 cache[(p, t)] = math.nan
@@ -447,6 +508,11 @@ def reynolds(flow: np.ndarray, diameter: float, viscosity: np.ndarray) -> np.nda
     """A round line's Reynolds number, 4ṁ / (πDμ)."""
     with np.errstate(divide="ignore", invalid="ignore"):
         return 4.0 * np.abs(flow) / (math.pi * diameter * viscosity)
+
+
+def friction_along(reynolds: np.ndarray, roughness: float, diameter: float) -> np.ndarray:
+    """A round line's friction factor at each Reynolds number (tube_friction)."""
+    return np.array([tube_friction(max(one, 1.0), roughness, diameter) if one >= 0.0 else np.nan for one in reynolds])
 
 
 def _thinned(
@@ -531,6 +597,7 @@ class Run:
         self.phases: dict[str, tuple[str, Kept]] = {}  # the nodes whose fluid can boil: what each starts as, by id
         self.ullages: dict[str, str] = {}  # the tanks of such a liquid under another gas: the liquid, by id
         self.wet: list[tuple[str, str]] = []  # the edges an ideal gas flows through, and the node each is fed by
+        self.emptied: Emptied | None = None  # what stops it where a tank's liquid, or the gas over it, is gone
         self.freezing: Freezing | None = None  # what stops it where one of them would freeze
         self.recorder = Recorder(RECORDER, self.net)
         self.recorder.on_progress(progress)
@@ -726,6 +793,12 @@ class Run:
             densities = [float(state.density) for state in states[1:]]
             self.liquids[tank]["densities"] = [min(densities), max(densities)]
 
+    def layered(self, tank: str, layers: Layered) -> None:
+        """Stop where a tank whose liquid isn't mixed with the gas over it has none of one of them left."""
+        if self.emptied is None:
+            self.emptied = Emptied("emptied", self.net)
+        self.emptied.watch(tank, layers)
+
     def liquid_start(self, node: str, liquid: Any, temperature: float, tank: Any) -> float:
         """The temperature a liquid node inside a network starts at: its own; or, where its liquid (liquid: its tank's
         Lookup) wouldn't be liquid there, its tank's, which the run says. A warm manifold a cryogenic liquid chills as
@@ -859,7 +932,7 @@ class Run:
         components, balances = list(self.net.component_list), list(self.net.balance_list)
         for one in components:
             idle = isinstance(one, DarcyWeisbach) and any(one.mass_flow is flow for flow in still)
-            if isinstance(one, Volume | Solid | Sensor | Kept | Passage) or idle:
+            if isinstance(one, Volume | Solid | Sensor | Kept | LayersKept | Passage) or idle:
                 self.net.remove_component(one)
         for node, (volume, _, lines) in settled.items():
             Volume(
@@ -1103,7 +1176,7 @@ class Run:
         for one in components:
             idle = isinstance(one, Kept) and all(one is not kept for kept in settled.values())
             idle = idle or (isinstance(one, Passage) and all(one is not line for line, _ in moving))
-            if isinstance(one, Volume | Solid | Sensor | DarcyWeisbach) or idle:
+            if isinstance(one, Volume | Solid | Sensor | DarcyWeisbach | LayersKept) or idle:
                 self.net.remove_component(one)
         self.net.balance_list.clear()
         typed = {
@@ -1404,6 +1477,14 @@ class Run:
                 + (" (dry ice)" if fluid.name == "CarbonDioxide" else "")
                 + ". The results up to there are kept.",
             )
+        if self.emptied is not None and self.emptied.found is not None:
+            node, at, what = self.emptied.found
+            result["stopped"] = {"part": node, "at": self.start + at, "why": "emptied"}
+            result["notes"].insert(
+                0,
+                f"The run stopped at {self.start + at:.4g} s of {self.end:.4g} s, where {self.names.get(node, node)} ran out "
+                f"of {what}: a non-mixed tank needs both its liquid and its gas. The results up to there are kept.",
+            )
         if anchors:
             result["anchored"] = {key: [values.get(t) for t in times] for key, values in knobs.items()}
             result["anchors"] = anchors
@@ -1462,7 +1543,7 @@ class Run:
         for kept in nodes:
             kept.settling(None, heats)
         for one in list(self.net.component_list):
-            if isinstance(one, Sequence | Actuator | Recorder | Freezing | Boiling):
+            if isinstance(one, Sequence | Actuator | Recorder | Freezing | Boiling | Emptied):
                 self.net.remove_component(one)
         self.net.mark_structure_changed()
         now = float(self.net.time.value)
@@ -1507,7 +1588,7 @@ class Run:
                 "would let it start in its own."
             )
             if first >= self.duration or any(
-                one is not None and one.found is not None for one in (self.boiling, self.freezing)
+                one is not None and one.found is not None for one in (self.boiling, self.freezing, self.emptied)
             ):
                 return started
             rest = transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
@@ -1534,19 +1615,37 @@ class Run:
         self, result: dict[str, Any], node: str, lines: list[tuple[str, str, str, float, float]]
     ) -> None:
         """Check a segmentized node run as lossless against the flows it had: say so if the friction left out would have
-        been more than LOSSLESS of its pressure. lines: each one, its ends, its area, and its f L/D."""
+        been more than LOSSLESS of its pressure. lines: each one, its ends, its area, and its L/D."""
         series = {name: np.array(values, dtype=float) for name, values in result["series"].items()}
         lost = np.zeros(len(result["times"]))
-        for line, source, target, area, factor in lines:
+        for line, source, target, area, long in lines:
             flow = series[f"{line}.mass_flow"]
             density = carried(flow, series[f"{source}.density"], series[f"{target}.density"])
-            lost += factor * flow**2 / (2.0 * density * area**2)
+            lost += series[f"{line}.friction_factor"] * long * flow**2 / (2.0 * density * area**2)
         share = lost / series[f"{lines[0][1]}.pressure"]
         if np.any(np.isfinite(share)) and (most := float(np.nanmax(share))) > LOSSLESS:
             when = result["times"][int(np.nanargmax(share))]
             result["notes"].append(
                 f"{node} ran as lossless between its segments, but at the flow it had at {when:.3g} s, friction would "
                 f"have taken {most:.2g} of its pressure ({most:.1%}): its segments' pressures are that far off."
+            )
+
+    def check_layers(self, result: dict[str, Any], tank: str) -> None:
+        """Say so if the liquid of a tank not mixed with its gas got more than WARMER over where it boils at the tank's
+        pressure: one that warm boils all through, not only at its surface."""
+        fluid, series = self.emptied.watched[tank].pure, result["series"]
+        most, when = 0.0, 0.0
+        for t, pressure, warm in zip(
+            result["times"], series[f"{tank}.pressure"], series[f"{tank}.temperature"], strict=True
+        ):
+            boils = None if pressure is None or warm is None else fluid.boils_at(pressure)
+            if boils is not None and warm - boils > most:
+                most, when = warm - boils, t
+        if most > WARMER:
+            result["notes"].append(
+                f"{self.names.get(tank, tank)}'s liquid got as much as {most:.1f} K warmer than it boils at the tank's "
+                f"pressure (at {when:.4g} s). Here it boils only at its surface. A real one that warm boils all through, "
+                "which holds the pressure up: a higher surface heat transfer coefficient does the same."
             )
 
     def look_back(self, result: dict[str, Any], one_way: list[str], ends: list[tuple[str, str, float, Any]]) -> None:

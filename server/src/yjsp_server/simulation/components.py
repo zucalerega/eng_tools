@@ -6,7 +6,36 @@ custom components: constructor arguments become states in setup(), and evaluate_
 import math
 
 import numpy as np
-from fullflow import Component, Sensor, Volume
+from fullflow import Colebrook, Component, Sensor, Volume
+
+# The Reynolds numbers up to which a tube's flow is laminar, and from which it's turbulent.
+LAMINAR_TO, TURBULENT_FROM = 2300.0, 4000.0
+
+
+def tube_friction(reynolds: float, roughness: float, diameter: float) -> float:
+    """A round tube's Darcy friction factor: laminar flow's 64/Re, and turbulent flow's by Colebrook's equation, as
+    FullFlow's Colebrook solves it. That jumps from one to the other at one Reynolds number, which a line whose flow is
+    there can't be solved across: between the two, this is a straight line."""
+    if reynolds <= LAMINAR_TO:
+        return 64.0 / reynolds
+    turbulent = Colebrook._colebrook_explicit(None, max(reynolds, TURBULENT_FROM), roughness, diameter)
+    share = min((reynolds - LAMINAR_TO) / (TURBULENT_FROM - LAMINAR_TO), 1.0)
+    return 64.0 / LAMINAR_TO * (1.0 - share) + float(turbulent) * share
+
+
+def tube_reynolds(flow: float, diameter: float, viscosity: float) -> float:
+    """A round tube's Reynolds number, 4 m / (pi D mu): 1 at least, as laminar flow's friction factor has no end."""
+    return max(4.0 * abs(flow) / (math.pi * diameter * viscosity), 1.0)
+
+
+class Friction(Colebrook):
+    """FullFlow's Colebrook for a round tube, with a straight line from laminar to turbulent flow (tube_friction)."""
+
+    def evaluate_states(self):
+        diameter = self.hydraulic_diameter.value
+        reynolds = tube_reynolds(self.mass_flow.value, diameter, self.dynamic_viscosity.value)
+        self.reynolds_number.value = reynolds
+        self.friction_factor.value = tube_friction(reynolds, self.roughness.value, diameter)
 
 
 class Anchor(Sensor):

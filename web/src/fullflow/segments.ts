@@ -7,14 +7,16 @@ import { HALF, RADIUS } from "./shapes";
 // network is to the whole. What's drawn, run, written as a script, measured, and plotted is the network spread out (spread):
 // each segmentized node as its segments ("Line-segment-1", ...) and the edges between them ("Line-edge-1", ...).
 // - A fluid node's segments share its volume, and are joined by lines: together its length long, as wide as its volume and
-//   length make it, with its friction factor. What flows in from outside goes to the first segment, and what flows out leaves
-//   the last, unless a wire's drawn to another.
+//   length make it, with its roughness. What flows in from outside goes to the first segment, and what flows out leaves
+//   the last, unless a wire's drawn to another, or to all of them.
 // - A solid node's segments share its mass, and are joined by conduction: each its share of the length from the next, through
 //   the solid's own section (its volume over its length).
-// - A heat edge to a segmentized node is one edge to each of its segments, with its area shared between them: to the segment
-//   of the same number where both its nodes are segmentized, and to the one node where the other isn't (a solid boundary).
-// Nodes linked by heat edges have the same number of segments: changing one changes them all. A plain solid connected to a
-// segmentized fluid node is segmentized with it, and of two segmentized nodes, the one a wire's drawn from decides.
+// - An edge's end is at one segment (the wire was drawn to it), or at all of them (drawn to the dotted box around them: a
+//   heat edge's usual one). An edge with an end at all of a node's segments is one edge to each: to the segment of the same
+//   number where its other end is at all of a segmentized node's too, else each to the one node or segment that end is at. A
+//   heat edge's area is shared between them; everything else about one, and a fluid edge's settings, is each one's own.
+// Two nodes joined all to all have the same number of segments: changing one changes the other, and as they're joined, the
+// one the wire's drawn from decides. Nothing else segmentizes a node, or puts it back, but its own checkbox.
 
 export const FEWEST_SEGMENTS = 2;
 export const MOST_SEGMENTS = 100;
@@ -69,13 +71,25 @@ const endsOf = (nodes: ReadonlyMap<string, NetworkNode>, edge: NetworkEdge): End
 ];
 const byId = (network: Network) => new Map(network.nodes.map((one) => [one.id, one] as const));
 
-/** How many edges a heat edge is run as: one for each segment of the nodes it's connected to (null: just itself). */
-function edgesIn(nodes: ReadonlyMap<string, NetworkNode>, edge: NetworkEdge): number | null {
-    const ends = endsOf(nodes, edge);
-    return edge.domain === "thermal" && ends[0] && ends[1] ? (ends[0].segments ?? ends[1].segments) : null;
+/** Whether an edge's end is at all of its node's segments: a heat edge's is, unless a wire was drawn to one of them, and a
+ * fluid edge's where it was drawn to all of them. */
+export function atAll(edge: NetworkEdge, end: "source" | "target", node: NetworkNode | undefined): boolean {
+    const picked = edge[end]?.segment;
+    return (
+        !!node && node.segments !== null && (picked === "all" || (edge.domain === "thermal" && picked === undefined))
+    );
 }
 
-/** How many segments a part is in (a heat edge: those of the nodes it's connected to), or null for one in one piece. */
+/** How many edges an edge is run as: one for each segment of a node it's connected to all of (null: just itself). */
+function edgesIn(nodes: ReadonlyMap<string, NetworkNode>, edge: NetworkEdge): number | null {
+    const [source, target] = endsOf(nodes, edge);
+    if (!source || !target) {
+        return null;
+    }
+    return atAll(edge, "source", source) ? source.segments : atAll(edge, "target", target) ? target.segments : null;
+}
+
+/** How many segments a part is in (an edge: how many it's run as), or null for one in one piece. */
 export function countOf(network: Network, part: Part): number | null {
     return isEdge(part) ? edgesIn(byId(network), part) : part.segments;
 }
@@ -125,7 +139,7 @@ const defined = (from: Record<string, number | string | null | undefined>): Valu
     );
 
 const TOTALS = ["volume", "mass", "heat"] as const; // of a node, shared between its segments
-const ALONG = ["length", "friction_factor"] as const; // what a node has only when it's segmentized
+const ALONG = ["length", "roughness"] as const; // what a node has only when it's segmentized
 
 /** Where a segment of a node is on the drawing (or, halfway, the edge between two). */
 const placeAlong = (node: NetworkNode, at: number, count: number): Point =>
@@ -157,8 +171,8 @@ function spreadNode(node: NetworkNode, count: number): { nodes: NetworkNode[]; e
         ? defined({
               length: length === null ? null : length / (count - 1),
               diameter: diameterOf(node.settings),
-              friction_factor: node.settings.friction_factor,
-              loss_coefficient: type === "line" ? 0 : null, // a fitting is an edge of its own, between nodes
+              roughness: node.settings.roughness,
+              loss_coefficient: type === "" ? null : 0, // a fitting is an edge of its own, between nodes
           })
         : defined({ length: length === null ? null : length / count, through: "solid" }); // its area: the server's
     const edges = Array.from({ length: count - 1 }, (_, at): NetworkEdge => ({
@@ -181,16 +195,16 @@ function spreadNode(node: NetworkNode, count: number): { nodes: NetworkNode[]; e
     return { nodes, edges };
 }
 
-/** Which segment of a node an edge's end is at: the one its wire was drawn to, or the first for what flows in, and the last
- * for what flows out. */
+/** Which segment of a node an edge's end is at, where it's at one: the one its wire was drawn to, or the first for what flows
+ * in, and the last for what flows out. */
 export function segmentAt(edge: NetworkEdge, end: "source" | "target", count: number): number {
     const picked = edge[end]?.segment;
-    return picked ? Math.min(picked, count) : end === "source" ? count : 1;
+    return typeof picked === "number" ? Math.min(picked, count) : end === "source" ? count : 1;
 }
 
-/** What a node an edge's end is at is called: the segment it's at, for a segmentized one. */
+/** What a node an edge's end is at is called: the segment it's at, where it's at one. */
 export const nameAt = (edge: NetworkEdge, end: "source" | "target", node: NetworkNode): string =>
-    node.segments === null || edge.domain === "thermal"
+    node.segments === null || atAll(edge, end, node)
         ? node.name
         : `${node.name}-segment-${segmentAt(edge, end, node.segments)}`;
 
@@ -208,35 +222,46 @@ function spreadEdge(nodes: ReadonlyMap<string, NetworkNode>, edge: NetworkEdge):
             ? [{ ...edge, source: at("source", source), target: at("target", target) }]
             : [edge];
     }
-    const nodeAt = (node: NetworkNode, index: number) =>
-        node.segments === null ? node.id : segmentId(node.id, Math.min(index, node.segments));
-    const placed = (node: NetworkNode, index: number): Point =>
-        node.segments === null ? node : placeAlong(node, Math.min(index, node.segments), node.segments);
+    // Where each of them is at an end: the segment of its number, or the one the end's at.
+    const indexAt = (end: "source" | "target", node: NetworkNode, index: number): number | null =>
+        node.segments === null
+            ? null
+            : atAll(edge, end, node)
+              ? Math.min(index, node.segments)
+              : segmentAt(edge, end, node.segments);
+    const idAt = (end: "source" | "target", node: NetworkNode, index: number) => {
+        const at = indexAt(end, node, index);
+        return at === null ? node.id : segmentId(node.id, at);
+    };
+    const placed = (end: "source" | "target", node: NetworkNode, index: number): Point => {
+        const at = indexAt(end, node, index);
+        return at === null ? node : placeAlong(node, at, node.segments!);
+    };
     // They're drawn between their nodes, as far from halfway as the whole's been moved from it.
     const halfway = middleOf(source, target);
     const off = { x: edge.x - halfway.x, y: edge.y - halfway.y };
     return Array.from({ length: count }, (_, at): NetworkEdge => {
-        const middle = middleOf(placed(source, at + 1), placed(target, at + 1));
+        const middle = middleOf(placed("source", source, at + 1), placed("target", target, at + 1));
         return {
             ...edge,
             x: middle.x + off.x,
             y: middle.y + off.y,
             id: segmentId(edge.id, at + 1),
             name: `${edge.name}-${at + 1}`,
-            settings: shared(edge.settings, ["area"], count),
+            settings: edge.domain === "thermal" ? shared(edge.settings, ["area"], count) : edge.settings,
             fitted: {},
             description: "",
             segment: { of: edge.id, kind: "segment", index: at + 1, count },
-            source: { node: nodeAt(source, at + 1), port: edge.source!.port },
-            target: { node: nodeAt(target, at + 1), port: edge.target!.port },
+            source: { node: idAt("source", source, at + 1), port: edge.source!.port },
+            target: { node: idAt("target", target, at + 1), port: edge.target!.port },
         };
     });
 }
 
 const spreads = new WeakMap<Network, Network>();
 
-/** A network as it's drawn and run: each segmentized node as its segments and the edges between them, and each heat edge to one
- * as an edge to each; a network with none is itself. A segment's boundary value is its whole's (a heat source over time is
+/** A network as it's drawn and run: each segmentized node as its segments and the edges between them, and each edge to all of
+ * one's as an edge to each; a network with none is itself. A segment's boundary value is its whole's (a heat source over time is
  * shared between them as it's read: inputs.ts). */
 export function spread(network: Network): Network {
     if (!network.nodes.some((one) => one.segments !== null)) {
@@ -254,7 +279,8 @@ export function spread(network: Network): Network {
         Object.fromEntries(
             Object.entries(test.follows).flatMap(([key, channel]) => {
                 const [part = "", link = ""] = key.split(".", 2);
-                const count = nodes.get(part)?.segments ?? null;
+                const edge = network.edges.find((one) => one.id === part);
+                const count = nodes.get(part)?.segments ?? (edge ? edgesIn(nodes, edge) : null);
                 return count === null
                     ? [[key, channel]]
                     : Array.from({ length: count }, (_, at) => [`${segmentId(part, at + 1)}.${link}`, channel]);
@@ -303,39 +329,34 @@ export function clumpsOf(parts: readonly Part[]): { whole: string; edges: boolea
 
 // --- how many ------------------------------------------------------------------------------------------------------
 
-/** The heat edges between two of a network's nodes, as pairs of them. */
-function heatLinks(network: Network): [NetworkNode, NetworkNode][] {
-    const nodes = byId(network);
-    return network.edges.flatMap((edge) => {
-        const [a, b] = endsOf(nodes, edge);
-        return edge.domain === "thermal" && a && b ? [[a, b]] : [];
-    });
-}
-
-/** The segmentized nodes a node's linked to by heat edges, through one another, itself included. */
+/** The segmentized nodes a node's joined to all to all, through one another, itself included (as if it were segmentized): those
+ * with as many segments as it. */
 function linkedTo(network: Network, id: string): Set<string> {
-    const links = heatLinks(network);
+    const nodes = byId(network);
+    const cut = (node: NetworkNode | undefined) => (node?.id === id ? { ...node, segments: node.segments ?? 1 } : node);
+    const links = network.edges.flatMap((edge) => {
+        const [a, b] = endsOf(nodes, edge).map(cut);
+        return a && b && atAll(edge, "source", a) && atAll(edge, "target", b) ? [[a, b] as const] : [];
+    });
     const found = new Set([id]);
     for (const at of found) {
         for (const [a, b] of links) {
-            const other = a.id === at ? b : b.id === at ? a : undefined;
-            if (other && other.segments !== null) {
-                found.add(other.id); // a set's walk takes in what's added to it
+            if (a.id === at || b.id === at) {
+                found.add(a.id === at ? b.id : a.id); // a set's walk takes in what's added to it
             }
         }
     }
     return found;
 }
 
-/** How many segments a node would have, segmentized: as many as what it's linked to. */
+/** How many segments a node would have, segmentized: as many as what it'd be joined to all to all. */
 export function defaultCount(network: Network, id: string): number {
-    const links = heatLinks(network).filter((pair) => pair.some((one) => one.id === id));
-    return links.flat().find((one) => one.id !== id && one.segments !== null)?.segments ?? DEFAULT_SEGMENTS;
+    const linked = linkedTo(network, id);
+    return network.nodes.find((one) => one.id !== id && linked.has(one.id))?.segments ?? DEFAULT_SEGMENTS;
 }
 
-/** Everything past the ends of a node's row moved out (or in) by what it grew (or shrank) by, so it has room; or, beside, only
- * what's level with it. */
-function makeRoom(network: Network, node: NetworkNode, before: number, after: number, beside = false): Network {
+/** Everything past the ends of a node's row moved out (or in) by what it grew (or shrank) by, so it has room. */
+function makeRoom(network: Network, node: NetworkNode, before: number, after: number): Network {
     const by = ((after - before) * PITCH) / 2;
     const end = ((before - 1) * PITCH) / 2 + HALF;
     if (by === 0) {
@@ -343,8 +364,7 @@ function makeRoom(network: Network, node: NetworkNode, before: number, after: nu
     }
     const move = <T extends Point>(one: T): T => {
         const at = toLocal(node, one);
-        const stays = Math.abs(at.x) <= end || (beside && Math.abs(at.y) > PITCH / 2);
-        return stays ? one : { ...one, ...toWorld(node, { x: at.x + Math.sign(at.x) * by, y: at.y }) };
+        return Math.abs(at.x) <= end ? one : { ...one, ...toWorld(node, { x: at.x + Math.sign(at.x) * by, y: at.y }) };
     };
     return {
         ...network,
@@ -369,101 +389,30 @@ function withCounts(network: Network, ids: ReadonlySet<string>, count: number | 
     };
 }
 
-/** The plain solids inside the network that heat edges connect a fluid node to: those segmentized with it. */
-const plainSolidsOf = (network: Network, id: string): NetworkNode[] =>
-    heatLinks(network).flatMap(([a, b]) => {
-        const other = a.id === id ? b : b.id === id ? a : undefined;
-        return other && other.domain === "thermal" && other.role === "interior" && other.segments === null
-            ? [other]
-            : [];
-    });
-
-/** A node cut into so many segments (null: back in one piece), and what's linked to it by heat edges with it: every segmentized
- * node takes the same number, and a fluid node's plain solids are segmentized too. A fluid node put back in one piece puts
- * back the solids no other segmentized fluid node is linked to; a solid is put back alone. */
+/** A node cut into so many segments (null: back in one piece, itself alone), and what's joined to it all to all with it. */
 export function setSegments(network: Network, id: string, count: number | null): Network {
     const node = network.nodes.find((one) => one.id === id);
     if (!node || node.segments === count) {
         return network;
     }
-    const of = byId(network);
     if (count === null) {
-        const back = new Set([id]);
-        if (node.domain === "fluid") {
-            const links = heatLinks(network);
-            for (const one of linkedTo(network, id)) {
-                const others = links.flatMap(([a, b]) => (a.id === one ? [b] : b.id === one ? [a] : []));
-                if (
-                    of.get(one)!.domain === "thermal" &&
-                    others.some((other) => other.id === id) &&
-                    !others.some((other) => other.id !== id && other.domain === "fluid" && other.segments !== null)
-                ) {
-                    back.add(one);
-                }
-            }
-        }
-        return makeRoom(withCounts(network, back, null), node, node.segments!, 1);
+        return makeRoom(withCounts(network, new Set([id]), null), node, node.segments!, 1);
     }
-    const group = linkedTo(network, id);
-    const joining = node.domain === "fluid" && node.segments === null ? plainSolidsOf(network, id) : [];
-    const all = new Set([...group, ...joining.map((one) => one.id)]);
-    const roomy = makeRoom(withCounts(network, all, count), node, node.segments ?? 1, count);
-    return lineUp(network, roomy, id, new Set(joining.map((one) => one.id)));
+    return makeRoom(withCounts(network, linkedTo(network, id), count), node, node.segments ?? 1, count);
 }
 
-/** Solids just segmentized with a fluid node, turned as it is and level with it, so each segment's across from its own, and the
- * heat edges between them as far from halfway as they were (before). */
-function lineUp(before: Network, network: Network, id: string, solids: ReadonlySet<string>): Network {
-    const node = network.nodes.find((one) => one.id === id)!;
-    const nodes = network.nodes.map((one) =>
-        solids.has(one.id)
-            ? {
-                  ...one,
-                  ...toWorld(node, { x: 0, y: toLocal(node, one).y }),
-                  rotation: node.rotation,
-                  flip: node.flip,
-              }
-            : one,
-    );
-    const was = byId(before);
-    const now = new Map(nodes.map((one) => [one.id, one] as const));
-    const edges = network.edges.map((edge) => {
-        const [a, b] = endsOf(was, edge);
-        if (!a || !b || !((a.id === id && solids.has(b.id)) || (b.id === id && solids.has(a.id)))) {
-            return edge;
-        }
-        const drawn = before.edges.find((one) => one.id === edge.id) ?? edge;
-        const from = middleOf(a, b);
-        const to = middleOf(now.get(a.id)!, now.get(b.id)!);
-        return { ...edge, x: drawn.x + to.x - from.x, y: drawn.y + to.y - from.y };
-    });
-    return { ...network, nodes, edges };
-}
-
-/** A heat edge just connected: a plain solid it connects to a segmentized fluid node is segmentized with it, and of two
- * segmentized nodes with different numbers, the one it was drawn from (its first) decides. */
+/** An edge just connected: of two segmentized nodes it joins all to all, with different numbers of segments, the one it was
+ * drawn from (its first) decides. */
 export function uniteEnds(network: Network, edgeId: string): Network {
     const edge = network.edges.find((one) => one.id === edgeId);
-    if (!edge || edge.domain !== "thermal") {
-        return network;
-    }
-    const [a, b] = endsOf(byId(network), edge);
-    if (!a || !b) {
-        return network;
-    }
-    if (a.segments !== null && b.segments !== null) {
-        return a.segments === b.segments ? network : setSegments(network, b.id, a.segments);
-    }
-    const [cut, whole] = a.segments !== null ? [a, b] : [b, a];
-    if (cut.segments === null || cut.domain !== "fluid" || whole.domain !== "thermal" || whole.role !== "interior") {
-        return network;
-    }
-    const joined = withCounts(makeRoom(network, whole, 1, cut.segments, true), new Set([whole.id]), cut.segments);
-    return lineUp(network, joined, cut.id, new Set([whole.id]));
+    const [a, b] = edge ? endsOf(byId(network), edge) : [];
+    return edge && a && b && atAll(edge, "source", a) && atAll(edge, "target", b) && a.segments !== b.segments
+        ? setSegments(network, b.id, a.segments)
+        : network;
 }
 
-/** The network with its segments as they must be, as every change is settled: none on a node that can't have them, what's linked
- * by heat edges with the same number, no wire to a segment that isn't there, and what the tests measure on parts that are:
+/** The network with its segments as they must be, as every change is settled: none on a node that can't have them, what's joined
+ * all to all with the same number, no wire to a segment that isn't there, and what the tests measure on parts that are:
  * what one piece was measured by is its first segment's, and the first segment's is the piece's once it's put back. */
 export function settleSegments(network: Network): Network {
     let next = network;
@@ -471,10 +420,7 @@ export function settleSegments(network: Network): Network {
         next = { ...next, nodes: next.nodes.map((one) => (canHave(one) ? one : { ...one, segments: null })) };
     }
     for (const edge of next.nodes.some((one) => one.segments !== null) ? network.edges : []) {
-        const [a, b] = endsOf(byId(next), edge);
-        if (edge.domain === "thermal" && a?.segments && b?.segments && a.segments !== b.segments) {
-            next = setSegments(next, b.id, a.segments);
-        }
+        next = uniteEnds(next, edge.id);
     }
     const nodes = byId(next);
     const picked = (edge: NetworkEdge, end: "source" | "target"): NetworkEdge => {
@@ -483,27 +429,33 @@ export function settleSegments(network: Network): Network {
             return edge;
         }
         const count = nodes.get(attach.node)?.segments ?? null;
-        const usual = end === "source" ? count : 1;
-        if (count !== null && edge.domain !== "thermal" && attach.segment <= count && attach.segment !== usual) {
+        const { segment, ...rest } = attach;
+        const usual = edge.domain === "thermal" ? "all" : end === "source" ? count : 1;
+        if (count === null || segment === usual) {
+            return { ...edge, [end]: rest };
+        }
+        if (segment === "all" || segment <= count) {
             return edge;
         }
-        const { segment, ...rest } = attach;
-        const kept = count !== null && edge.domain !== "thermal" && end === "target" && segment > count;
-        return { ...edge, [end]: kept ? { ...rest, segment: count } : rest };
+        // Its segment's gone: it's at the last.
+        const last = end === "source" && edge.domain !== "thermal" ? rest : { ...rest, segment: count };
+        return { ...edge, [end]: last };
     };
     const edges = next.edges.map((edge) => picked(picked(edge, "source"), "target"));
     if (edges.some((edge, at) => edge !== next.edges[at])) {
         next = { ...next, edges };
     }
+    const pieces = new Map(next.edges.map((edge) => [edge.id, edgesIn(nodes, edge)] as const));
+    const countIn = (id: string) => nodes.get(id)?.segments ?? pieces.get(id) ?? null;
     const tests = next.tests.map((test) => {
-        const measured = settleMeasured(nodes, test.measured);
+        const measured = settleMeasured(countIn, test.measured);
         return measured === test.measured ? test : { ...test, measured };
     });
     return tests.some((test, at) => test !== next.tests[at]) ? { ...next, tests } : next;
 }
 
 function settleMeasured(
-    nodes: ReadonlyMap<string, NetworkNode>,
+    countIn: (id: string) => number | null, // how many a whole is in
     measured: TestConfig["measured"],
 ): TestConfig["measured"] {
     let changed = false;
@@ -511,7 +463,7 @@ function settleMeasured(
     for (const [key, one] of Object.entries(measured)) {
         const [part = "", link = ""] = key.split(".", 2);
         const { whole, kind, index } = wholeOf(part);
-        const count = nodes.get(whole)?.segments ?? null;
+        const count = countIn(whole);
         let now: string | null = key;
         if (kind === null && count !== null) {
             now = `${segmentId(whole, 1)}.${link}`;
@@ -569,12 +521,12 @@ export function segmentsProblem(node: NetworkNode): string | null {
     if (node.domain !== "fluid") {
         return null;
     }
-    const factor = numberOf(node.settings.friction_factor);
-    if (factor === null) {
-        return "Set its friction factor, to segmentize it";
+    const roughness = numberOf(node.settings.roughness);
+    if (roughness === null) {
+        return "Set its absolute roughness, to segmentize it";
     }
-    if (factor < 0 || factor > 1) {
-        return "Its friction factor has to be from 0 to 1";
+    if (roughness < 0 || roughness > 0.01) {
+        return "Its absolute roughness has to be from 0 to 10 mm";
     }
     // The limits of a line's length and diameter (server: simulation/catalog.py), in the segments' terms.
     const each = length / (node.segments - 1);

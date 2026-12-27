@@ -24,6 +24,7 @@ export type Dimension =
     | "density"
     | "specificHeat"
     | "conductance" // thermal: heat per time per degree
+    | "heatTransfer" // heat per time per area per degree: a convection coefficient (FullFlow's)
     | "percent"
     | "micron" // a filter's rating: always in microns
     | "ratio"; // a ratiometric output, a load cell's: always in mV/V
@@ -121,6 +122,12 @@ export const UNITS: Record<Dimension, Unit[]> = {
     ],
     specificHeat: [linear("J/kg·K", 1), linear("kJ/kg·K", 1000), linear("BTU/lbm·°F", (BTU / LBM) * (9 / 5))],
     conductance: [linear("W/K", 1), linear("BTU/hr·°F", (BTU / 3600) * (9 / 5))],
+    heatTransfer: [
+        linear("W/m²·K", 1),
+        linear("kW/m²·K", 1000),
+        linear("BTU/hr·ft²·°F", ((BTU / 3600) * (9 / 5)) / FT ** 2),
+        linear("BTU/s·in²·°F", (BTU * (9 / 5)) / IN ** 2),
+    ],
     percent: [linear("%", 1)],
     micron: [linear("µm", 1)],
     ratio: [linear("mV/V", 1)],
@@ -150,8 +157,14 @@ export const DIMENSION_NAMES = {
 export type Chosen = keyof typeof DIMENSION_NAMES;
 export const CHOSEN = Object.keys(DIMENSION_NAMES) as Chosen[];
 
+/** What FullFlow measures past what Piper does, in its unit menu alone. A setup from before one was chosen doesn't have it,
+ * and shows it in the system its specific heat's in. */
+export const FULLFLOW_NAMES = { heatTransfer: "Heat transfer coefficient" } as const;
+export type FullFlows = keyof typeof FULLFLOW_NAMES;
+const FULLFLOWS = Object.keys(FULLFLOW_NAMES) as FullFlows[];
+
 /** The unit of each dimension, by label. */
-export type UnitSetup = Record<Chosen, string>;
+export type UnitSetup = Record<Chosen, string> & Partial<Record<FullFlows, string>>;
 
 /** What a diagram's in until it's given units of its own: the team's: inches, liters, psi, and kelvin. */
 export const STANDARD_SETUP: UnitSetup = {
@@ -196,7 +209,13 @@ export const METRIC_SETUP: UnitSetup = {
 /** The unit a dimension is shown in under a setup. */
 export function unitOf(dimension: Dimension, setup: UnitSetup = STANDARD_SETUP): Unit {
     const choices = UNITS[dimension];
-    const label = (setup as Partial<Record<Dimension, string>>)[dimension] ?? STANDARD_SETUP[dimension as Chosen];
+    const usual =
+        dimension !== "heatTransfer"
+            ? STANDARD_SETUP[dimension as Chosen]
+            : setup.specificHeat.startsWith("BTU")
+              ? "BTU/hr·ft²·°F"
+              : "W/m²·K";
+    const label = (setup as Partial<Record<Dimension, string>>)[dimension] ?? usual;
     return choices.find((unit) => unit.label === label) ?? choices[0]!;
 }
 
@@ -215,8 +234,8 @@ export function readSetup(value: unknown): UnitSetup | undefined {
         return undefined;
     }
     const found = value as Record<string, unknown>;
-    const setup = { ...STANDARD_SETUP };
-    for (const dimension of CHOSEN) {
+    const setup: UnitSetup = { ...STANDARD_SETUP };
+    for (const dimension of [...CHOSEN, ...FULLFLOWS]) {
         const label = found[dimension];
         if (typeof label === "string" && UNITS[dimension].some((unit) => unit.label === label)) {
             setup[dimension] = label;

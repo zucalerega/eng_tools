@@ -12,9 +12,11 @@ from ..simulation import catalog
 from ..simulation.script import LAMINAR
 from ..simulation.spec import Runnable
 from . import library
-from .runs import LOSSLESS, NetworkRunIn, RunSettingsIn, made_of, segment_of
+from .runs import FLOWING, LOSSLESS, NetworkRunIn, RunSettingsIn, made_of, segment_of
 
 COMMAND = {"opening_time", "closed_value", "open_value"}  # read only where a valve follows a command
+SHOWN = {"size_by", "mixing"}  # said by the model's own assumptions, or only how a size is typed
+CORRELATIONS = {"SiederTate": "Sieder-Tate", "DittusBoelter": "Dittus-Boelter"}  # those not called by their own keys
 RESTRICTIONS = {"valve", "orifice", "venturi", "gas_valve", "gas_orifice", "regulator", "relief_valve"}
 
 
@@ -45,7 +47,9 @@ def _defaults(
                 continue
             if not catalog.applies(setting.only_when, ran["settings"]):
                 continue
-            if ran["settings"][setting.key] is None or setting.key == "size_by":  # blank, or only how it's shown
+            if ran["settings"][setting.key] is None or setting.key in SHOWN:  # blank, or only how it's shown
+                continue
+            if setting.key == "collapse_factor" and ran["settings"]["mixing"] == "apart":  # not read
                 continue
             commanded = "command" in followed
             if (setting.key in COMMAND and not commanded) or (setting.key == "position" and commanded):
@@ -62,46 +66,29 @@ def _relief(
     """A relief valve's: what its pressures are over, what it carries, and how it opens and closes."""
     name, settings = valve["name"], valve["settings"]
     inlet, outlet = nodes[valve["source"]], nodes[valve["target"]]
-    say(
-        "Relief valves",
-        f"{name}'s pressures are its inlet's over its outlet's ({outlet['name']}), as a spring-loaded valve's are: "
-        "back pressure there raises the pressure it opens at.",
-    )
+    say("Relief valves", f"{name}'s pressures are over its outlet's ({outlet['name']}).")
     tank = next((one for one in (inlet, outlet) if one["type"] == "tank" and one["settings"]["mode"] == "ullage"), None)
     if tank is not None:
-        what = "ullage's gas" if valve["phase"] == "gas" else "liquid"
-        say("Relief valves", f"{name} carries {tank['name']}'s {what}, and nothing of what else is in it.")
+        say("Relief valves", f"{name} carries only {tank['name']}'s {'gas' if valve['phase'] == 'gas' else 'liquid'}.")
+    reseats = settings["reseat_pressure"]
     if steady:
-        extra = settings["stay_open"] == "yes" or settings["reseat_pressure"] is not None
+        extra = settings["stay_open"] == "yes" or reseats is not None
         say(
             "Relief valves",
-            f"{name} is open in proportion to the pressure between its cracking and set pressures"
-            + (": a steady run has no history, so it can't stay open after a pop, or reseat lower." if extra else "."),
+            f"{name} opens in proportion to the pressure from cracking to set"
+            + (": steady, it can't stay open or reseat lower." if extra else "."),
         )
     elif settings["stay_open"] == "yes":
-        say(
-            "Relief valves",
-            f"{name} pops fully open at the end of the time step it cracks in, and never shuts, so its set pressure "
-            "matters only to a cracking margin. Its CdA stays what it's set to, and flow can come back through it.",
-        )
+        say("Relief valves", f"{name} pops fully open the time step it cracks in, and never shuts.")
     else:
-        reseats = settings["reseat_pressure"]
         closes = (
-            "closes the same way, shut at its cracking pressure"
+            "closes the same way"
             if reseats is None or reseats >= catalog.cracking_pressure(settings)
-            else "as the pressure falls, holds its opening until it meets the line from fully open at its set pressure "
-            "to shut at its reseat pressure"
+            else "holds its opening as the pressure falls, then shuts by its reseat pressure"
         )
         say(
             "Relief valves",
-            f"{name} opens at once, in proportion to the pressure, from its cracking pressure to fully open at its set "
-            f"pressure, and {closes}: no lag, chatter, or overpressure.",
-        )
-    if settings["size_by"] == "cv" and valve["phase"] == "gas":
-        say(
-            "Relief valves",
-            f"{name}'s size was given as a Cv, which is a water flow: its CdA is the one that passes that, and gas "
-            "through it is an ideal orifice's of that CdA, which can differ from the maker's gas sizing.",
+            f"{name} opens at once, in proportion to the pressure from cracking to set, and {closes}: no lag or chatter.",
         )
 
 
@@ -128,14 +115,65 @@ def warnings_of(lossless: list[dict[str, Any]]) -> list[str]:
     lossless (runs.py, lossless_of)."""
     if not lossless:
         return []
-    names = _named([one["name"] for one in lossless])
-    one = len(lossless) == 1
     return [
-        f"{names} {'is' if one else 'are'} treated as lossless between {'its' if one else 'their'} segments: they share "
-        "one pressure, and the lines' friction factor and the gas's inertia are left out. Even with every opening "
-        f"choked, friction there would take less than {LOSSLESS:.1%} of the pressure, too little for the solver to work "
-        "with."
+        f"Due to solver's minimum line loss constraints (pressure loss <{LOSSLESS:.1%} of node pressure), the fluid nodes in "
+        f"{_named([one['name'] for one in lossless])} are treated as lossless. Friction factor & inertia are lumped "
+        "together between segments."
     ]
+
+
+def phase_warnings(
+    body: NetworkRunIn, checked: Runnable, settings: RunSettingsIn, thermal: dict[str, Any] | None
+) -> list[str]:
+    """What's sure to boil or condense where the run won't have it, said as it starts, as such a run can come out far
+    off, or hardly move: a gas that starts where it would be liquid, and a liquid beside a solid hot enough to boil it."""
+    drawn = {one["id"]: one for one in body.network.get("nodes", [])}
+    said: dict[str, None] = {}  # each once, in order: a segmentized node's are all the same
+    for node in checked.nodes.values():
+        held, tank = node["settings"], node["type"] == "tank"
+        gas = checked.gas_of.get(node["id"])
+        if tank:
+            gas = held.get("gas") if held.get("mode") == "ullage" else None
+        temperature = held.get("gas_temperature" if tank else "temperature")
+        pressure = drawn[node["id"]].get("settings", {}).get("pressure")
+        if gas not in catalog.BOILS or node["type"] == "outlet" or node["id"] in checked.boils_of:
+            continue
+        if not isinstance(pressure, int | float) or temperature is None:
+            continue
+        boiling = library.boiling_pressure(gas, float(temperature))
+        if boiling is not None and pressure > boiling * 1.001:
+            said[
+                f"{_whole(drawn[node['id']])}'s gas would be liquid as it starts: at {temperature:g} K, {gas} is a gas "
+                f"only up to {boiling / catalog.PSI:.3g} psia. Kept a gas here, its pressure can come out far off. Turn "
+                "on Two-phase flow (Properties > Models), or start it warmer."
+            ] = None
+    for edge in thermal["edges"].values() if thermal else ():
+        node, solid = checked.nodes.get(edge["b"]), thermal["solids"].get(edge["a"]) if thermal else None
+        if node is None or solid is None or node["type"] != "junction":
+            continue
+        boils = node["id"] in checked.boils_of
+        if boils and edge.get("correlation") not in set(FLOWING) - {"Boiling"}:
+            continue
+        tank = checked.liquid_of.get(node["id"])
+        fluid = checked.boils_of.get(node["id"]) or (checked.nodes[tank]["settings"].get("fluid") if tank else None)
+        pressure = drawn[node["id"]].get("settings", {}).get("pressure")
+        if fluid not in catalog.BOILS or not isinstance(pressure, int | float):
+            continue
+        warm = library.boiling_temperature(fluid, float(pressure))
+        if warm is None or solid["temperature"] <= warm:
+            continue
+        hot = (
+            f"{_whole(drawn[edge['a']])} ({solid['temperature']:g} K) is hot enough to boil the {fluid} in "
+            f"{_whole(drawn[node['id']])}, which boils at {warm:.0f} K"
+        )
+        said[
+            f"{hot}: {CORRELATIONS.get(edge['correlation'], edge['correlation'])} is for one phase. Use the "
+            "Boiling correlation between them."
+            if boils
+            else f"{hot}. Kept a liquid here, the run can come out wrong, or hardly move. Turn on Two-phase flow "
+            "(Properties > Models), and use the Boiling correlation between them."
+        ] = None
+    return list(said)
 
 
 def _segments(body: NetworkRunIn, lossless: list[dict[str, Any]], say: Callable[[str, str], None]) -> None:
@@ -146,25 +184,11 @@ def _segments(body: NetworkRunIn, lossless: list[dict[str, Any]], say: Callable[
         if segment and segment["index"] == 1:
             wholes.setdefault(str(one.get("domain", "fluid")), []).append(_whole(one))
     if fluid := wholes.get("fluid"):
-        say(
-            "Segments",
-            f"{_named(fluid)}: each segment holds an equal share of the volume, joined by lines whose lengths add up to "
-            "its length, as wide as a round tube of its volume and length, all with its friction factor and no "
-            "fittings' losses.",
-        )
+        say("Segments", f"{_named(fluid)}: equal volumes along a round tube of its volume and length.")
         for text in warnings_of(lossless):
             say("Segments", text)
-        say(
-            "Segments",
-            "Each segment starts at its node's pressure and temperature: over time, what's past it reaches it as the "
-            "run goes.",
-        )
     if solids := wholes.get("thermal"):
-        say(
-            "Segments",
-            f"{_named(solids)}: each segment has an equal share of the mass and of the heat source, and heat goes from "
-            "one to the next through one even section, its volume over its length. No heat leaves its ends.",
-        )
+        say("Segments", f"{_named(solids)}: equal masses, sharing the heat source, with one even section.")
 
 
 def _colder(specific_heats: list[tuple[float, float]] | None) -> bool:
@@ -175,19 +199,21 @@ def _colder(specific_heats: list[tuple[float, float]] | None) -> bool:
 
 def _heat_edges(body: NetworkRunIn, thermal: dict[str, Any], say: Callable[[str, str], None]) -> None:
     """What the heat edges to a segmentized node take for granted: areas shared alike, and flow correlations' limits."""
-    flowing = sorted({one["correlation"] for one in thermal["edges"].values() if "flow" in one})
+    flowing = [one for one in thermal["edges"].values() if "hydraulic_diameter" in one]
+    turbulent = sorted({one["correlation"] for one in flowing if one["correlation"] != "Boiling"})
     if any((found := segment_of(one)) and found["kind"] == "segment" for one in body.network.get("edges", [])):
-        say("Segments", "A heat edge to a segmentized node has its total area shared equally between the segments.")
-    if flowing:
+        say("Segments", "A heat edge's area is shared equally between the segments.")
+    if turbulent:
         say(
             "Convection",
-            f"{_named(flowing)}: for fully developed turbulent flow along a round, straight tube. Where the flow is so "
-            f"slow that laminar flow would move more heat (Nu {LAMINAR}), laminar flow's is used, so between them, and "
-            "at a tube's entrance, it's rough.",
+            f"{_named(turbulent)}: developed turbulent flow in a round tube, or laminar flow's (Nu {LAMINAR}) where "
+            "that's more.",
         )
+    if whole := sorted({one["name"] for one in flowing if "flow" not in one}):
         say(
             "Convection",
-            "Each segment's coefficient is from the flow between it and the next (the last's, from the one before it).",
+            f"{_named(whole)}: at the average of what flows into and out of the node, along a tube of the inner diameter "
+            "typed.",
         )
 
 
@@ -202,46 +228,20 @@ def _compressible(
 ) -> None:
     """What a run whose liquids compress (Properties > Models) takes for granted of the nodes that hold them."""
     say(
-        "Liquids",
-        f"Liquid compresses in {names(junctions)}, each by its own volume of it. A line's liquid moves as one slug, so "
-        "a pressure wave goes from node to node: a long line needs several nodes along it, their volumes adding up to "
-        "its own.",
+        "Liquids", f"Liquid compresses in {names(junctions)}. A long line needs several nodes to carry a pressure wave."
     )
-    say(
-        "Liquids",
-        "No line's wall stretches, and no liquid has gas dissolved or trapped in it. Both would slow a pressure wave "
-        "and lower its spike: a little in metal tube, much more in flex hose.",
-    )
-    say(
-        "Liquids",
-        "The run stops where a node's liquid falls to its boiling pressure. Vapor in a line isn't modeled, nor the "
-        "spike as it collapses, which can be higher than the first.",
-    )
-    say(
-        "Solver",
-        "Each time step damps a pressure wave a little (backward Euler), so later swings die out sooner than they "
-        "would. A shorter time step damps them less.",
-    )
+    say("Liquids", "No gas is dissolved or trapped in it.")
+    say("Liquids", "The run stops where a liquid falls to its boiling pressure.")
+    say("Solver", "Each time step damps a pressure wave a little: shorter ones, less.")
+    starts = "starts" if len(junctions) == 1 else "start"
     if settings.start_from == "typed":
-        say(
-            "Start",
-            f"{names(junctions)} {'starts' if len(junctions) == 1 else 'start'} at the pressures typed. Where they "
-            "don't match the flow, they send a pressure wave of their own at the start.",
-        )
+        say("Start", f"{names(junctions)} {starts} at the pressures typed.")
     else:
         say(
             "Start",
-            f"{names(junctions)} {'starts' if len(junctions) == 1 else 'start'} from the steady solution, with the "
-            "boundary values and valves as they are at the start: the pressures typed are only for a node that's "
-            "closed off then."
-            + (" Tanks with an ullage and gas nodes hold the values typed for it." if stores else "")
-            + (" No heat edge acts until the run starts." if thermal else ""),
-        )
-    if any(checked.nodes[checked.liquid_of[one["id"]]]["settings"]["fluid"] == "RP1" for one in junctions):
-        say(
-            "Liquids",
-            "RP-1's energy is read from a curve through ThermoProp's own values, within about 0.02 J/kg, as working "
-            "it out each time would take far longer.",
+            f"{names(junctions)} {starts} from the steady solution, not the pressures typed."
+            + (" Tanks and gas nodes start as typed." if stores else "")
+            + (" Heat edges act once the run starts." if thermal else ""),
         )
 
 
@@ -258,64 +258,44 @@ def _two_phase(
     boils = [one for one in nodes.values() if one["id"] in checked.boils_of and one["type"] != "outlet"]
     edges = [one for one in checked.edges.values() if one["id"] in checked.boils_of]
     fluids = _named(sorted(set(checked.boils_of.values())))
+    apart = any(one["type"] == "tank" and one["settings"]["mixing"] == "apart" for one in nodes.values()) and not steady
     say(
         "Two-phase flow",
-        f"{fluids}: liquid, gas, or both at once, from CoolProp's equations of state, wherever its pressure and "
-        "temperature put it. Its liquid and gas are always in equilibrium, at one temperature, and move at one speed: no "
-        "liquid is superheated, no gas slips past it, and it doesn't settle to the bottom of a line.",
+        f"{fluids}: its liquid and gas are in equilibrium, at one temperature and one speed"
+        + (", except in a non-mixed tank." if apart else "."),
     )
     tanks = [one for one in boils if one["type"] == "tank" and one["settings"]["mode"] == "ullage"]
     if tanks:
         say(
             "Two-phase flow",
-            f"{names(tanks)}: the liquid and the gas over it are the same fluid, at one temperature, so the pressure is "
-            "always where the liquid boils at that temperature, and starts there, not at the pressure typed. Pressurant "
-            "of the same fluid condenses into the liquid as it comes in and warms all of it, which raises the pressure "
-            "along the saturation curve. A real tank's warm layer at the top holds its pressure up with less pressurant. "
-            "Liquid lines draw liquid and gas lines draw gas, while there is any.",
+            f"{names(tanks)}: liquid and gas at one temperature, starting at its boiling pressure, not the one typed. "
+            "Pressurant of the same fluid condenses at once.",
         )
     restrictions = [one for one in edges if one["type"] in RESTRICTIONS and one["type"] != "venturi"]
     if restrictions:
-        say(
-            "Two-phase flow",
-            f"Flow through {names(restrictions)} is "
-            + (
-                "Dyer's model: part what the pressure drop would push through if no liquid had time to boil, and part "
-                "homogeneous equilibrium, where it boils at once"
-                if settings.two_phase_flow == "dyer"
-                else "homogeneous equilibrium: whatever boils on the way does it at once, which is the least flow a real "
-                "short orifice or injector passes"
-            )
-            + ". It chokes by itself. Each one's CdA stays the same whatever flows through it.",
-        )
+        flows = "flows" if len(restrictions) == 1 else "flow"
+        how = "by Dyer's model" if settings.two_phase_flow == "dyer" else "by homogeneous equilibrium"
+        say("Two-phase flow", f"{names(restrictions)} {flows} {how}, at one CdA for liquid and gas.")
     if any(one["type"] == "venturi" for one in edges):
         said = names([one for one in edges if one["type"] == "venturi"])
-        say("Two-phase flow", f"{said} chokes as its throat starts to boil, by homogeneous equilibrium.")
+        say("Two-phase flow", f"{said} chokes by homogeneous equilibrium.")
     if any(one["type"] in ("line", "gas_line") for one in edges):
-        say(
-            "Two-phase flow",
-            "A boiling line's friction uses the average density of its liquid and gas together, with the friction factor "
-            "it's set to, and speeding up as it boils takes pressure too. A line longer than a node's worth of boiling "
-            "needs several nodes along it.",
-        )
+        say("Two-phase flow", "A boiling line's friction is its liquid and gas's as one fluid, averaged.")
     ideal = [one for one in edges if one["type"] in ("turbine", "nozzle")]
     if ideal:
-        say("Two-phase flow", f"{names(ideal)} takes what it's fed for an ideal gas, even if some of it is liquid.")
+        say("Two-phase flow", f"{names(ideal)} takes what it's fed for an ideal gas.")
     if settings.gas_model == "ideal":
-        say("Two-phase flow", f"{fluids} is never an ideal gas, though the network's gases are set to be.")
+        say("Two-phase flow", f"{fluids} is real, though the network's gases are ideal.")
     sided = [
         one
         for one in nodes.values()
         if one["type"] == "tank"
         and one["id"] not in checked.boils_of
+        and one["settings"]["mixing"] != "apart"
         and any(edge["phase"] == "liquid" and one["id"] in (edge["source"], edge["target"]) for edge in edges)
     ]
     if sided:
-        say(
-            "Two-phase flow",
-            f"In {names(sided)}, the liquid is under another gas, and never boils into it, even where the ullage falls "
-            "below its boiling pressure. The run says if it does.",
-        )
+        say("Two-phase flow", f"The liquid in {names(sided)}, under another gas, never boils there.")
     others = [
         f"{one['name']} ({(holds[one['id']].get('liquid') or holds[one['id']].get('gas'))})"
         for one in nodes.values()
@@ -324,52 +304,29 @@ def _two_phase(
         and (holds[one["id"]].get("liquid") or holds[one["id"]].get("gas")) not in (None, checked.boils_of[one["id"]])
     ]
     if others:
-        say(
-            "Two-phase flow",
-            f"Connected lines carry one fluid, which isn't what the concentration says in {_named(others)}: any that flows "
-            "back from there is the lines' own, at its temperature.",
-        )
+        say("Two-phase flow", f"What flows back from {_named(others)} is its lines' own fluid.")
     inside = [one for one in boils if one["type"] == "junction"]
     if inside and not steady:
+        starts = "starts" if len(inside) == 1 else "start"
         say(
             "Start",
-            f"{names(inside)} {'starts' if len(inside) == 1 else 'start'} "
+            f"{names(inside)} {starts} "
             + (
-                "from the steady solution, with the boundary values and valves as they are at the start: the pressures "
-                "typed are only for a node that's closed off then."
+                "from the steady solution, not the pressures typed. Tanks and gas nodes start as typed."
                 if settings.start_from == "steady"
                 else "at the pressures typed."
             )
-            + " Nodes that hold a gas, and tanks, start at the values typed."
-            + (" No heat edge acts until the run starts." if thermal and settings.start_from == "steady" else ""),
+            + (" Heat edges act once the run starts." if thermal and settings.start_from == "steady" else ""),
         )
-    if inside and not steady:
-        say(
-            "Two-phase flow",
-            "No line's wall stretches, which would lower a pressure spike a little, and each time step damps a pressure "
-            "wave a little.",
-        )
-        say(
-            "Two-phase flow",
-            "Each node is one well-mixed volume. As liquid fills the last of a node that held gas, its pressure can jump "
-            "for a moment more than a real line's would: more nodes along the line make the jump smaller.",
-        )
+        say("Two-phase flow", "A node's pressure can jump for a moment as the last of its gas goes: more nodes, less.")
     if not steady:
-        say("Two-phase flow", "The run stops where a node gets as cold as its fluid freezes: dry ice isn't modeled.")
-    if "NitrousOxide" in checked.boils_of.values() and thermal and thermal["edges"]:
-        say(
-            "Two-phase flow",
-            "Nitrous oxide's viscosity and conductivity, which CoolProp doesn't have, are ESDU 91022's, along its boiling "
-            "line.",
-        )
+        say("Two-phase flow", "The run stops where a fluid would freeze.")
+    if "NitrousOxide" in checked.boils_of.values() and (
+        (thermal and thermal["edges"]) or any(one["type"] in ("line", "gas_line") for one in edges)
+    ):
+        say("Two-phase flow", "Nitrous oxide's viscosity and conductivity are ESDU 91022's, along its boiling line.")
     if thermal and any(one.get("correlation") == "Boiling" for one in thermal["edges"].values()):
-        say(
-            "Convection",
-            "Boiling: Dittus and Boelter's for flow that isn't boiling, Cooper's for nucleate boiling up to Zuber's "
-            "critical heat flux, and the larger of Miropolskii's and Bromley's for a film of vapor, from Lienhard's "
-            "Leidenfrost temperature up, with a straight line on a log scale between the two. Each is for a pool or a long "
-            "tube, so a chilldown's time can be off by 25% or more.",
-        )
+        say("Convection", "Boiling's correlations are for a pool or a long tube: a chilldown's time can be 25% off, or more.")
 
 
 def assumptions_of(
@@ -414,16 +371,9 @@ def assumptions_of(
     ]
 
     if nodes:
-        say("Nodes", "Each node is well mixed: one pressure and one temperature all through it, with no layers.")
-        say(
-            "Nodes",
-            "A node's pressure is a total pressure: how fast the fluid moves through the node isn't taken off it.",
-        )
-        say("Nodes", "Elevation isn't modeled: no line or tank has a head of liquid from gravity.")
-        say(
-            "Nodes",
-            "No node has a wall: no heat comes in or goes out but through the solids and heat edges drawn.",
-        )
+        apart = [one for one in ullages if one["settings"]["mixing"] == "apart" and not steady]
+        but = f" but {names(apart)}" if apart else ""
+        say("Nodes", f"Each node{but} is well mixed: one pressure and one temperature.")
 
     gas_nodes = [one for one in nodes.values() if one["id"] in checked.gas_of]
     junctions = [one for one in nodes_of("junction") if one["id"] not in checked.boils_of]
@@ -436,24 +386,15 @@ def assumptions_of(
     elif junctions:
         say(
             "Liquids",
-            f"Liquid doesn't compress in {names(junctions)}: what flows in flows out at once, so their starting "
-            "pressures are worked out from the pressures around them, not read from the nodes."
-            + ("" if steady else " A fast valve makes no pressure wave, and its spike can come out far too high."),
+            f"Liquid doesn't compress in {names(junctions)}: starting pressures there are worked out, not read"
+            + ("." if steady else ", and a fast valve makes no pressure wave."),
         )
-        custom = [one for one in junctions if nodes[checked.liquid_of[one["id"]]]["settings"]["fluid"] == "Custom"]
-        if len(custom) < len(junctions) and not steady:
-            say(
-                "Liquids",
-                "Their temperatures start at the nodes' own, then follow what flows in, mixed with the volume each "
-                "holds. That volume's mass is its liquid's, whether or not it starts full.",
-            )
     if liquid_edges:
         say(
             "Liquids",
-            ("Outside the nodes of compressed liquid, liquid stays liquid:" if compressible else "Liquid stays liquid:")
-            + " where a pressure falls below its vapor pressure, it's read as liquid just above "
-            "boiling, with no flashing"
-            + (" (a cavitating venturi's throat is the exception)." if edges_of("venturi") else "."),
+            ("Outside those nodes, liquid" if compressible else "Liquid")
+            + " never flashes: below its vapor pressure, it's read as liquid just above boiling"
+            + (" (but in a venturi's throat)." if edges_of("venturi") else "."),
         )
         tanks = sorted({checked.liquid_of[one["id"]] for one in liquid_edges})
         for tank in tanks:
@@ -471,45 +412,47 @@ def assumptions_of(
             if others:
                 say(
                     "Liquids",
-                    f"Connected liquid lines carry one liquid: {_named(others)} "
-                    f"{'runs' if len(others) == 1 else 'run'} as holding {nodes[tank]['name']}'s {fluid}, not what "
-                    f"{'its' if len(others) == 1 else 'their'} concentration says, flow back included.",
+                    f"{_named(others)} {'runs' if len(others) == 1 else 'run'} as holding {nodes[tank]['name']}'s {fluid}: "
+                    "connected lines carry one liquid.",
                 )
     custom_tanks = [one for one in nodes_of("tank") if one["settings"]["fluid"] == "Custom"]
     if custom_tanks:
         say(
             "Liquids",
-            f"The user-defined liquid in {names(custom_tanks)} has one density at every "
-            + (
-                "temperature, its own at one atmosphere, and compresses by its bulk modulus alone, and "
-                if compressible
-                else "pressure and temperature, and "
-            )
-            + "the lines it's in have no temperature of their own.",
+            f"The user-defined liquid in {names(custom_tanks)} has one density"
+            + (" (but for its bulk modulus)" if compressible else "")
+            + ", one viscosity, and no temperature.",
         )
-    if ullages:
+    layered = [one for one in ullages if one["settings"]["mixing"] == "apart" and not steady]
+    if layered:
         say(
             "Tanks",
-            f"In {names(ullages)}, the liquid stays at its starting temperature, and it and the gas over it trade no "
-            "heat and no mass: nothing evaporates or condenses"
+            f"{names(layered)}: liquid and gas each have one temperature, and heat and mass cross only the surface between "
+            "them, which stays its size and at boiling, with one coefficient each way. Heat edges reach the gas.",
+        )
+    others = [one for one in ullages if one not in layered]
+    if others:
+        say(
+            "Tanks",
+            f"In {names(others)}, the liquid stays at its temperature, and trades no heat or mass with the gas"
             + (
                 "."
-                if all(one["settings"]["collapse_factor"] == 1.0 for one in ullages)
-                else ", but for the collapse factor's share of the pressurant that flows in."
+                if all(one["settings"]["collapse_factor"] == 1.0 for one in others)
+                else ", but for the collapse factor."
             ),
         )
         if steady:
-            say("Tanks", f"Steady, {names(ullages)} {'holds' if len(ullages) == 1 else 'hold'} the starting pressure.")
+            say("Tanks", f"Steady, {names(others)} {'holds' if len(others) == 1 else 'hold'} the starting pressure.")
 
     if gas_nodes:
         models = {checked.gas_model_of.get(one["id"], "real") for one in gas_nodes}
         say(
             "Gases",
-            "Gases are real: ThermoProp's properties at each node's pressure and temperature."
+            "Gases are real (ThermoProp's properties)."
             if models == {"real"}
-            else "Gases are ideal: pV = mRT, which overstates a gas's mass at bottle pressures."
+            else "Gases are ideal, which overstates their mass at bottle pressures."
             if models == {"ideal"}
-            else "Some gases are real (ThermoProp's properties), and some ideal, as each supply and tank is set.",
+            else "Some gases are real and some ideal, as each supply and tank is set.",
         )
         others = [
             f"{one['name']} ({holds[one['id']]['gas']}, run as {checked.gas_of[one['id']]})"
@@ -519,8 +462,7 @@ def assumptions_of(
         if others:
             say(
                 "Gases",
-                f"Connected gas lines carry one gas, which isn't what the concentration says in {_named(others)}, flow "
-                "back included.",
+                f"{_named(others)}: connected gas lines carry one gas.",
             )
     low = [one for one in nodes_of("gas_junction") + ullages if one["settings"]["pressure"] < 1000.0]
     if low and not steady:
@@ -533,50 +475,56 @@ def assumptions_of(
         if one_way:
             exceptions.append(f"{names(one_way)}, set as {'a check valve' if len(one_way) == 1 else 'check valves'}")
         if forward:
-            exceptions.append(f"{names(forward)}, which FullFlow only runs forward")
+            exceptions.append(f"{names(forward)}, forward only")
         say(
             "Flow direction",
-            "Flow goes either way through every edge, whichever way its arrow points, at the temperature and density of "
-            "the end it comes from" + (f", except {'; and '.join(exceptions)}." if exceptions else "."),
+            "Flow goes either way through every edge"
+            + (f", except {'; and '.join(exceptions)}." if exceptions else "."),
         )
     if any(one["type"] in RESTRICTIONS for one in edges.values()):
         say(
             "Edges",
-            "Within about 500 Pa (0.07 psi) of no pressure drop, a restriction's flow is eased to a straight line, so "
-            "the solver can settle it.",
+            "Within about 500 Pa (0.07 psi) of no pressure drop, a restriction's flow is linear.",
         )
     if edges_of("line", "gas_line"):
-        say("Edges", "A line's friction factor stays what it's set to, whatever its Reynolds number.")
+        say(
+            "Edges",
+            "A line's friction factor is Colebrook's from a Reynolds number of 4,000, laminar flow's up to 2,300, and a "
+            "straight line between.",
+        )
+    by_cv = [one for one in edges.values() if one["settings"].get("size_by") == "cv" and one["phase"] == "gas"]
+    if by_cv:
+        say("Edges", f"{names(by_cv)}: a Cv is taken as the CdA that passes that much water.")
     regulators = edges_of("regulator")
     if regulators:
         say(
             "Edges",
-            f"{names(regulators)} {'opens and closes' if len(regulators) == 1 else 'open and close'} at once, in "
-            "proportion to how far the outlet's pressure is below the set pressure: no lag, and no inlet effect.",
+            f"{names(regulators)} {'opens' if len(regulators) == 1 else 'open'} at once, in proportion to how far the "
+            "outlet is below the set pressure: no lag, no inlet effect.",
         )
     for one in edges_of("relief_valve"):
         _relief(one, nodes, steady, say)
     commanded = [one for one in edges_of("valve", "gas_valve") if one["links"].get("command")]
     if commanded:
-        say("Edges", f"The command of {names(commanded)} is read to the nearest 1% open.")
+        say("Edges", f"The command of {names(commanded)} is read to the nearest 1%.")
     if edges_of("pump"):
         say(
             "Edges",
-            f"{names(edges_of('pump'))} turns at a set speed, on its curve, with no cavitation or inducer limits.",
+            f"{names(edges_of('pump'))} turns at a set speed, on its curve, and never cavitates.",
         )
     if edges_of("turbine"):
         say(
             "Edges",
-            f"{names(edges_of('turbine'))} is always choked: its flow doesn't change with its outlet's pressure.",
+            f"{names(edges_of('turbine'))} is always choked.",
         )
     if edges_of("nozzle"):
-        say("Edges", f"{names(edges_of('nozzle'))} expands an ideal gas isentropically, with no losses.")
+        say("Edges", f"{names(edges_of('nozzle'))} expands an ideal gas with no losses.")
     stiff = [one for one in nodes_of("outlet") if one["settings"]["stiffness"] > 0]
     for one in stiff:
         say(
             "Edges",
-            f"Flow into {one['name']} meets {1 + one['settings']['stiffness']:g} times its pressure: its injector "
-            f"stiffness, {one['settings']['stiffness']:.0%}, on top of the edges drawn.",
+            f"Flow into {one['name']} meets {1 + one['settings']['stiffness']:g} times its pressure, by its injector "
+            "stiffness.",
         )
     if thermal and thermal["edges"]:
         _heat_edges(body, thermal, say)
@@ -584,10 +532,9 @@ def assumptions_of(
     if thermal and any(not one["boundary"] for one in thermal["solids"].values()):
         say(
             "Solids",
-            "Each solid is at one temperature all through, and keeps the "
+            "Each solid is at one temperature, with its "
             + ("conductivity" if settings.boils else "specific heat and conductivity")
-            + " its material has at its starting temperature."
-            + (" Its specific heat follows its temperature." if settings.boils else ""),
+            + " at its starting temperature.",
         )
         flat = sorted(
             {
@@ -599,26 +546,23 @@ def assumptions_of(
         if flat:
             say(
                 "Solids",
-                f"{_named(flat)}: there's no specific heat for it below room temperature, so its room temperature one is "
-                "used all the way down. A real metal's falls by half or more by 80 K, so a chilldown comes out slow.",
+                f"{_named(flat)}: no specific heat known below room temperature, so its room temperature one is used, and a "
+                "chilldown comes out slow.",
             )
         used = {one["material"] for one in thermal["solids"].values() if not one["boundary"]}
         for name in sorted(used & library.CORRECTED.keys()):
             say(
                 "Solids",
-                f"{name}'s specific heat isn't FullFlow's own, which is far too low: it's from "
-                f"{library.CORRECTED[name]['said']}.",
+                f"{name}'s specific heat is from {library.CORRECTED[name]['said']}, as FullFlow's own is far too low.",
             )
     estimated = [one["name"] for one in body.network.get("nodes", []) if _mass_estimated(one)]
     if estimated:
         say(
             "Solids",
-            f"{_named(estimated)}: mass or volume estimated by Vault from the 3D shape, as SolidWorks gave none (a "
-            "curved part comes out a little light).",
+            f"{_named(estimated)}: mass or volume estimated by Vault from the 3D shape.",
         )
     say(
         "Solver",
-        f"{'Steady: nothing is stored, and the run is one operating point' if steady else f'Time steps of {settings.dt:g} s'}"
-        f", each solved until its equations are met to within {settings.rtol:g} of their size.",
+        f"{'Steady: one operating point' if steady else f'Time steps of {settings.dt:g} s'}, solved to {settings.rtol:g}.",
     )
     return {"defaults": _defaults(body, checked, team, settings.boils), "model": said}

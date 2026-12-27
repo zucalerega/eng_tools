@@ -14,7 +14,7 @@ import {
 import { correlationOf, heatFields, sizeOf, type HeatKind } from "./solids";
 
 // Auto Segmentize in the inspector (segments.ts): on a node inside the network, a checkbox and how many segments, with what
-// they need past the node's own (their length, and a fluid's friction factor) once it's on; and a segment, or an edge between
+// they need past the node's own (their length, and a fluid's roughness) once it's on; and a segment, or an edge between
 // two, picked on the canvas: its share of its node, grayed, as it's the node that's changed.
 
 /** Auto Segmentize's checkbox and count, and the fields a segmentized node has. */
@@ -82,15 +82,16 @@ export function SegmentsPanel({
                     {fluid ? (
                         <>
                             <ValueBox
-                                label="Friction factor f"
-                                mark={mark("friction_factor")}
-                                quantity="ratio"
-                                value={value("friction_factor")}
+                                label="Absolute roughness"
+                                mark={mark("roughness")}
+                                quantity="roughness"
+                                value={value("roughness")}
                                 units={network.units}
-                                help="Darcy's, of the lines between its segments"
+                                help="Of its inside, for the lines between its segments: their friction factor is worked out from it and the Reynolds number as they run, by Colebrook's equation. 0 is smooth"
                                 disabled={disabled}
-                                most={1}
-                                onSet={(factor) => onSet("friction_factor", factor)}
+                                most={0.01}
+                                zero
+                                onSet={(roughness) => onSet("roughness", roughness)}
                             />
                             <ValueBox
                                 label="Inner diameter"
@@ -164,7 +165,7 @@ function CountBox({
             className="ff-segments-count"
             aria-label="Segments"
             inputMode="numeric"
-            title={`How many segments: ${FEWEST_SEGMENTS} to ${MOST_SEGMENTS}. What's linked to it by heat edges has as many`}
+            title={`How many segments: ${FEWEST_SEGMENTS} to ${MOST_SEGMENTS}. A node whose segments are joined to these one to one has as many`}
             value={typed}
             disabled={disabled}
             aria-invalid={wrong}
@@ -197,7 +198,7 @@ const SOLID_VALUES = [
 const LINE_VALUES = [
     { key: "length", label: "Length", quantity: "length" },
     { key: "diameter", label: "Inner diameter", quantity: "diameter" },
-    { key: "friction_factor", label: "Friction factor f", quantity: "ratio" },
+    { key: "roughness", label: "Absolute roughness", quantity: "roughness" },
 ] as const;
 
 /** A segment (or an edge between two), picked on the canvas: its name, its share of its whole's values, and what a test

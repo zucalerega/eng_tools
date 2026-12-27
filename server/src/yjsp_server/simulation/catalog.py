@@ -3,10 +3,13 @@ test's data, and what a run reports for it. The web app draws its P&ID and forms
 simulation from the same list, so the two can't drift apart.
 """
 
+import math
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 PSI = 6894.757
+# The Reynolds numbers up to which a tube's flow is laminar, and from which it's turbulent (components.py's).
+LAMINAR_TO, TURBULENT_FROM = 2300.0, 4000.0
 ATMOSPHERE = 101325.0
 
 # Liquids and gases as ThermoProp has them (script.py says which of its classes, by name). "Custom" is a liquid of a
@@ -40,7 +43,7 @@ class Setting:
     label: str
     # pressure (absolute, shown gauge or absolute), pressure_abs (always absolute), pressure_drop (a difference),
     # temperature, length, diameter, area, volume, volume_flow, density, mass, specific_heat, conductance, time,
-    # ratio, percent (kept 0 to 1), number, or choice
+    # ratio, percent (kept 0 to 1), roughness (a length as small as a tube's wall is rough), number, or choice
     quantity: str
     # None: it has none, so it's blank until it's set, and a run needs it set, unless it's optional.
     default: float | str | None
@@ -107,7 +110,42 @@ def applies(conditions: Conditions | None, settings: dict[str, Any]) -> bool:
     return conditions is not None and all(settings.get(key) == value for key, value in conditions)
 
 
+# What a FullFlow network's lines have in place of a friction factor, which it's worked out from as they run.
+_ROUGHNESS = Setting(
+    "roughness",
+    "Absolute roughness",
+    "roughness",
+    None,
+    0.0,
+    0.01,
+    tunable=True,
+    help="Of its inside: its friction factor is worked out from this and its Reynolds number as it runs, by "
+    "Colebrook's equation. Drawn tubing about 1.5 µm (59 µin), commercial steel pipe about 45 µm (1770 µin); 0 is smooth",
+    optional=True,
+    network_only=True,
+)
+# How a FullFlow network's CdA is shown and typed: it's kept as its CdA whichever way, which a run reads.
+_BY_CD: Conditions = (("size_by", "cd"),)
+_SIZE_BY = Setting(
+    "size_by",
+    "Size given as",
+    "choice",
+    "cda",
+    choices=("cda", "cv", "cd"),
+    choice_labels=("CdA", "Cv", "Cd"),
+    help="How its size is shown and typed: it's kept as its CdA either way",
+    network_only=True,
+)
+_SIZED = (
+    _SIZE_BY,
+    Setting("cd", "Cd", "ratio", None, 0.0, 2.0, only_when=_BY_CD, optional=True, network_only=True),
+    Setting(
+        "bore", "Orifice diameter", "diameter", None, 1e-6, 10.0, only_when=_BY_CD, optional=True, network_only=True
+    ),
+)
+
 _ULLAGE: Conditions = (("mode", "ullage"),)
+_APART: Conditions = (*_ULLAGE, ("mixing", "apart"))  # its liquid and its own gas over it, not in equilibrium
 _CUSTOM: Conditions = (("fluid", "Custom"),)
 _WALL: Conditions = (("wall", "vessel"),)
 
@@ -214,6 +252,18 @@ PARTS: tuple[Part, ...] = (
             Setting("fluid", "Liquid", "choice", "Water", choices=LIQUIDS, choice_labels=LIQUID_LABELS),
             Setting("density", "Density", "density", 1000.0, 1.0, 30000.0, only_when=_CUSTOM),
             Setting(
+                "viscosity",
+                "Viscosity",
+                "viscosity",
+                None,
+                1e-7,
+                1e4,
+                only_when=_CUSTOM,
+                help="What a FullFlow network's lines work out their friction with",
+                optional=True,
+                network_only=True,
+            ),
+            Setting(
                 "vapor_pressure",
                 "Vapor pressure",
                 "pressure_abs",
@@ -254,6 +304,44 @@ PARTS: tuple[Part, ...] = (
                 2000.0,
                 only_when=_ULLAGE,
             ),
+            Setting(
+                "mixing",
+                "Liquid and gas",
+                "choice",
+                "mixed",
+                choices=("mixed", "apart"),
+                choice_labels=("Mixed", "Not mixed"),
+                only_when=_ULLAGE,
+                help="Not mixed: the liquid at the bottom and its own gas over it each have a temperature, and trade heat "
+                "and mass only where they meet",
+                network_only=True,
+            ),
+            Setting(
+                "surface_area",
+                "Liquid's surface area",
+                "area",
+                None,
+                1e-8,
+                1000.0,
+                only_when=_APART,
+                help="Where the liquid meets the gas: the tank's cross-section, if it stands upright",
+                optional=True,
+                network_only=True,
+            ),
+            Setting(
+                "surface_coefficient",
+                "Surface heat transfer coefficient",
+                "heat_transfer",
+                None,
+                0.0,
+                1e7,
+                tunable=True,
+                only_when=_APART,
+                help="From the gas to the surface, and from the surface to the liquid: what boils or condenses there is "
+                "what the two don't balance. 0: no heat or mass crosses it",
+                optional=True,
+                network_only=True,
+            ),
             *_wall(_ULLAGE, 5.0, "Of the tank wall around the ullage"),
             Setting(
                 "collapse_factor",
@@ -283,6 +371,7 @@ PARTS: tuple[Part, ...] = (
                 "temperature",
                 "boundary",
                 "The liquid's density and vapor pressure follow it",
+                start_when=_APART,
             ),
             Link(
                 "gas_temperature",
@@ -478,6 +567,7 @@ PARTS: tuple[Part, ...] = (
             Setting("length", "Length", "length", 1.0, 0.001, 1000.0),
             Setting("diameter", "Inner diameter", "diameter", 0.0127, 0.0001, 2.0),
             Setting("friction_factor", "Friction factor f", "ratio", 0.02, 0.0, 1.0, tunable=True, help="Darcy"),
+            _ROUGHNESS,
             Setting(
                 "loss_coefficient",
                 "Fittings' K",
@@ -498,7 +588,7 @@ PARTS: tuple[Part, ...] = (
         "edge",
         "liquid",
         "A valve that opens and closes as a command channel says (or stays at one position), over its opening time.",
-        settings=(Setting("cda", "CdA when open", "area", 5e-5, 0.0, 1.0, tunable=True), *_COMMAND),
+        settings=(Setting("cda", "CdA when open", "area", 5e-5, 0.0, 1.0, tunable=True), *_SIZED, *_COMMAND),
         links=(Link("command", "Command", "command", "command"), _FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Position", "ratio")),
     ),
@@ -508,7 +598,7 @@ PARTS: tuple[Part, ...] = (
         "edge",
         "liquid",
         "A fixed restriction: an injector, a metering orifice.",
-        settings=(Setting("cda", "CdA", "area", 3e-5, 0.0, 1.0, tunable=True),),
+        settings=(Setting("cda", "CdA", "area", 3e-5, 0.0, 1.0, tunable=True), *_SIZED),
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW,),
     ),
@@ -521,6 +611,7 @@ PARTS: tuple[Part, ...] = (
         "pressure before it and the liquid's vapor pressure alone.",
         settings=(
             Setting("cda", "Throat CdA", "area", 2e-5, 0.0, 1.0, tunable=True, help="Cavitating: Cd times throat area"),
+            *_SIZED,
             Setting(
                 "recovery",
                 "Pressure recovery",
@@ -543,7 +634,7 @@ PARTS: tuple[Part, ...] = (
         "gas",
         "A valve in the gas lines, choked or not: a press valve into a tank, a vent out of one. It opens and closes as "
         "a command channel says (or stays at one position), over its opening time.",
-        settings=(Setting("cda", "CdA when open", "area", 1e-5, 0.0, 1.0, tunable=True), _CHECK, *_COMMAND),
+        settings=(Setting("cda", "CdA when open", "area", 1e-5, 0.0, 1.0, tunable=True), *_SIZED, _CHECK, *_COMMAND),
         links=(Link("command", "Command", "command", "command"), _FLOW, _DROP),
         outputs=(_MASS_FLOW, Output("position", "Position", "ratio")),
     ),
@@ -553,7 +644,7 @@ PARTS: tuple[Part, ...] = (
         "edge",
         "gas",
         "A fixed restriction in the gas lines, choked or not: a metering orifice, a bleed.",
-        settings=(Setting("cda", "CdA", "area", 1e-5, 0.0, 1.0, tunable=True),),
+        settings=(Setting("cda", "CdA", "area", 1e-5, 0.0, 1.0, tunable=True), *_SIZED),
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW,),
     ),
@@ -586,6 +677,7 @@ PARTS: tuple[Part, ...] = (
                 help="How far below its set pressure it's fully open",
             ),
             Setting("cda", "CdA fully open", "area", 1e-5, 0.0, 1.0, tunable=True),
+            *_SIZED,
             replace(_CHECK, network_only=True),
         ),
         links=(_FLOW, _DROP),
@@ -601,15 +693,7 @@ PARTS: tuple[Part, ...] = (
         "to stay open, it pops fully open when it cracks and stays open.",
         settings=(
             Setting("cda", "CdA fully open", "area", None, 1e-12, 1.0, tunable=True),
-            Setting(
-                "size_by",
-                "Size given as",
-                "choice",
-                "cda",
-                choices=("cda", "cv"),
-                choice_labels=("CdA", "Cv"),
-                help="How its size is shown and typed: it's kept as its CdA either way",
-            ),
+            *(replace(one, network_only=False) for one in _SIZED),
             Setting(
                 "set_pressure",
                 "Set pressure",
@@ -703,6 +787,17 @@ PARTS: tuple[Part, ...] = (
             Setting("length", "Length", "length", 1.0, 0.001, 1000.0),
             Setting("diameter", "Inner diameter", "diameter", 0.00635, 0.0001, 2.0),
             Setting("friction_factor", "Friction factor f", "ratio", 0.02, 0.0, 1.0, tunable=True, help="Darcy"),
+            _ROUGHNESS,
+            Setting(
+                "loss_coefficient",
+                "Fittings' K",
+                "ratio",
+                0.0,
+                0.0,
+                10000.0,
+                tunable=True,
+                help="Bends, tees, and fittings, added up",
+            ),
         ),
         links=(_FLOW, _DROP),
         outputs=(_MASS_FLOW,),
@@ -787,6 +882,11 @@ _THROUGH = (
     Output("pressure_drop", "Pressure drop", "pressure_drop"),
     Output("volume_flow", "Volume flow", "volume_flow"),
 )
+_FRICTION = (  # a line's, which its flow and roughness make it
+    Output("velocity", "Velocity", "velocity"),
+    Output("reynolds", "Reynolds number", "number"),
+    Output("friction_factor", "Friction factor f", "ratio"),
+)
 _CHOKED = Output("choked", "Choked: 1 yes, 0 no", "number")  # where a network's fluids can boil
 _LIQUID_THROUGH = (*_THROUGH, Output("effective_cda", "Effective CdA", "area"))
 DETAILS: dict[str, tuple[Output, ...]] = {
@@ -805,6 +905,7 @@ DETAILS: dict[str, tuple[Output, ...]] = {
         Output("ullage_volume", "Ullage volume", "volume"),
         Output("gas_density", "Ullage density", "density"),
         Output("heat", "Heat into the ullage", "power"),
+        Output("boiloff", "Boiling at the surface", "mass_flow"),
     ),
     "source": (Output("temperature", "Temperature", "temperature"), *_GAS_HERE, *_VAPOR_HERE),
     "junction": (Output("temperature", "Temperature", "temperature"), *_LIQUID_HERE, *_VAPOR_HERE),
@@ -815,11 +916,7 @@ DETAILS: dict[str, tuple[Output, ...]] = {
         Output("gas_mass", "Gas mass", "mass"),
         Output("heat", "Heat into the gas", "power"),
     ),
-    "line": (
-        *_LIQUID_THROUGH,
-        Output("velocity", "Velocity", "velocity"),
-        Output("reynolds", "Reynolds number", "number"),
-    ),
+    "line": (*_LIQUID_THROUGH, *_FRICTION),
     "valve": (*_LIQUID_THROUGH, _CHOKED),
     "orifice": (*_LIQUID_THROUGH, _CHOKED),
     "venturi": _LIQUID_THROUGH,
@@ -828,7 +925,7 @@ DETAILS: dict[str, tuple[Output, ...]] = {
     "regulator": (*_THROUGH, _CHOKED),
     "relief_valve": (*_LIQUID_THROUGH, _CHOKED),  # its effective CdA in liquid lines alone
     "pump": (*_LIQUID_THROUGH, Output("power", "Shaft power", "power")),
-    "gas_line": (*_THROUGH, Output("velocity", "Velocity", "velocity")),
+    "gas_line": (*_THROUGH, *_FRICTION),
     "turbine": _THROUGH,
     "nozzle": (*_THROUGH, Output("thrust", "Thrust", "force"), Output("specific_impulse", "Specific impulse", "time")),
 }
@@ -840,17 +937,24 @@ BY_TYPE = {part.type: part for part in PARTS}
 # What a FullFlow network's parts are, where they differ from a P&ID's: no wall around a gas (a network draws its own,
 # as a solid and a heat edge, so none is ever there unseen), and gas flows back through a valve or a regulator unless
 # it's set not to.
+# Its lines have a roughness, not a friction factor, and no CdA fills itself in: each is blank until it's typed.
 WALL = frozenset({"wall", "wall_mass", "wall_specific_heat", "wall_temperature", "heat_transfer"})
 NETWORK_DEFAULTS: dict[str, dict[str, float | str]] = {"gas_valve": {"check": "no"}, "regulator": {"check": "no"}}
 
 
+ASKED = {"roughness", "surface_area", "surface_coefficient"}  # what a network has no default for, and can't leave blank
+
+
 def _in_a_network(part: Part) -> Part:
-    defaults = NETWORK_DEFAULTS.get(part.type, {})
+    defaults: dict[str, float | str | None] = {"cda": None, **NETWORK_DEFAULTS.get(part.type, {})}
+    settings = [
+        replace(one, default=defaults.get(one.key, one.default), optional=one.optional and one.key not in ASKED)
+        for one in part.settings
+        if one.key not in WALL and one.key != "friction_factor"
+    ]
     return replace(
         part,
-        settings=tuple(
-            replace(one, default=defaults.get(one.key, one.default)) for one in part.settings if one.key not in WALL
-        ),
+        settings=tuple(settings),
         links=tuple(one for one in part.links if one.key not in WALL),
         outputs=tuple(one for one in part.outputs if one.key not in WALL),
     )
@@ -866,6 +970,20 @@ def network_settings(part_type: str, given: dict[str, Any]) -> dict[str, Any]:
     settings = {setting.key: given.get(setting.key, setting.default) for setting in IN_NETWORK[part_type].settings}
     walled = {setting.key for setting in BY_TYPE[part_type].settings} & WALL
     return {**settings, **{key: value for key, value in (("wall", "tubing"), ("heat_transfer", 0.0)) if key in walled}}
+
+
+def tube_friction(reynolds: float, relative_roughness: float) -> float:
+    """A round tube's Darcy friction factor, as the script has it (components.py, tube_friction): laminar's 64/Re, then
+    Colebrook's, with a straight line between."""
+    if reynolds <= LAMINAR_TO:
+        return 64.0 / max(reynolds, 1e-9)
+    at = max(reynolds, TURBULENT_FROM)
+    root = 0.02**-0.5
+    for _ in range(50):
+        root = -2.0 * math.log10(relative_roughness / 3.7 + 2.51 * root / at)
+    turbulent = root**-2
+    share = min((reynolds - LAMINAR_TO) / (TURBULENT_FROM - LAMINAR_TO), 1.0)
+    return 64.0 / LAMINAR_TO * (1.0 - share) + turbulent * share
 
 
 def cracking_pressure(settings: dict[str, Any]) -> float:

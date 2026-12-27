@@ -47,7 +47,7 @@ function helpOf(one: { key: string; help: string }, run: RunSettings): string {
     return one.key === "pressure" ? COMPRESSED_PRESSURE[run.start_from] + own : (COMPRESSED[one.key] ?? one.help);
 }
 
-/** A number in the network's units, empty until it's typed, set when it's left or Enter is pressed: more than 0 (and
+/** A number in the network's units, empty until it's typed, set when it's left or Enter is pressed: more than 0, or 0 too (and
  * at most `most`); emptied, it's let go, where it's clearable. Locked, it shows what it's worked out to, grayed. */
 export function ValueBox({
     label,
@@ -59,6 +59,9 @@ export function ValueBox({
     onSet,
     clearable = false,
     most,
+    zero = false,
+    optional = false,
+    placeholder,
     locked,
     mark,
 }: {
@@ -71,6 +74,9 @@ export function ValueBox({
     onSet: (value: number | undefined) => void;
     clearable?: boolean;
     most?: number;
+    zero?: boolean; // it can be 0
+    optional?: boolean; // blank is something it can be: not red
+    placeholder?: string; // what it's taken as, blank
     locked?: { value: number | null; why: string }; // worked out from another field: shown, not typed
     mark?: ReactNode; // after its name: the dot of a value linked to Piper
 }) {
@@ -93,13 +99,14 @@ export function ValueBox({
             return;
         }
         const read = typedValue(quantity, typed, units);
-        if (read === null || read <= 0 || (most !== undefined && read > most)) {
+        if (read === null || (zero ? read < 0 : read <= 0) || (most !== undefined && read > most)) {
+            const low = zero ? "0 or more" : "More than 0";
             setProblem(
                 read === null
                     ? "That isn't a number"
                     : most !== undefined
-                      ? `More than 0, at most ${most}`
-                      : "More than 0",
+                      ? `${low}, at most ${shownText(quantity, most, units)}${unit && ` ${unit}`}`
+                      : low,
             );
             return;
         }
@@ -116,8 +123,9 @@ export function ValueBox({
                 <input
                     aria-label={unit ? `${label} (${unit})` : label}
                     value={typed}
+                    placeholder={placeholder}
                     disabled={disabled || locked !== undefined}
-                    aria-invalid={!locked && (problem !== null || value === undefined)}
+                    aria-invalid={!locked && (problem !== null || (value === undefined && !optional))}
                     onChange={(event) => setTyped(event.target.value)}
                     onBlur={commit}
                     onKeyDown={(event) => {
@@ -223,7 +231,7 @@ function FractionBox({
 /** What a fluid node holds: a switch between fractions by mass and by volume, and a row for each fluid, picked from
  * those the network uses, with its fraction. A liquid and a gas make a tank (the liquid at the bottom). */
 export function Concentration({
-    mix,
+    mix: held,
     picked,
     fluids,
     disabled,
@@ -237,6 +245,8 @@ export function Concentration({
     onChange: (mix: Mix) => void;
     mark: (index: number) => ReactNode; // a row's: the dot of one linked to Piper
 }) {
+    // There's always a fluid to pick: an empty row, the network's once it's filled in.
+    const mix = held.rows.length > 0 ? held : { ...held, rows: [{ fluid: "", x: 1 }] };
     const byVolume = mix.basis === "volume";
     const offered = (phase: "liquid" | "gas") =>
         picked.flatMap((ref) => {
@@ -307,6 +317,7 @@ export function Concentration({
                             className="ff-reset"
                             disabled={disabled}
                             aria-label={`Take out fluid ${index + 1}`}
+                            hidden={held.rows.length === 0}
                             title="Take this fluid out"
                             onClick={() => onChange({ ...mix, rows: mix.rows.filter((_, at) => at !== index) })}
                         >
@@ -321,15 +332,103 @@ export function Concentration({
                 disabled={disabled}
                 aria-label="Add a fluid"
                 title="Add a fluid"
-                onClick={() =>
-                    onChange({
-                        ...mix,
-                        rows: [...mix.rows, { fluid: "", x: mix.rows.length === 0 ? 1 : null }],
-                    })
-                }
+                onClick={() => onChange({ ...mix, rows: [...mix.rows, { fluid: "", x: null }] })}
             >
                 +
             </button>
+        </div>
+    );
+}
+
+/** A tank's liquid and its own gas over it, kept apart: Non-mixed tank, where the network lets nodes be (Properties >
+ * Models), grayed for what can't be, and what it then needs: where the two meet, how fast heat crosses there, and what its
+ * gas starts at. */
+export function NonMixedTank({
+    on,
+    settings,
+    blocked,
+    units,
+    disabled,
+    fitted,
+    onApart,
+    onSet,
+}: {
+    on: boolean;
+    settings: Values;
+    blocked: string | null; // why it can't be
+    units: NetworkUnits;
+    disabled: boolean;
+    fitted: (key: string, label: string) => ReactNode;
+    onApart: (apart: boolean) => void;
+    onSet: (key: string, value: number | undefined) => void;
+}) {
+    const box = (
+        key: string,
+        label: string,
+        quantity: Quantity,
+        help: string,
+        more: Partial<Pick<Parameters<typeof ValueBox>[0], "zero" | "optional" | "clearable" | "placeholder">> = {},
+    ) => (
+        <ValueBox
+            label={label}
+            quantity={quantity}
+            value={typeof settings[key] === "number" ? (settings[key] as number) : undefined}
+            units={units}
+            help={help}
+            disabled={disabled}
+            mark={fitted(key, label)}
+            onSet={(value) => onSet(key, value)}
+            {...more}
+        />
+    );
+    return (
+        <div className="ff-settings ff-apart">
+            <label
+                className="ff-check"
+                title={
+                    blocked ??
+                    "Its liquid at the bottom and its own gas over it, each at a temperature of its own, trading heat and mass only where they meet"
+                }
+            >
+                <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={disabled || (blocked !== null && !on)}
+                    onChange={(event) => onApart(event.target.checked)}
+                />{" "}
+                Non-mixed tank
+            </label>
+            {on && (
+                <>
+                    {box(
+                        "surface_area",
+                        "Liquid's surface area",
+                        "area",
+                        "Where the liquid meets the gas: the tank's cross-section, if it stands upright",
+                    )}
+                    {box(
+                        "surface_coefficient",
+                        "Surface heat transfer coefficient",
+                        "heat_transfer",
+                        "From the gas to the surface, and from the surface to the liquid: what boils or condenses there is what the two don't balance. 0: no heat or mass crosses it",
+                        { zero: true },
+                    )}
+                    {box(
+                        "gas_temperature",
+                        "Gas temperature",
+                        "temperature",
+                        "The gas's, at the start. Blank: the node's own temperature, as its liquid's",
+                        {
+                            optional: true,
+                            clearable: true,
+                            placeholder:
+                                typeof settings.temperature === "number"
+                                    ? shownText("temperature", settings.temperature, units)
+                                    : undefined,
+                        },
+                    )}
+                </>
+            )}
         </div>
     );
 }

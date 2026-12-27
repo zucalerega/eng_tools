@@ -109,13 +109,18 @@ async function segmentize(count: string) {
     await userEvent.type(box, `${count}{Enter}`);
 }
 
-test("a node's cut into segments in the inspector, its wall with it, and runs as them", async () => {
+test("a node's cut into segments in the inspector, and its wall, and runs as them", async () => {
     const { team, made, saved } = await opened();
     await segmentize("1");
     const box = inspector().getByRole("textbox", { name: "Segments" }) as HTMLInputElement;
     expect(box.getAttribute("aria-invalid")).toBe("true"); // more than 1
     await userEvent.clear(box);
     await userEvent.type(box, "3{Enter}");
+    // Its wall stays in one piece, with an edge to each segment, until it's cut too: into as many, an edge between each two.
+    expect(screen.getByRole("img", { name: /^Film-3, / })).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /^Wall-segment-1/ })).toBeNull();
+    await pick(/^Wall, /);
+    await userEvent.click(inspector().getByRole("checkbox", { name: "Auto Segmentize" }));
     // Each is drawn, in a dotted box: the tube's, its wall's, and the edges between them.
     for (const name of ["Tube-segment-3", "Tube-edge-2", "Wall-segment-3", "Wall-edge-2", "Film-3"]) {
         expect(screen.getByRole("img", { name: new RegExp(`^${name}, `) })).toBeTruthy();
@@ -125,9 +130,11 @@ test("a node's cut into segments in the inspector, its wall with it, and runs as
         expect(document.querySelector(`[aria-label="${name}, its segments"]`)).toBeTruthy();
     }
     // What it needs, red until it's typed; its lines' diameter is worked out.
+    await pick(/^Tube-segment-1, /);
+    await userEvent.click(inspector().getByRole("button", { name: "Edit Tube" }));
     expect(inspector().getByText("Set its length, to segmentize it")).toBeTruthy();
     await userEvent.type(inspector().getByRole("textbox", { name: "Length (in)" }), "40{Enter}");
-    await userEvent.type(inspector().getByRole("textbox", { name: "Friction factor f" }), "0.02{Enter}");
+    await userEvent.type(inspector().getByRole("textbox", { name: "Absolute roughness (µin)" }), "59{Enter}");
     const wide = inspector().getByRole("textbox", { name: /^Inner diameter/ }) as HTMLInputElement;
     expect(wide.disabled).toBe(true);
     expect(Number(wide.value)).toBeCloseTo(Math.sqrt((4 * 1e-4) / (Math.PI * 1.016)) / 0.0254, 3);
@@ -184,7 +191,7 @@ test("a test channel is one segment's, and fewer segments ask before it's lost",
     const flow = await team.data(team.chief, "Tube flow", "Time (s),PT-3 (psia)\n0,100\n1,100\n");
     const cut = structuredClone(TUBE);
     Object.assign(cut.nodes[1]!, { segments: 3 });
-    Object.assign(cut.nodes[1]!.settings, { length: 1, friction_factor: 0.02 });
+    Object.assign(cut.nodes[1]!.settings, { length: 1, roughness: 2e-6 });
     Object.assign(cut.nodes[3]!, { segments: 3 });
     Object.assign(cut.nodes[3]!.settings, { length: 1 });
     const tests = [
@@ -234,6 +241,30 @@ test("a segmentized node moves as one", async () => {
     });
 });
 
+test("a wire drawn off a node, or off the box around its segments, and let go on nothing makes a node there", async () => {
+    const { saved } = await opened();
+    const canvas = document.querySelector('[aria-label="Network"]')!;
+    const draw = (from: Element) => {
+        fireEvent.pointerDown(from, { button: 0, clientX: 100, clientY: 100, pointerId: 1 });
+        fireEvent.pointerMove(canvas, { clientX: 100, clientY: 5000, pointerId: 1 });
+        expect(document.querySelector(".ff-fresh")).toBeTruthy(); // what letting go makes
+        fireEvent.pointerUp(canvas, { clientX: 100, clientY: 5000, pointerId: 1 });
+    };
+    await waitFor(() => expect(document.querySelector('[data-port="p2:s"]')).toBeTruthy()); // once it's ours to edit
+    draw(document.querySelector('[data-port="p2:s"]')!);
+    expect(await screen.findByRole("img", { name: "Node 1, no type yet" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Edge 1, no type yet" })).toBeTruthy();
+    await segmentize("3");
+    expect(document.querySelectorAll(".ff-area-port")).toHaveLength(4); // selected, at its sides
+    draw(document.querySelector('[data-port="p2:bottom"]')!);
+    expect(await screen.findByRole("img", { name: "Edge 2-3, no type yet" })).toBeTruthy(); // one from each segment
+    await waitFor(async () => {
+        const now = (await saved()) as unknown as { nodes: object[]; edges: { source: object }[] };
+        expect(now.nodes).toHaveLength(6);
+        expect(now.edges.at(-1)!.source).toEqual({ node: "p2", port: "s", segment: "all" });
+    });
+});
+
 test("a fluid node goes from inside the network to its boundary, and back, by a button", async () => {
     const { saved } = await opened();
     await pick(/^Tube, /);
@@ -259,7 +290,7 @@ test("a wide vessel in segments runs as lossless, and says so as it starts", asy
                 "Tube",
                 "gas_junction",
                 0,
-                { volume: 0.055, length: 1.13, friction_factor: 0.00015, pressure: 3.1e7, temperature: 293 },
+                { volume: 0.055, length: 1.13, roughness: 1.5e-6, pressure: 3.1e7, temperature: 293 },
                 { role: "interior", mix: nitrogen, segments: 4 },
             ),
             node("p2", "Air", "outlet", 600, { pressure: 101325, temperature: 293 }, { mix: nitrogen }),
@@ -274,11 +305,11 @@ test("a wide vessel in segments runs as lossless, and says so as it starts", asy
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     await userEvent.click(await screen.findByRole("button", { name: "Run" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Run in new Yorg file" }));
-    const said = await screen.findByText(/^Tube is treated as lossless between its segments/, {}, { timeout: 20000 });
+    const said = await screen.findByText(/the fluid nodes in Tube are treated as lossless/, {}, { timeout: 20000 });
     await waitFor(async () => expect(await team.fullflowHistory(team.chief, made.id)).toHaveLength(1), {
         timeout: 60000,
     });
     // It stays until it's read.
     await userEvent.click(within(said.closest(".ff-banner")!).getByRole("button", { name: "OK" }));
-    expect(screen.queryByText(/is treated as lossless/)).toBeNull();
+    expect(screen.queryByText(/are treated as lossless/)).toBeNull();
 }, 90000);

@@ -1072,6 +1072,12 @@ a number. A few codes come up in more than one place.
   A boundary value set over time needs times that go up, row by row. Fix what it names, then run it
   again. What a run's model can't be (a liquid line between gas parts, a setting past its limits)
   comes as `bad_model`.
+- **Set ...'s CdA**, **Set ...'s absolute roughness** (`unrunnable`), and a red field: a size is never filled in for you, as a run
+  would then be of a part nobody chose. Type a valve's or orifice's CdA (or its Cv, or its Cd and orifice diameter, by the switch
+  before it), and a line's absolute roughness (drawn stainless tube is about 1.5 µm, 60 µin). A line from before roughness
+  had a friction factor, which isn't used now.
+- **... has no viscosity, which ...'s friction is worked out from** (`unrunnable`): give the user-defined liquid its viscosity, on
+  the User-defined page.
 - **A solid linked to a Vault file has no mass, or no material**: hover over the file's name in the
   inspector to see why. The part has no
   material in Vault (SolidWorks would weigh it as water): pick one in FullFlow, or give it one in SolidWorks,
@@ -1115,13 +1121,14 @@ a number. A few codes come up in more than one place.
   temperature, a material picked in Properties > Materials, and its mass or its volume; a heat edge needs
   a solid at one end, and the type its nodes allow. A solid boundary holds a temperature for solids inside
   the network: for heat to the surroundings, use a fluid boundary node and a convection or radiation edge.
-- **...: FullFlow's ... correlation needs a flow past the solid** (`unrunnable`): the correlations that
-  read a flow (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter) need a fluid node cut into segments, whose lines say how
-  fast it flows: tick Auto Segmentize on it. Or give the edge's coefficient, or use Natural convection or Churchill-Chu.
+- **Set ...'s inner diameter**, **Set ...'s absolute roughness** (`unrunnable`), of a heat edge: a correlation that reads the flow
+  (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter, Boiling) at a node in one piece needs the tube the flow goes through: type
+  it on the edge. A node in segments has its own.
+- **...: FullFlow's ... correlation ...: give its coefficient, or use ...** (`unrunnable`):
   Miropolskii and Bartz don't run: Boiling covers the first, and the second is for a chamber's gas.
-- **Set its length, to segmentize it**, **Set its friction factor, to segmentize it**, **Its segments are too short, or too
+- **Set its length, to segmentize it**, **Set its roughness, to segmentize it**, **Its segments are too short, or too
   long**, **Its volume and its length make a line 0.1 mm across at least, and 2 m at most**: a node with Auto Segmentize on
-  needs its length from end to end, and, for a fluid, its friction factor. Its diameter is worked out from its volume and length,
+  needs its length from end to end, and, for a fluid, its absolute roughness (0 is a smooth wall). Its diameter is worked out from its volume and length,
   so a diameter that looks wrong means one of those is.
 - **... has no coefficient of its own to fit**, **...'s ... can't be fitted as one with ...'s** (`unrunnable`): a fit turns a
   convection edge's coefficient only where you give it (User-specified), not where a correlation works it out.
@@ -1153,11 +1160,11 @@ a number. A few codes come up in more than one place.
   test config measured but isn't anchored. Measure a part by a channel and leave it unanchored. **... is
   anchored, so it can't be fitted too**: an anchor already moves that knob in each run; take the anchor off
   to fit it.
-- **... is treated as lossless between its segments**, as a run starts: a wide gas vessel cut into segments loses so little to
+- **Due to solver's minimum line loss constraints ..., the fluid nodes in ... are treated as lossless**, as a run starts: a wide gas vessel cut into segments loses so little to
   friction from one to the next (less than 0.1% of its pressure, even with every opening choked) that the solver can't work with
-  it, and took minutes a step trying. Its segments share one pressure instead, each with its own temperature, and its friction
-  factor and the gas's inertia aren't used. Steps shorter than sound takes to cross the vessel keep both, and so does a vessel
-  with a test's pressure on a segment past its first, one held to a pressure measured, and a fit of its friction factor.
+  it, and took minutes a step trying. Its segments share one pressure instead, each with its own temperature, and friction
+  and the gas's inertia between them aren't used. Steps shorter than sound takes to cross the vessel keep both, and so does a vessel
+  with a test's pressure on a segment past its first, one held to a pressure measured, and a fit of its roughness.
 - **... ran as lossless between its segments, but at the flow it had ...**, a note on a run: more flowed through than could at
   the pressures it started at (a neighbor's pressure rose), so friction left out would have mattered. Use a time step shorter
   than sound takes to cross the vessel (its length over about 350 m/s, for nitrogen), which keeps the friction.
@@ -1170,6 +1177,18 @@ a number. A few codes come up in more than one place.
   modeled, so the run ends there, with its results up to then kept. The real spike as that vapor collapses can be
   higher than the first. Close the valve slower, or raise the pressure, to keep the line liquid, or turn on Two-phase flow
   (Properties > Models), which goes on through it.
+- **...'s gas would be liquid as it starts**, or **... is hot enough to boil the ... in ...**, as a run starts: with Two-phase flow
+  off, a run keeps a gas a gas and a liquid a liquid, whatever they'd really do, so its pressures can come out far off, or it can
+  hardly move. Turn on Two-phase flow (Properties > Models), and for a wall that boils a liquid use the Boiling correlation; the
+  others (Gnielinski and the like) are for one phase. Or stop the run, and start the gas warmer or the wall colder.
+- **... holds ... under ...: a non-mixed tank is a liquid under its own gas**, **... is a non-mixed tank, which needs real gases**,
+  **...'s gas would be liquid at its start** (`unrunnable`): a Non-mixed tank holds one fluid that boils (nitrogen over liquid
+  nitrogen, say), with its gas starting warm enough to be a gas at the tank's pressure, and real gases in Properties > Models.
+  Turn its toggle off for any other tank.
+- **The run stopped at ... s, where ... ran out of liquid** (or gas), a note on a run: a non-mixed tank needs both. The results up to
+  there are kept. Turn its Non-mixed tank toggle off to go on past it.
+- **...'s liquid got as much as ... K warmer than it boils**, a note on a run: a non-mixed tank boils only at its surface, and its
+  pressure fell faster than that could cool the liquid. A real tank boils all through, which holds its pressure up more.
 - **Two-phase flow is gray** (Properties > Models): it needs Compressible liquids on, above it.
 - **...'s boiling correlation needs a fluid that can boil** (`unrunnable`): the convection edge's coefficient is from Boiling, and
   Two-phase flow is off, or its node holds something that doesn't boil here (helium, RP-1, a user-defined fluid).

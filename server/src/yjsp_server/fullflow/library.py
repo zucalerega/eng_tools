@@ -112,6 +112,8 @@ class LiquidProperties(BaseModel):
     vapor_pressure: float = Field(ge=0.0, le=1e8, allow_inf_nan=False)
     # How stiff it is (Pa): only a network whose liquids compress reads it, and needs it.
     bulk_modulus: float | None = Field(None, ge=1e6, le=1e12, allow_inf_nan=False)
+    # How thick it is (Pa·s): only a network with lines of it reads it, for their friction, and needs it.
+    viscosity: float | None = Field(None, ge=1e-7, le=1e4, allow_inf_nan=False)
 
 
 class Curve(BaseModel):
@@ -151,6 +153,7 @@ _PROPERTY_WORDS = {
     "density": "Its density",
     "vapor_pressure": "Its vapor pressure",
     "bulk_modulus": "Its bulk modulus",
+    "viscosity": "Its viscosity",
     "ultimate_strength": "Its ultimate strength",
     "yield_strength": "Its yield strength",
     "specific_heat": "Its specific heat",
@@ -337,6 +340,21 @@ def boiling_densities(fluid: str, temperature: float) -> tuple[float, float]:
         raise ValueError(f"{fluid} has no boiling point at {temperature:g} K")
     _, liquid, vapor = pure.saturated(temperature)
     return liquid[0], vapor[0]
+
+
+def boiling_pressure(fluid: str, temperature: float) -> float | None:
+    """The pressure (Pa) a fluid boils at, at a temperature (K); None: it doesn't there."""
+    from ..simulation.twophase import fluid_named  # noqa: PLC0415 (slow: only when it's wanted)
+
+    pure = fluid_named(fluid)
+    return pure.saturated(temperature)[0] if pure.freezes <= temperature < pure.critical_temperature else None
+
+
+def boiling_temperature(fluid: str, pressure: float) -> float | None:
+    """The temperature (K) a fluid boils at, at a pressure (Pa); None: it doesn't, above its critical pressure."""
+    from ..simulation.twophase import fluid_named  # noqa: PLC0415 (slow: only when it's wanted)
+
+    return fluid_named(fluid).boils_at(pressure)
 
 
 class NoProperty(Exception):

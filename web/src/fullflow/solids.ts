@@ -29,7 +29,8 @@ export const HEAT_LABELS: Record<HeatKind, string> = {
 export const HEAT_GLYPHS: Record<HeatKind, string> = { conduction: "CD", convection: "CV", radiation: "R" };
 
 /** A convection edge's coefficient: given, or one of FullFlow's correlations or the site's own (boiling), and what it needs: a length, or a flow past the
- * solid (as fast, and through as wide a tube, as a segmentized node's lines have it). */
+ * solid (as fast, and through as wide a tube, as a segmentized node's lines have it; past a node in one piece, the average of
+ * what flows in and out of it, through a tube typed: PAST). */
 export interface Correlation {
     key: string;
     label: string;
@@ -76,6 +77,7 @@ export interface SolidField {
     help: string;
     otherwise?: number; // what it is until it's typed (a view factor's 1); left out, it's blank, and red
     most?: number; // at most (an emissivity's 1)
+    zero?: boolean; // it can be 0 (a smooth tube's roughness)
 }
 
 const AREA = (help: string): SolidField => ({ key: "area", label: "Area", quantity: "area", help });
@@ -137,11 +139,42 @@ export const NEEDS: Record<Exclude<Correlation["needs"], "flow">, SolidField> = 
 export const correlationOf = (settings: Values): Correlation =>
     CORRELATIONS.find((one) => one.key === settings.correlation) ?? CORRELATIONS[0]!;
 
-/** The numbers a heat edge of a kind has, as it's set up (a convection edge's: its coefficient, or its correlation's length). */
-export function heatFields(kind: HeatKind, settings: Values): SolidField[] {
-    const needs = correlationOf(settings).needs;
-    return kind === "convection" && needs !== "flow" ? [...HEAT_FIELDS.convection, NEEDS[needs]] : HEAT_FIELDS[kind];
+// The tube a fluid flows past the solid through, where its node's in one piece: a segmentized one's is its own.
+const PAST: SolidField[] = [
+    {
+        key: "diameter",
+        label: "Inner diameter",
+        quantity: "diameter",
+        help: "Of the tube the fluid flows past the solid through. The flow is the average of what goes into its node and what comes out",
+    },
+    {
+        key: "roughness",
+        label: "Absolute roughness",
+        quantity: "roughness",
+        help: "Of that tube's inside: the correlation reads the friction factor it makes. 0 is smooth",
+        most: 0.01,
+        zero: true,
+    },
+];
+const ROUGH = ["Gnielinski", "Petukhov"]; // the correlations that read a friction factor
+
+/** The numbers a heat edge of a kind has, as it's set up (a convection edge's: its coefficient, or its correlation's length;
+ * or, whole, the tube its fluid's node is, for a correlation that reads its flow). */
+export function heatFields(kind: HeatKind, settings: Values, whole = false): SolidField[] {
+    const { needs, key } = correlationOf(settings);
+    if (kind !== "convection") {
+        return HEAT_FIELDS[kind];
+    }
+    const more = needs !== "flow" ? [NEEDS[needs]] : whole ? PAST.slice(0, ROUGH.includes(key) ? 2 : 1) : [];
+    return [...HEAT_FIELDS.convection, ...more];
 }
+
+/** Whether a heat edge's fluid node is in one piece, so a correlation that reads its flow needs its tube typed. */
+export const pastWhole = (network: Network, edge: NetworkEdge): boolean =>
+    [edge.source?.node, edge.target?.node].some((id) => {
+        const node = nodeAt(network, id);
+        return node?.domain === "fluid" && node.segments === null;
+    });
 
 /** What a heat edge's fluid flows through past its solid, for a correlation that reads its flow: how wide a segmentized node's
  * lines are (its volume and length make it: null, one isn't set), or undefined where the node isn't segmentized. */
@@ -336,8 +369,10 @@ function fieldProblem(field: SolidField, settings: Values): string | null {
     if (value === undefined || !Number.isFinite(value)) {
         return `Set its ${field.label.replace(/ \(.*\)$/, "").toLowerCase()}`;
     }
-    if (value <= 0 || (field.most !== undefined && value > field.most)) {
-        return `Its ${field.label.replace(/ \(.*\)$/, "").toLowerCase()} has to be more than 0${field.most !== undefined ? ` and at most ${field.most}` : ""}`;
+    const low = field.zero ? value < 0 : value <= 0;
+    if (low || (field.most !== undefined && value > field.most)) {
+        const most = field.quantity === "roughness" ? "10 mm" : field.most;
+        return `Its ${field.label.replace(/ \(.*\)$/, "").toLowerCase()} has to be ${field.zero ? "0 or more" : "more than 0"}${field.most !== undefined ? ` and at most ${most}` : ""}`;
     }
     return null;
 }
@@ -394,7 +429,7 @@ export function solidProblem(
     if (!part.type) {
         return "Pick its type";
     }
-    for (const field of heatFields(part.type as HeatKind, part.settings)) {
+    for (const field of heatFields(part.type as HeatKind, part.settings, pastWhole(network, part))) {
         const wrong = fieldProblem(field, part.settings);
         if (wrong) {
             return wrong;
@@ -407,10 +442,6 @@ export function solidProblem(
         }
         if (correlation.boils && !boils(network.run)) {
             return `${correlation.label} needs Two-phase flow: turn it on in Properties > Models`;
-        }
-        const fluid = ends.find((one) => one !== undefined && !solid(one));
-        if (fluid && flowPast(network, part) === undefined) {
-            return `${correlation.label} needs a flow past the solid: turn on Auto Segmentize for ${fluid.name}`;
         }
     }
     return null;

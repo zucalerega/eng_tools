@@ -291,17 +291,15 @@ export function VaultLinkField({
 }) {
     if (!link || !state) {
         return (
-            <div className="ff-piper-link">
-                <button
-                    type="button"
-                    className="button-small ff-vault-link"
-                    disabled={readOnly}
-                    title="Take its mass and material from a part, an assembly, or a 3D file in Vault"
-                    onClick={onLink}
-                >
-                    Link Vault file…
-                </button>
-            </div>
+            <button
+                type="button"
+                className="button-small ff-vault-link"
+                disabled={readOnly}
+                title="Take its mass and material from a part, an assembly, or a 3D file in Vault"
+                onClick={onLink}
+            >
+                Link Vault file…
+            </button>
         );
     }
     const { look } = vaultLook(state);

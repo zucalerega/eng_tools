@@ -23,11 +23,14 @@ function unitIn(quantity: Quantity, units: NetworkUnits): { label: string; scale
             ? { label: "BTU/lbm", scale: 1 / 2326, offset: 0 }
             : { label: "kJ/kg", scale: 1e-3, offset: 0 };
     }
-    // A convection coefficient has no unit of its own in a setup either: U.S. units with its specific heat's (BTU).
-    if (quantity === "heat_transfer") {
-        return unitOf("specificHeat", units.setup).label.startsWith("BTU")
-            ? { label: "BTU/hr·ft²·°F", scale: 1 / 5.678263337, offset: 0 }
-            : { label: "W/m²·K", scale: 1, offset: 0 };
+    // A roughness is far smaller than any length: in microinches with U.S. lengths, else micrometers.
+    if (quantity === "roughness") {
+        return ["in", "ft"].includes(unitOf("length", units.setup).label)
+            ? { label: "µin", scale: 1e6 / 0.0254, offset: 0 }
+            : { label: "µm", scale: 1e6, offset: 0 };
+    }
+    if (quantity === "viscosity") {
+        return { label: "Pa·s", scale: 1, offset: 0 };
     }
     if (quantity === "velocity") {
         return ["in", "ft"].includes(unitOf("length", units.setup).label)

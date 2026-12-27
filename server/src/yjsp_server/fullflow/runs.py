@@ -37,11 +37,11 @@ MAX_KNOBS = 8  # a fit's: each costs a run per try
 MAX_ANCHORS = 200
 MAX_TOGETHER = 200  # the parts one knob turns, past its first
 # The knob an anchored edge moves: its CdA, or, for those with none, a line's fittings' K (friction and fittings' losses),
-# a gas line's friction factor, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area (web:
+# a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area (web:
 # measured.ts, EDGE_KNOBS).
 EDGE_KNOB = {
     "line": "loss_coefficient",
-    "gas_line": "friction_factor",
+    "gas_line": "loss_coefficient",
     "pump": "shutoff_head",
     "turbine": "flow_parameter",
     "nozzle": "throat_area",
@@ -76,6 +76,10 @@ class RunSettingsIn(BaseModel):
     # or homogeneous equilibrium (simulation/twophase.py).
     two_phase: bool = False
     two_phase_flow: Literal["dyer", "equilibrium"] = "dyer"
+
+    # Whether a node of a liquid under its own gas can keep them apart (Properties > Models), each at a temperature of its
+    # own, as each such node's Non-mixed tank says.
+    unmixed_tanks: bool = False
 
     @property
     def boils(self) -> bool:
@@ -166,7 +170,8 @@ def _held_fluid(ref: Any, team: dict[str, dict[str, Any]], name: str) -> tuple[s
     if entry is None:
         raise Unrunnable(f"{name} holds a fluid that's gone (someone deleted it): pick another in its concentration")
     if entry["kind"] == "liquid":
-        settings = {"fluid": "Custom", **{key: entry["properties"][key] for key in ("density", "vapor_pressure")}}
+        kept = {key: entry["properties"].get(key) for key in ("density", "vapor_pressure", "viscosity")}
+        settings = {"fluid": "Custom", **{key: value for key, value in kept.items() if value is not None}}
         return "liquid", entry["name"], settings
     if entry["kind"] == "gas":
         raise Unrunnable(f"{name} holds {entry['name']}, a user-defined gas: FullFlow doesn't run those yet")
@@ -210,7 +215,9 @@ def made_of(part: dict[str, Any], team: dict[str, dict[str, Any]], boils: bool =
             if not gases:
                 raise Unrunnable(f"{name} holds no gas, so it has no ullage")
             settings.update(gases[0][1])
-            settings["gas_temperature"] = settings.get("temperature", 293.15)  # one temperature for all it holds
+            apart = settings.get("mixing") == "apart"
+            if not apart or settings.get("gas_temperature") is None:
+                settings["gas_temperature"] = settings.get("temperature", 293.15)  # one temperature for all it holds
             settings["liquid_volume"] = _liquid_volume(name, settings, liquids[0], gases[0], mix.get("basis"), boils)
     elif kind == "source":
         if not gases:
@@ -240,6 +247,40 @@ def _in_network(part: dict[str, Any], run: RunSettingsIn) -> dict[str, Any]:
     return {**part, "settings": {**{key: value for key, value in given.items() if key not in known}, **settings}}
 
 
+def _apart(part: dict[str, Any]) -> None:
+    """Unrunnable if a tank can't keep its liquid and the gas over it apart: they're one fluid, one that boils, whose
+    gas starts as gas."""
+    settings = part["settings"]
+    if part["type"] != "tank" or settings.get("mode") != "ullage" or settings.get("mixing") != "apart":
+        return
+    name, fluid = part["name"], settings["fluid"]
+    if fluid != settings["gas"]:
+        raise Unrunnable(
+            f"{name} holds {fluid if fluid != 'Custom' else 'a liquid'} under {settings['gas']}: a non-mixed tank is a "
+            "liquid under its own gas. Turn Non-mixed tank off for it"
+        )
+    if fluid not in catalog.BOILS:
+        raise Unrunnable(f"{name}: a non-mixed tank of {fluid} can't be run. Turn Non-mixed tank off for it")
+    if settings.get("gas_model") == "ideal":
+        raise Unrunnable(f"{name} is a non-mixed tank, which needs real gases (Properties > Models)")
+    pressure, temperature = float(settings["pressure"]), float(settings["gas_temperature"])
+    boiling = library.boiling_pressure(fluid, temperature)
+    if boiling is not None and pressure > boiling * 1.001:
+        raise Unrunnable(
+            f"{name}'s gas would be liquid at its start: at {temperature:g} K, {fluid} is gas up to "
+            f"{boiling / 1e5:.4g} bar. Start its gas warmer, or its pressure lower"
+        )
+
+
+def _filled_in(part: dict[str, Any]) -> None:
+    """Unrunnable if a setting a network has no default for is blank (a CdA, a roughness): nothing's taken for it."""
+    now = catalog.settings_of(part["type"], part["settings"])
+    for setting in catalog.IN_NETWORK[part["type"]].settings:
+        blank = setting.key not in part["settings"] and setting.default is None and not setting.optional
+        if blank and catalog.applies(setting.only_when, now):
+            raise Unrunnable(f"Set {part['name']}'s {catalog.in_words(setting.label)}")
+
+
 def _warmed(checked: Runnable, parts: list[dict[str, Any]], given: dict[str, dict[str, Any]]) -> None:
     """Each liquid node with no temperature of its own (typed by hand, in a network from before every node had one) at
     its tank's."""
@@ -265,7 +306,10 @@ def _liquid_volume(
         return volume * x_liquid / (x_liquid + x_gas)
     pressure, temperature = float(now["pressure"]), float(now["temperature"])
     try:
-        if boils and now["fluid"] == now["gas"] and now["fluid"] in catalog.BOILS:
+        if now["mixing"] == "apart" and now["fluid"] == now["gas"] and now["fluid"] in catalog.BOILS:
+            rho_liquid = library.boiling_densities(now["fluid"], temperature)[0]
+            rho_gas = library.gas_density(now["gas"], True, pressure, float(now["gas_temperature"]))
+        elif boils and now["fluid"] == now["gas"] and now["fluid"] in catalog.BOILS:
             rho_liquid, rho_gas = library.boiling_densities(now["fluid"], temperature)
         else:
             rho_liquid = (
@@ -292,8 +336,10 @@ def _liquid_volume(
 
 HEAT_KINDS = ("conduction", "convection", "radiation")
 NATURAL = ("NaturalConvection", "ChurchillChu")  # correlations from the fluid's properties alone, which runs read
-# These need a flow past the solid too, along a tube: a segmentized node's, from each segment to the next.
+# These need a flow past the solid too, along a tube: a segmentized node's, from each segment to the next, or, for a node in
+# one piece, the average of what flows into it and out of it, through a tube of the heat edge's diameter.
 FLOWING = ("Gnielinski", "Petukhov", "SiederTate", "DittusBoelter", "Boiling")
+ROUGH = ("Gnielinski", "Petukhov")  # and these read its friction factor, which its roughness makes
 # And these, more than a run has: why not, in words.
 UNREAD = {
     "Miropolskii": "is for a film of vapor alone, one part of what Boiling (two-phase flow's) covers",
@@ -343,6 +389,14 @@ def _number(
     if value <= 0 or (most is not None and value > most):
         limit = f" and at most {most:g}" if most is not None else ""
         raise Unrunnable(f"{part['name']}'s {label} has to be more than 0{limit}")
+    return float(value)
+
+
+def _roughness(edge: dict[str, Any]) -> float:
+    """A heat edge's tube's absolute roughness, m: 0 (smooth) or more."""
+    value = edge.get("settings", {}).get("roughness")
+    if not isinstance(value, int | float) or isinstance(value, bool) or not 0.0 <= value <= 0.01:
+        raise Unrunnable(f"Set {edge['name']}'s absolute roughness, from 0 (smooth) to 0.01 m")
     return float(value)
 
 
@@ -494,14 +548,13 @@ def thermal_of(
                         "Models), or use another"
                     )
                 line = _past(network, drawn[b])
-                if line is None:
-                    raise Unrunnable(
-                        f"{name}: FullFlow's {correlation} correlation needs a flow past the solid, which only a "
-                        f"segmentized node has: turn on Auto Segmentize for {names[b]}, give {name}'s coefficient, or "
-                        "use natural convection"
-                    )
-                made["flow"] = line["id"]
-                made["hydraulic_diameter"] = _number(line, "diameter", "inner diameter")
+                if line is not None:
+                    made["flow"] = line["id"]
+                    made["hydraulic_diameter"] = _number(line, "diameter", "inner diameter")
+                else:  # the flow along the whole node, through the tube the heat edge says it is
+                    made["hydraulic_diameter"] = _number(edge, "diameter", "inner diameter")
+                    if correlation in ROUGH:
+                        made["roughness"] = _roughness(edge)
             elif correlation in UNREAD:
                 raise Unrunnable(
                     f"{name}: FullFlow's {correlation} correlation {UNREAD[correlation]}: give its coefficient, or use "
@@ -548,6 +601,8 @@ def model_of(
     parts: list[dict[str, Any]] = []
     given: dict[str, dict[str, Any]] = {}  # what each part's settings are, before a network's defaults fill them in
     for part in [*nodes, *edges]:
+        if not settings.unmixed_tanks and part.get("settings", {}).get("mixing"):
+            part = {**part, "settings": {**part["settings"], "mixing": "mixed"}}
         if not part.get("type"):
             raise Unrunnable(f"Pick {part['name']}'s type")
         kind = catalog.BY_TYPE.get(part["type"])
@@ -566,6 +621,8 @@ def model_of(
         made = made_of(part, team or {}, settings.boils) if kind.kind == "node" else part
         given[part["id"]] = made.get("settings", {})
         parts.append(_in_network(made, settings))
+        _filled_in(parts[-1])
+        _apart(parts[-1])
     known = {part["id"]: part for part in parts}
     thermal, inputs = thermal_of(
         network, body, team or {}, {one["id"]: one for one in parts if one["id"] in fluid_nodes}, settings.boils
@@ -636,7 +693,30 @@ def model_of(
     if settings.gas_model is not None:
         checked.gas_model_of = dict.fromkeys(checked.gas_model_of, settings.gas_model)
     _warmed(checked, parts, given)
+    _thick(network, checked, team or {})
     return checked, inputs, settings, thermal
+
+
+def _user_liquid(node: dict[str, Any], team: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """The user-defined liquid a node holds, or None."""
+    entries = [team.get(str(row.get("fluid"))) for row in (node.get("mix") or {}).get("rows", [])]
+    return next((one for one in entries if one is not None and one["kind"] == "liquid"), None)
+
+
+def _thick(network: dict[str, Any], checked: Runnable, team: dict[str, dict[str, Any]]) -> None:
+    """Unrunnable if a line carries a user-defined liquid with no viscosity, which its friction is worked out from."""
+    drawn = {one["id"]: one for one in network.get("nodes", [])}
+    for edge in checked.edges.values():
+        if edge["type"] != "line" or edge["id"] in checked.boils_of:
+            continue
+        tank = checked.liquid_of[edge["id"]]
+        settings = checked.nodes[tank]["settings"]
+        if settings["fluid"] == "Custom" and settings.get("viscosity") is None:
+            entry = _user_liquid(drawn[tank], team)
+            raise Unrunnable(
+                f"{entry['name'] if entry else 'The liquid in ' + drawn[tank]['name']} has no viscosity, which "
+                f"{edge['name']}'s friction is worked out from: give it one (User-defined)"
+            )
 
 
 def compressible_of(
@@ -659,9 +739,7 @@ def compressible_of(
     for tank in sorted({checked.liquid_of[one["id"]] for one in junctions}):
         if checked.nodes[tank]["settings"]["fluid"] != "Custom":
             continue
-        rows = (drawn[tank].get("mix") or {}).get("rows", [])
-        entries = [(team or {}).get(str(row.get("fluid"))) for row in rows]
-        entry = next((one for one in entries if one is not None and one["kind"] == "liquid"), None)
+        entry = _user_liquid(drawn[tank], team or {})
         value = entry["properties"].get("bulk_modulus") if entry else None
         if value is None:
             raise Unrunnable(
@@ -683,6 +761,20 @@ def _opening(edge: dict[str, Any]) -> float | None:
         return math.pi * float(settings["diameter"]) ** 2 / 4
     found = next((settings[key] for key in ("cda", "throat_area", "flow_parameter") if settings.get(key)), None)
     return None if found is None else float(found)
+
+
+def _choked_reynolds(gas: str, temperature: float, flux: float, diameter: float) -> float:
+    """A gas's Reynolds number along a tube at a flux (kg/s·m²), as an ideal gas."""
+    from thermoprop import IdealGas  # noqa: PLC0415 (slow: only when it's wanted)
+
+    held = IdealGas(gas, "mass", pressure=catalog.ATMOSPHERE, temperature=temperature)
+    return flux * diameter / float(held.dynamic_viscosity)
+
+
+def _gas_constant(gas: str) -> float:
+    from thermoprop import IdealGas  # noqa: PLC0415 (slow: only when it's wanted)
+
+    return 8.314462618 / float(IdealGas(gas, "mass", pressure=catalog.ATMOSPHERE, temperature=300.0).molar_mass)
 
 
 def _crossing(gas: str, temperature: float, length: float) -> float:
@@ -753,6 +845,7 @@ def _most_lost(body: NetworkRunIn, checked: Runnable, nodes: list[str], edges: l
     one's area isn't known). What flows in from a higher pressure is as much more."""
     measured = body.series.get(f"{nodes[0]}.pressure")  # where it starts, if a channel says
     pressure = max(measured.v[0] if measured else float(checked.nodes[nodes[0]]["settings"]["pressure"]), 1.0)
+    gas, temperature = checked.gas_of[nodes[0]], float(checked.nodes[nodes[0]]["settings"]["temperature"])
     opening = 0.0
     for edge_id, edge in checked.edges.items():
         ends = {edge["source"], edge["target"]}
@@ -773,7 +866,12 @@ def _most_lost(body: NetworkRunIn, checked: Runnable, nodes: list[str], edges: l
         line = checked.edges[edge_id]["settings"]
         diameter = float(line["diameter"])
         across = CHOKED * opening / (math.pi * diameter**2 / 4)
-        lost += float(line["friction_factor"]) * float(line["length"]) / diameter * across**2 / 2
+        # Friction takes the most at the most flow, whatever its factor does on the way there.
+        flux = across * pressure / math.sqrt(_gas_constant(gas) * temperature)
+        reynolds = _choked_reynolds(gas, temperature, flux, diameter)
+        friction = catalog.tube_friction(reynolds, float(line["roughness"]) / diameter)
+        losses = friction * float(line["length"]) / diameter + float(line["loss_coefficient"])
+        lost += losses * across**2 / 2
     return lost
 
 
@@ -976,7 +1074,9 @@ def fit_job_of(
             if one not in parts or parts[one]["type"] != part["type"]:
                 raise Unrunnable(f"{named} can't be fitted as one with {parts[one]['name'] if one in parts else one}'s")
         knobs.append({"part": knob.part, "key": knob.key, "also": knob.also})
-    turned = {part for one in knobs if one["key"] == "friction_factor" for part in (one["part"], *one["also"])}
+    turned = {
+        part for one in knobs if one["key"] in ("roughness", "loss_coefficient") for part in (one["part"], *one["also"])
+    }
     job["lossless"] = [one for one in job.get("lossless", []) if not turned & set(one["edges"])]
     compared = compared_of(checked, job)
     if not compared:

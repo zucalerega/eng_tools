@@ -19,7 +19,7 @@ import { spread } from "./segments";
  * none (a line's fittings' K, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area). */
 export const EDGE_KNOBS: Record<string, [string, string]> = {
     line: ["loss_coefficient", "fittings' K"],
-    gas_line: ["friction_factor", "friction factor"],
+    gas_line: ["loss_coefficient", "fittings' K"],
     pump: ["shutoff_head", "shutoff head"],
     turbine: ["flow_parameter", "flow parameter"],
     nozzle: ["throat_area", "throat area"],
@@ -77,7 +77,12 @@ export function measuredLinksOf(part: Part, kind: PartKind | undefined): Measure
         if (part.domain === "thermal") {
             return [{ ...base, anchorable: false, note: "Compared with the model, and fitted to" }];
         }
-        if (part.segment?.kind === "edge") {
+        if (part.segment?.kind === "segment") {
+            return [
+                { ...base, anchorable: false, note: "One of the edges to a node's segments: compared, not anchored" },
+            ];
+        }
+        if (part.segment) {
             return [{ ...base, anchorable: false, note: "Between two segments: compared, not anchored" }];
         }
         if (edge) {

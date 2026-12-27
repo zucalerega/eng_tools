@@ -23,6 +23,9 @@ def node(id: str, type: str = "tank", name: str = "", x: float = 0, y: float = 0
     return {"id": id, "type": type, "name": name or id.upper(), "x": x, "y": y, **more}
 
 
+TUBING = {"diameter": 0.0127, "roughness": 1.5e-6}  # drawn tubing, half an inch inside
+
+
 def edge(id: str, source: str, target: str, type: str = "line", name: str = "", **more) -> dict:
     return {
         "id": id,
@@ -552,8 +555,8 @@ def test_a_pressurized_tank_runs_over_time(team):
         node("feed", "junction", "Feed manifold"),
         node("out", "outlet", "Chamber", settings={"pressure": 2.4e6}, role="boundary"),
         edges=(
-            edge("reg", "copv", "manifold", "regulator", "Regulator"),
-            edge("press", "manifold", "tank", "gas_valve", "Press valve"),
+            edge("reg", "copv", "manifold", "regulator", "Regulator", settings={"cda": 1e-5}),
+            edge("press", "manifold", "tank", "gas_valve", "Press valve", settings={"cda": 1e-5}),
             edge("mov", "tank", "feed", "valve", "Main valve", settings={"cda": 1.2e-4}),
             edge("inj", "feed", "out", "orifice", "Injector", settings={"cda": 1.25e-4}),
         ),
@@ -583,10 +586,10 @@ def test_a_networks_run_reports_what_else_each_part_does(team):
         node("manifold2", "junction", "Injector manifold"),
         node("out", "outlet", "Chamber", settings={"pressure": 2.4e6}, role="boundary"),
         edges=(
-            edge("reg", "copv", "manifold", "regulator", "Regulator"),
-            edge("press", "manifold", "tank", "gas_valve", "Press valve"),
+            edge("reg", "copv", "manifold", "regulator", "Regulator", settings={"cda": 1e-5}),
+            edge("press", "manifold", "tank", "gas_valve", "Press valve", settings={"cda": 1e-5}),
             edge("mov", "tank", "feed", "valve", "Main valve", settings={"cda": 1.2e-4}),
-            edge("feedline", "feed", "manifold2", "line", "Feed line", settings={"diameter": 0.0127, "length": 1.0}),
+            edge("feedline", "feed", "manifold2", "line", "Feed line", settings={**TUBING, "length": 1.0}),
             edge("inj", "manifold2", "out", "orifice", "Injector", settings={"cda": 1.25e-4}),
         ),
         run={"mode": "transient", "length": 0.1, "dt": 0.01},
@@ -655,9 +658,9 @@ def test_a_run_starts_where_its_nodes_start_far_apart(team):
         node("tank", "tank", "Water tank", settings={"fluid": "Water", "mode": "ullage", "pressure": 4e6}),
         node("out", "outlet", "Chamber", settings={"pressure": 2e6}, role="boundary"),
         edges=(
-            edge("orifice", "copv", "manifold", "gas_orifice", "Press orifice"),
-            edge("press", "manifold", "tank", "gas_orifice", "Press line"),
-            edge("feed", "tank", "out", "line", "Feed line"),
+            edge("orifice", "copv", "manifold", "gas_orifice", "Press orifice", settings={"cda": 1e-5}),
+            edge("press", "manifold", "tank", "gas_orifice", "Press line", settings={"cda": 1e-5}),
+            edge("feed", "tank", "out", "line", "Feed line", settings={**TUBING, "length": 1.0}),
         ),
         run={"mode": "transient", "length": 0.1, "dt": 0.01},
     )
@@ -742,7 +745,7 @@ def test_an_edge_anchored_to_its_measured_pressure_drop_finds_its_cda(team):
 def test_a_lines_anchor_moves_its_fittings_k(team):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     network = through()
-    network["edges"][0] = edge("mov", "tank", "feed", "line", "Feed line", settings={"diameter": 0.0127, "length": 1.0})
+    network["edges"][0] = edge("mov", "tank", "feed", "line", "Feed line", settings={**TUBING, "length": 1.0})
     plain = ran(team, chief, network, {})
     flow = plain["series"]["mov.mass_flow"][-1]
     result = ran(team, chief, network, {"mov.flow": constant(0.7 * flow)}, [{"part": "mov", "link": "flow"}])
@@ -819,8 +822,8 @@ def test_a_drop_held_at_both_ends_and_a_gas_temperature_alone_are_refused(team):
         node("manifold", "gas_junction", "Press manifold", settings={"pressure": 4e6}),
         node("out", "outlet", "Outside", role="boundary"),
         edges=(
-            edge("in", "copv", "manifold", "gas_orifice", "Bleed in"),
-            edge("v", "manifold", "out", "gas_orifice", "Vent"),
+            edge("in", "copv", "manifold", "gas_orifice", "Bleed in", settings={"cda": 1e-5}),
+            edge("v", "manifold", "out", "gas_orifice", "Vent", settings={"cda": 1e-5}),
         ),
         run={"mode": "transient", "length": 0.1, "dt": 0.01},
     )
@@ -1175,7 +1178,9 @@ def test_a_boundarys_temperature_follows_a_series_whatever_it_runs_as(team):
         assert flows[-1] / flows[1] == pytest.approx((300 / 900) ** 0.5, rel=0.05)
 
 
-@pytest.mark.parametrize(("kind", "more"), [("gas_valve", {}), ("regulator", {"setpoint": 5e6}), ("gas_line", {})])
+@pytest.mark.parametrize(
+    ("kind", "more"), [("gas_valve", {}), ("regulator", {"setpoint": 5e6}), ("gas_line", {"roughness": 1.5e-6})]
+)
 def test_only_a_check_valve_stops_flow_back(team, kind, more):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     network = vented(kind, **more)
@@ -1242,7 +1247,7 @@ def test_a_liquid_junctions_temperature_is_what_flows_in_mixed(team):
 def test_a_line_flows_either_way_steady(team):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     network = through()
-    network["edges"][0] = edge("mov", "tank", "feed", "line", "Feed line", settings={"diameter": 0.0127, "length": 1.0})
+    network["edges"][0] = edge("mov", "tank", "feed", "line", "Feed line", settings={**TUBING, "length": 1.0})
     network["nodes"][2]["settings"] = {"pressure": 5e6, "temperature": 340.0}
     result = ran(team, chief, network, {})["series"]
     assert result["mov.mass_flow"][-1] == pytest.approx(result["inj.mass_flow"][-1], rel=1e-5)
@@ -1283,7 +1288,10 @@ def test_a_warm_manifold_starts_cold_and_the_run_says_so(team):
         node(
             "out", "outlet", role="boundary", mix=HOLDS_OXYGEN, settings={"pressure": ATMOSPHERE, "temperature": 293.0}
         ),
-        edges=(edge("mov", "tank", "feed"), edge("inj", "feed", "out", "orifice")),
+        edges=(
+            edge("mov", "tank", "feed", settings={**TUBING, "length": 1.0}),
+            edge("inj", "feed", "out", "orifice", settings={"cda": 3e-5}),
+        ),
         run={"mode": "transient", "length": 0.2, "dt": 0.01},
     )
     result = ran(team, chief, network, {})
@@ -1366,7 +1374,9 @@ def test_a_run_says_what_it_takes_for_granted_and_its_history_keeps_it(team):
     words = " ".join(one["text"] for one in said["model"])
     assert "Vent (Air, run as Nitrogen)" in words
     assert "except Vent valve, set as a check valve" in words
-    assert "No node has a wall" in words and "Liquid stays liquid" not in words
+    assert "never flashes" not in words
+    for gone in ("wall", "levation", "total pressure", "stretch"):
+        assert gone not in words
     made = make(team, chief)
     record = {"mode": "steady", "length": 1.0, "dt": 0.01, "rtol": 1e-6, "revision": 1}
     kept = team.client.post(
@@ -1546,13 +1556,13 @@ def test_a_run_says_what_it_takes_for_granted_of_a_relief_valve(team):
         finished(team, chief, response.json()["id"])
         assumed = response.json()["assumptions"]
         assert not {"cracking_pressure", "reseat_pressure", "size_by"} & {one["key"] for one in assumed["defaults"]}
-        return " ".join(one["text"] for one in assumed["model"] if one["about"] == "Relief valves")
+        return " ".join(one["text"] for one in assumed["model"] if one["about"] in ("Relief valves", "Edges"))
 
     words = said(relieved(length=0.05, size_by="cv"))
-    assert "PRV-1's pressures are its inlet's over its outlet's (Vent)" in words
-    assert "closes the same way" in words and "given as a Cv" in words
-    assert "pops fully open at the end of the time step" in said(relieved(length=0.05, stay_open="yes"))
-    assert "a steady run has no history" in said(relieved(mode="steady", stay_open="yes"))
+    assert "PRV-1's pressures are over its outlet's (Vent)" in words
+    assert "closes the same way" in words and "PRV-1: a Cv is taken as the CdA" in words
+    assert "pops fully open the time step it cracks in" in said(relieved(length=0.05, stay_open="yes"))
+    assert "steady, it can't stay open" in said(relieved(mode="steady", stay_open="yes"))
 
 
 def test_a_steady_run_finds_where_a_relief_valve_holds_the_pressure(team):
@@ -1641,7 +1651,7 @@ def test_a_run_says_a_corrected_material_and_a_mass_vault_estimated(team):
     response = start(team, chief, network)
     assert response.status_code == 201, response.text
     words = " ".join(one["text"] for one in response.json()["assumptions"]["model"])
-    assert "Aluminum 7075's specific heat isn't FullFlow's own" in words
+    assert "Aluminum 7075's specific heat is from" in words
     assert "Fin: mass or volume estimated by Vault" in words
     result = finished(team, chief, response.json()["id"])
     assert result["series"]["fin.temperature"][-1] == pytest.approx(301.0, abs=0.01)  # 954 W into 954 J/K for 1 s
@@ -1789,13 +1799,13 @@ def test_a_flow_correlation_and_a_boundary_on_a_fluid_are_refused(team):
         "nodes": [*network["nodes"], plate],
         "edges": [
             *network["edges"],
-            heat("air", "plate", "out", "convection", area=0.01, correlation="DittusBoelter", hydraulic_diameter=0.01),
+            heat("air", "plate", "out", "convection", area=0.01, correlation="DittusBoelter"),
         ],
         "materials": [INCONEL],
     }
     response = start(team, chief, flowing)
     assert response.status_code == 422
-    assert "DittusBoelter correlation needs a flow" in response.json()["message"]
+    assert response.json()["message"] == "Set AIR's inner diameter"
     mount = node("mount", "solid_boundary", "Mount", domain="thermal", role="boundary", settings={"temperature": 300.0})
     held = {
         **network,
@@ -1881,14 +1891,86 @@ def test_a_gas_line_loses_pressure_to_friction(team):
     network = steady(
         node("bottle", "source", "Bottle", settings=NITROGEN, role="boundary"),
         node("out", "outlet", "Vent", settings={"pressure": 19e5}, role="boundary"),
-        edge("tube", "bottle", "out", "gas_line", "Tube", settings={"length": 2.0, "diameter": 0.005}),
+        edge(
+            "tube",
+            "bottle",
+            "out",
+            "gas_line",
+            "Tube",
+            settings={"length": 2.0, "diameter": 0.005, "roughness": 1.5e-6},
+        ),
     )
     result = finished(team, chief, begun(start(team, chief, network)))
     rho = 20e5 / (8.314462618 / 0.0280134 * 300.0)
     area = 3.141592653589793 * 0.005**2 / 4
+    flow, reynolds, friction = (
+        result["series"][f"tube.{key}"][-1] for key in ("mass_flow", "reynolds", "friction_factor")
+    )
+    assert reynolds == pytest.approx(4 * flow / (math.pi * 0.005 * 1.79e-5), rel=0.02)
+    assert friction == pytest.approx(colebrook(reynolds, 1.5e-6 / 0.005), rel=1e-6)
     # ΔP = f L/D ṁ² / (2 ρ A²), the upstream's density.
-    flow = (1e5 * 2 * rho * area**2 / (0.02 * 2.0 / 0.005)) ** 0.5
-    assert result["series"]["tube.mass_flow"][-1] == pytest.approx(flow, rel=0.05)
+    assert flow == pytest.approx((1e5 * 2 * rho * area**2 / (friction * 2.0 / 0.005)) ** 0.5, rel=0.05)
+
+
+def colebrook(reynolds: float, rough: float) -> float:
+    """Colebrook's equation, solved by going around it: 1/√f = −2 log₁₀(ε/D/3.7 + 2.51/(Re √f))."""
+    factor = 0.02
+    for _ in range(100):
+        factor = (-2 * math.log10(rough / 3.7 + 2.51 / (reynolds * math.sqrt(factor)))) ** -2
+    return factor
+
+
+@pytest.mark.parametrize("fluid", ["Water", "RP1", "NitrousOxide"])
+def test_a_lines_friction_is_colebrooks_at_its_roughness_and_reynolds_number(team, fluid):
+    """Steady, a line's flow is what its drop, its fittings' K, and Colebrook's friction at that flow make it; rougher, it's
+    less."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    flows = {}
+    for roughness in (0.0, 45e-6):
+        settings = {"length": 3.0, "diameter": 0.01, "roughness": roughness, "loss_coefficient": 2.0}
+        network = steady(
+            node("tank", "tank", settings={"fluid": fluid, "pressure": 70e5, "temperature": 285.0}, role="boundary"),
+            node("out", "outlet", settings={"pressure": 69e5, "temperature": 285.0}, role="boundary"),
+            edge("feed", "tank", "out", "line", "Feed line", settings=settings),
+        )
+        got = {key: values[-1] for key, values in ran(team, chief, network, {})["series"].items()}
+        assert got["feed.friction_factor"] == pytest.approx(colebrook(got["feed.reynolds"], roughness / 0.01), rel=1e-6)
+        taken = got["feed.friction_factor"] * 300 + 2.0
+        assert taken * got["tank.density"] * got["feed.velocity"] ** 2 / 2 == pytest.approx(1e5, rel=1e-4)
+        flows[roughness] = got["feed.mass_flow"]
+    assert flows[45e-6] < 0.95 * flows[0.0]
+
+
+def test_a_slow_line_is_laminar(team):
+    """Below a Reynolds number of 2300, a line's friction is 64/Re: Poiseuille's flow, in proportion to its drop."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = steady(
+        node(
+            "tank", "tank", settings={"fluid": "Water", "pressure": 1e5 + 50.0, "temperature": 293.15}, role="boundary"
+        ),
+        node("out", "outlet", settings={"pressure": 1e5, "temperature": 293.15}, role="boundary"),
+        edge("feed", "tank", "out", "line", settings={"length": 2.0, "diameter": 0.005, "roughness": 1.5e-6}),
+    )
+    got = {key: values[-1] for key, values in ran(team, chief, network, {})["series"].items()}
+    poiseuille = math.pi * 0.005**4 * 50.0 / (128 * 1.0016e-3 * 2.0)
+    assert got["feed.volume_flow"] == pytest.approx(poiseuille, rel=0.01)
+    assert got["feed.friction_factor"] == pytest.approx(64 / got["feed.reynolds"], rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("part", "said"),
+    [
+        (("line", {"length": 1.0, "diameter": 0.01}), "Set Feed line's absolute roughness"),
+        (("line", {"length": 1.0, "diameter": 0.01, "friction_factor": 0.02}), "Set Feed line's absolute roughness"),
+        (("valve", {}), "Set Feed line's CdA"),
+        (("venturi", {}), "Set Feed line's throat CdA"),
+    ],
+)
+def test_a_roughness_and_a_cda_are_never_taken_for_granted(team, part, said):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    network = through()
+    network["edges"][0] = edge("mov", "tank", "feed", part[0], "Feed line", settings=part[1])
+    refused(team, chief, network, {}, [], said)
 
 
 def test_what_a_turbines_shaft_takes_cools_the_gas_past_it(team):
@@ -1953,7 +2035,7 @@ def feed_line(fluid: str = "liquid:Water", cda: float = 0.05 * AREA, pieces: int
                     "tank" if i == 0 else f"n{i - 1}",
                     f"n{i}",
                     "line",
-                    settings={"length": LINE / pieces, "diameter": BORE, "friction_factor": 0.02},
+                    settings={"length": LINE / pieces, "diameter": BORE, "roughness": 1.5e-6},
                 )
                 for i in range(pieces)
             ),
@@ -2063,10 +2145,14 @@ def test_a_user_defined_liquid_compresses_by_its_bulk_modulus(team):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     oil = added(team, chief, "liquid", "Oil", {"density": 870.0, "vapor_pressure": 100.0})
     network = feed_line(f"user:{oil['id']}")
+    refused(team, chief, network, {}, [], "Oil has no viscosity, which L0's friction is worked out from")
+    thick = {"density": 870.0, "vapor_pressure": 100.0, "viscosity": 5e-4}
+    changed = team.client.patch(f"{API}/library/{oil['id']}", json={"name": "Oil", "properties": thick}, headers=chief)
+    assert changed.status_code == 200, changed.text
     refused(team, chief, network, {}, [], "Oil has no bulk modulus, so it can't compress")
     changed = team.client.patch(
         f"{API}/library/{oil['id']}",
-        json={"name": "Oil", "properties": {"density": 870.0, "vapor_pressure": 100.0, "bulk_modulus": 1.5e9}},
+        json={"name": "Oil", "properties": {**thick, "bulk_modulus": 1.5e9}},
         headers=chief,
     )
     assert changed.status_code == 200, changed.text
@@ -2146,7 +2232,7 @@ def test_what_a_compressible_run_takes_for_granted_and_finds_is_kept(team):
     for part in (
         "Liquid compresses in N0 and N1",
         "from the steady solution",
-        "No line's wall stretches",
+        "No gas is dissolved or trapped",
         "stops where",
     ):
         assert part in words, words
@@ -2163,6 +2249,10 @@ def test_what_a_compressible_run_takes_for_granted_and_finds_is_kept(team):
     assert kept.status_code == 201, kept.text
     assert kept.json()["details"]["peaks"] == peaks
     assert kept.json()["details"]["stopped"]["at"] == 0.001
+    details["stopped"]["why"] = "emptied"  # a non-mixed tank's
+    kept = team.client.post(f"{API}/networks/{made['id']}/history", json=record, headers=chief)
+    assert kept.status_code == 201, kept.text
+    assert kept.json()["details"]["stopped"]["why"] == "emptied"
 
 
 def test_a_compressed_liquid_below_boiling_stays_liquid_as_a_run_goes():
@@ -2192,7 +2282,9 @@ def cut(of: str, kind: str, index: int, count: int) -> dict:
     return {"segment": {"of": of, "kind": kind, "index": index, "count": count}}
 
 
-def tube(id: str, name: str, count: int, *, volume: float, length: float, friction: float = 0.02, **settings) -> list:
+def tube(
+    id: str, name: str, count: int, *, volume: float, length: float, roughness: float = 1.5e-6, **settings
+) -> list:
     """A segmentized gas node: its segments, and the lines between them."""
     diameter = math.sqrt(4 * volume / (math.pi * length))
     nodes = [
@@ -2214,7 +2306,7 @@ def tube(id: str, name: str, count: int, *, volume: float, length: float, fricti
             f"{id}-s{at + 1}",
             "gas_line",
             f"{name}-edge-{at}",
-            settings={"length": length / (count - 1), "diameter": diameter, "friction_factor": friction},
+            settings={"length": length / (count - 1), "diameter": diameter, "roughness": roughness},
             **cut(id, "edge", at, count),
         )
         for at in range(1, count)
@@ -2335,12 +2427,41 @@ def test_a_liquids_wall_correlation_runs_steady(team):
     assert 301 < series["t-s1.temperature"] < series["w-s1.temperature"] < 373
 
 
-def test_a_flow_correlation_needs_a_segmentized_node(team):
+@pytest.mark.parametrize("kind", ["Gnielinski", "Petukhov", "SiederTate", "DittusBoelter"])
+def test_a_flow_correlation_works_along_a_node_in_one_piece(team, kind):
+    """With no segments, it reads the average of what flows in and out, through a tube of the heat edge's diameter: with the
+    flow settled, near what the same tube's segments pass."""
     chief = team.member("chief@x.test", admin=True, analyst=True)
-    network = cooled(correlation="Gnielinski")
-    for one in [*network["nodes"], *network["edges"]]:
-        one.pop("segment", None)
-    refused(team, chief, network, {}, [], "turn on Auto Segmentize for Tube-segment-1")
+    cut = finished(team, chief, begun(start(team, chief, cooled(2, correlation=kind))))
+    network = cooled(2, correlation=kind)
+    diameter = next(one for one in network["edges"] if one["type"] == "gas_line")["settings"]["diameter"]
+    vessel = {**next(one for one in network["nodes"] if one["id"] == "t-s1"), "id": "t", "name": "Tube"}
+    vessel["settings"] = {**vessel["settings"], "volume": 1.27e-4}
+    vessel.pop("segment")
+    network["nodes"] = [one for one in network["nodes"] if not one["id"].startswith("t-s")] + [vessel]
+    network["edges"] = [one for one in network["edges"] if one["type"] != "gas_line"]
+    for one in network["edges"]:
+        for end in ("source", "target"):
+            if one[end]["node"].startswith("t-s"):
+                one[end] = {**one[end], "node": "t"}
+        if one["type"] == "convection":
+            one.pop("segment", None)
+            one["settings"] = {**one["settings"], "diameter": diameter, "roughness": 1.5e-6}
+    whole = finished(team, chief, begun(start(team, chief, network)))
+
+    def heat_of(result: dict) -> float:
+        return sum(
+            values[-1] for key, values in result["series"].items() if key.endswith(".heat_rate") and key[0] == "h"
+        )
+
+    assert heat_of(whole) == pytest.approx(heat_of(cut), rel=0.1)
+    if kind in ("Gnielinski", "Petukhov"):
+        next(one for one in network["edges"] if one["type"] == "convection")["settings"].pop("roughness")
+        refused(team, chief, network, {}, [], "absolute roughness")
+
+
+def test_correlations_a_run_cant_read_are_refused(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
     refused(team, chief, cooled(correlation="Bartz"), {}, [], "needs a chamber's combustion gas")
     refused(team, chief, cooled(correlation="Miropolskii"), {}, [], "one part of what Boiling")
 
@@ -2369,12 +2490,12 @@ def test_one_knob_turns_every_lines_friction(team):
     truth_of = json.loads(json.dumps(network))
     for one in truth_of["edges"]:
         if one["type"] == "gas_line":
-            one["settings"]["friction_factor"] = 0.05
+            one["settings"]["roughness"] = 1e-3
     truth = finished(team, chief, begun(start(team, chief, truth_of)))
     series = {"t-s3.pressure": {"name": "PT-3", "t": truth["times"], "v": truth["series"]["t-s3.pressure"]}}
-    knob = {"part": "t-e1", "key": "friction_factor", "also": ["t-e2"]}
+    knob = {"part": "t-e1", "key": "roughness", "also": ["t-e2"]}
     found = ran(team, chief, network, series, path="fits", knobs=[knob])["fit"]
-    assert found["knobs"][0]["value"] == pytest.approx(0.05, rel=0.05)
+    assert found["knobs"][0]["value"] == pytest.approx(1e-3, rel=0.05)
     body = {"network": network, "series": series, "knobs": [{**knob, "also": ["ex"]}]}
     response = team.client.post(f"{API}/fits", json=body, headers=chief)
     assert response.status_code == 422 and "can't be fitted as one with Exit's" in response.json()["message"]
@@ -2387,10 +2508,10 @@ def test_a_run_says_what_segments_take_for_granted(team):
     said = response.json()["assumptions"]
     words = " ".join(one["text"] for one in said["model"])
     for wanted in (
-        "Tube: each segment holds an equal share of the volume",
-        "Wall: each segment has an equal share of the mass",
-        "total area shared equally",
-        "Gnielinski: for fully developed turbulent flow",
+        "Tube: equal volumes along a round tube",
+        "Wall: equal masses",
+        "area is shared equally",
+        "Gnielinski: developed turbulent flow",
     ):
         assert wanted in words
     assert not any("segment-2" in one["name"] for one in said["defaults"])
@@ -2435,7 +2556,7 @@ runpy.run_path(sys.argv[1], run_name="__main__")
 def copv(count: int = 4, dt: float = 0.01, length: float = 0.05, **tubing) -> dict:
     """A 55 L nitrogen vessel at 310 bar, 0.25 m wide, in so many segments (1: in one piece), blowing down to the air."""
     made = {"volume": 0.055, "length": 1.1303, "pressure": 3.1e7, "temperature": 293.0, **tubing}
-    whole = {key: value for key, value in made.items() if key not in ("length", "friction")}
+    whole = {key: value for key, value in made.items() if key not in ("length", "roughness")}
     parts = (
         tube("c", "COPV", count, **made)
         if count > 1
@@ -2459,7 +2580,7 @@ def test_a_wide_vessels_segments_run_as_lossless(team):
     chief = team.member("chief@x.test", admin=True, analyst=True)
     started = start(team, chief, copv(length=0.5)).json()
     [warning] = started["warnings"]
-    assert warning.startswith("COPV is treated as lossless between its segments")
+    assert "the fluid nodes in COPV are treated as lossless" in warning
     assert {"about": "Segments", "text": warning} in started["assumptions"]["model"]
     cut_up = finished(team, chief, started["id"])
     whole = start(team, chief, copv(1, length=0.5)).json()
@@ -2508,7 +2629,7 @@ def test_a_run_says_if_friction_it_left_out_would_have_mattered(team):
     """A small bottle, empty at the start, filled at once from a far higher pressure, feeds the vessel far faster than
     where it started says it could."""
     chief = team.member("chief@x.test", admin=True, analyst=True)
-    network = copv(pressure=1e5, friction=0.04)
+    network = copv(pressure=1e5, roughness=1e-3)
     boundary = {"pressure": 3e7, "temperature": 293.0}
     network["nodes"] += [
         node("up", "source", "Supply", role="boundary", mix=N2, settings=boundary),

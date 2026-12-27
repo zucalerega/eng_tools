@@ -425,13 +425,13 @@ class PeakIn(BaseModel):
 
 
 class StoppedIn(BaseModel):
-    """The node whose liquid fell to its boiling pressure, or whose fluid got as cold as it freezes (why), which
-    stopped the run, and when (s)."""
+    """The node whose liquid fell to its boiling pressure, or whose fluid got as cold as it freezes, or that ran out of
+    liquid or gas (why: a non-mixed tank's, emptied), which stopped the run, and when (s)."""
 
     part: str = Field(max_length=64)
     name: str = Field(max_length=200)
     at: float
-    why: Literal["freezing"] | None = None
+    why: Literal["freezing", "emptied"] | None = None
 
 
 class RunDetailsIn(BaseModel):

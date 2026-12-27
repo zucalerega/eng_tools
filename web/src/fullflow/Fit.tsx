@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Dialog } from "../components";
 import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import { anchorsOf, edgeKnob, measuredOf, measuredName } from "./measured";
-import { isEdge, partById, partsOf, type Network, type Part } from "./network";
+import { isEdge, partById, partsOf, type Network, type Part, settingsRun } from "./network";
 import type { FitProgress, RunResult } from "./runs";
 import { membersOf, spread, wholeOf } from "./segments";
 import { correlationOf } from "./solids";
@@ -75,12 +75,12 @@ export function knobsOf(network: Network, kinds: ReadonlyMap<string, PartKind>):
             return [];
         }
         if (!isEdge(part) && part.segments !== null) {
-            const { setting } = knobAt(network, kinds, { part: part.id, key: "friction_factor" }); // its lines', as one
+            const { setting } = knobAt(network, kinds, { part: part.id, key: "roughness" }); // its lines', as one
             return setting ? [{ part, setting }] : [];
         }
         const settings = {
             ...defaultsOf(kind),
-            ...part.settings,
+            ...settingsRun(part, network.run),
         };
         return kind.settings
             .filter((setting) => setting.tunable && applies(setting.only_when, settings))

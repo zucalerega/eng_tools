@@ -87,6 +87,40 @@ export function nearestAttach(edge: NetworkEdge, node: NetworkNode): Attach {
     return { node: node.id, port: nearestPort(node, edge) };
 }
 
+// The sides of the box around a node's segments, as it's drawn, and which way each faces.
+export type Side = "top" | "right" | "bottom" | "left";
+const FACING: Record<Side, Point> = {
+    top: { x: 0, y: -1 },
+    right: { x: 1, y: 0 },
+    bottom: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+};
+export const SIDES = Object.keys(FACING) as Side[];
+
+/** The middle of a box's side. */
+export const sidePoint = (box: Box, side: Side): Point => ({
+    x: (box.x0 + box.x1 + FACING[side].x * (box.x1 - box.x0)) / 2,
+    y: (box.y0 + box.y1 + FACING[side].y * (box.y1 - box.y0)) / 2,
+});
+
+/** The side of a box that faces a point. */
+export function sideToward(box: Box, to: Point): Side {
+    const off = {
+        x: (2 * to.x - box.x0 - box.x1) / (box.x1 - box.x0),
+        y: (2 * to.y - box.y0 - box.y1) / (box.y1 - box.y0),
+    };
+    return Math.abs(off.x) > Math.abs(off.y) ? (off.x > 0 ? "right" : "left") : off.y > 0 ? "bottom" : "top";
+}
+
+/** The point of a node, turned and flipped as it is, on a side of it as it's drawn. */
+export function portOn(node: NetworkNode, side: Side): Port {
+    const facing = (port: Port) => {
+        const at = portPoint(node, port);
+        return (at.x - node.x) * FACING[side].x + (at.y - node.y) * FACING[side].y;
+    };
+    return (["n", "e", "s", "w"] as const).reduce((best, port) => (facing(port) > facing(best) ? port : best));
+}
+
 /** Where an edge's free end's handle is drawn, in its own frame: its inlet's on its left, its outlet's on its right. */
 export const endHandle = (end: End): Point => ({ x: end === "source" ? -RADIUS : RADIUS, y: 0 });
 

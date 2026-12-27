@@ -15,7 +15,7 @@ from ..models import User
 from ..simulation import catalog
 from ..simulation.runs import Runs
 from . import folders, history, library, networks, runs
-from .assumptions import assumptions_of, warnings_of
+from .assumptions import assumptions_of, phase_warnings, warnings_of
 from .models import Network
 from .schemas import (
     DuplicateIn,
@@ -295,7 +295,7 @@ def post_run(body: runs.NetworkRunIn, user: AnalystUser, db: DB, model_runs: Net
     values it follows over time (series, by part.link, in SI units from the run's start): 422 `unrunnable` or
     `bad_model` says what keeps it from running. Ask GET /runs/{id} how it's going. assumptions: what it takes for
     granted (its settings left at their defaults, and what the model simplifies), to keep with it in the history; warnings:
-    those of them to say as it starts."""
+    those of them to say as it starts, and what would boil or condense where the run won't have it."""
     team = library.team_entries(db)
     checked, inputs, settings, thermal = runs.model_of(body, team)
     compressible = runs.compressible_of(body, checked, settings, team)
@@ -304,7 +304,8 @@ def post_run(body: runs.NetworkRunIn, user: AnalystUser, db: DB, model_runs: Net
     lossless = job.get("lossless", [])
     assumptions = assumptions_of(body, checked, settings, thermal, team, lossless)
     started = model_runs.start(user.id, job, inputs, kind="fullflow", alone=ONE_AT_A_TIME)
-    return {"id": started.id, "assumptions": assumptions, "warnings": warnings_of(lossless)}
+    warnings = [*phase_warnings(body, checked, settings, thermal), *warnings_of(lossless)]
+    return {"id": started.id, "assumptions": assumptions, "warnings": warnings}
 
 
 @router.post("/fits", status_code=201)
@@ -320,7 +321,8 @@ def post_fit(body: runs.NetworkFitIn, user: AnalystUser, db: DB, model_runs: Net
     lossless = job.get("lossless", [])
     assumptions = assumptions_of(body, checked, settings, thermal, team, lossless)
     started = model_runs.start(user.id, job, inputs, kind="fullflow-fit", alone=ONE_AT_A_TIME)
-    return {"id": started.id, "assumptions": assumptions, "warnings": warnings_of(lossless)}
+    warnings = [*phase_warnings(body, checked, settings, thermal), *warnings_of(lossless)]
+    return {"id": started.id, "assumptions": assumptions, "warnings": warnings}
 
 
 @router.get("/runs/{run_id}")

@@ -17,6 +17,7 @@ import {
     setSetting,
     settle,
     wire,
+    wireNew,
     type Domain,
     type Network,
     type NetworkEdge,
@@ -65,7 +66,7 @@ test("a segmentized fluid node is drawn and run as its segments, joined by lines
     network = set(network, "p1", {
         volume: 0.001,
         length: 2,
-        friction_factor: 0.02,
+        roughness: 2e-6,
         pressure: 2e6,
         temperature: 90,
     });
@@ -79,7 +80,7 @@ test("a segmentized fluid node is drawn and run as its segments, joined by lines
     const diameter = Math.sqrt((4 * 0.001) / (Math.PI * 2));
     for (const line of drawn.edges) {
         expect(line).toMatchObject({ type: "line", domain: "fluid" });
-        expect(line.settings).toEqual({ length: 0.5, diameter, friction_factor: 0.02, loss_coefficient: 0 });
+        expect(line.settings).toEqual({ length: 0.5, diameter, roughness: 2e-6, loss_coefficient: 0 });
     }
     expect(drawn.edges[1]).toMatchObject({ source: { node: "p1-s2" }, target: { node: "p1-s3" } });
     expect(diameterOf(network.nodes[0]!.settings)).toBe(diameter);
@@ -99,8 +100,8 @@ test("a segmentized node says what it still needs, and one with a liquid and a g
     const problem = (one: Network) => problemsOf(one, kinds).get("p1");
     expect(problem(network)).toBe("Set its length, to segmentize it");
     network = set(network, "p1", { length: 1 });
-    expect(problem(network)).toBe("Set its friction factor, to segmentize it");
-    expect(problem(set(network, "p1", { friction_factor: 0.02 }))).toBeUndefined();
+    expect(problem(network)).toBe("Set its absolute roughness, to segmentize it");
+    expect(problem(set(network, "p1", { roughness: 2e-6 }))).toBeUndefined();
     const both = setMix(network, "p1", {
         basis: "mass",
         rows: [
@@ -128,37 +129,90 @@ test("what flows in goes to the first segment, and out of the last, unless a wir
     expect(edge(spread(settled(setSegments(network, "p2", 2))), tee.id).source).toMatchObject({ node: "p2-s2" });
 });
 
-test("a plain solid connected to a segmentized fluid node is segmentized with it, an edge between each two", () => {
+const area = (whole: string, port: "n" | "s" | "e" | "w") => ({ part: whole, port, all: true });
+const ends = (network: Network, id: string) =>
+    (membersOf(spread(network), id) as NetworkEdge[]).map((one) => [one.source!.node, one.target!.node]);
+
+test("a heat edge to the area of a segmentized node is one to each segment, and to one segment is one edge", () => {
     let network = settled(setSegments(column(["fluid", "interior"], ["thermal", "interior"]), "p1", 5));
-    network = join(network, "p2", "p1");
-    expect(counts(network)).toEqual([5, 5]);
+    network = settled(wire(network, { part: "p2", port: "n" }, area("p1", "s")));
+    expect(counts(network)).toEqual([5, null]); // the solid stays in one piece
     const film = network.edges[0]!.id;
     network = set(network, film, { area: 0.5 });
     const between = membersOf(spread(network), film) as NetworkEdge[];
     expect(between.map((one) => [one.name, one.source!.node, one.target!.node, one.settings.area])).toEqual(
-        [1, 2, 3, 4, 5].map((at) => [`Edge 1-${at}`, `p2-s${at}`, `p1-s${at}`, 0.1]),
+        [1, 2, 3, 4, 5].map((at) => [`Edge 1-${at}`, "p2", `p1-s${at}`, 0.1]),
     );
-    // The solid is level with the fluid, each segment under its own; and its own box is around the edges.
-    const drawn = spread(network);
-    expect(node(drawn, "p2-s4").x).toBe(node(drawn, "p1-s4").x);
-    expect(clumpsOf(drawn.edges).filter((one) => one.whole === film)).toMatchObject([{ edges: true }]);
-    // One count for all: changed on either, and undone with the fluid.
-    expect(counts(settled(setSegments(network, "p2", 3)))).toEqual([3, 3]);
-    expect(counts(settled(setSegments(network, "p1", null)))).toEqual([null, null]);
+    expect(clumpsOf(spread(network).edges).filter((one) => one.whole === film)).toMatchObject([{ edges: true }]);
+    // To the fourth alone: one edge, with all its area.
+    network = settled(wire(network, { part: "p2", port: "n" }, { part: "p1-s4", port: "s" }));
+    const one = network.edges.at(-1)!;
+    expect(one.target).toMatchObject({ node: "p1", segment: 4 });
+    expect(ends(network, one.id)).toEqual([["p2", "p1-s4"]]);
+    // With fewer segments, it's to the last; and it's to the node once that's in one piece.
+    expect(ends(settled(setSegments(network, "p1", 2)), one.id)).toEqual([["p2", "p1-s2"]]);
+    const whole = settled(setSegments(network, "p1", null));
+    expect(counts(whole)).toEqual([null, null]);
+    expect(ends(whole, one.id)).toEqual([["p2", "p1"]]);
 });
 
-test("a fluid node segmentized takes the plain solids it's connected to with it", () => {
+test("two segmentized nodes joined area to area have an edge between each two, and as many segments", () => {
     let network = column(["fluid", "interior"], ["thermal", "interior"], ["thermal", "boundary"]);
-    network = join(network, "p2", "p1");
-    network = join(network, "p2", "p3");
-    network = settled(setSegments(network, "p1", 4));
-    expect(counts(network)).toEqual([4, 4, null]);
-    // The solid boundary stays one node, with an edge to each segment.
-    const ends = membersOf(spread(network), network.edges[1]!.id) as NetworkEdge[];
-    expect(ends.map((one) => [one.source!.node, one.target!.node])).toEqual(
-        [1, 2, 3, 4].map((at) => [`p2-s${at}`, "p3"]),
+    network = settled(setSegments(setSegments(network, "p1", 6), "p2", 4));
+    network = settled(wire(network, area("p2", "n"), area("p1", "s")));
+    expect(counts(network)).toEqual([4, 4, null]); // the one the wire's drawn from decides
+    expect(ends(network, network.edges[0]!.id)).toEqual([1, 2, 3, 4].map((at) => [`p2-s${at}`, `p1-s${at}`]));
+    // Changed on either, it's changed on both; put back in one piece, only that one is.
+    expect(counts(settled(setSegments(network, "p1", 3)))).toEqual([3, 3, null]);
+    const back = settled(setSegments(network, "p1", null));
+    expect(counts(back)).toEqual([null, 4, null]);
+    expect(ends(back, network.edges[0]!.id)).toEqual([1, 2, 3, 4].map((at) => [`p2-s${at}`, "p1"]));
+    // A segment to a segment is one edge, whatever the counts, and ties neither.
+    let one = settled(
+        setSegments(setSegments(column(["fluid", "interior"], ["thermal", "interior"]), "p1", 6), "p2", 4),
     );
-    expect(spread(network).nodes).toHaveLength(9);
+    one = settled(wire(one, { part: "p2-s4", port: "n" }, { part: "p1-s6", port: "s" }));
+    expect(counts(one)).toEqual([6, 4]);
+    expect(ends(one, one.edges[0]!.id)).toEqual([["p2-s4", "p1-s6"]]);
+});
+
+test("a fluid edge does the same: to a segment, or to them all, each edge with its settings whole", () => {
+    let network = settled(setSegments(column(["fluid", "interior"], ["fluid", "interior"]), "p1", 3));
+    network = settled(wire(network, { part: "p2", port: "n" }, area("p1", "e")));
+    const id = network.edges[0]!.id;
+    expect(network.edges[0]!.target).toEqual({ node: "p1", port: "s", segment: "all" }); // not from the row's end
+    network = set(network, id, { cda: 1e-5 });
+    expect(ends(network, id)).toEqual([1, 2, 3].map((at) => ["p2", `p1-s${at}`]));
+    expect(membersOf(spread(network), id).map((one) => one.settings.cda)).toEqual([1e-5, 1e-5, 1e-5]);
+    const kept = readNetwork(JSON.parse(JSON.stringify(network)));
+    expect(kept.edges[0]!.target!.segment).toBe("all");
+    // A test's channel is one of theirs, as it is a segment's.
+    let tested = addTest(network).network;
+    tested = setMeasured(tested, `${id}-s3`, "flow", { channel: "FM-1" } as never);
+    expect(Object.keys(settled(tested).tests[0]!.measured)).toEqual([`${id}-s3.flow`]);
+    expect(settled(setSegments(tested, "p1", 2)).tests[0]!.measured).toEqual({});
+    // And area to area, one between each two.
+    let both = settled(setSegments(setSegments(network, "p2", 3), "p1", 5));
+    both = settled(wire({ ...both, edges: [] }, area("p1", "s"), area("p2", "n")));
+    expect(counts(both)).toEqual([5, 5]);
+    expect(ends(both, both.edges[0]!.id)).toHaveLength(5);
+});
+
+test("a wire let go on nothing makes a node there, and an edge to it, both blank", () => {
+    const network = settled(setSegments(column(["fluid", "interior"], ["thermal", "interior"]), "p1", 3));
+    const made = wireNew(network, { part: "p2", port: "e" }, { x: 200, y: 200 })!;
+    const drawn = settled(made.network);
+    expect(node(drawn, made.id)).toMatchObject({ domain: "thermal", role: "interior", x: 200, y: 200, settings: {} });
+    expect(drawn.edges).toMatchObject([
+        { domain: "thermal", type: "conduction", x: 100, y: 200, source: { node: "p2", port: "e" }, settings: {} },
+    ]);
+    expect(drawn.edges[0]!.target).toEqual({ node: made.id, port: "w" });
+    // From one segment, one edge; from the area around them, one from each.
+    const tee = wireNew(network, { part: "p1-s2", port: "n" }, { x: 0, y: -200 })!;
+    expect(ends(tee.network, tee.network.edges[0]!.id)).toEqual([["p1-s2", tee.id]]);
+    const all = wireNew(network, area("p1", "n"), { x: 0, y: -200 })!;
+    expect(ends(all.network, all.network.edges[0]!.id)).toEqual([1, 2, 3].map((at) => [`p1-s${at}`, all.id]));
+    expect(all.network.nodes.at(-1)!.mix).toEqual({ basis: "mass", rows: [] });
 });
 
 test("a solid boundary can't be segmentized, and a segmentized solid shares its heat with a plain fluid node", () => {
@@ -224,13 +278,19 @@ test("a network's segments are read back as saved, and a count that can't be isn
     expect(counts(readNetwork(wrong))).toEqual([null]);
 });
 
-test("a flow correlation reads a segmentized node's flow, and says so where there's none", () => {
+test("a flow correlation reads a segmentized node's flow, or a tube's typed where its node's in one piece", () => {
     let network = join(column(["thermal", "interior"], ["fluid", "interior"]), "p1", "p2");
     const film = network.edges[0]!.id;
     network = { ...network, edges: [{ ...network.edges[0]!, type: "convection" }] };
     network = set(network, film, { area: 0.1, correlation: "Gnielinski" });
     const problem = (one: Network) => problemsOf(one, KINDS).get(film);
-    expect(problem(network)).toBe("Gnielinski needs a flow past the solid: turn on Auto Segmentize for Node 2");
+    // In one piece, its node's flow is read through a tube that's typed.
+    expect(problem(network)).toBe("Set its inner diameter");
+    const typed = set(network, film, { diameter: 0.01 });
+    expect(problem(typed)).toBe("Set its absolute roughness");
+    expect(problem(set(typed, film, { roughness: 0 }))).toBeUndefined();
+    expect(problem(set(typed, film, { roughness: 0.02 }))).toContain("at most 10 mm");
+    expect(problem(set(typed, film, { correlation: "DittusBoelter" }))).toBeUndefined(); // it reads no friction factor
     const cut = set(settled(setSegments(network, "p2", 3)), "p2", { volume: 0.001, length: 2 });
     expect(problem(cut)).toBeUndefined();
     expect(flowPast(cut, edge(cut, film))).toBeCloseTo(Math.sqrt((4 * 0.001) / (Math.PI * 2)));

@@ -24,7 +24,8 @@ that keeps its parts' Piper links but not its Yorg folder. A network opens in th
 boundary node, a box in a box) and edges are circles two thirds as wide, each with its type's
 glyph once it has one. A part's domain is in its outline: fluid plain, thermal three times as
 thick, electrical with shaded corners, and a custom boundary node one thick box. The **library**
-on the right is a grid of blocks, a column for each domain (Fluid, Solid, Electric, Custom) and
+on the right is a grid of blocks, a column for each domain (Fluid and Solid; Electric and Custom, which don't run yet,
+are left out of it, `Library.tsx` `OFFERED`, and drawn in networks that have them) and
 a row for each place (Interior, Boundary, Edge), then, past a dotted line, **Text** and **Shape**
 (a pop-up of rectangle, ellipse, triangle, line, arrow, double arrow): notes on the drawing, not
 part of the network. Below it, with a space between, the **inspector**: a part's name, then, for an
@@ -74,10 +75,22 @@ a P&ID's, which is as it was; the catalog's network parts are `catalog.IN_NETWOR
   what its volume holds (`liquid_heat`; steady, `mixed`), a pump's losses and heat edges included. Where its liquid
   wouldn't be liquid at its starting temperature it starts at its tank's, with a note (`liquid_start`): a node holds one phase.
 - **Real or ideal gases** is the network's choice (`run.gas_model`, Properties > Models), real by default.
+- **Sizes** (`catalog.py` `_SIZED`): every restriction's `cda` starts blank and red, and a run is refused until it's typed
+  (`runs._filled_in`). The switch before its field picks how it's typed (`size_by`): a CdA, a Cv, or a `cd` and a `bore`
+  (orifice diameter); `cda` is what's kept and run (`network.ts` `setCd`, `cdOf`).
+- **A line's friction** is from its `roughness` (absolute; blank until typed): Colebrook's equation at the Reynolds number of the
+  flow it has, laminar's 64/Re below 2300, and a straight line between the two from 2300 to 4000
+  (`components.tube_friction`). A gas line's is too. The viscosity is ThermoProp's, CoolProp's where it boils, or a user-defined
+  liquid's own. The `friction_factor` a network kept before is dropped as it's read, as is a Piper line's.
 - **Assumptions.** `fullflow/assumptions.py` lists what a run takes for granted, from the run asked for: each setting
   left at its default (`defaults`), and what the model leaves out (`model`, `{about, text}`). `POST /runs` and `/fits` return it with
   the run's id, the web app keeps it with the run (`details.assumptions`), and History > Assumptions shows it. A
-  change to what `simulation/` assumes belongs there in the same PR.
+  change to what `simulation/` assumes belongs there in the same PR. It's kept short, and Luke had it leave out what's always
+  so (2026-12-27), which is said here instead: no wall holds heat unless one's drawn, elevation isn't counted, pressures are
+  total pressures (a line's velocity head isn't recovered), and tubes don't stretch (so a water hammer's spike is at its highest).
+- **Warnings as a run starts** (`warnings`): lossless segments, below, and what would boil or condense where the run won't have
+  it (`phase_warnings`): a gas that starts below where it condenses, a liquid beside a solid hot enough to boil it, with
+  Two-phase flow off or the edge's correlation one for a single phase. Such a run went on, but came out far off, or hardly moved.
 
 Still so, and listed there: without Two-phase flow, one phase at each node (no flashing, no chilldown), one liquid and one gas in each connected set
 of lines, a tank's liquid at its starting temperature, and no elevation.
@@ -96,7 +109,7 @@ spring feels them, so they're gauge pressures on a valve that vents to the atmos
 - **Stay open after pop**: fully open from the end of the step it cracks in, for good (`Run.popping`, a `Sequence`
   that reads its own last command). A steady run has no history, so there both are left out: the opening is the
   plain line, which the assumptions say.
-- **Its size** is kept as a CdA. `size_by` only says how it's shown: a Cv is the CdA that passes the same water
+- **Its size** is kept as a CdA, as every restriction's. A Cv is the CdA that passes the same water
   (`units.ts` `CDA_OF_CV`), so for a gas it's an approximation, which the assumptions say.
 - **What it did** (`Run.reliefs`) is in the run's notes: when it cracked, was fully open (or how far it got), and
   shut. History shows a run's notes.
@@ -138,11 +151,18 @@ split between its liquid's circuit and its gas's.
   and follows the saturation curve: down as it empties, up as warm pressurant of the same fluid condenses in it. Its liquid
   edges draw liquid and its gas edges vapor, until one runs out (`Drawn`). Equilibrium understates how well a real, stratified
   tank holds its pressure on warm gas.
+- **A non-mixed tank** (`Layered`, `LayersKept`; `run.unmixed_tanks`, Properties > Models > Tanks, which shows its toggle in each
+  tank of a liquid and its own gas) keeps the two apart, each its own mass and energy at one pressure, so warm
+  nitrogen can push cold. They trade heat at the surface (its `surface_area` and `surface_coefficient`), which is at the boiling temperature of the
+  tank's pressure (above 98% of the critical pressure, of that): what heat doesn't go on into the liquid boils it, or, short of it,
+  condenses gas. Nothing boils but at the surface, so a liquid drained fast gets warmer than it boils, and a run notes it
+  (`check_layers`). A heat edge reaches its gas. A run stops when either is gone (`Emptied`; `stopped.why` `"emptied"`). It
+  doesn't need Two-phase flow, but does real gases.
 - **Restrictions** (`Restriction`): the homogeneous-equilibrium flux, the most along an isentrope down to the outlet's
   pressure, so it chokes by itself, or Dyer's mix of it and the incompressible one (`run.two_phase_flow`; Dyer is the default).
   **Lines** (`Passage`): friction at the mean density, and the pressure that speeding up takes.
 - **Chilldown**: the convection correlation **Boiling** (`WallBoiling`), film, transition, or nucleate boiling by how hot the wall
-  is, needs a segmentized node. Materials' specific heats follow temperature where ThermoProp has them cold; where it
+  is, reads the flow past it. Materials' specific heats follow temperature where ThermoProp has them cold; where it
   doesn't, the Assumptions say so. Against NBS's 200 ft copper line in liquid nitrogen at 75 psig (NTRS 19680009845, whose
   own calculation is 84 s), 8 segments chill in 73 s with subcooled liquid and 103 s with saturated.
 - **Checked against tests** (2026-12-27). NASA TP-1484's choked nitrogen (table IX, 44 readings, 96 to 136 K, 16 to 90 bar): homogeneous
@@ -184,24 +204,25 @@ where the run keeps the gas's energy (a gas junction's Volume, a tank's ullage) 
 from the fluid's temperature, not its own: it's only the solver's first guess, and a far one often didn't settle.
 
 **Auto Segmentize** (`segments.ts`, `SegmentsPanel.tsx`): an interior node, fluid or solid, cut into 2 to 100 segments in a row
-(5 until changed). The network keeps it whole (`segments`, with its totals, `length`, and a fluid's `friction_factor`), and
+(5 until changed). The network keeps it whole (`segments`, with its totals, `length`, and a fluid's `roughness`), and
 `spread` works out what's drawn and run: ids `p3-s1` and `p3-e1`, names "Tube-segment-1" and "Tube-edge-1", each saying what
 it's of (`segment: {of, kind, index, count}`). Everything that runs, plots, measures, or writes a script spreads the network
 first; everything that changes one changes the whole.
 
 - **A fluid's** segments share its volume, joined by n − 1 lines whose lengths add up to its length, as wide as a round tube
-  of its volume and length, with its friction factor and no fittings' losses. **A solid's** share its mass and heat source,
+  of its volume and length, with its roughness and no fittings' losses. **A solid's** share its mass and heat source,
   joined by conduction, each its length / n, through its volume / its length (the server's, `through: "solid"`).
 - **Shared values:** starting pressure and temperature, and the coefficient, are the whole's: none is a segment's own (Luke).
-- **Wires:** what flows in goes to segment 1, and out of the last, or to the segment it's drawn to (`source.segment`). A
-  heat edge is one to each segment, its (total) area shared, edited as one, in a dotted box of its own; a solid boundary, or
-  a node in one piece, stays one node.
-- **Counts agree** across heat edges. A plain solid connected to a segmentized fluid is segmentized with it; of two with
-  different counts, the one the wire's drawn from decides; a new count goes to all that's linked, after asking where a
-  test's channels would be lost. Turning it off on a fluid turns it off on the solids only it is linked to; on a solid, only
-  there.
+- **Wires** (`Attach.segment`; Luke, 2026-12-27), the same for fluid and solid: a node to a segment is one edge. A node to the
+  dotted area (its points at the middle of each side, shown when it's picked) is an edge to each segment (`"all"`). An area to
+  an area is one to one. No `segment` is what networks had before: a fluid edge's the first segment in and the last out, a heat edge's all of
+  them. Heat edges in a row share one (total) area and are edited as one; fluid edges in a row each have the settings as typed,
+  not a share of them, and the inspector says so ("Settings, each of its 4").
+- **Counts agree** only across an area to an area: of two with
+  different counts, the one the wire's drawn from decides; a new count goes to all that's linked (`linkedTo`), after asking where a
+  test's channels would be lost. Nothing's segmentized for being connected, and turning it off is for that node alone.
 - **Tests:** a channel is one segment's (`measured` by `p3-s2.pressure`); a solid's Thermocouple is compared, and fitted to,
-  not anchored; the lines between segments can't be anchored either. A fit has one knob for a whole's friction factor, and one for its heat edges'
+  not anchored; the lines between segments can't be anchored either. A fit has one knob for a whole's roughness, and one for its heat edges'
   coefficient (`also`: the parts that turn together).
 - **Lossless between segments** (`runs.lossless_of`, sent as the job's `lossless`; Luke, 2026-12-26). A 55 L, 0.25 m wide COPV at 310
   bar, in 4 segments, loses under a thousandth of a pascal to friction between them: below what the solver can resolve, so Newton's
@@ -211,7 +232,7 @@ first; everything that changes one changes the whole.
   inertia is as hard to solve for.) It's done for gas, over time, where friction can't matter: with every opening of the node choked
   at once (`_most_lost`: f L/D · (0.73 ΣA/A)²/2, more for a higher pressure outside), under 0.1% of the pressure; and where the time
   step is no shorter than sound takes to cross the node, as inertia goes too. Shorter steps make the lines solvable as they are.
-  Nodes held to, or started from, a segment's own pressure channel, and a fit of the friction factor, keep their lines. `POST /runs`
+  Nodes held to, or started from, a segment's own pressure channel, and a fit of the roughness, keep their lines. `POST /runs`
   and `/fits` say it in `warnings`, which the editor shows as the run starts, and `assumptions` lists it; after, `check_lossless` works
   out what friction would have taken at the flows there were, and a note says if that's over 0.1%. Liquids' segments aren't done, and a
   gas that can boil (Two-phase flow, above) needs none of it: its own parts solve such lines as they are.
@@ -220,21 +241,22 @@ first; everything that changes one changes the whole.
 
 **Flow correlations** (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter: `runs.FLOWING`, `script._forced`) read the flow past a
 segment of a fluid node: that of the line after it (the last's, before it), through the lines' diameter. Laminar flow's
-coefficient (Nu 3.66) is used where it's more, as they're for turbulent flow and fall to nothing as it stops. A node in one piece
-has no such flow, so they need Auto Segmentize. Boiling is for two-phase flow, above. Miropolskii (film boiling) and Bartz (a chamber's gas) are listed, grayed, with why.
+coefficient (Nu 3.66) is used where it's more, as they're for turbulent flow and fall to nothing as it stops. At a node in one
+piece it's the average of what flows in and what flows out, through the tube `diameter` typed on the heat edge (and its
+`roughness`, for Gnielinski and Petukhov, which read a friction factor; `solids.ts` `PAST`). Boiling is for two-phase flow, above. Miropolskii (film boiling) and Bartz (a chamber's gas) are listed, grayed, with why.
 
 **FullFlow's other edges** (M4; the catalog's `pump`, `gas_line`, `turbine`, `nozzle`, which Piper draws
 none of yet): a **pump** (liquid) is FullFlow's ConstantDensityPump, its head a parabola through its
 shutoff head at no flow and its rated head at its rated flow, scaled by the square of its speed over
 its rated speed (`library.pump_head`); its power is ρ·g·Q·H over its efficiency. A **gas line** is a
-FlowTube (length, diameter, Darcy friction factor), reporting its velocity. A **gas turbine** is a
+FlowTube (length, diameter, roughness), reporting its velocity. A **gas turbine** is a
 GasTurbine running choked: its flow is its flow parameter (m²) times Po/√(R·To), and its shaft takes
 η·cp·To·(1 − (P/Po)^((γ−1)/γ)) per kilogram (`library.turbine_torque`), which cools the gas in the
 volume it flows into. A **nozzle** is an IsentropicNozzle (throat area, expansion ratio) out to its
 downstream node's pressure, reporting exit Mach, pressure, and velocity, thrust (ṁ·Ve + (Pe − Pa)·Ae),
 and specific impulse. Speeds are held through a run (no boundary value yet); the nozzle is
 ideal-gas. Anchoring one moves its own knob (`runs.EDGE_KNOB`, `measured.ts`'s `EDGE_KNOBS`): a gas
-line's friction factor, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area.
+line's fittings' K, a pump's shutoff head, a turbine's flow parameter, a nozzle's throat area.
 
 **Fluids and materials** (`fluids.ts`): FullFlow's own (ThermoProp's liquids and gases, as the
 catalog lists them, and its 18 materials) and the team's, kept on the server (`fullflow/library.py`,
@@ -362,7 +384,7 @@ part's measured by (`measured`, by `part.link`: a `channel`, a ΔP's `less` chan
 pressures' difference, `anchor`, and `from`/`to` in the run, null for its start and end), and the
 channel each boundary value linked to Yorg follows in that test (`follows`, by `part.link`; one not
 named follows the channel it was linked to, by name, as a test's channels usually are). The header's
-**Studies** menu (`Studies.tsx`: Fit to Data, Tests, and Sweeps and Monte Carlo grayed until M6) has
+**Tests/Studies** menu (`Studies.tsx`: Fit to Data, Tests, and Sweeps and Monte Carlo grayed until M6) has
 **Tests**, a submenu that adds one (a copy of the picked one's channels), picks its test (the Link a Yorg
 channel dialog, its channel only to view), renames, deletes, or picks None. A boundary linked to Yorg
 reads its test config's test, from its start. The inspector's **Measured by** rows (`measured.ts`,
@@ -389,7 +411,7 @@ web app; a steady run's at its end), shown under History with **Apply**. Yorg be
 (`split.ts`'s `starter`, when no layout's kept for it) with Pressures (every node's, and what's
 measured) and Flows (every edge's), and ΔP and Temperatures where those are measured.
 
-**Fit to Data** (Studies; `Fit.tsx`): up to 8 knobs ticked (the catalog's `tunable` settings, as each
+**Fit to Data** (Tests/Studies; `Fit.tsx`): up to 8 knobs ticked (the catalog's `tunable` settings, as each
 part's set up, less those an anchor moves), `POST /fits` with the run's series and anchors, which hold
 in each try. The server's fit (`simulation/fit.py`, Piper's) turns them until the model best matches
 each measured, unanchored channel (least squares, each try a run, up to 30 minutes, `FIT_LIMIT`); a
@@ -518,7 +540,7 @@ or boundary), rotation and flip, a custom part's fields, a description, notes, a
 end is connected (`node`, at its point `port`), each part's values over time (`inputs`, by link:
 `{"source": "table" | "csv", "rows": [[t, SI value], ...]}`, a CSV file's with its `file` name, or
 `{"source": "yorg", "dataset", "test", "channel", "start"}`), and how it runs (`run`, its
-Properties). A segmentized node has `segments`, how many, and an end wired to one of them its number (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
+Properties). A segmentized node has `segments`, how many, and an end wired to one of them its number, or to the area `"all"` (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
 (`fullflow/runs.py`). A part's `type` is ""
 until it's picked. A setting that isn't there is at its default. The server checks only that ids
 are unique, that names are unique (FullFlow refuses a network where two components share one),

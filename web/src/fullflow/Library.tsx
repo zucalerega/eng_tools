@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { BLOCK_DRAG, blockData, NOTE_DRAG } from "./Canvas";
 import { BlockIcon, ShapeIcon } from "./icons";
-import { DOMAIN_LABELS, DOMAINS, SHAPE_LABELS, SHAPES, type Block, type NoteKind, type Role } from "./network";
+import { DOMAIN_LABELS, SHAPE_LABELS, SHAPES, type Block, type Domain, type NoteKind, type Role } from "./network";
 
-// The library, above the inspector: a block for each domain (fluid, thermal, electric, custom) and place (a node inside
+// The library, above the inspector: a block for each domain FullFlow runs (fluid and solid; electric and custom parts are
+// drawn where a network has them, but aren't offered) and place (a node inside
 // the network, a node at its boundary, an edge between nodes), dragged onto the canvas or clicked to put it in the
 // middle of the view; its type is picked in the inspector once it's there. Beside them, past a dotted line, text and
 // shapes, to note things on the drawing.
 
+const OFFERED: Domain[] = ["fluid", "thermal"];
 const PLACES: { key: Role | "edge"; label: string; what: string }[] = [
     { key: "interior", label: "Interior", what: "interior node" },
     { key: "boundary", label: "Boundary", what: "boundary node" },
@@ -70,7 +72,7 @@ export function Library({
         <section className="ff-library" aria-label="Library">
             <div className="ff-blocks" role="group" aria-label="Parts">
                 <span />
-                {DOMAINS.map((domain) => (
+                {OFFERED.map((domain) => (
                     <span key={domain} className="ff-library-head">
                         {DOMAIN_LABELS[domain]}
                     </span>
@@ -78,7 +80,7 @@ export function Library({
                 {PLACES.map((place) => (
                     <div key={place.key} className="ff-blocks-row">
                         <span className="ff-library-row">{place.label}</span>
-                        {DOMAINS.map((domain) => {
+                        {OFFERED.map((domain) => {
                             const label = `${DOMAIN_LABELS[domain]} ${place.what}`;
                             return (
                                 <button

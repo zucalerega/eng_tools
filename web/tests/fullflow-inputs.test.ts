@@ -183,6 +183,7 @@ test("a network's values over time and its Properties are read back, and what's 
         start_from: "steady",
         two_phase: false,
         two_phase_flow: "dyer",
+        unmixed_tanks: false,
     }); // 900 s is past the most
 });
 

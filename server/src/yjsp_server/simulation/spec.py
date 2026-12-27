@@ -231,8 +231,10 @@ def runnable(
 
 
 def _sided(node: dict[str, Any]) -> bool:
-    """Whether a tank holds a liquid under another fluid's gas: two paths' fluids, which its ullage keeps apart."""
-    return _ullage(node) and node["settings"]["fluid"] != node["settings"]["gas"]
+    """Whether a tank holds a liquid under another fluid's gas, or under its own, not mixed: two paths' fluids, which its
+    ullage keeps apart."""
+    settings = node["settings"]
+    return _ullage(node) and (settings["fluid"] != settings["gas"] or settings["mixing"] == "apart")
 
 
 def _boiling(checked: Runnable, holding: dict[str, str]) -> None:

@@ -1,9 +1,14 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { UnitMenu } from "../diagram/UnitMenu";
 import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import {
+    apartBlocked,
+    cdOf,
     choiceOf,
     crackingOf,
+    isApart,
+    settingsRun,
+    sizeLabel,
     isEdge,
     nameProblem,
     linkedValue,
@@ -13,6 +18,7 @@ import {
     SHAPE_LABELS,
     typeChoices,
     wireOf,
+    type setCd,
     type Attach,
     type BoundaryInput,
     type CustomField,
@@ -31,20 +37,18 @@ import {
 } from "./network";
 import { BoundaryField } from "./Boundary";
 import type { FluidInfo, MaterialInfo } from "./fluids";
-import { Concentration, NodeValues } from "./FluidNode";
+import { Concentration, NodeValues, NonMixedTank } from "./FluidNode";
 import { followedOf, type YorgChannel } from "./inputs";
 import { anchorsOf, edgeKnob, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
 import { ValueDot } from "./PiperLinks";
 import { vaultValue } from "./solidLinks";
-import { nameAt, segmentable, spread } from "./segments";
+import { countOf, nameAt, segmentable, spread } from "./segments";
 import { SegmentPanel, SegmentsPanel } from "./SegmentsPanel";
 import { SolidPanel } from "./SolidPanel";
 import { SOLID_KINDS } from "./solids";
-import { Switch } from "./Switch";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
-import { unitOf } from "../diagram/units";
 
 // The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then, for an
 // edge, its type, picked from those of its domain, which decides its settings: its nodes, and its settings from Yorg's
@@ -70,7 +74,17 @@ const HELD = new Set([
     "volume",
     "pressure",
     "temperature",
+    "mixing", // Non-mixed tank's (FluidNode.tsx)
+    "surface_area",
+    "surface_coefficient",
 ]);
+
+const SIZES = ["cda", "cv", "cd"] as const;
+const SIZE_HELP: Record<(typeof SIZES)[number], string> = {
+    cda: "Give its size as a CdA: its discharge coefficient times its area",
+    cv: "Give its size as a flow coefficient, a water flow's",
+    cd: "Give its size as a discharge coefficient and its orifice's diameter",
+};
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -84,6 +98,8 @@ function CommitField({
     onCommit,
     multiline = false,
     after,
+    before,
+    wanted = false,
     mark,
 }: {
     label: string;
@@ -94,6 +110,8 @@ function CommitField({
     onCommit: (typed: string) => void;
     multiline?: boolean;
     after?: ReactNode; // in line with the box, after its unit: a tag, a button
+    before?: ReactNode; // in line with the box, before it: what it's given as
+    wanted?: boolean; // blank, it's red: a run needs it
     mark?: ReactNode; // after its name: the dot of a value linked to Piper
 }) {
     const [typed, setTyped] = useState(value);
@@ -121,13 +139,15 @@ function CommitField({
             setProblem(null);
         }
     };
+    const Field = before ? "div" : "label"; // a label would press the first button in it
     return (
-        <label className="field ff-field">
+        <Field className="field ff-field">
             <span>
                 {label}
                 {mark}
             </span>
             <span className="ff-input">
+                {before}
                 {multiline ? (
                     <textarea
                         rows={3}
@@ -143,7 +163,7 @@ function CommitField({
                         aria-label={suffix ? `${label} (${suffix})` : label}
                         value={typed}
                         disabled={disabled}
-                        aria-invalid={problem !== null}
+                        aria-invalid={problem !== null || (wanted && value === "")}
                         onChange={(event) => setTyped(event.target.value)}
                         onBlur={commit}
                         onKeyDown={key}
@@ -153,7 +173,7 @@ function CommitField({
                 {after}
             </span>
             {problem && <span className="ff-field-problem">{problem}</span>}
-        </label>
+        </Field>
     );
 }
 
@@ -211,6 +231,7 @@ function SettingField({
     onSet,
     onRevert,
     mark,
+    before,
     workedOut,
 }: {
     setting: Setting;
@@ -222,6 +243,7 @@ function SettingField({
     onSet: (value: number | string | undefined) => void;
     onRevert: () => void; // a fitted value back to what it was before
     mark?: ReactNode; // the dot of one linked to Piper
+    before?: ReactNode; // at the start of its line
     // Where another setting says this one: what it comes to (null: not known yet), shown but not typed.
     workedOut?: { value: number | null; why: string };
 }) {
@@ -274,6 +296,8 @@ function SettingField({
                 suffix={unitLabel(setting.quantity, units)}
                 disabled={disabled || workedOut !== undefined}
                 after={after}
+                before={before}
+                wanted={blank && !setting.optional && workedOut === undefined}
                 problemOf={(typed) => {
                     if (blank && typed.trim() === "") {
                         return null;
@@ -447,6 +471,8 @@ export function Inspector({
     onRename,
     onType,
     onSetting,
+    onSize,
+    onApart,
     onRevert,
     onConnect,
     onReverse,
@@ -481,6 +507,8 @@ export function Inspector({
     onRename: (id: string, name: string) => void;
     onType: (id: string, choice: TypeChoice | null) => void;
     onSetting: (id: string, key: string, value: number | string | undefined) => void;
+    onSize: (id: string, change: Parameters<typeof setCd>[2]) => void; // its Cd, or its orifice's diameter
+    onApart: (id: string, apart: boolean) => void; // its liquid and its gas kept apart, or mixed
     onRevert: (id: string, key: string) => void; // a fitted setting back to what it was before its fit
     onConnect: (edge: string, end: End, attach: Attach | null) => void;
     onReverse: (edge: string) => void;
@@ -602,6 +630,7 @@ export function Inspector({
                     <span>Units</span>
                     <UnitMenu
                         setup={network.units.setup}
+                        also={["heatTransfer"]}
                         disabled={readOnly}
                         onChoose={(setup) => onUnits({ ...network.units, setup })}
                     />
@@ -621,13 +650,14 @@ export function Inspector({
         );
     }
 
+    const pieces = countOf(network, only); // how many its segments are, or how many edges it runs as (segments.ts)
     const choices = typeChoices(only, kinds);
     const choice = choiceOf(only, kinds);
     const kind = only.type ? kinds.get(only.type) : undefined;
     const fixed = choice?.fixed ?? {};
     const all: Values = {
         ...(kind ? defaultsOf(kind) : {}),
-        ...only.settings,
+        ...settingsRun(only, network.run),
     };
     // A fluid boundary node's pressure and temperature may follow values over time before what it holds is picked too.
     const holds = only.domain === "fluid" && !isEdge(only) && only.mix !== null ? only.mix : null;
@@ -641,7 +671,8 @@ export function Inspector({
             !(setting.key in fixed) &&
             !hidden.has(setting.key) &&
             !(holds && HELD.has(setting.key)) &&
-            applies(setting.only_when, all),
+            applies(setting.only_when, all) &&
+            !(setting.key === "collapse_factor" && all.mixing === "apart"), // a non-mixed tank condenses at its surface
     );
     // The knob an anchor on this part moves (an edge's CdA, a line's fittings' K), and what it's anchored to.
     const anchoredKnobs = new Map<string, string>();
@@ -652,52 +683,115 @@ export function Inspector({
         }
     }
     const changedFrom = (setting: Setting) => (only.settings[setting.key] ?? setting.default) !== setting.default;
-    const field = (setting: Setting, workedOut?: { value: number | null; why: string }) => (
-        <SettingField
-            key={setting.key}
-            setting={setting}
-            settings={only.settings}
-            units={network.units}
-            disabled={readOnly}
-            fitted={only.fitted[setting.key]}
-            anchored={anchoredKnobs.get(setting.key)}
-            mark={mark(setting.key)}
-            onSet={(value) => onSetting(only.id, setting.key, value)}
-            onRevert={() => onRevert(only.id, setting.key)}
-            workedOut={workedOut}
-        />
-    );
-    /** A relief valve's: its size as a CdA or a Cv (kept as its CdA), by a small switch beside its name; and, of
-     * its cracking pressure and its margin, the one that's not set grayed at what the other makes it. */
-    const reliefField = (setting: Setting): ReactNode => {
-        const { settings } = only;
-        if (setting.key === "size_by") {
-            return null; // the switch over its size
-        }
-        if (setting.key === "cda") {
-            const coefficient = unitOf("flowCoef", network.units.setup).label; // Cv, or Kv
-            const shownAs: Setting =
-                all.size_by === "cv"
-                    ? {
+    const field = (
+        setting: Setting,
+        more: {
+            workedOut?: { value: number | null; why: string };
+            before?: ReactNode; // at the start of its line
+            settings?: Values; // what it's read from, in place of the part's
+            fitted?: string; // the setting a fit finds, where it isn't this one
+            onSet?: (value: number | string | undefined) => void;
+        } = {},
+    ) => {
+        const found = more.fitted ?? setting.key;
+        return (
+            <SettingField
+                key={setting.key}
+                setting={setting}
+                settings={more.settings ?? only.settings}
+                units={network.units}
+                disabled={readOnly}
+                fitted={only.fitted[found]}
+                anchored={anchoredKnobs.get(found)}
+                mark={mark(found)}
+                before={more.before}
+                onSet={more.onSet ?? ((value) => onSetting(only.id, setting.key, value))}
+                onRevert={() => onRevert(only.id, found)}
+                workedOut={more.workedOut}
+            />
+        );
+    };
+    /** A part's size, a CdA: how it's given (CdA, Cv, or Cd and an orifice's diameter), a small switch at the start of its
+     * line, and it, or the two that make it. It's kept as its CdA whichever way. */
+    const sizeField = (setting: Setting): ReactNode => {
+        const by = SIZES.find((one) => one === all.size_by) ?? "cda";
+        const label = sizeLabel(setting.label, by, network.units);
+        const before = (
+            <span className="ff-size-by" role="radiogroup" aria-label={`${setting.label}, given as`}>
+                {SIZES.map((one) => (
+                    <button
+                        key={one}
+                        type="button"
+                        role="radio"
+                        aria-checked={by === one}
+                        disabled={readOnly}
+                        title={SIZE_HELP[one]}
+                        onClick={() => onSetting(only.id, "size_by", one === "cda" ? undefined : one)}
+                    >
+                        {sizeLabel("CdA", one, network.units)}
+                    </button>
+                ))}
+            </span>
+        );
+        if (by !== "cd") {
+            return field(
+                by === "cda"
+                    ? { ...setting, label }
+                    : {
                           ...setting,
-                          label: `${coefficient} fully open`,
+                          label,
                           quantity: "flow_coefficient",
                           help: "A water flow's: kept as the CdA that passes the same water",
-                      }
-                    : setting;
-            return (
-                <div key={setting.key} className="ff-size">
-                    {field(shownAs)}
-                    <Switch
-                        on={all.size_by === "cv"}
-                        off="CdA"
-                        onLabel={coefficient}
-                        label={`Size as a ${coefficient}`}
-                        disabled={readOnly}
-                        onChange={() => onSetting(only.id, "size_by", all.size_by === "cv" ? undefined : "cv")}
-                    />
-                </div>
+                      },
+                { before },
             );
+        }
+        const cd = cdOf(only.settings);
+        const { bore } = only.settings;
+        const cda = only.settings.cda;
+        const makes =
+            typeof cda === "number"
+                ? `They make a CdA of ${shownText("area", cda, network.units)} ${unitLabel("area", network.units)}`
+                : "The two make its CdA";
+        const known: Values = {};
+        if (cd !== null) {
+            known.cd = cd;
+        }
+        if (bore !== undefined) {
+            known.bore = bore;
+        }
+        const one = (key: "cd" | "bore", shownAs: Pick<Setting, "label" | "quantity" | "minimum" | "maximum">) =>
+            field(
+                { ...setting, ...shownAs, key, help: makes },
+                {
+                    settings: known,
+                    before: key === "cd" ? before : undefined,
+                    fitted: key === "cd" ? "cda" : undefined,
+                    onSet: (value) => {
+                        const typed = typeof value === "number" ? value : undefined;
+                        onSize(only.id, key === "cd" ? { cd: typed } : { bore: typed });
+                    },
+                },
+            );
+        return (
+            <Fragment key={setting.key}>
+                {one("cd", { label, quantity: "ratio", minimum: 0, maximum: 2 })}
+                {one("bore", { label: "Orifice diameter", quantity: "diameter", minimum: 1e-6, maximum: 10 })}
+            </Fragment>
+        );
+    };
+    /** An edge's setting: its size (sizeField), and a relief valve's own: a box to tick, and, of its cracking pressure and its
+     * margin, the one that's not set grayed at what the other makes it. */
+    const edgeField = (setting: Setting): ReactNode => {
+        const { settings } = only;
+        if (["size_by", "cd", "bore"].includes(setting.key)) {
+            return null; // the size's
+        }
+        if (setting.key === "cda") {
+            return sizeField(setting);
+        }
+        if (only.type !== "relief_valve") {
+            return field(setting);
         }
         if (setting.key === "stay_open") {
             return (
@@ -719,8 +813,10 @@ export function Inspector({
             !(setting.key in settings)
         ) {
             return field(setting, {
-                value: cracking.pressure,
-                why: "From its cracking margin: clear that to type this",
+                workedOut: {
+                    value: cracking.pressure,
+                    why: "From its cracking margin: clear that to type this",
+                },
             });
         }
         if (
@@ -729,8 +825,10 @@ export function Inspector({
             !(setting.key in settings)
         ) {
             return field(setting, {
-                value: cracking.margin,
-                why: "From its cracking pressure: clear that to type this",
+                workedOut: {
+                    value: cracking.margin,
+                    why: "From its cracking pressure: clear that to type this",
+                },
             });
         }
         return field(setting);
@@ -774,8 +872,10 @@ export function Inspector({
     };
     return (
         <section className="ff-inspector" aria-label="Inspector">
-            <h2>{placeOf(only)}</h2>
-            {linkOf?.(only)}
+            <div className="ff-title">
+                <h2>{placeOf(only)}</h2>
+                {linkOf?.(only)}
+            </div>
             {wrong && <p className="ff-field-problem">{wrong}</p>}
             {unread && <p className="ff-field-problem ff-unset-text">{unread}</p>}
             <CommitField
@@ -924,6 +1024,25 @@ export function Inspector({
                         }}
                         onChange={(mix) => onMix(only.id, mix)}
                     />
+                    {network.run.unmixed_tanks && only.role === "interior" && (
+                        <NonMixedTank
+                            on={isApart(only, network.run)}
+                            settings={only.settings}
+                            blocked={apartBlocked(only)}
+                            units={network.units}
+                            disabled={readOnly}
+                            fitted={(key, label) => (
+                                <FitTag
+                                    label={label}
+                                    fitted={only.fitted[key]}
+                                    disabled={readOnly}
+                                    onRevert={() => onRevert(only.id, key)}
+                                />
+                            )}
+                            onApart={(apart) => onApart(only.id, apart)}
+                            onSet={(key, value) => onSetting(only.id, key, value)}
+                        />
+                    )}
                 </>
             )}
             {shown.length > 0 &&
@@ -936,8 +1055,8 @@ export function Inspector({
                     </details>
                 ) : (
                     <div className="ff-settings">
-                        <h3>Settings</h3>
-                        {shown.map((setting) => (only.type === "relief_valve" ? reliefField(setting) : field(setting)))}
+                        <h3>Settings{pieces !== null && isEdge(only) && `, each of its ${pieces}`}</h3>
+                        {shown.map((setting) => (isEdge(only) ? edgeField(setting) : field(setting)))}
                     </div>
                 ))}
             {segmentable(only) && (
@@ -949,7 +1068,7 @@ export function Inspector({
                     disabled={readOnly}
                     mark={(key) => (
                         <FitTag
-                            label="Friction factor f"
+                            label="Absolute roughness"
                             fitted={only.fitted[key]}
                             disabled={readOnly}
                             onRevert={() => onRevert(only.id, key)}
@@ -959,7 +1078,7 @@ export function Inspector({
                     onSet={(key, value) => onSetting(only.id, key, value)}
                 />
             )}
-            {(isEdge(only) || only.segments === null) && (
+            {(pieces === null || solid) && (
                 <MeasuredSection
                     part={only}
                     kind={kind}

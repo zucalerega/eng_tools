@@ -20,6 +20,8 @@ export type Quantity =
     | "specific_heat"
     | "conductance" // hA, W/K
     | "heat_transfer" // a convection coefficient, W/m²·K (FullFlow's solids)
+    | "roughness" // a tube's inside, m: shown in micrometers or microinches
+    | "viscosity" // Pa·s
     | "time"
     | "ratio"
     | "number"
@@ -118,6 +120,7 @@ export const QUANTITY_DIMENSIONS: Partial<Record<Quantity, Dimension>> = {
     mass: "mass",
     specific_heat: "specificHeat",
     conductance: "conductance",
+    heat_transfer: "heatTransfer",
     mass_flow: "massFlow",
     volume_flow: "flow",
     power: "power",

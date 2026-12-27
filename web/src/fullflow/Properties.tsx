@@ -366,6 +366,21 @@ export function PropertiesMenu({
                                     </section>
                                 )}
                             </section>
+                            <section aria-label="Tanks">
+                                <h3>Tanks</h3>
+                                <label
+                                    className="ff-check"
+                                    title="Lets a node of a liquid under its own gas (liquid nitrogen pushed by warm nitrogen, say) be a non-mixed tank, turned on in the node: its liquid and its gas each keep a temperature, and trade heat and mass only where they meet. Off, every tank's is mixed"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={run.unmixed_tanks}
+                                        disabled={readOnly}
+                                        onChange={(event) => onChange({ ...run, unmixed_tanks: event.target.checked })}
+                                    />{" "}
+                                    Non-mixed tanks
+                                </label>
+                            </section>
                             <p className="muted ff-small">
                                 Everything else a run takes for granted is in History, under its Assumptions.
                             </p>
@@ -398,6 +413,7 @@ export function PropertiesMenu({
                         <div role="tabpanel" aria-label="Units">
                             <UnitChoices
                                 setup={units.setup}
+                                also={["heatTransfer"]}
                                 disabled={readOnly}
                                 onChoose={(setup) => onUnits({ ...units, setup })}
                             />

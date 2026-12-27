@@ -64,8 +64,11 @@ import {
     changeTest,
     pickTest,
     removeTest,
+    setApart,
+    setCd,
     setFollows,
     setMeasured,
+    wireNew,
     connect,
     copyItems,
     describe,
@@ -1939,6 +1942,12 @@ export function EditorPage({ id }: { id: number }) {
                             onSelect={(ids) => setSelection(new Set(ids))}
                             onMove={(ids, dx, dy) => commit(moveItems(network, ids, dx, dy))}
                             onWire={(from, to) => commitCut(wire(network, from, to))}
+                            onWireNew={(from, at) => {
+                                const made = wireNew(network, from, at);
+                                if (made) {
+                                    commit(made.network, [made.id]);
+                                }
+                            }}
                             onView={setView}
                             onSize={onSize}
                             onDropBlock={(block, at) => {
@@ -1997,6 +2006,8 @@ export function EditorPage({ id }: { id: number }) {
                             commit(setType(network, part, choice, choice ? byType.get(choice.type) : undefined))
                         }
                         onSetting={(part, key, value) => commit(setSetting(network, part, key, value))}
+                        onSize={(part, change) => commit(setCd(network, part, change))}
+                        onApart={(part, apart) => commit(setApart(network, part, apart))}
                         onRevert={(part, key) => commit(revertFit(network, part, key))}
                         onConnect={(edge, end, attach) => commitCut(connect(network, edge, end, attach))}
                         onReverse={(edge) => commit(reverse(network, edge))}

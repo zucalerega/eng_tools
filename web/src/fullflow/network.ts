@@ -1,5 +1,5 @@
-import { readSetup, STANDARD_SETUP, type UnitSetup } from "../diagram/units";
-import { snapToGrid, type Point, type Rotation } from "../diagram/geometry";
+import { readSetup, STANDARD_SETUP, unitOf, type UnitSetup } from "../diagram/units";
+import { snapToGrid, toLocal, type Point, type Rotation } from "../diagram/geometry";
 import { applies, defaultsOf, type PartKind } from "../systemModels";
 import { phaseOf, type FluidInfo, type MaterialInfo, type Phase } from "./fluids";
 import {
@@ -89,6 +89,9 @@ export interface RunSettings {
     // on its way flows through a valve, an orifice, or an injector: Dyer's model, or homogeneous equilibrium.
     two_phase: boolean;
     two_phase_flow: "dyer" | "equilibrium";
+    // Whether a tank's liquid and its own gas over it can be kept apart, each at a temperature of its own, where the
+    // node's set to (canBeApart).
+    unmixed_tanks: boolean;
 }
 
 /** Whether a run's fluids boil and condense: Two-phase flow stays as it was set, grayed, while liquids don't compress. */
@@ -106,6 +109,7 @@ export const DEFAULT_RUN: RunSettings = {
     start_from: "steady",
     two_phase: false,
     two_phase_flow: "dyer",
+    unmixed_tanks: false,
 };
 
 /**
@@ -246,7 +250,9 @@ export interface NetworkNode extends PartBase {
 export interface Attach {
     node: string;
     port: Port;
-    segment?: number; // which of the node's segments, from 1; left out: the first for an inlet, the last for an outlet
+    // Which of the node's segments, from 1, or all of them (segments.ts); left out: all, for a heat edge, and for a fluid
+    // one, the first where flow comes in and the last where it leaves.
+    segment?: number | "all";
 }
 
 export interface NetworkEdge extends PartBase {
@@ -442,6 +448,7 @@ function readRun(value: unknown, ideal: boolean): RunSettings {
         start_from: oneOf(found.start_from, ["steady", "typed"] as const, DEFAULT_RUN.start_from),
         two_phase: found.two_phase === true,
         two_phase_flow: oneOf(found.two_phase_flow, ["dyer", "equilibrium"] as const, DEFAULT_RUN.two_phase_flow),
+        unmixed_tanks: found.unmixed_tanks === true,
     };
 }
 
@@ -555,21 +562,23 @@ function readPiperDiagrams(value: unknown): PiperDiagram[] {
 // What nodes had once, and no longer do: a tank's wall, which every tank was given whether or not it had one (draw it
 // as a solid node, with a heat edge), and a gas model of each node's own (the network's now: RunSettings).
 const GONE = ["wall", "wall_mass", "wall_specific_heat", "wall_temperature", "heat_transfer", "gas_model"];
+// And what every line, and every segmentized node, had: a friction factor, which its roughness makes as it runs.
+const WORKED_OUT = ["friction_factor"];
 
 const without = <T>(from: Record<string, T>, keys: readonly string[]): Record<string, T> =>
     Object.fromEntries(Object.entries(from).filter(([key]) => !keys.includes(key)));
 
-/** A node as saved, without what nodes no longer have. */
-function readNode(value: Record<string, unknown>): PartBase {
+/** A part as saved, without what nodes (or edges) no longer have. */
+function readFluid(value: Record<string, unknown>, gone: readonly string[]): PartBase {
     const part = readPart(value);
     if (part.domain !== "fluid") {
         return part;
     }
-    const taken = part.piper && { ...part.piper.taken, settings: without(part.piper.taken.settings, GONE) };
+    const taken = part.piper && { ...part.piper.taken, settings: without(part.piper.taken.settings, gone) };
     return {
         ...part,
-        settings: without(part.settings, GONE),
-        fitted: without(part.fitted, GONE),
+        settings: without(part.settings, gone),
+        fitted: without(part.fitted, gone),
         piper: part.piper && taken && { ...part.piper, taken },
     };
 }
@@ -638,6 +647,9 @@ function readAttach(value: unknown, end: End): Attach | null {
         return null;
     }
     const attach = { node: value.node, port: port(value.port, end === "source" ? "e" : "w") };
+    if (value.segment === "all") {
+        return { ...attach, segment: "all" };
+    }
     const segment = finite(value.segment);
     return Number.isInteger(segment) && segment >= 1 ? { ...attach, segment } : attach;
 }
@@ -652,7 +664,7 @@ export function readNetwork(raw: unknown): Network {
     return converted({
         format: 1,
         nodes: listed(found.nodes).map((one) => ({
-            ...readNode(one),
+            ...readFluid(one, [...GONE, ...WORKED_OUT]),
             role: oneOf(one.role, ["interior", "boundary"] as const, "interior"),
             vault: readVaultLink(one.vault),
             segments:
@@ -663,7 +675,7 @@ export function readNetwork(raw: unknown): Network {
                     : null,
         })),
         edges: listed(found.edges).map((one) => ({
-            ...readPart(one),
+            ...readFluid(one, WORKED_OUT),
             source: readAttach(one.source, "source"),
             target: readAttach(one.target, "target"),
         })),
@@ -963,7 +975,7 @@ export function reorder(network: Network, ids: ReadonlySet<string>, front: boole
     return { ...network, nodes: sort(network.nodes), edges: sort(network.edges), notes: sort(network.notes) };
 }
 
-/** An edge's end connected to a node's point (null: let go), or to one of its segments' (by the segment's id). An edge can't
+/** An edge's end connected to a node's point (null: let go), or to one of its segments' (by the segment's id), or all of them (segment). An edge can't
  * go from a node back to it: connecting an end to the node its other end is at changes nothing. */
 export function connect(network: Network, edgeId: string, end: End, attach: Attach | null): Network {
     const other: End = end === "source" ? "target" : "source";
@@ -972,13 +984,27 @@ export function connect(network: Network, edgeId: string, end: End, attach: Atta
     if (!edge || (attach !== null && edge[other]?.node === whole)) {
         return network;
     }
-    const to = attach && { node: whole, port: attach.port, ...(index > 0 ? { segment: index } : {}) };
+    const segment = index > 0 ? index : attach?.segment;
+    const to = attach && { node: whole, port: attach.port, ...(segment === undefined ? {} : { segment }) };
     const edges = network.edges.map((one) => (one === edge ? { ...one, [end]: to } : one));
     return uniteEnds({ ...network, edges }, edgeId);
 }
 
 /** Where a wire's drawn from or to: a node's point, or an edge (one of its ends, or null: whichever is free). */
-export type Hook = { part: string; port: Port } | { part: string; end: End | null };
+export type Hook = { part: string; port: Port; all?: boolean } | { part: string; end: End | null };
+
+type NodeHook = Extract<Hook, { port: Port }>;
+
+/** Where an end's connected, from a node's hook (the box around its segments: all of them, from the side of their row that
+ * faces `to`). */
+function attachOf(network: Network, hook: NodeHook, to: Point): Attach {
+    const node = hook.all ? network.nodes.find((one) => one.id === hook.part) : undefined;
+    if (!node) {
+        return { node: hook.part, port: hook.port };
+    }
+    const along = hook.port === "e" || hook.port === "w"; // an end of the row, which its own edges run through
+    return { node: hook.part, port: along ? (toLocal(node, to).y < 0 ? "n" : "s") : hook.port, segment: "all" };
+}
 
 /** A wire drawn on the canvas, between a node's point and an edge (either way round): it connects the edge's end it
  * was drawn from, or, drawn to the edge, its first free end (its inlet, then its outlet); an edge with neither free
@@ -989,7 +1015,7 @@ export function wire(network: Network, from: Hook, to: Hook): Network {
         return wireNodes(network, from, to);
     }
     const ends = [from, to];
-    const nodeHook = ends.find((one): one is { part: string; port: Port } => "port" in one);
+    const nodeHook = ends.find((one): one is NodeHook => "port" in one);
     const edgeHook = ends.find((one): one is { part: string; end: End | null } => "end" in one);
     if (!nodeHook || !edgeHook) {
         return network;
@@ -1000,7 +1026,7 @@ export function wire(network: Network, from: Hook, to: Hook): Network {
     if (!node || !edge || !end) {
         return network;
     }
-    return connect(network, edge.id, end, { node: nodeHook.part, port: nodeHook.port });
+    return connect(network, edge.id, end, attachOf(network, nodeHook, edge));
 }
 
 /** The domain of an edge between two nodes: theirs, or, between a fluid node and a solid one, solid (heat moves
@@ -1012,7 +1038,7 @@ function edgeDomain(a: Domain, b: Domain): Domain {
     return (a === "fluid" && b === "thermal") || (a === "thermal" && b === "fluid") ? "thermal" : a;
 }
 
-function wireNodes(network: Network, from: { part: string; port: Port }, to: { part: string; port: Port }): Network {
+function wireNodes(network: Network, from: NodeHook, to: NodeHook): Network {
     const first = network.nodes.find((one) => one.id === wholeOf(from.part).whole);
     const second = network.nodes.find((one) => one.id === wholeOf(to.part).whole);
     if (!first || !second || first === second) {
@@ -1020,8 +1046,20 @@ function wireNodes(network: Network, from: { part: string; port: Port }, to: { p
     }
     const at = { x: snapToGrid((first.x + second.x) / 2), y: snapToGrid((first.y + second.y) / 2) };
     const made = addPart(network, { domain: edgeDomain(first.domain, second.domain), place: "edge" }, at);
-    const withEnds = connect(made.network, made.id, "source", { node: from.part, port: from.port });
-    return connect(withEnds, made.id, "target", { node: to.part, port: to.port });
+    const withEnds = connect(made.network, made.id, "source", attachOf(network, from, second));
+    return connect(withEnds, made.id, "target", attachOf(network, to, first));
+}
+
+/** A wire drawn from a node's point and let go on nothing: a new node there, inside the network and in the node's domain, and
+ * an edge to it, both with nothing filled in yet. The network with them, and the new node's id. */
+export function wireNew(network: Network, from: Hook, at: Point): { network: Network; id: string } | null {
+    const first = network.nodes.find((one) => one.id === wholeOf(from.part).whole);
+    if (!first || !("port" in from)) {
+        return null;
+    }
+    const made = addPart(network, { domain: first.domain, place: "interior" }, at);
+    const node = made.network.nodes.find((one) => one.id === made.id)!;
+    return { network: wireNodes(made.network, from, { part: node.id, port: toward(node, first) }), id: made.id };
 }
 
 /** A wire's key, as it's selected: its edge's id and which end ("p3:source"). */
@@ -1177,7 +1215,7 @@ export function settle(
         const kind = kinds.get(type);
         const keys = new Set<string>([
             ...NODE_SETTINGS,
-            ...(node.segments !== null ? ["length", "friction_factor"] : []),
+            ...(node.segments !== null ? ["length", "roughness"] : []),
             ...(kind?.settings ?? []).map((one) => one.key),
         ]);
         // A boundary node's pressure and temperature may follow values over time whatever it runs as.
@@ -1225,10 +1263,90 @@ export function setSetting(network: Network, id: string, key: string, value: num
         } else {
             settings[key] = value;
         }
+        if (key === "cda") {
+            delete settings.cd; // its Cd is this over its orifice's area from here on (cdOf)
+        }
         const { [key]: _gone, ...fitted } = part.fitted;
         return { ...part, settings, fitted };
     });
 }
+
+// --- a size: a CdA, however it's typed ----------------------------------------------------------------------------
+
+const areaAcross = (diameter: number): number => (Math.PI * diameter ** 2) / 4;
+
+/** The Cd a part's CdA comes to, through an orifice of its diameter; or, before both are known, the one typed (null: none). */
+export function cdOf(settings: Values): number | null {
+    const { cd, bore, cda } = settings;
+    if (typeof cda === "number" && typeof bore === "number" && bore > 0) {
+        return cda / areaAcross(bore);
+    }
+    return typeof cd === "number" ? cd : null;
+}
+
+/** A part's size given as a Cd and its orifice's diameter: one of them set (undefined: cleared), and the CdA the two make,
+ * which is what's kept, run, and fitted. The first diameter given to a CdA typed before leaves it as it is: its Cd is told. */
+export function setCd(
+    network: Network,
+    id: string,
+    change: { cd?: number | undefined } | { bore?: number | undefined },
+): Network {
+    const part = partById(network, id);
+    if (!part) {
+        return network;
+    }
+    const was = cdOf(part.settings);
+    const cd = "cd" in change ? (change.cd ?? null) : was;
+    const bore = "bore" in change ? change.bore : part.settings.bore;
+    let cda: number | undefined;
+    if (cd !== null && typeof bore === "number") {
+        cda = cd * areaAcross(bore);
+    } else if ("bore" in change && was === null && typeof part.settings.cda === "number") {
+        cda = part.settings.cda;
+    }
+    return changeItems(network, new Set([id]), (one) => {
+        const settings = without(one.settings, ["cd", "bore", "cda"]) as Values;
+        if (typeof bore === "number") {
+            settings.bore = bore;
+        }
+        if (cda !== undefined) {
+            settings.cda = Number(cda.toPrecision(12));
+        } else if (cd !== null) {
+            settings.cd = cd;
+        }
+        return { ...one, settings, fitted: without(one.fitted, ["cda"]) };
+    });
+}
+
+// --- a tank whose liquid and gas aren't mixed ----------------------------------------------------------------------
+
+/** Whether a node inside the network holds a liquid under its own gas, which can be kept apart (Non-mixed tank), or why
+ * not. */
+export function apartBlocked(node: NetworkNode): string | null {
+    const held = (node.mix?.rows ?? []).map((row) => row.fluid);
+    const liquid = held.find((one) => one.startsWith("liquid:"))?.slice("liquid:".length);
+    return held.length === 2 && liquid !== undefined && held.includes(`gas:${liquid}`)
+        ? null
+        : "A non-mixed tank holds a liquid and its own gas: Nitrogen (LN2) and Nitrogen, say";
+}
+
+/** Whether a node runs with its liquid and gas kept apart: it's set to, and the network lets nodes be (Properties >
+ * Models). */
+export const isApart = (part: Part, run: RunSettings): boolean =>
+    run.unmixed_tanks && part.type === "tank" && part.settings.mixing === "apart";
+
+/** A node's liquid and gas kept apart, or mixed again. */
+export function setApart(network: Network, id: string, apart: boolean): Network {
+    return changeItems(network, new Set([id]), (part) => {
+        const keys = apart ? ["collapse_factor"] : ["mixing", "surface_area", "surface_coefficient", "gas_temperature"];
+        const settings = { ...without(part.settings, keys), ...(apart ? { mixing: "apart" } : {}) } as Values;
+        return { ...part, settings, fitted: without(part.fitted, keys) };
+    });
+}
+
+/** A part's settings as they're run: a tank set to be non-mixed is mixed while the network's nodes can't be. */
+export const settingsRun = (part: Part, run: RunSettings): Values =>
+    part.settings.mixing === "apart" && !isApart(part, run) ? { ...part.settings, mixing: "mixed" } : part.settings;
 
 /** Settings a fit or an anchor found (SI), applied together (one change, to undo at once), each marked as found. */
 export function applyFound(
@@ -1538,7 +1656,7 @@ export function partsOfModel(
         y: snapToGrid(one.y),
         rotation: 0,
         flip: false,
-        settings: { ...one.settings },
+        settings: without(one.settings, WORKED_OUT) as Values,
         links: { ...one.links }, // what Piper's instruments on it read, by channel (measuredFromPiper)
         fields: [],
         description: "",
@@ -1900,8 +2018,8 @@ export function setFollows(network: Network, key: string, channel: string | null
 /** What's wrong with a part's settings for a run, if anything: one that has no value (none set, and no default), or is
  * out of its limits; the settings that don't apply as it's set up aren't read. Its starting values too: an interior
  * node's pressure and temperature, say. */
-function settingProblem(part: Part, kind: PartKind): string | null {
-    const all: Values = { ...defaultsOf(kind), ...part.settings };
+function settingProblem(part: Part, kind: PartKind, network: Network): string | null {
+    const all: Values = { ...defaultsOf(kind), ...settingsRun(part, network.run) };
     for (const setting of kind.settings) {
         if (!applies(setting.only_when, all)) {
             continue;
@@ -1911,7 +2029,10 @@ function settingProblem(part: Part, kind: PartKind): string | null {
             if (setting.optional) {
                 continue;
             }
-            return `Set its ${nameIn(setting.label)}`;
+            if (setting.key === "cda" && all.size_by === "cd") {
+                return cdOf(all) === null ? "Set its Cd" : "Set its orifice diameter";
+            }
+            return `Set its ${nameIn(sizeLabel(setting.label, all.size_by, network.units))}`;
         }
         if (typeof value === "number") {
             if (
@@ -1924,8 +2045,22 @@ function settingProblem(part: Part, kind: PartKind): string | null {
             return `Its ${nameIn(setting.label)} isn't one it can be`;
         }
     }
+    if (!isEdge(part) && isApart(part, network.run)) {
+        const blocked = apartBlocked(part);
+        if (blocked || network.run.gas_model === "ideal") {
+            return `${blocked ?? "A non-mixed tank needs real gases (Properties > Models)"}: turn Non-mixed tank off`;
+        }
+    }
     return part.type === "relief_valve" ? reliefProblem(part.settings) : null;
 }
+
+/** A CdA's label as it's given: "Cv when open" (or Kv, as the units have it), "Cd when open". */
+export const sizeLabel = (label: string, by: number | string | undefined, units: NetworkUnits): string =>
+    by === "cv"
+        ? label.replace("CdA", unitOf("flowCoef", units.setup).label)
+        : by === "cd"
+          ? label.replace("CdA", "Cd")
+          : label;
 
 /** A setting's label as it reads in a sentence, its symbols as they are: "set pressure", "CdA fully open". */
 const nameIn = (label: string): string =>
@@ -2090,7 +2225,7 @@ export function problemsOf(
         } else if (part.domain === "fluid" && !kind) {
             problems.set(part.id, `FullFlow has no part called ${part.type}`);
         } else if (kind) {
-            const wrong = settingProblem(part, kind) ?? (isEdge(part) ? null : segmentsProblem(part));
+            const wrong = settingProblem(part, kind, network) ?? (isEdge(part) ? null : segmentsProblem(part));
             if (wrong) {
                 problems.set(part.id, wrong);
             }

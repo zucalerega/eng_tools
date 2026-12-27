@@ -9,6 +9,8 @@ import sys
 import CoolProp.CoolProp as CP
 import pytest
 
+from yjsp_server.simulation.twophase import fluid_named
+
 from .test_fullflow import _ALONE, API, finished, ran, refused, script_text, start
 
 BAR = 1e5
@@ -57,7 +59,7 @@ def piped(tank: dict, fluid: str, *, pieces: int = 3, length: float = 2.0, cda: 
     volume = AREA * length / pieces
     nodes = [node(f"n{i}", "junction", {f"liquid:{fluid}": 1}, volume=volume, **at) for i in range(pieces)]
     ends = ["tank", *(one["id"] for one in nodes)]
-    pipe = {"length": length / pieces, "diameter": BORE, "friction_factor": 0.02}
+    pipe = {"length": length / pieces, "diameter": BORE, "roughness": 1.5e-6}
     edges = [edge(f"l{i}", ends[i], ends[i + 1], **pipe) for i in range(pieces)]
     edges.append(edge("v", ends[-1], "out", "valve", cda=cda, opening_time=0.001))
     return network([tank, *nodes, out(fluid, to)], edges, **run)
@@ -305,6 +307,41 @@ def test_boiling_is_only_for_a_fluid_that_boils(team, chief):
     refused(team, chief, chilled(two_phase=False), {}, [], "turn on Two-phase flow")
 
 
+def test_a_run_warns_of_what_would_boil_or_condense_where_it_cant(team, chief):
+    """It starts anyway, saying so: it can come out far off, or hardly move."""
+
+    def warned(line: dict) -> list[str]:
+        started = team.client.post(f"{API}/runs", json={"network": line, "series": {}}, headers=chief)
+        assert started.status_code == 201, started.text
+        team.client.delete(f"{API}/runs/{started.json()['id']}", headers=chief)
+        return started.json()["warnings"]
+
+    def walled(correlation: str, wall: float, **run) -> dict:
+        line = piped(held("Nitrogen", 4 * BAR, 80.0), "Nitrogen", pieces=2, length=0.3, cda=3e-5, to=ATMOSPHERE, **run)
+        line["materials"] = ["material:Stainless Steel 304"]
+        solid = {"id": "w", "type": "solid", "domain": "thermal", "role": "interior", "name": "Wall", "x": 0, "y": 0}
+        settings = {"material": "material:Stainless Steel 304", "mass": 0.1, "temperature": wall}
+        line["nodes"].append({**solid, "settings": settings})
+        size = {"diameter": BORE, "roughness": 1.5e-6} if correlation != "user" else {"coefficient": 100.0}
+        given = {"area": 0.01, "correlation": correlation, **size}
+        line["edges"].append({**edge("h", "w", "n0", "convection", **given), "domain": "thermal"})
+        return line
+
+    off = {"two_phase": False, "compressible": False}
+    [boils] = warned(walled("user", 293.0, **off))
+    assert boils.startswith("Wall (293 K) is hot enough to boil the Nitrogen in n0, which boils at 9")
+    assert "Turn on Two-phase flow" in boils
+    assert warned(walled("user", 85.0, **off)) == []  # colder than it boils
+    assert warned(walled("user", 293.0)) == []  # with it on, it boils
+    [one_phase] = warned(walled("Gnielinski", 293.0))
+    assert "Gnielinski is for one phase. Use the Boiling correlation" in one_phase
+    tank = node("tank", "tank", {"liquid:Nitrogen": 0.8, "gas:Nitrogen": 0.2}, volume=0.01, mode="ullage")
+    tank["settings"].update(pressure=27 * BAR, temperature=80.0)
+    drained = network([tank, out("Nitrogen")], [edge("v", "tank", "out", "valve", cda=1e-6)], **off)
+    [condenses] = warned(drained)
+    assert condenses.startswith("tank's gas would be liquid as it starts: at 80 K, Nitrogen is a gas only up to 19.")
+
+
 def fed(mode: str) -> dict:
     """Nitrous oxide through a valve to a manifold, then an injector."""
     manifold = node("m", "junction", {"liquid:NitrousOxide": 1}, pressure=50 * BAR, temperature=292.0, volume=2e-4)
@@ -348,7 +385,7 @@ def test_every_edge_carries_a_fluid_that_can_boil(team, chief):
         ("relief_valve", "liquid", {"cda": 2e-5, "set_pressure": 12 * BAR, "cracking_margin": 0.1}),
         ("gas_valve", "gas", {"cda": 2e-5, "check": "yes"}),
         ("regulator", "gas", {"setpoint": 30 * BAR, "droop": 2 * BAR, "cda": 2e-5}),
-        ("gas_line", "gas", {"length": 1.0, "diameter": 0.01, "friction_factor": 0.02}),
+        ("gas_line", "gas", {"length": 1.0, "diameter": 0.01, "roughness": 1.5e-6}),
         ("nozzle", "gas", {"throat_area": 1e-5}),
         ("turbine", "gas", {}),
     ):
@@ -375,5 +412,112 @@ def test_a_run_says_what_two_phase_flow_takes_for_granted(team, chief):
     assert response.status_code == 201, response.text
     finished(team, chief, response.json()["id"])
     words = " ".join(one["text"] for one in response.json()["assumptions"]["model"] if one["about"] == "Two-phase flow")
-    for part in ("in equilibrium", "along the saturation curve", "Dyer's model", "well-mixed"):
+    for part in ("in equilibrium", "starting at its boiling pressure", "Dyer's model", "as one fluid"):
         assert part in words, words
+
+
+# --- a tank whose liquid isn't mixed with its own gas -------------------------------------------------------------------
+
+
+def apart(pressure: float, gas: float, liquid: float = 285.0, cda: float = 1e-12, end: str = "liquid", **more) -> dict:
+    """A 20 L tank, half full of nitrous oxide at one temperature, under its own gas at another."""
+    run = {"mode": "transient", "length": 2.0, "dt": 0.02, "unmixed_tanks": True, **more.pop("run", {})}
+    settings = {"mode": "ullage", "volume": 0.02, "pressure": pressure, "temperature": liquid, "gas_temperature": gas}
+    settings |= {"mixing": "apart", "surface_area": 0.03, "surface_coefficient": 0.0, **more}
+    halves = {"liquid:NitrousOxide": 0.5, "gas:NitrousOxide": 0.5}
+    kind = "orifice" if end == "liquid" else "gas_orifice"
+    nodes = [node("tank", "tank", halves, **settings), out("NitrousOxide")]
+    return {"format": 1, "nodes": nodes, "edges": [edge("v", "tank", "out", kind, cda=cda)], "run": run}
+
+
+def test_a_non_mixed_tank_trades_heat_and_mass_until_its_in_equilibrium(team):
+    """Shut, hot gas over cooler liquid: with a surface that passes heat easily, it ends where the same mass and energy
+    are in equilibrium, by the equation of state alone. With one that passes none, nothing changes."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    fluid = fluid_named("NitrousOxide")
+    still = ran(team, chief, apart(40e5, 320.0), {})["series"]
+    for key, first in (("temperature", 285.0), ("gas_temperature", 320.0), ("pressure", 40e5)):
+        assert still[f"tank.{key}"][-1] == pytest.approx(first, rel=1e-4)
+    network = apart(40e5, 320.0, surface_coefficient=3e6)
+    result = ran(team, chief, network, {})
+    got = {key.removeprefix("tank."): values for key, values in result["series"].items() if key.startswith("tank.")}
+    before = got["liquid_mass"][0] + got["gas_mass"][0]
+    assert got["liquid_mass"][-1] + got["gas_mass"][-1] == pytest.approx(before, rel=1e-6)
+    # Its energy at the start, from the equation of state: the liquid, squeezed a little from where it boils.
+    boils, sat, _ = fluid.saturated(285.0)
+    gas = fluid.at(got["gas_density"][0], 320.0)
+    energy = got["liquid_mass"][0] * (got["enthalpy"][0] - 40e5 / got["density"][0]) + got["gas_mass"][0] * gas[2]
+    assert got["enthalpy"][0] == pytest.approx(sat[1], abs=2000) and boils == pytest.approx(41.8e5, rel=0.02)
+    low, high = 270.0, 305.0
+    for _ in range(60):
+        middle = (low + high) / 2
+        low, high = (middle, high) if fluid.at(before / 0.02, middle)[2] * before < energy else (low, middle)
+    assert got["temperature"][-1] == pytest.approx(low, abs=0.05)
+    assert got["gas_temperature"][-1] == pytest.approx(low, abs=0.05)
+    assert got["pressure"][-1] == pytest.approx(fluid.saturated(low)[0], rel=2e-3)
+
+
+@pytest.mark.parametrize("boils", [False, True])
+def test_a_non_mixed_tank_drains_and_what_boils_holds_its_pressure_up(team, boils):
+    """Its liquid drains: its gas expands and cools, and its liquid barely does. The more heat crosses its surface, the more
+    boils there, and the higher its pressure stays. It stops once the liquid's gone."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    run = {"compressible": True, "two_phase": True} if boils else {}
+    ends = {}
+    for coefficient in (0.0, 1e5):
+        network = apart(41e5, 285.0, cda=3e-5, surface_coefficient=coefficient, run=run)
+        result = ran(team, chief, network, {})
+        series = result["series"]
+        assert series["tank.gas_temperature"][-1] < series["tank.temperature"][-1] - 5
+        assert series["tank.temperature"][-1] > 280.0
+        assert any("warmer than it boils" in note for note in result["notes"])
+        ends[coefficient] = series["tank.pressure"][-1]
+        assert (series["tank.boiloff"][-1] > 0.01) == (coefficient > 0)
+    assert ends[1e5] > 1.1 * ends[0.0]
+    result = ran(team, chief, apart(41e5, 285.0, cda=2e-4, run={"length": 5.0, **run}), {})
+    assert result["stopped"]["why"] == "emptied" and "ran out of liquid" in result["notes"][0]
+
+
+@pytest.mark.parametrize("boils", [False, True])
+@pytest.mark.parametrize("start", ["steady", "typed"])
+def test_a_non_mixed_tank_holds_what_it_starts_with_as_its_line_settles(team, boils, start):
+    """Cold nitrogen under warm: finding the steady solution the line starts from leaves the tank as it was typed."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    settings = {"mode": "ullage", "volume": 0.02, "pressure": 27 * BAR, "temperature": 80.0, "gas_temperature": 290.0}
+    settings |= {"mixing": "apart", "surface_area": 0.03, "surface_coefficient": 50.0}
+    tank = node("tank", "tank", {"liquid:Nitrogen": 0.8, "gas:Nitrogen": 0.2}, **settings)
+    run = {"unmixed_tanks": True, "two_phase": boils, "start_from": start, "dt": 0.02}
+    network = piped(tank, "Nitrogen", pieces=2, cda=1e-5, to=ATMOSPHERE, **run)
+    network["run"]["length"] = 0.1
+    result = ran(team, chief, network, {})
+    series = result["series"]
+    for key, value in (("pressure", 27 * BAR), ("temperature", 80.0), ("gas_temperature", 290.0)):
+        assert series[f"tank.{key}"][0] == pytest.approx(value, rel=1e-6)
+        assert series[f"tank.{key}"][-1] == pytest.approx(value, rel=0.05)
+    assert series["v.mass_flow"][-1] == pytest.approx(1e-5 * math.sqrt(2 * 800 * 26 * BAR), rel=0.1)
+
+
+def test_a_non_mixed_tank_vents_its_gas(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    series = ran(team, chief, apart(41e5, 285.0, cda=1e-5, end="gas", surface_coefficient=1e5), {})["series"]
+    assert series["v.mass_flow"][-1] > 0 and series["tank.pressure"][-1] < 41e5
+    held = [series[f"tank.{key}"] for key in ("liquid_mass", "gas_mass")]
+    lost = held[0][0] + held[1][0] - held[0][-1] - held[1][-1]
+    steps = zip(series["v.mass_flow"], series["v.mass_flow"][1:], strict=False)
+    assert lost == pytest.approx(sum((a + b) / 2 for a, b in steps) * 0.02, rel=0.02)
+
+
+def test_a_non_mixed_tank_is_only_where_a_network_says_so_and_only_of_one_fluid(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    off = apart(40e5, 320.0)
+    off["run"]["unmixed_tanks"] = False
+    response = team.client.post(f"{API}/script", json={"network": off}, headers=chief)
+    assert response.status_code == 200 and "Layered(" not in response.json()["script"]
+    refused(team, chief, apart(45e5, 285.0), {}, [], "tank's gas would be liquid at its start: at 285 K, NitrousOxide")
+    refused(team, chief, apart(40e5, 320.0, surface_area=None), {}, [], "Set tank's liquid's surface area")
+    refused(team, chief, apart(40e5, 320.0, surface_coefficient=None), {}, [], "surface heat transfer coefficient")
+    other = apart(40e5, 320.0)
+    other["nodes"][0]["mix"]["rows"][1]["fluid"] = "gas:Nitrogen"
+    refused(team, chief, other, {}, [], "a non-mixed tank is a liquid under its own gas")
+    ideal = apart(40e5, 320.0, run={"gas_model": "ideal"})
+    refused(team, chief, ideal, {}, [], "needs real gases")

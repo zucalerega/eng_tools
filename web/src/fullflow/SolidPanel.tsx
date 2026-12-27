@@ -10,6 +10,7 @@ import {
     flowPast,
     heatChoices,
     heatFields,
+    pastWhole,
     sizeOf,
     SOLID_TEMPERATURE,
     type HeatKind,
@@ -47,7 +48,7 @@ export function SolidPanel({
         const split = countOf(network, part); // how many edges it runs as, to a segmentized node (segments.ts)
         const kind = part.type ? (part.type as HeatKind) : null;
         const correlation = correlationOf(part.settings);
-        const fields = kind ? heatFields(kind, part.settings) : [];
+        const fields = kind ? heatFields(kind, part.settings, pastWhole(network, part)) : [];
         const box = (field: (typeof fields)[number]) => (
             <ValueBox
                 key={field.key}
@@ -63,6 +64,7 @@ export function SolidPanel({
                 }
                 disabled={disabled}
                 most={field.most}
+                zero={field.zero}
                 onSet={(value) => onSet(field.key, value)}
             />
         );
@@ -130,7 +132,7 @@ export function SolidPanel({
                             </label>
                         )}
                         {fields.slice(1).map(box)}
-                        {kind === "convection" && correlation.needs === "flow" && (
+                        {kind === "convection" && correlation.needs === "flow" && !pastWhole(network, part) && (
                             <ValueBox
                                 label="Hydraulic diameter"
                                 quantity="length"

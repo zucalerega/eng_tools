@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { TestConfig } from "./network";
 
-// Studies > Tests: the network's test configs, one for each test of the system it models, to compare them in one file.
+// Tests/Studies > Tests: the network's test configs, one for each test of the system it models, to compare them in one file.
 // The one picked is what runs and fits read, and what the inspector's Measured by rows say. Each has a name, its Yorg
 // test, and where in it the run starts; a new one copies the picked one's channels.
 

@@ -31,6 +31,8 @@ import numpy as np
 from fullflow import Component, State, Transient
 from scipy.optimize import minimize_scalar
 
+from .components import tube_friction, tube_reynolds
+
 __all__ = [
     "Carried",
     "Drawn",
@@ -54,6 +56,8 @@ EASE = 500.0  # Pa: within this pressure drop of none, a restriction's flow turn
 UNIT = 0.01  # a node's unknown density is counted in this share of its critical density from where it starts, so that
 # the solver's steps to find a slope stay on one side of where it boils: a liquid is that stiff
 LEAST = 0.01  # a tank with less than this share of its volume of what it's asked for (liquid or vapor) gives a mix
+CLOSE = 0.98  # of its critical pressure: the most a tank's liquid's surface is read at (Layered)
+GONE = 0.002  # a tank with less than this share of its volume of liquid, or of gas over it, has run out of it (Emptied)
 GRAVITY = 9.80665
 OVERSPEED = 50.0  # how hard a line resists flow past its choked flow, in dynamic heads for each multiple of it over
 TRICKLE = 1e-6  # kg/s: what holds a node nothing flows through at its temperature, in a steady solution
@@ -79,6 +83,7 @@ class Pure:
         self.saturated = functools.lru_cache(maxsize=8192)(self._saturated)
         self.choked = functools.lru_cache(maxsize=2048)(self._choked)
         self.leaves_range = functools.lru_cache(maxsize=2048)(self._leaves_range)
+        self.softness = functools.lru_cache(maxsize=2048)(self._softness)
         self.sides = functools.lru_cache(maxsize=2048)(self._sides)
 
     # --- states ----------------------------------------------------------------------------------------------------
@@ -109,6 +114,12 @@ class Pure:
         state = self._state
         state.update(CP.DmassT_INPUTS, density, temperature)
         return state.p(), state.hmass(), state.umass(), state.smass(), quality
+
+    def _softness(self, temperature: float) -> tuple[float, float]:
+        """How its liquid's density changes where it boils at a temperature: with its pressure (1/Pa), and with its
+        temperature (1/K)."""
+        self._state.update(CP.DmassT_INPUTS, self.saturated(temperature)[1][0] * (1.0 + 1e-6), temperature)
+        return self._state.isothermal_compressibility(), self._state.isobaric_expansion_coefficient()
 
     def density_at(self, pressure: float, temperature: float, liquid: bool = False) -> float:
         """Its density at a pressure and a temperature; right where it boils, its liquid's or its vapor's."""
@@ -405,8 +416,8 @@ class _OfFluid(Component):
 
 class Held(_OfFluid):
     """What a boundary holds: a fluid at a pressure and a temperature, each constant or over time. liquid: which it is
-    right where it boils, where pressure and temperature don't say. always: liquid it is, whatever its pressure (a
-    tank's under an ullage of another gas, whose model keeps it so): below where it boils, as it is there."""
+    right where it boils, where pressure and temperature don't say. always: which it is, whatever its pressure (a tank's
+    liquid under an ullage it isn't mixed with, or that ullage's gas): past where it boils, as it is there."""
 
     def __init__(
         self,
@@ -431,7 +442,8 @@ class Held(_OfFluid):
     def evaluate_states(self):
         pressure, temperature = self.pressure.value, self.temperature.value
         if self._always and temperature < self._fluid.critical_temperature:
-            pressure = max(pressure, self._fluid.saturated(temperature)[0])
+            boils = self._fluid.saturated(temperature)[0]
+            pressure = max(pressure, boils) if self._liquid else min(pressure, boils)
         self.density.value = density = self._fluid.density_at(pressure, temperature, self._liquid)
         _, self.enthalpy.value, _, _, self.quality.value = self._fluid.at(density, temperature)
 
@@ -647,6 +659,165 @@ class Drawn(_OfFluid):
         _, self.enthalpy.value, _, _, self.quality.value = self._fluid.at(density, temperature)
 
 
+class Layered(_OfFluid):
+    """What a tank holds whose liquid isn't mixed with its own gas over it: each at a temperature of its own, at one
+    pressure, the gas's (LayersKept solves for them: how much of the tank is liquid, both temperatures, and the gas's
+    density, as unknown: how far it is from where it starts, in UNIT of the critical one).
+
+    The liquid is as it is where it boils at its temperature, squeezed (or, warmer than it boils at the tank's pressure,
+    stretched) from there to the tank's pressure by its stiffness: it boils only at its surface. The gas, colder than it
+    boils, is partly mist.
+
+    They meet at the surface, at the temperature the fluid boils at, at the tank's pressure. The gas gives it heat, and it
+    gives the liquid heat, each by a coefficient, the surface's area, and how far it is from the surface's temperature.
+    What the two don't balance condenses there (condensing: kg/s), or boils (less than 0), by its latent heat. Above CLOSE
+    of its critical pressure, where a liquid and its gas are one, the surface is as it is there."""
+
+    def __init__(
+        self,
+        name,
+        network,
+        fluid,
+        volume,
+        starts_at,
+        liquid_volume,
+        liquid_temperature,
+        gas_temperature,
+        area,
+        coefficient,
+        unknown=None,
+        pressure=None,
+        liquid_density=None,
+        liquid_enthalpy=None,
+        liquid_mass=None,
+        liquid_energy=None,
+        gas_density=None,
+        gas_enthalpy=None,
+        gas_mass=None,
+        gas_energy=None,
+        condensing=None,
+        to_liquid=None,
+        from_gas=None,
+    ):
+        self._fluid = fluid = fluid_named(fluid)
+        self._unit = UNIT * fluid.critical_density
+        self.setup()
+        self._from = fluid.density_at(float(starts_at), float(self.gas_temperature.value))
+        self.unknown.value = 0.0
+        self.evaluate_states()
+
+    @property
+    def pure(self) -> Pure:
+        return self._fluid
+
+    @property
+    def filled(self) -> float:
+        """How much of the tank is liquid, 0 to 1."""
+        return self.liquid_volume.value / self.volume.value
+
+    def evaluate_states(self):
+        fluid, filled = self._fluid, self.filled
+        self.gas_density.value = density = self._from + self._unit * self.unknown.value
+        found = fluid.at(density, self.gas_temperature.value)
+        self.pressure.value, self.gas_enthalpy.value = found[0], found[1]
+        pressure = found[0]
+        self.gas_mass.value = density * (self.volume.value - self.liquid_volume.value)
+        self.gas_energy.value = self.gas_mass.value * found[2]
+        warm = self.liquid_temperature.value
+        boils, liquid, _ = fluid.saturated(warm)
+        softness, swelling = fluid.softness(warm)
+        self.liquid_density.value = squeezed = liquid[0] * math.exp(softness * (pressure - boils))
+        enthalpy = liquid[1] + (pressure - boils) * (1.0 - swelling * warm) / liquid[0]
+        self.liquid_enthalpy.value = enthalpy
+        self.liquid_mass.value = squeezed * self.liquid_volume.value
+        self.liquid_energy.value = self.liquid_mass.value * (enthalpy - pressure / squeezed)
+        at = fluid.boils_at(min(pressure, CLOSE * fluid.critical_pressure))
+        _, below, above = fluid.saturated(at)
+        there = min(max(min(filled, 1.0 - filled) / LEAST, 0.0), 1.0)
+        conductance = self.coefficient.value * self.area.value * there
+        self.from_gas.value = conductance * (self.gas_temperature.value - at)
+        self.to_liquid.value = conductance * (at - warm)
+        self.condensing.value = (self.to_liquid.value - self.from_gas.value) / (above[1] - below[1])
+        self.meets = below[1], above[1]  # the enthalpies of what condenses there, and of what boils
+
+
+class LayersKept(Component):
+    """The balance of a Layered tank (layers): its liquid's mass and energy, and its gas's. liquid, gas: each one's lines,
+    as Kept's; heat: what heat comes into the gas, W. The liquid does work on the gas as it rises, and the gas on it."""
+
+    def __init__(self, name, network, layers, liquid, gas, heat=0.0):
+        self._layers, self._liquid, self._gas = layers, liquid, gas
+        self.setup()
+
+    @staticmethod
+    def _gained(lines: list) -> tuple[float, float]:
+        gained = energy = 0.0
+        for flow, sign, there, here in lines:
+            into = sign * flow.value
+            if into != 0.0:
+                gained += into
+                energy += into * (there if into > 0.0 else here).value
+        return gained, energy
+
+    def evaluate_states(self):
+        held = self._layers
+        condensed, boiled = held.meets
+        condensing = held.condensing.value
+        work = held.pressure.value * held.liquid_volume.derivative.value
+        mass, energy = self._gained(self._liquid)
+        self.liquid_rates = mass + condensing, energy + held.to_liquid.value + condensing * condensed - work
+        mass, energy = self._gained(self._gas)
+        out = held.from_gas.value + condensing * boiled
+        self.gas_rates = mass - condensing, energy + self.heat.value - out + work
+
+    @property
+    def dynamics(self):
+        held = self._layers
+        return [
+            (held.liquid_volume, held.liquid_mass, self.liquid_rates[0]),
+            (held.liquid_temperature, held.liquid_energy, self.liquid_rates[1]),
+            (held.unknown, held.gas_mass, self.gas_rates[0]),
+            (held.gas_temperature, held.gas_energy, self.gas_rates[1]),
+        ]
+
+
+class Emptied(Component):
+    """Stops a run where a tank whose liquid isn't mixed with its gas (watched, by id) has next to none of one of them
+    left (GONE of its volume): there's no surface between them then."""
+
+    def __init__(self, name, network):
+        self._watched, self._found = {}, None
+        self.setup()
+
+    def watch(self, node, layers) -> None:
+        self._watched[node] = layers
+
+    @property
+    def watched(self) -> dict:
+        return self._watched
+
+    @property
+    def found(self):
+        """The tank, when, and what it ran out of (None: none did)."""
+        return self._found
+
+    def evaluate_states(self):
+        pass
+
+    def command_trace_records(self):
+        return []
+
+    def check_abort(self, time_value=None):
+        for node, layers in self._watched.items():
+            filled = layers.filled
+            if GONE < filled < 1.0 - GONE:
+                continue
+            time = float(self.network.time.value if time_value is None else time_value)
+            self._found = (node, time, "liquid" if filled <= GONE else "gas")
+            return {"status": "aborted", "sequence": self.name, "time": time, "message": f"{node} ran out"}
+        return None
+
+
 # --- what flows --------------------------------------------------------------------------------------------------------
 
 
@@ -697,8 +868,8 @@ class Restriction(_OfFluid):
 
 
 class Passage(_OfFluid):
-    """A line between two nodes of one fluid: its fluid's inertia, its friction and fittings' K (the fluid's volume the
-    mean of its ends', which a boiling one's friction goes by), and what speeding up as it boils takes. The nodes'
+    """A line between two nodes of one fluid: its fluid's inertia, its friction (by its roughness and its Reynolds number,
+    tube_friction) and fittings' K (the fluid's volume the mean of its ends', which a boiling one's friction goes by), and what speeding up as it boils takes. The nodes'
     pressures are total ones, of which that's half its momentum's. It can't carry more than chokes: past that, it takes
     up whatever pressure's left."""
 
@@ -716,8 +887,10 @@ class Passage(_OfFluid):
         downstream_temperature,
         length,
         hydraulic_diameter,
-        friction_factor,
+        roughness,
         loss_coefficient=0.0,
+        friction_factor=None,
+        reynolds_number=None,
     ):
         self._fluid = fluid_named(fluid)
         self.setup()
@@ -727,13 +900,17 @@ class Passage(_OfFluid):
         area = math.pi / 4.0 * diameter * diameter
         flux = self.mass_flow.value / area
         before, past = self.upstream_density.value, self.downstream_density.value
-        losses = self.friction_factor.value * length / diameter + self.loss_coefficient.value
-        head = 0.5 * flux * abs(flux) * 0.5 * (1.0 / before + 1.0 / past)
-        taken = losses * head + 0.5 * flux * flux * (1.0 / past - 1.0 / before)
         if flux >= 0.0:
             density, temperature = before, self.upstream_temperature.value
         else:
             density, temperature = past, self.downstream_temperature.value
+        viscosity = _mixed(self._fluid, density, temperature)[1]
+        self.reynolds_number.value = tube_reynolds(self.mass_flow.value, diameter, viscosity)
+        friction = tube_friction(self.reynolds_number.value, self.roughness.value, diameter)
+        self.friction_factor.value = friction
+        losses = friction * length / diameter + self.loss_coefficient.value
+        head = 0.5 * flux * abs(flux) * 0.5 * (1.0 / before + 1.0 / past)
+        taken = losses * head + 0.5 * flux * flux * (1.0 / past - 1.0 / before)
         most = self._fluid.choked(density, temperature)[0]
         if abs(flux) > most > 0.0:
             taken += OVERSPEED * (abs(flux) / most - 1.0) * flux * abs(flux) / density

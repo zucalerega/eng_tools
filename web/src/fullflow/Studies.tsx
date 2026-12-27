@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { usePopover } from "../components";
 import { ANALYSTS_ONLY } from "./RunMenus";
 
-// The header's Studies: what's done with the network beyond a run. Fit to Data (the fit's dialog), Tests (the test
+// The header's Tests/Studies: what's done with the network beyond a run. Fit to Data (the fit's dialog), Tests (the test
 // configs, in a submenu beside it), and, to come, sweeps and Monte Carlo. A fit runs on the server, so only FullFlow's
 // analysts fit: for anyone else Fit to Data is grayed, as Run is.
 
@@ -42,10 +42,10 @@ export function StudiesMenu({
                 aria-expanded={open}
                 onClick={() => (open ? close() : setOpen(true))}
             >
-                {fitting ? `Studies · ${fitting}` : "Studies"}
+                {fitting ? `Tests/Studies · ${fitting}` : "Tests/Studies"}
             </button>
             {open && (
-                <div className="menu ff-studies" role="menu" aria-label="Studies">
+                <div className="menu ff-studies" role="menu" aria-label="Tests/Studies">
                     <button
                         type="button"
                         className="menu-item ff-studies-item"

@@ -14,8 +14,8 @@ import { wholeOf } from "./segments";
 import { toShown, unitLabel } from "./units";
 
 // A network's sequences: what moves its valves while a run goes, and what ends it early (server: fullflow/sequences.py,
-// which runs them; docs/fullflow.md, "Sequences"). They're drawn over the network, with the header's Sequences button on
-// (SequenceLayer.tsx), and set in the inspector (SequencePanel.tsx).
+// which runs them; docs/fullflow.md, "Sequences"). They're drawn over the network (SequenceLayer.tsx), and set in the
+// inspector (SequencePanel.tsx).
 // - A timer opens and closes a valve over time, or moves a throttle valve: rows, a CSV file, or a Yorg channel.
 // - A link reads a value at a node or an edge, and moves its valve by it: any valve opens and closes as the reading crosses
 //   values (switch), or is held while it's past one (hold); a throttle valve can besides hold the reading at a target (pid,
@@ -78,18 +78,26 @@ export interface Sequence {
     input: BoundaryInput | null; // a timer's positions, or a controller's target, over time
 }
 
-export const KIND_LABELS: Record<SequenceKind, string> = { timer: "Timer", link: "Control link", stop: "Stop run" };
+export const KIND_LABELS: Record<SequenceKind, string> = { timer: "Timer", link: "Control link", stop: "Abort run" };
 export const KIND_HELP: Record<SequenceKind, string> = {
     timer: "Opens and closes a valve at times you set, or moves a throttle valve",
     link: "Moves a valve by what's read at a node or an edge",
     stop: "Ends the run when a reading crosses a value",
 };
 export const DOES_LABELS: Record<Does, string> = {
-    switch: "Open and close it at values",
-    hold: "Keep it at a position past a value",
-    pid: "Hold a target (PID)",
-    lqr: "Hold a target (LQR)",
-    follow: "Set its position by the reading",
+    switch: "Bang bang control loop",
+    hold: "Fixed position control",
+    pid: "PID control loop",
+    lqr: "LQR control loop",
+    follow: "Fixed schedule",
+};
+// Their fields' hints: what of each a run takes for granted is in its Assumptions too (server: fullflow/assumptions.py).
+export const DOES_HELP: Record<Does, string> = {
+    switch: "Opens and closes the valve as the reading crosses values. Before the first crossing, what's under it in Priority controls the valve, or its fixed position",
+    hold: "Keeps the valve at a position while the reading's past a value. Otherwise what's under it in Priority controls the valve, or its fixed position",
+    pid: "Holds the reading at a target, moving the valve around its fixed position",
+    lqr: "Holds the reading at a target, with gains worked out from the network, moving the valve around its fixed position",
+    follow: "Sets the valve's position by the reading: straight lines between rows, and the end rows' positions past them",
 };
 export const THROTTLED: Does[] = ["pid", "lqr", "follow"]; // what only a throttle valve can do
 export const holdsTarget = (one: Sequence): boolean =>
@@ -243,6 +251,13 @@ export function readSequences(
     });
 }
 
+/** A throttle valve's CdA by position as it's made one, to change: in proportion. */
+export const THROTTLE_START: [number, number][] = [
+    [0, 0],
+    [0.5, 0.5],
+    [1, 1],
+];
+
 /** The CdA of a valve by its position, as it's saved: null for a simple valve. */
 export function readThrottle(
     value: unknown,
@@ -252,7 +267,7 @@ export function readThrottle(
         return null;
     }
     const curve = readRows(value.curve);
-    return { curve: curve.length > 0 ? curve : null };
+    return { curve: curve.length > 0 ? curve : THROTTLE_START };
 }
 
 /** A valve's command over time, as networks from before sequences kept it (in its inputs), made a timer of its own. */
@@ -325,7 +340,7 @@ export function nextSequenceId(sequences: readonly Sequence[], taken: ReadonlySe
     return `s${Math.max(0, ...numbers) + 1}`;
 }
 
-const NAMES: Record<SequenceKind, string> = { timer: "Timer", link: "Link", stop: "Stop" };
+const NAMES: Record<SequenceKind, string> = { timer: "Timer", link: "Link", stop: "Abort" };
 
 export function freeSequenceName(sequences: readonly Sequence[], wanted: string): string {
     const names = new Set(sequences.map((one) => one.name));
@@ -448,7 +463,7 @@ function rankedOver(network: Network, one: Sequence): Network {
     return { ...network, sequences: [...others.slice(0, at), one, ...others.slice(at)] };
 }
 
-/** A link drawn from a part to a valve: what it does is a throttle valve's usual (a PID), or a simple one's (it opens and
+/** A link put between two parts, from one to a valve: what it does is a throttle valve's usual (a PID), or a simple one's (it opens and
  * closes). The network with it, and its id; or null, if one can't be drawn there. */
 export function linkParts(network: Network, from: string, to: string): { network: Network; id: string } | null {
     const source = partById(network, wholeOf(from).whole);
@@ -467,31 +482,20 @@ export function linkParts(network: Network, from: string, to: string): { network
     return { network: setTarget(setSource(kind, made.id, from), made.id, target.id), id: made.id };
 }
 
-/** Where a line's drawn from: a part, or one of a sequence's ends (what it reads, or what it moves). */
-export type JoinFrom = { part: string } | { sequence: string; end: "source" | "target" };
+/** Where a line's drawn from: one of a sequence's ends (what it reads, or what it moves). */
+export interface JoinFrom {
+    sequence: string;
+    end: "source" | "target";
+}
 
-/** A line drawn to a part or a sequence. From a part to a valve, it's a new link; from a part to a link or a stop, what that
- * reads; from a valve to a timer, what that moves; and from a sequence's end to a part, that end's. The network then, and the
- * sequence to select; or null, if it would change nothing. */
+/** A line drawn from a sequence's end to a part: what it reads, or the valve it moves. The network then, and the sequence to
+ * select; or null, if it would change nothing. */
 export function joined(network: Network, from: JoinFrom, to: string): { network: Network; id: string } | null {
-    const onto = sequenceById(network, to);
-    let next = network;
-    let id = to;
-    if ("sequence" in from) {
-        id = from.sequence;
-        next = onto
-            ? network
-            : from.end === "source"
-              ? setSource(network, id, to)
-              : setTarget(network, id, wholeOf(to).whole);
-    } else if (!onto) {
-        return linkParts(network, from.part, to);
-    } else {
-        next =
-            onto.kind === "timer"
-                ? setTarget(network, to, wholeOf(from.part).whole)
-                : setSource(network, to, from.part);
+    if (sequenceById(network, to)) {
+        return null;
     }
+    const id = from.sequence;
+    const next = from.end === "source" ? setSource(network, id, to) : setTarget(network, id, wholeOf(to).whole);
     return next === network ? null : { network: next, id };
 }
 
@@ -522,10 +526,22 @@ export function setDoes(network: Network, id: string, does: Does): Network {
     return was && now && alwaysActs(was) && !alwaysActs(now) ? rankedOver(next, now) : next;
 }
 
-/** A valve made a throttle valve, its CdA in proportion to its position (or by a table), or a simple one again. */
+/** A valve made a throttle valve, with its CdA by position, or a simple one again (null), which is open or closed: its fixed
+ * position goes to the nearer of the two. */
 export const setThrottle = (network: Network, id: string, throttle: NetworkEdge["throttle"]): Network => ({
     ...network,
-    edges: network.edges.map((one) => (one.id === id ? { ...one, throttle } : one)),
+    edges: network.edges.map((one) => {
+        if (one.id !== id) {
+            return one;
+        }
+        const { position } = one.settings;
+        const between = throttle === null && typeof position === "number" && position > 0 && position < 1;
+        return {
+            ...one,
+            throttle,
+            ...(between ? { settings: { ...one.settings, position: position < 0.5 ? 0 : 1 } } : {}),
+        };
+    }),
 });
 
 /** The network with its sequences as they must be, as every change is settled: each reads a part that's there, a segment of
@@ -652,7 +668,7 @@ export function sequenceProblem(network: Network, one: Sequence): string | null 
               : null;
     }
     if (THROTTLED.includes(one.does) && !valve.throttle) {
-        return `It moves its valve part way, and ${valve.name} only opens and closes: make it a throttle valve`;
+        return `It moves its valve part way, and ${valve.name} only opens and closes: switch it to Throttle`;
     }
     switch (one.does) {
         case "switch":
@@ -772,7 +788,7 @@ export function summaryOf(one: Sequence, units: NetworkUnits): string {
                   : `${name} to ${readingText(one, one.setpoint, units)}`;
         }
         case "follow":
-            return one.reads === "" ? "Position by reading" : `Position by ${READINGS[one.reads].label.toLowerCase()}`;
+            return one.reads === "" ? "Schedule by reading" : `Schedule by ${READINGS[one.reads].label.toLowerCase()}`;
     }
 }
 

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, expect, onTestFinished, test } from "vitest";
+import { beforeAll, expect, onTestFinished, test, vi } from "vitest";
 import { split } from "../src/split";
 import { renderApp, Team } from "./team";
 
@@ -242,17 +242,17 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     await userEvent.type(name, "LOX MOV{Enter}");
     expect(inspector.getByText(/Another part is called LOX MOV/)).toBeTruthy();
 
-    // A valve's position says which end is open; a node's pressure doesn't need that.
+    // A valve is open or closed, by a switch.
     await userEvent.pointer({
         keys: "[MouseLeft]",
         target: screen.getByRole("img", { name: "LOX MOV, Valve" }).querySelector("circle")!,
     });
-    expect(inspector.getByText("0 closed · 1 open")).toBeTruthy();
+    expect(inspector.getByRole("switch", { name: "Fixed position open" })).toBeTruthy();
     await userEvent.pointer({
         keys: "[MouseLeft]",
         target: screen.getByRole("img", { name: "LOX tank, Tank" }).querySelector("rect")!,
     });
-    expect(inspector.queryByText("0 closed · 1 open")).toBeNull();
+    expect(inspector.queryByRole("switch", { name: "Fixed position open" })).toBeNull();
 });
 
 test("a wire is clicked to select it, and deleted, and its right-click menu is only Delete", async () => {
@@ -767,17 +767,34 @@ test("Properties run it steady, its values are shown beside each part, and its s
     const made = await team.network(team.chief, "Drain", DRAIN);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     await screen.findByRole("img", { name: "Injector, Orifice" });
-    // Export's only item for now needs a run; the rest are for later.
+    // Export: the results need a run, the script only a network with nothing missing.
     await userEvent.click(screen.getByRole("button", { name: "Export" }));
     const items = within(screen.getByRole("menu", { name: "Export" })).getAllByRole("menuitem") as HTMLButtonElement[];
     expect(items.map((item) => [item.textContent, item.disabled])).toEqual([
         ["Export last run as .csv", true],
-        ["FullFlow script (.py)", true],
+        ["Export FullFlow script as .py", false],
         ["Copy diagram image", true],
         ["Set Yorg path…", false],
         ["Open Yorg", true],
     ]);
-    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    // The script's saved as a file that runs on its own.
+    const files: Blob[] = [];
+    const names: string[] = [];
+    vi.stubGlobal(
+        "URL",
+        Object.assign(class extends URL {}, {
+            createObjectURL: (file: Blob) => `blob:${files.push(file)}`,
+            revokeObjectURL: () => {},
+        }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+    });
+    await userEvent.click(items[1]!);
+    await waitFor(() => expect(names).toEqual([expect.stringMatching(/^Drain.*\.py$/)]), { timeout: 5000 });
+    expect(await files[0]!.text()).toMatch(/fullflow/);
+    click.mockRestore();
+    vi.unstubAllGlobals();
 
     await userEvent.click(screen.getByRole("button", { name: "Properties" }));
     const properties = within(screen.getByRole("dialog", { name: "Properties" }));
@@ -1356,6 +1373,9 @@ test("a network made of a Piper diagram keeps its parts linked, marked when Pipe
     );
     fireEvent.focus(window);
     const orifice = screen.getByRole("img", { name: "INJ, Orifice" });
+    // Piper's symbol is in the edge's circle, in place of its own.
+    expect(orifice.querySelector(".ff-piper-symbol svg")).toBeTruthy();
+    expect(orifice.querySelector(".ff-glyph")).toBeNull();
     await waitFor(() => expect(orifice.querySelector(".ff-link-changed")).toBeTruthy(), { timeout: 5000 });
     await user.click(screen.getByRole("button", { name: "Import, changed in Piper" }));
     const menu = within(screen.getByRole("menu", { name: "Import" }));

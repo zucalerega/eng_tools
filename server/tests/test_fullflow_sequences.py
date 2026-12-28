@@ -211,6 +211,19 @@ def test_a_run_says_what_its_sequences_take_for_granted(team, chief):
     assert response.status_code == 201, response.text
     said = " ".join(one["text"] for one in response.json()["assumptions"]["model"] if one["about"] == "Sequences")
     assert "once a time step" in said and "in proportion to its position" in said
+    assert "until its reading first crosses a value" in said
+    lqr = link("lqr", setpoint=4e5, proportional=1e-6, integral=1e-6, measured={"position": 0.3, "reading": 4e5})
+    rows = link("follow", rows=[[1e5, 1], [5e5, 0]])
+    response = start(team, chief, bottle(lqr, rows, throttle={"curve": [[0, 0], [0.5, 0.2], [1, 1]]}))
+    assert response.status_code == 201, response.text
+    said = " ".join(one["text"] for one in response.json()["assumptions"]["model"] if one["about"] == "Sequences")
+    assert "Lqr: its LQR gains were found around 30% open" in said and "around its fixed position" in said
+    assert "stays at its end rows' positions" in said and "in proportion" not in said
+    # The table a throttle valve starts with is in proportion too, and nobody chose it: it's said.
+    response = start(
+        team, chief, bottle(link("switch", open_at=5 * BAR), throttle={"curve": [[0, 0], [0.5, 0.5], [1, 1]]})
+    )
+    assert "in proportion to its position" in " ".join(one["text"] for one in response.json()["assumptions"]["model"])
 
 
 def test_a_network_keeps_its_sequences_finished_or_not(team, chief):
@@ -240,7 +253,7 @@ def test_a_network_keeps_its_sequences_finished_or_not(team, chief):
         (link("hold"), "Set Hold's value to hold its valve past"),
         (link("hold", at=5e5, until=6e5), "where it lets go has to be lower"),
         (link("hold", at=5e5, delay=-1), "Hold's delay can't be that"),
-        (link("pid", setpoint=4e5, proportional=1e-6), "Fill valve only opens and closes: make it a throttle valve"),
+        (link("pid", setpoint=4e5, proportional=1e-6), "Fill valve only opens and closes: switch it to Throttle"),
         (timer(), "Give Timer 1 its times"),
         ({"id": "s", "kind": "stop", "name": "Stop", "source": "bottle", "reads": "pressure"}, "Set Stop's value"),
     ],

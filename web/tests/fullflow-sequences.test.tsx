@@ -29,10 +29,11 @@ import {
     setTarget,
     setThrottle,
     summaryOf,
+    THROTTLE_START,
 } from "../src/fullflow/sequences";
 import { renderApp, Team } from "./team";
 
-// Sequences: what moves a network's valves as a run goes (src/fullflow/sequences.ts), and the overlay they're drawn in,
+// Sequences: what moves a network's valves as a run goes (src/fullflow/sequences.ts), and drawn over it,
 // through the app. How they run is the server's (tests/test_fullflow_sequences.py).
 
 beforeAll(async () => {
@@ -115,11 +116,11 @@ test("a link reads a node or an edge and moves a valve, and is ranked over what 
     expect(names(setDoes(throttled.network, throttled.id, "lqr"), "p4")).toEqual(["Press valve timer", "Link 1"]);
 });
 
-test("a line to a sequence connects it there, and one drawn where it would change nothing doesn't", () => {
+test("a line from a sequence connects it, and one drawn where it would change nothing doesn't", () => {
     const stop = addSequence(plant(), "stop", { x: 0, y: 200 });
-    const read = joined(stop.network, { part: "p2" }, stop.id)!;
+    const read = joined(stop.network, { sequence: stop.id, end: "source" }, "p2")!;
     expect(sequenceById(read.network, stop.id)).toMatchObject({ source: "p2", reads: "pressure" });
-    expect(joined(read.network, { part: "p2" }, stop.id)).toBeNull();
+    expect(joined(read.network, { sequence: stop.id, end: "source" }, "p2")).toBeNull();
     const timer = addSequence(plant(), "timer", { x: 0, y: 200 });
     const moves = joined(timer.network, { sequence: timer.id, end: "target" }, "p5")!;
     expect(sequenceById(moves.network, timer.id)!.target).toBe("p5");
@@ -160,7 +161,7 @@ test("what keeps a sequence from running is said, and steady it isn't, since non
     expect(said(made.network, { open_at: 6e5, close_at: 5e5 })).toMatch(/leave a gap/);
     expect(said(made.network, { open_at: 5e5, close_at: 6e5 })).toBeNull();
     expect(said(made.network, { does: "hold", at: 5e5, until: 6e5 })).toMatch(/lower/);
-    expect(said(made.network, { does: "pid", setpoint: 5e5 })).toMatch(/make it a throttle valve/);
+    expect(said(made.network, { does: "pid", setpoint: 5e5 })).toMatch(/switch it to Throttle/);
     expect(said(setThrottle(made.network, "p4", { curve: null }), { does: "pid", setpoint: 5e5 })).toMatch(/gains/);
     expect(problemsOf(made.network, new Map()).has(made.id)).toBe(true);
     const steady: Network = { ...made.network, run: { ...made.network.run, mode: "steady" } };
@@ -218,33 +219,58 @@ function clientAt(x: number, y: number) {
     return { clientX: (x + dx!) * zoom!, clientY: (y + dy!) * zoom! };
 }
 
-test("the Sequences button shows them over the network: one is drawn, set, ranked, and saved", async () => {
+test("sequences are always on the network: one is added, connected, set, ranked, and saved", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Pressing", PLANT);
-    const saved = async () => readNetwork((await team.fullflowNetwork(team.chief, made.id)).network).sequences;
+    const saved = async () => readNetwork((await team.fullflowNetwork(team.chief, made.id)).network);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
-    const ullage = await screen.findByRole("img", { name: /^Ullage/ }, { timeout: 5000 });
-    // Off: only a mark on the valve they move.
-    const press = () => screen.getByRole("img", { name: /^Press valve, (?!Timer)/ });
-    expect(press().querySelector(".ff-moved title")!.textContent).toMatch(/Press valve timer/);
-    expect(screen.queryByRole("img", { name: /^Press valve timer/ })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Sequences" })).toBeNull();
-
-    await userEvent.click(screen.getByRole("button", { name: "Sequences" }));
+    await screen.findByRole("img", { name: /^Ullage/ }, { timeout: 5000 });
     expect(screen.getByRole("img", { name: "Press valve timer, Timer: Closed, open 0.5 s" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sequences" })).toBeNull();
     const library = within(screen.getByRole("group", { name: "Sequences" }));
-    expect(library.getAllByRole("button").map((one) => one.textContent)).toEqual(["Timer", "Control link", "Stop run"]);
+    expect(library.getAllByRole("button").map((one) => one.textContent)).toEqual([
+        "Timer",
+        "Control link",
+        "Abort run",
+    ]);
 
-    // Dragged from the ullage to its valve: a link, selected.
-    const pointer = { pointerId: 1, button: 0 };
-    const canvas = document.querySelector(".ff-canvas")!;
-    fireEvent.pointerDown(ullage.querySelector("rect")!, { ...pointer, ...clientAt(320, 0) });
-    fireEvent.pointerMove(canvas, { ...pointer, ...clientAt(200, 0) });
-    fireEvent.pointerMove(canvas, { ...pointer, ...clientAt(160, 0) });
-    fireEvent.pointerUp(canvas, { ...pointer, ...clientAt(160, 0) });
+    // Added, and connected from its points: to the ullage it reads, and to its valve, not to anything else.
+    await userEvent.click(library.getByRole("button", { name: "Control link" }));
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
     expect(await inspector.findByRole("heading", { name: "Control link" })).toBeTruthy();
-    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "To its valve" }), "hold");
+    const pointer = { pointerId: 1, button: 0 };
+    const canvas = document.querySelector(".ff-canvas")!;
+    const connect = (end: "source" | "target", x: number) => {
+        fireEvent.pointerDown(document.querySelector(`[data-join="s2:${end}"] circle`)!, {
+            ...pointer,
+            ...clientAt(0, -99),
+        });
+        fireEvent.pointerMove(canvas, { ...pointer, ...clientAt(x, -20) });
+        fireEvent.pointerMove(canvas, { ...pointer, ...clientAt(x, 0) });
+        fireEvent.pointerUp(canvas, { ...pointer, ...clientAt(x, 0) });
+    };
+    const controls = inspector.getByRole("combobox", { name: "Controls" }) as HTMLSelectElement;
+    connect("source", 320);
+    connect("target", 320); // a node: nothing
+    expect(controls.value).toBe("");
+    connect("target", 160);
+    expect(controls.value).toBe("p4");
+    expect((inspector.getByRole("combobox", { name: "Reads" }) as HTMLSelectElement).value).toBe("p2");
+    expect((inspector.getByRole("combobox", { name: "Value it reads" }) as HTMLSelectElement).value).toBe("pressure");
+
+    const does = inspector.getByRole("combobox", { name: "Function" });
+    expect(
+        within(does)
+            .getAllByRole("option")
+            .map((one) => one.textContent),
+    ).toEqual([
+        "Bang bang control loop",
+        "Fixed position control",
+        "PID control loop (throttle valves)",
+        "LQR control loop (throttle valves)",
+        "Fixed schedule (throttle valves)",
+    ]);
+    await userEvent.selectOptions(does, "hold");
     const type = async (name: string, value: string) => {
         const box = inspector.getByRole("textbox", { name });
         await userEvent.clear(box);
@@ -253,10 +279,10 @@ test("the Sequences button shows them over the network: one is drawn, set, ranke
     await type("Value it's kept past (psia)", "500");
     await type("Delay before it's kept (s)", "0.2");
     expect(screen.getByRole("img", { name: /Keep closed > 500 psia after 0.2 s/ })).toBeTruthy();
-    const ranking = within(inspector.getByRole("list", { name: /^What moves Press valve/ }));
+    const ranking = within(inspector.getByRole("list", { name: /^What controls Press valve/ }));
     expect(ranking.getAllByRole("listitem")).toHaveLength(2);
     await waitFor(async () => {
-        const [link, timer] = await saved();
+        const [link, timer] = (await saved()).sequences;
         expect(link).toMatchObject({ kind: "link", source: "p2", target: "p4", does: "hold", delay: 0.2 });
         expect(link!.at).toBeCloseTo(500 * PSI, 0);
         expect(timer!.kind).toBe("timer");
@@ -267,18 +293,53 @@ test("the Sequences button shows them over the network: one is drawn, set, ranke
     expect(await ranking.findByText("Never acts, under Press valve timer")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
 
-    // A throttle valve holds a target; its gains can be worked out.
-    await userEvent.click(inspector.getByRole("button", { name: "Make it a throttle valve" }));
-    await userEvent.selectOptions(inspector.getByRole("combobox", { name: "To its valve" }), "lqr");
-    await type("Target (psia)", "400");
-    expect(inspector.getByRole("button", { name: "Work out gains" })).toBeTruthy();
-
-    // Deleted with the key, and the overlay off again.
-    await userEvent.keyboard("{Escape}");
+    // Deleted with the key; the parts under it are still there to be moved.
     const block = screen.getByRole("img", { name: /^Link 1, Control link/ });
     await userEvent.pointer({ keys: "[MouseLeft]", target: block.querySelector("rect")! });
     fireEvent.keyDown(document.body, { key: "Delete" });
-    await waitFor(async () => expect((await saved()).map((one) => one.kind)).toEqual(["timer"]));
-    await userEvent.click(screen.getByRole("button", { name: "Sequences" }));
-    expect(screen.queryByRole("group", { name: "Sequences" })).toBeNull();
+    await waitFor(async () => expect((await saved()).sequences.map((one) => one.kind)).toEqual(["timer"]));
+    const vent = screen.getByRole("img", { name: /^Vent,/ });
+    fireEvent.pointerDown(vent.querySelector("circle")!, { ...pointer, ...clientAt(480, 0) });
+    fireEvent.pointerMove(canvas, { ...pointer, ...clientAt(480, 100) });
+    fireEvent.pointerUp(canvas, { ...pointer, ...clientAt(480, 100) });
+    await waitFor(async () => expect((await saved()).edges[1]!.y).toBe(100));
+});
+
+test("a valve is open or closed by a switch, and has its CdA by position once it throttles", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Throttled", PLANT);
+    const saved = async () => readNetwork((await team.fullflowNetwork(team.chief, made.id)).network).edges[1]!;
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const vent = await screen.findByRole("img", { name: /^Vent,/ }, { timeout: 5000 });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: vent.querySelector("circle")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    const open = () => inspector.queryByRole("switch", { name: "Fixed position open" });
+    expect(open()!.getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(open()!);
+    expect(open()!.getAttribute("aria-checked")).toBe("false");
+    await waitFor(async () => expect((await saved()).settings.position).toBe(0));
+
+    const throttle = inspector.getByRole("switch", { name: "Throttle valve" });
+    await userEvent.click(throttle);
+    const table = within(inspector.getByRole("group", { name: "CdA by position" }));
+    expect(table.getByText("CdA (%)")).toBeTruthy();
+    expect(table.getAllByRole("textbox").map((one) => (one as HTMLInputElement).value)).toEqual([
+        "0",
+        "0",
+        "50",
+        "50",
+        "100",
+        "100",
+    ]);
+    // Part way, which only a throttle valve can be: simple again, it's at the nearer end, and its table's gone.
+    const position = inspector.getByRole("textbox", { name: /^Fixed position/ });
+    await userEvent.clear(position);
+    await userEvent.type(position, "0.7{Enter}");
+    await waitFor(async () =>
+        expect(await saved()).toMatchObject({ settings: { position: 0.7 }, throttle: { curve: THROTTLE_START } }),
+    );
+    await userEvent.click(throttle);
+    expect(inspector.queryByRole("group", { name: "CdA by position" })).toBeNull();
+    expect(open()!.getAttribute("aria-checked")).toBe("true");
+    await waitFor(async () => expect(await saved()).toMatchObject({ settings: { position: 1 }, throttle: null }));
 });

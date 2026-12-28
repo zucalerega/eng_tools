@@ -1126,11 +1126,11 @@ a number. A few codes come up in more than one place.
   it on the edge. A node in segments has its own.
 - **Connect ... to the node or edge it reads**, **Connect ... to the valve it moves**, **... is connected to ..., which isn't a
   valve**, **Set when ... opens its valve, or closes it**, **Set the target ... holds**, **Set ...'s gains** (`unrunnable`): a
-  sequence isn't finished. Click **Sequences** in the header to see them; the ones with a red dot say what's missing.
+  sequence isn't finished. Click the ones with a red dot: their settings say what's missing.
   **... moves its valve part way, and ... only opens and closes**: switch the valve to Throttle, in its inspector.
   **... has two timers**: only the first would ever move it, so delete one.
 - **A sequence never moves its valve**: something ranked above it always has something to say (a timer or a controller
-  does), so it's dotted and the ranking says **Never acts**. Move it up with the arrows, in **What moves ...**. In a steady run
+  does), so it's dotted and the ranking says **Never acts**. Move it up with the arrows, in **Priority**. In a steady run
   none of them act: valves stay at their fixed positions.
 - **Moving ... doesn't move what the controller reads**, **The run used to work out the gains ... ended early**, and the like, from
   Work out gains: it holds the valve a little to each side of its fixed position and watches the reading. Set the valve's

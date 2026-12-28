@@ -42,6 +42,19 @@ function colored(code: string): ReactNode[] {
     return out;
 }
 
+const fileOf = (name: string): string => `${name.replace(/[^\w.-]+/g, "_") || "network"}.py`;
+
+/** The script of a network as a file that runs on its own, downloaded: Download's, and Export's. */
+export async function downloadScript(
+    network: Network,
+    kinds: ReadonlyMap<string, PartKind>,
+    name: string, // the network's
+): Promise<void> {
+    const series = await runSeries(network, kinds, true);
+    const whole = await runsApi.script(network, series, anchorsOf(network, kinds), true);
+    download(fileOf(name), whole.script, "text/x-python");
+}
+
 export function ScriptDock({
     network,
     kinds,
@@ -83,16 +96,13 @@ export function ScriptDock({
     const save = async () => {
         setDownloading(true);
         try {
-            const series = await runSeries(network, kinds, true);
-            const whole = await runsApi.script(network, series, anchorsOf(network, kinds), true);
-            download(file, whole.script, "text/x-python");
+            await downloadScript(network, kinds, name);
         } catch (error) {
             setProblem(error instanceof Error ? error.message : String(error));
         } finally {
             setDownloading(false);
         }
     };
-    const file = `${name.replace(/[^\w.-]+/g, "_") || "network"}.py`;
     return (
         <section className="ff-dock" aria-label="Script">
             <header className="ff-dock-head">
@@ -131,7 +141,7 @@ export function ScriptDock({
             {shown === null ? (
                 !problem && <p className="muted ff-small ff-dock-wait">Writing it…</p>
             ) : (
-                <pre className="ff-code" aria-label={file} tabIndex={0}>
+                <pre className="ff-code" aria-label={fileOf(name)} tabIndex={0}>
                     {shown}
                 </pre>
             )}

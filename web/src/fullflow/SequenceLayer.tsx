@@ -1,10 +1,10 @@
 import type { Box, Point } from "../diagram/geometry";
 import type { Network } from "./network";
-import { clumpsOf, wholeOf } from "./segments";
+import { clumpsOf } from "./segments";
 import { KIND_LABELS, summaryOf, type Sequence, type SequenceKind } from "./sequences";
 import { outlineOf, RADIUS } from "./shapes";
 
-// The sequences drawn over the network, while the header's Sequences button is on (Canvas.tsx has the pointer): each a
+// The sequences drawn over the network (Canvas.tsx has the pointer): each a
 // block with its name and what it does in a few words, a dashed line to it from what it reads, and one from it to its
 // valve, with an arrowhead there. Where a valve has several, each says its rank. A block's two points are what its lines
 // are drawn from again: its left, to what it reads; its right, to its valve.
@@ -85,7 +85,6 @@ export function SequenceLayer({
     problems,
     idle,
     selection,
-    target,
     readOnly,
 }: {
     network: Network; // spread out, its parts where they're drawn
@@ -93,7 +92,6 @@ export function SequenceLayer({
     problems: ReadonlyMap<string, string>;
     idle: ReadonlyMap<string, string>; // those that never move their valve, and why
     selection: ReadonlySet<string>;
-    target: string | null; // the one a line being drawn would go to
     readOnly: boolean;
 }) {
     const drawn = sequences.map((one) => ({ one, said: summaryOf(one, network.units) }));
@@ -148,9 +146,7 @@ export function SequenceLayer({
                     <g
                         key={one.id}
                         data-item={one.id}
-                        className={`ff-sequence${selection.has(one.id) ? " ff-selected" : ""}${
-                            target === one.id ? " ff-sequence-target" : ""
-                        }${idle.has(one.id) ? " ff-sequence-idle" : ""}`}
+                        className={`ff-sequence${selection.has(one.id) ? " ff-selected" : ""}${idle.has(one.id) ? " ff-sequence-idle" : ""}`}
                         role="img"
                         aria-label={`${one.name}, ${KIND_LABELS[one.kind]}: ${said}`}
                         transform={`translate(${one.x} ${one.y})`}
@@ -203,17 +199,4 @@ function Handle({ one, end, at, said }: { one: Sequence; end: "source" | "target
             <circle className="ff-port" cx={at} cy={0} r={3.5} />
         </g>
     );
-}
-
-/** The valves a network's sequences move, by their ids on the network spread out, and what moves each: how one's marked with
- * the overlay off. */
-export function movedBy(sequences: readonly Sequence[]): Map<string, string> {
-    const moved = new Map<string, string>();
-    for (const one of sequences) {
-        if (one.kind !== "stop" && one.target !== null) {
-            const { whole } = wholeOf(one.target);
-            moved.set(whole, moved.has(whole) ? `${moved.get(whole)}, then ${one.name}` : `Moved by ${one.name}`);
-        }
-    }
-    return moved;
 }

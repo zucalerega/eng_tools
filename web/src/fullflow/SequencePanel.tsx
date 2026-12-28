@@ -7,6 +7,7 @@ import { partsOf, type Network, type NetworkEdge, type NetworkUnits } from "./ne
 import { spread } from "./segments";
 import {
     changeSequence,
+    DOES_HELP,
     DOES_LABELS,
     gainScale,
     holdsTarget,
@@ -25,6 +26,7 @@ import {
     setTarget,
     setThrottle,
     summaryOf,
+    THROTTLE_START,
     THROTTLED,
     type Does,
     type Reads,
@@ -193,6 +195,7 @@ function PairTable({
     disabled,
     add,
     onRows,
+    least = 0,
 }: {
     label: string;
     heads: [string, string];
@@ -201,6 +204,7 @@ function PairTable({
     disabled: boolean;
     add: (rows: readonly [number, number][]) => [number, number][]; // the rows with one more
     onRows: (rows: [number, number][]) => void;
+    least?: number; // rows it has to keep
 }) {
     const set = (index: number, column: 0 | 1, value: number) =>
         onRows(rows.map((row, at) => (at !== index ? row : column === 0 ? [value, row[1]] : [row[0], value])));
@@ -229,7 +233,7 @@ function PairTable({
                     <button
                         type="button"
                         className="ff-reset"
-                        disabled={disabled}
+                        disabled={disabled || rows.length <= least}
                         aria-label={`Take out row ${index + 1} of ${label}`}
                         title="Take this row out"
                         onClick={() => onRows(rows.filter((__, at) => at !== index))}
@@ -317,7 +321,6 @@ export function SequencePanel({
     const reads = one.source === null ? [] : readingsAt(network, one.source);
     const over = keptOutBy(network, one);
     const reading = inQuantity(one, units);
-    const what = one.reads === "" ? "it" : READINGS[one.reads].label.toLowerCase();
     const delay = (label: string, key: "open_delay" | "close_delay" | "delay" | "until_delay", words = "after") => (
         <>
             {words && <span className="muted">{words}</span>}
@@ -385,8 +388,7 @@ export function SequencePanel({
             {unset && <p className="ff-field-problem ff-unset-text">{unset}</p>}
             {over && (
                 <p className="ff-field-problem ff-unset-text">
-                    It never moves its valve: {over.name} is ranked over it, and always has something to say. Move this
-                    up, on the valve&apos;s list.
+                    Never acts: {over.name} always controls {valve?.name}, and is over it. Move it up under Priority.
                 </p>
             )}
             <CommitField
@@ -420,9 +422,9 @@ export function SequencePanel({
                         </select>
                     </label>
                     <label className="field ff-field">
-                        <span>Its</span>
+                        <span aria-hidden="true">&nbsp;</span>
                         <select
-                            aria-label="What it reads of it"
+                            aria-label="Value it reads"
                             value={one.source === null ? "" : one.reads}
                             disabled={readOnly || reads.length === 0}
                             onChange={(event) =>
@@ -441,7 +443,7 @@ export function SequencePanel({
             )}
             {one.kind !== "stop" && (
                 <label className="field ff-field">
-                    <span>Moves the valve</span>
+                    <span>Controls</span>
                     <select
                         value={valve?.id ?? ""}
                         disabled={readOnly}
@@ -482,7 +484,7 @@ export function SequencePanel({
             )}
             {one.kind === "stop" && (
                 <div className="ff-settings">
-                    <h3>Ends the run</h3>
+                    <h3>Ends run</h3>
                     <Row label="When">
                         <WayBox label="When it's" way={one.way} disabled={readOnly} onSet={(way) => change({ way })} />
                         <NumberBox
@@ -498,9 +500,8 @@ export function SequencePanel({
             )}
             {one.kind === "link" && (
                 <div className="ff-settings">
-                    <h3>What it does</h3>
-                    <label className="field ff-field">
-                        <span>To its valve</span>
+                    <label className="field ff-field" title={DOES_HELP[one.does]}>
+                        <span>Function</span>
                         <select
                             value={one.does}
                             disabled={readOnly}
@@ -513,24 +514,11 @@ export function SequencePanel({
                                     disabled={THROTTLED.includes(does) && valve !== undefined && !valve.throttle}
                                 >
                                     {DOES_LABELS[does]}
+                                    {THROTTLED.includes(does) && valve && !valve.throttle ? " (throttle valves)" : ""}
                                 </option>
                             ))}
                         </select>
                     </label>
-                    {valve && !valve.throttle && (
-                        <p className="muted ff-small">
-                            {valve.name} only opens and closes.{" "}
-                            <button
-                                type="button"
-                                className="ff-inline-button"
-                                disabled={readOnly}
-                                onClick={() => onChange(setThrottle(network, valve.id, { curve: null }))}
-                            >
-                                Make it a throttle valve
-                            </button>{" "}
-                            to hold a target with it.
-                        </p>
-                    )}
                     {one.does === "switch" && (
                         <>
                             {(["open", "close"] as const).map((way) => (
@@ -559,27 +547,31 @@ export function SequencePanel({
                                 </Row>
                             ))}
                             {cancels}
-                            <p className="muted ff-small">
-                                It has nothing to say until the {what} first crosses one of these. Until then,
-                                what&apos;s ranked under it moves the valve, or it&apos;s at its fixed position.
-                            </p>
                         </>
                     )}
                     {one.does === "hold" && (
                         <>
                             <Row label="Keep it at" title="0% closed, 100% open">
-                                <NumberBox
-                                    label="Position it's kept at"
-                                    value={one.position}
-                                    shown={PERCENT}
-                                    disabled={readOnly}
-                                    low={0}
-                                    high={1}
-                                    onSet={(position) => change({ position: position! })}
-                                />
-                                <span className="muted">
-                                    {one.position === 0 ? "closed" : one.position === 1 ? "open" : ""}
-                                </span>
+                                {!valve?.throttle && (one.position === 0 || one.position === 1) ? (
+                                    <Switch
+                                        on={one.position === 1}
+                                        off="Closed"
+                                        onLabel="Open"
+                                        label="Kept open"
+                                        disabled={readOnly}
+                                        onChange={() => change({ position: 1 - one.position })}
+                                    />
+                                ) : (
+                                    <NumberBox
+                                        label="Position it's kept at"
+                                        value={one.position}
+                                        shown={PERCENT}
+                                        disabled={readOnly}
+                                        low={0}
+                                        high={1}
+                                        onSet={(position) => change({ position: position! })}
+                                    />
+                                )}
                             </Row>
                             <Row tight label="While">
                                 <WayBox
@@ -605,22 +597,17 @@ export function SequencePanel({
                                     shown={reading}
                                     disabled={readOnly}
                                     optional
-                                    placeholder="the same"
+                                    placeholder="same"
                                     onSet={(until) => change({ until })}
                                 />
                                 {delay("Delay before it's let go", "until_delay")}
                             </Row>
                             {cancels}
-                            <p className="muted ff-small">
-                                The rest of the time, what&apos;s ranked under it moves the valve, or it&apos;s at its
-                                fixed position.
-                            </p>
                         </>
                     )}
                     {holdsTarget(one) && (
                         <Controller
                             one={one}
-                            valve={valve}
                             units={units}
                             readOnly={readOnly}
                             analyst={analyst}
@@ -649,10 +636,6 @@ export function SequencePanel({
                                 }}
                                 onRows={(rows) => change({ rows })}
                             />
-                            <p className="muted ff-small">
-                                On straight lines between rows, and at the first and last rows&apos; positions past
-                                them.
-                            </p>
                         </>
                     )}
                 </div>
@@ -667,7 +650,6 @@ export function SequencePanel({
 /** A controller's settings: its target, its gains (typed, or worked out by LQR), and how often it updates. */
 function Controller({
     one,
-    valve,
     units,
     readOnly,
     analyst,
@@ -679,7 +661,6 @@ function Controller({
     change,
 }: {
     one: Sequence;
-    valve: NetworkEdge | undefined;
     units: NetworkUnits;
     readOnly: boolean;
     analyst: boolean;
@@ -695,7 +676,6 @@ function Controller({
     const lqr = one.does === "lqr";
     const quantity = quantityOf(one);
     const each = toShown(quantity, 1, units) - toShown(quantity, 0, units);
-    const position = typeof valve?.settings.position === "number" ? valve.settings.position : 1;
     const working = gains?.state === "working";
     const gain = (key: "proportional" | "integral" | "derivative", label: string, by: string, help: string) => (
         <Row label={label} title={help}>
@@ -775,19 +755,17 @@ function Controller({
                         type="button"
                         className="button-small"
                         disabled={readOnly || working || why !== null}
-                        title={why ?? "Two short runs, with the valve held a little to each side of its fixed position"}
+                        title={
+                            why ??
+                            (one.measured
+                                ? `Found around ${Number((one.measured.position * 100).toPrecision(3))}% open, at ${readingText(one, one.measured.reading, units)}. Work them out again after changing the network, or the valve's fixed position`
+                                : "Two short runs, with the valve held a little to each side of its fixed position")
+                        }
                         onClick={onGains}
                     >
                         {working ? "Working them out…" : "Work out gains"}
                     </button>
                     {gains?.state === "failed" && <p className="ff-field-problem">{gains.message}</p>}
-                    {one.measured && (
-                        <p className="muted ff-small">
-                            Found around {Number((one.measured.position * 100).toPrecision(3))}% open, at{" "}
-                            {readingText(one, one.measured.reading, units)}. Work them out again after changing the
-                            network, or the valve&apos;s fixed position.
-                        </p>
-                    )}
                 </div>
             )}
             {gain("proportional", "Proportional", per, "How far the valve moves for each unit the reading's off by")}
@@ -811,9 +789,6 @@ function Controller({
                     </select>
                 </Row>
             )}
-            <p className="muted ff-small">
-                It moves the valve around its fixed position ({Number((position * 100).toPrecision(3))}% open).
-            </p>
         </>
     );
 }
@@ -841,8 +816,8 @@ function Ranking({
     }
     return (
         <div className="ff-settings">
-            <h3>What moves {selected === undefined ? "it" : valve.name}</h3>
-            <ol className="ff-ranks" aria-label={`What moves ${valve.name}, highest rank first`}>
+            <h3 title="The highest that applies at the moment controls the valve">Priority</h3>
+            <ol className="ff-ranks" aria-label={`What controls ${valve.name}, highest priority first`}>
                 {ranked.map((one, index) => {
                     const over = keptOutBy(network, one);
                     return (
@@ -886,9 +861,6 @@ function Ranking({
                     );
                 })}
             </ol>
-            {ranked.length > 1 && (
-                <p className="muted ff-small">The first with something to say at the moment moves the valve.</p>
-            )}
         </div>
     );
 }
@@ -922,7 +894,6 @@ export function ValveSequences({
     onChange: OnChange;
     onSelect: (id: string) => void;
 }) {
-    const curve = valve.throttle?.curve ?? null;
     return (
         <>
             <div className="ff-settings">
@@ -933,46 +904,21 @@ export function ValveSequences({
                     onLabel="Throttle"
                     label="Throttle valve"
                     disabled={readOnly}
-                    onChange={() => onChange(setThrottle(network, valve.id, valve.throttle ? null : { curve: null }))}
+                    onChange={() =>
+                        onChange(setThrottle(network, valve.id, valve.throttle ? null : { curve: THROTTLE_START }))
+                    }
                 />
-                {valve.throttle === null ? (
-                    <p className="muted ff-small">It opens and closes.</p>
-                ) : curve === null ? (
-                    <p className="muted ff-small">
-                        Its CdA is in proportion to its position.{" "}
-                        <button
-                            type="button"
-                            className="ff-inline-button"
-                            disabled={readOnly}
-                            onClick={() =>
-                                onChange(
-                                    setThrottle(network, valve.id, {
-                                        curve: [
-                                            [0, 0],
-                                            [0.5, 0.5],
-                                            [1, 1],
-                                        ],
-                                    }),
-                                )
-                            }
-                        >
-                            Give a table
-                        </button>
-                    </p>
-                ) : (
-                    <>
-                        <PairTable
-                            label="CdA by position"
-                            heads={["Position", "CdA, of its open one"]}
-                            rows={curve}
-                            shown={[PERCENT, PERCENT]}
-                            disabled={readOnly}
-                            add={halved}
-                            onRows={(rows) =>
-                                onChange(setThrottle(network, valve.id, { curve: rows.length > 0 ? rows : null }))
-                            }
-                        />
-                    </>
+                {valve.throttle && (
+                    <PairTable
+                        label="CdA by position"
+                        heads={["Position", "CdA"]}
+                        rows={valve.throttle.curve ?? THROTTLE_START}
+                        shown={[PERCENT, PERCENT]}
+                        disabled={readOnly}
+                        add={halved}
+                        least={2}
+                        onRows={(curve) => onChange(setThrottle(network, valve.id, { curve }))}
+                    />
                 )}
             </div>
             <Ranking {...{ network, valve, readOnly, onChange, onSelect }} />

@@ -167,17 +167,19 @@ export function HelpPage() {
                         takes it out.
                     </li>
                     <li>
-                        <strong>Sequences</strong>, in the header, shows what moves the valves as a transient run goes,
-                        over the network, and adds Timer, Control link, and Stop run under the parts. Drag from a node
-                        or an edge to a valve to link them, or add a timer to a valve for its times. A link opens and
-                        closes its valve as what it reads crosses your values, or keeps it at a position while the
-                        reading is past one, each after a delay if you set one. A valve switched to Throttle (in its
-                        inspector) can also hold a target, with a PID or an LQR controller (Work out gains finds the
-                        LQR&apos;s from two short runs), or be set by the reading, from a table. Stop run ends the run
-                        at a value, and keeps what ran. When a valve has several, What moves it ranks them: the highest
-                        with something to say at the moment moves it, so a safety that keeps it closed goes over a
-                        controller (the arrows move them). Sequences still act with the button off, and a small mark
-                        shows the valves they move. In a steady run none act: valves are at their fixed positions.
+                        <strong>Sequences</strong> control the valves as a transient run goes: Timer, Control link, and
+                        Abort run, in the parts menu&apos;s last column. Drag from a sequence&apos;s points to the part
+                        it reads and the valve it controls, or select those first, then click Control link. A timer
+                        moves its valve at set times. A link&apos;s Function says what it does: a bang bang control loop
+                        opens and closes the valve as the reading crosses your values, and a fixed position control
+                        keeps it at a position while the reading is past one, each after a delay if you set one. A valve
+                        switched to Throttle (in its inspector) has its CdA by position in a table, and can also have a
+                        PID or an LQR control loop, which holds a target (Work out gains finds the LQR&apos;s from two
+                        short runs), or a fixed schedule, its position by the reading. Abort run ends the run at a
+                        value, and keeps what ran. When a valve has several, Priority ranks them: the highest with
+                        something to say at the moment controls it, so a safety that keeps it closed goes over a
+                        controller (the arrows move them). In a steady run none act: valves are at their fixed
+                        positions.
                     </li>
                     <li>
                         <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and
@@ -249,12 +251,13 @@ export function HelpPage() {
                         over with its Set field&apos;s pressure (one with a Test data channel, as a valve that follows
                         it). A bottle comes over at a given pressure: click Convert to interior node, at the bottom of
                         its inspector, for one that blows down. An instrument&apos;s channel is what its node is
-                        measured by once there&apos;s a test config. Each part taken stays linked to its Piper part: a
-                        small dot at its top right, blue while it&apos;s as Piper has it, gray once it&apos;s changed
-                        here (the inspector&apos;s Revert to link puts it back; each value there has its own dot),
-                        ringed when Piper has changed since (Import&apos;s Refresh takes the change), hollow when its
-                        Piper part is gone. The keyboard goes to the side you last clicked. A change here never changes
-                        Piper, and Piper marks the parts a network uses with FullFlow&apos;s mark.
+                        measured by once there&apos;s a test config. Each part taken stays linked to its Piper part,
+                        with Piper&apos;s symbol in its middle and a small dot at its top right, blue while it&apos;s as
+                        Piper has it, gray once it&apos;s changed here (the inspector&apos;s Revert to link puts it
+                        back; each value there has its own dot), ringed when Piper has changed since (Import&apos;s
+                        Refresh takes the change), hollow when its Piper part is gone. The keyboard goes to the side you
+                        last clicked. A change here never changes Piper, and Piper marks the parts a network uses with
+                        FullFlow&apos;s mark.
                     </li>
                     <li>
                         <strong>Vault files:</strong> a solid node&apos;s <strong>Link Vault file</strong> takes its

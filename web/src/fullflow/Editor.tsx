@@ -146,8 +146,8 @@ import {
     type RunStatus,
 } from "./runs";
 import { DeleteRunDialog, HistoryMenu, RunMenu, YorgPathDialog, type RunBlocks } from "./RunMenus";
-import { ScriptDock } from "./ScriptDock";
-import { movedBy, sequenceBox } from "./SequenceLayer";
+import { downloadScript, ScriptDock } from "./ScriptDock";
+import { sequenceBox } from "./SequenceLayer";
 import type { GainsWork } from "./SequencePanel";
 import {
     addSequence,
@@ -155,6 +155,7 @@ import {
     isValve,
     joined,
     keptOutBy,
+    linkParts,
     sequenceById,
     setSource,
     setTarget,
@@ -167,8 +168,7 @@ import { boxOf, noteBox } from "./shapes";
 // whether it's saved, undo and redo, the zoom, and finding a part, as Piper's are. While it's open it holds the network for you (only you change
 // it, as the server sees to; it says you're still at it every minute), and saves each change a moment after it's made,
 // as the next version: if someone else saved it since you opened it, or took it over, nothing of yours is saved over
-// theirs, and the editor says so. The header's Sequences button draws what moves the valves over the network
-// (sequences.ts), and offers more of it in the library. Someone else editing it: it's shown, and an admin can take it over.
+// theirs, and the editor says so. Someone else editing it: it's shown, and an admin can take it over.
 
 const SAVE_AFTER = 800; // ms after the last change
 const ASK_EVERY = 400; // ms between asking how a run's going
@@ -187,7 +187,6 @@ const ICONS: Record<string, ReactNode> = {
     redo: <path d="m10 4 3.5 3.5L10 11m3-3.5H6a3.5 3.5 0 0 0 0 7h2" />,
     minus: <path d="M4 8h8" />,
     plus: <path d="M4 8h8M8 4v8" />,
-    clock: <path d="M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2M8 4.8V8l2.3 1.5" />,
     code: <path d="m6 4.5-3.5 3.5L6 11.5m4-7 3.5 3.5-3.5 3.5" />,
 };
 
@@ -199,18 +198,23 @@ interface LastRun {
     result: RunResult;
 }
 
-/** The header's Export menu, at its right: a run's results as a CSV file; the rest, later milestones', grayed out. */
+/** The header's Export menu, at its right: a run's results as a CSV file, the network's script, its Yorg folder, and Yorg; the
+ * rest, for later, grayed out. */
 function ExportMenu({
     onCsv,
+    onScript,
+    scriptBlocked,
     onYorgPath,
     onOpenYorg,
 }: {
     onCsv: (() => void) | null;
+    onScript: () => void;
+    scriptBlocked: string | null; // what keeps the script from being written
     onYorgPath: (() => void) | null;
     onOpenYorg: (() => void) | null; // null: no run in Yorg yet
 }) {
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
-    const later = ["FullFlow script (.py)", "Copy diagram image"];
+    const later = ["Copy diagram image"];
     return (
         <div className="popover" ref={within}>
             <button
@@ -236,6 +240,19 @@ function ExportMenu({
                         }}
                     >
                         Export last run as .csv
+                    </button>
+                    <button
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={scriptBlocked !== null}
+                        title={scriptBlocked ?? "A Python file that runs on its own, with only FullFlow installed"}
+                        onClick={() => {
+                            setOpen(false);
+                            onScript();
+                        }}
+                    >
+                        Export FullFlow script as .py
                     </button>
                     {later.map((label) => (
                         <button
@@ -342,7 +359,6 @@ export function EditorPage({ id }: { id: number }) {
     const [undo, setUndo] = useState<Network[]>([]);
     const [redo, setRedo] = useState<Network[]>([]);
     const [scriptOpen, setScriptOpen] = useState(false);
-    const [sequencing, setSequencing] = useState(false); // the header's Sequences button: they're drawn, and changed
     const [gains, setGains] = useState<GainsWork | null>(null); // an LQR's gains, being worked out
     const [running, setRunning] = useState<{
         id: string;
@@ -947,22 +963,6 @@ export function EditorPage({ id }: { id: number }) {
         schedule();
     }
 
-    /** What's picked in the inspector, or found: selected, and a sequence shown. */
-    function choose(chosen: string) {
-        if (network && sequenceById(network, chosen)) {
-            setSequencing(true);
-        }
-        setSelection(new Set([chosen]));
-    }
-
-    /** The Sequences button: off, none of them stays selected. */
-    function toggleSequences() {
-        if (sequencing && network) {
-            setSelection((chosen) => new Set([...chosen].filter((one) => !sequenceById(network, one))));
-        }
-        setSequencing(!sequencing);
-    }
-
     /** A sequence from the library, at a point: connected to the part it's dropped on, if there's one (a timer or a link to a
      * valve it moves; a link from anything else, or a stop, to what it reads), and drawn over it. */
     function putSequence(kind: SequenceKind, at: Point, on: string | null) {
@@ -1054,9 +1054,7 @@ export function EditorPage({ id }: { id: number }) {
             .filter((one) => !only || only.has(one.id) || (one.segment && only.has(one.segment.of)))
             .map(boxOf),
         ...of.notes.filter((one) => !only || only.has(one.id)).map(noteBox),
-        ...of.sequences
-            .filter((one) => (only ? only.has(one.id) : sequencing))
-            .map((one) => sequenceBox(one, of.units)),
+        ...of.sequences.filter((one) => !only || only.has(one.id)).map((one) => sequenceBox(one, of.units)),
     ];
 
     const framedAround = (box: Box): View =>
@@ -1126,13 +1124,7 @@ export function EditorPage({ id }: { id: number }) {
                 }
                 return;
             case "selectAll":
-                setSelection(
-                    new Set(
-                        itemsOf(network)
-                            .map((one) => one.id)
-                            .filter((one) => sequencing || !sequenceById(network, one)),
-                    ),
-                );
+                setSelection(new Set(itemsOf(network).map((one) => one.id)));
                 return;
             case "fit":
                 fit();
@@ -1151,7 +1143,7 @@ export function EditorPage({ id }: { id: number }) {
     function goTo(id: string) {
         const box = network && union(boxesOf(network, new Set([id])));
         if (box) {
-            choose(id);
+            setSelection(new Set([id]));
             setView(zoomToBox(box, size.current));
         }
     }
@@ -1671,7 +1663,6 @@ export function EditorPage({ id }: { id: number }) {
             return over ? [[one.id, `It never moves its valve: ${over.name} is ranked over it`] as const] : [];
         }),
     );
-    const wrongSequence = network.sequences.find((one) => problems.has(one.id) || unset.has(one.id));
     // A gauge on each part the picked test config measures: filled where it's anchored.
     const gauges = new Map<string, "measured" | "anchored">();
     for (const [key, measured] of Object.entries(test?.measured ?? {})) {
@@ -1824,20 +1815,6 @@ export function EditorPage({ id }: { id: number }) {
                     <button
                         type="button"
                         className="ff-menu-button"
-                        aria-pressed={sequencing}
-                        title={
-                            wrongSequence && !sequencing
-                                ? `${wrongSequence.name}: ${problems.get(wrongSequence.id) ?? unset.get(wrongSequence.id)}`
-                                : "Show and change what moves the valves as a run goes: timers, links, and controllers"
-                        }
-                        onClick={toggleSequences}
-                    >
-                        <Icon name="clock" /> Sequences
-                        {wrongSequence && !sequencing && <span className="ff-menu-dot" aria-hidden="true" />}
-                    </button>
-                    <button
-                        type="button"
-                        className="ff-menu-button"
                         aria-pressed={scriptOpen}
                         title="Show the FullFlow script a run runs"
                         onClick={() => setScriptOpen(!scriptOpen)}
@@ -1921,6 +1898,13 @@ export function EditorPage({ id }: { id: number }) {
                                       )
                                 : null
                         }
+                        scriptBlocked={blocks.red}
+                        onScript={() => {
+                            setProblem(null);
+                            downloadScript(network, byType, info.name).catch((error: unknown) =>
+                                setProblem(message(error)),
+                            );
+                        }}
                         onYorgPath={readOnly ? null : () => setSettingPath(true)}
                         onOpenYorg={
                             yorgRuns.length === 0
@@ -2185,22 +2169,17 @@ export function EditorPage({ id }: { id: number }) {
                             gauges={gauges}
                             links={linkMarks}
                             onDropPiper={(sent, at) => void addSent(sent, at)}
-                            moved={movedBy(network.sequences)}
-                            overlay={
-                                sequencing
-                                    ? {
-                                          sequences: network.sequences,
-                                          idle,
-                                          canJoin: (from, to) => joined(network, from, to) !== null,
-                                          onJoin: (from, to) => {
-                                              const made = joined(network, from, to);
-                                              if (made) {
-                                                  commit(made.network, [made.id]);
-                                              }
-                                          },
-                                      }
-                                    : null
-                            }
+                            sequencing={{
+                                sequences: network.sequences,
+                                idle,
+                                canJoin: (from, to) => joined(network, from, to) !== null,
+                                onJoin: (from, to) => {
+                                    const made = joined(network, from, to);
+                                    if (made) {
+                                        commit(made.network, [made.id]);
+                                    }
+                                },
+                            }}
                             onDropSequence={putSequence}
                         />
                     </div>
@@ -2225,15 +2204,20 @@ export function EditorPage({ id }: { id: number }) {
                             commit(made.network, [made.id]);
                         }}
                         steady={steadyMode}
-                        onSequence={
-                            sequencing
-                                ? (kind) => {
-                                      const [only] = selection.size === 1 ? selection : [];
-                                      const on = only !== undefined && partById(spread(network), only) ? only : null;
-                                      putSequence(kind, middle(), on);
-                                  }
-                                : null
-                        }
+                        onSequence={(kind) => {
+                            // With a part selected, it's connected there; a link, with one and a valve, between the two.
+                            const chosen = [...selection].filter((one) => partById(spread(network), one));
+                            const [first, second] = chosen;
+                            const linked =
+                                kind === "link" && chosen.length === 2
+                                    ? (linkParts(network, first!, second!) ?? linkParts(network, second!, first!))
+                                    : null;
+                            if (linked) {
+                                commit(linked.network, [linked.id]);
+                            } else {
+                                putSequence(kind, middle(), chosen.length === 1 ? first! : null);
+                            }
+                        }}
                     />
                     <Inspector
                         network={network}
@@ -2243,7 +2227,7 @@ export function EditorPage({ id }: { id: number }) {
                         onMix={(part, mix) => commit(setMix(network, part, mix))}
                         onRole={(part, role) => commit(setRole(network, part, role))}
                         onSegments={(part, count) => commitCut(setSegments(network, part, count))}
-                        onSelect={choose}
+                        onSelect={(part) => setSelection(new Set([part]))}
                         onNetworkChange={commit}
                         analyst={me?.is_analyst ?? false}
                         gains={gains}

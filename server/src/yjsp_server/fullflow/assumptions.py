@@ -202,20 +202,44 @@ def _sequences(body: NetworkRunIn, checked: Runnable, steady: bool, say: Callabl
             "Sequences read the network once a time step, and what they say holds through the next: a valve acts up to a "
             "time step after a reading crosses its value.",
         )
-        if any(one.get("does") in ("pid", "lqr") for one in listed):
-            say("Sequences", "A controller reads exact values, with no sensor noise or lag.")
-        if any(one.get("does") == "lqr" for one in listed):
-            say("Sequences", "An LQR's gains don't count its valve's opening time.")
+        links = [one for one in listed if one.get("kind") == "link"]
+        does = {one.get("does", "switch") for one in links}
+        if does & {"switch", "hold"}:
+            say(
+                "Sequences",
+                "A bang bang loop does nothing until its reading first crosses a value, and a fixed position control nothing "
+                "but while its reading is past one: meanwhile what's under it controls its valve, or its fixed position.",
+            )
+        if does & {"pid", "lqr"}:
+            say(
+                "Sequences",
+                "A controller reads exact values, with no sensor noise or lag, and moves its valve around its fixed "
+                "position.",
+            )
+        for one in links:
+            if one.get("does") == "lqr" and isinstance(one.get("measured"), dict):
+                at = one["measured"].get("position")
+                around = f" around {at:.0%} open" if isinstance(at, int | float) else ""
+                say(
+                    "Sequences",
+                    f"{one.get('name')}: its LQR gains were found{around}, don't count its valve's opening time, and "
+                    "aren't found again when the network changes.",
+                )
+        if "follow" in does:
+            say(
+                "Sequences",
+                "A fixed schedule goes on straight lines between its rows, and stays at its end rows' positions past them.",
+            )
     straight = [
         one["name"]
         for one in drawn
         if one.get("type") in ("valve", "gas_valve")
         and isinstance(one.get("throttle"), dict)
-        and not one["throttle"].get("curve")
+        and all(at == share for at, share in one["throttle"].get("curve") or [])
     ]
     if straight:
         its = "its" if len(straight) == 1 else "their"
-        say("Sequences", f"{_named(straight)}: CdA in proportion to {its} position, as no table of it was given.")
+        say("Sequences", f"{_named(straight)}: CdA in proportion to {its} position (a throttle valve starts that way).")
 
 
 def _segments(body: NetworkRunIn, lossless: list[dict[str, Any]], say: Callable[[str, str], None]) -> None:

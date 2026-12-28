@@ -833,8 +833,8 @@ waits for their fit to finish or be stopped, and a fit for their run.
   and Ctrl or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all).
   Find a part by its name in the header's box (Ctrl+F). Right-click for Cut, Copy, Paste, Duplicate,
   Rotate, Flip, Bring to front, Send to back, Zoom to, Fit all, Select all, and Delete.
-- **Boundary values:** a boundary node's pressure and temperature, and a valve's position, are in
-  the inspector's Boundary values (Command, for a valve): type a constant, or click the arrow at its
+- **Boundary values:** a boundary node's pressure and temperature, and a valve's timer's position, are in
+  the inspector: type a constant, or click the arrow at its
   right to **Upload a .csv** (two columns: time in seconds, then the value in the field's unit; a
   header row is fine; at most 5000 rows) or **Link a Yorg channel** (pick a test, then a channel,
   and where in the test the run starts: the test's T0 if you've set one in Yorg, else its first
@@ -844,6 +844,16 @@ waits for their fit to finish or be stopped, and a fit for their run.
   the arrow for its trash can, to take it out. A Yorg channel's unit comes from its name (PT-101
   (psig)): psig, and plain psi or bar, are read as gauge, so the atmosphere is added; a valve's position is 0 closed, 1 open, and its channel is its command, read with its
   closed and open values.
+- **Sequences** control the valves as a transient run goes, and are drawn on the network with its parts. **Timer**,
+  **Control link**, and **Abort run** are in the last column of the parts menu. Drag from a sequence's points to
+  the part it reads and the valve it controls, or select those first, then click **Control link**. A timer moves its valve at
+  set times. A link's **Function** is a **Bang bang control loop** (the valve opens and closes as the reading crosses your
+  values), or a **Fixed position control** (kept at a position while the reading is past a value), each after a delay if you
+  set one. A valve switched to **Throttle**, in its inspector, has its **CdA by position** in a table, and can also have a **PID** or
+  an **LQR control loop**, which holds a target (**Work out gains** finds the LQR's from two short runs), or a **Fixed
+  schedule**, its position by the reading, from a table. **Abort run** ends the run once a reading passes a value, and keeps
+  what ran. When a valve has several, **Priority** ranks them: the highest with something to say at the moment controls it.
+  With none, and in a steady run, a valve is at its **Fixed position**: open or closed, or for a throttle valve anywhere between.
 - **Running it:** **Properties**, beside Run, has tabs: **Solver** switches between steady (one
   operating point) and transient, and sets the run's length and time step (grayed for a steady run)
   and solver residual (the most residual the solver accepts at each step: 1e-6 by default; smaller is
@@ -861,6 +871,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   orange one means Yorg isn't set (a channel not picked, or its test gone); Run shows them too, with
   its options grayed and the reason in its dropdown (no Yorg path is orange for a transient run).
   **Export > Export last run as .csv** saves the last run's results, steady or transient.
+  **Export > Export FullFlow script as .py** saves the script it runs, once nothing keeps the network from running.
   **Export > Open Yorg** opens Yorg beside the network, at its last run (grayed until one's kept):
   drag the divider to resize. The row above Yorg's buttons lists the network's runs, with **Close** at
   its end: click one to plot it (the plots stay), shift-click another to draw it beside, dashed;
@@ -949,7 +960,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   edge, and an edge brings the nodes it goes between, joining those already there. An instrument's
   channel is what its node is measured by in the picked test config (a new test config takes them
   too). Each part taken stays linked to its Piper part, at the diagram's latest save, with Piper's
-  symbol over it and a small dot at its top right: blue while it's as Piper has it, gray once it's changed
+  symbol in its middle (in place of an edge's own) and a small dot at its top right: blue while it's as Piper has it, gray once it's changed
   here (the inspector's **Revert to link** puts it back, and each of its values has a dot of its own),
   ringed when Piper's changed since
   (**Refresh** takes the change into the parts not changed here), and hollow when its Piper part is

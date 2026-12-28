@@ -344,10 +344,11 @@ node's gas mass and volume fractions too, and whether a restriction is choked. F
 after the solve (`run.work_out`, `properties` in `simulation/library.py`, from ThermoProp at the
 reported pressures and temperatures): reported as FullFlow's States, they'd be evaluated in each of
 its iterations, three times slower. A steady run shows P, T and ṁ beside the parts; History's **All
-values** lists every one. Export's FullFlow
-script and Copy diagram image are grayed out until their milestones. **Script** opens a dock under the canvas with the FullFlow script a run runs,
+values** lists every one. Export's Copy
+diagram image is grayed out until its milestone. **Script** opens a dock under the canvas with the FullFlow script a run runs,
 as the server writes it, colored as an editor colors Python, with Copy and Download, written again
-a moment after each change. **Download** gives one that runs on its own (`simulation/standalone.py`): with the site's own code
+a moment after each change. **Download**, and **Export > Export FullFlow script as .py** (grayed while anything keeps the
+network from running), give one that runs on its own (`simulation/standalone.py`): with the site's own code
 (`library.py`, `components.py`, `twophase.py`) and the data it follows in it, it needs only Python and FullFlow, and writes its results as a
 CSV file beside itself. Copy copies what's shown, which imports the site's code.
 
@@ -537,23 +538,26 @@ person can't see leave the dot as it was.
 
 ### Sequences
 
-What moves a network's valves as a transient run goes, and what ends the run early (Luke, 2026-12-28: "sequences", an
-overlay on the drawing). The header's **Sequences** button shows them over the network, its parts faded and staying where they
-are, and puts **Timer**, **Control link**, and **Stop run** under the library's parts. With it off they still act: a valve
-they move has a small mark, and the button a red dot when one keeps the network from running.
+What moves a network's valves as a transient run goes, and what ends the run early (Luke, 2026-12-28). They're always on the
+drawing, among its parts (an overlay with a button of its own was tried first, and dropped), and the library's third column adds
+them: **Timer**, **Control link**, and **Abort run**. A block's two points connect it, to a part it reads or a valve it
+controls, and to nothing else; one added with a part selected is connected to it, and a control link with two selected, to both.
+Their fields have short names (**Reads**, **Controls**, **Function**); what each function takes for granted is in its
+tooltip and in the run's Assumptions.
 
 - **A timer** moves its valve over time: rows, a CSV file, or a Yorg channel, and a delay that makes all of it later. A simple
   valve is told each position at its row's time; a throttle valve travels from row to row. A valve's command, which was in
   its inspector before, is read as a timer named after it (`sequences.ts` `commandsAsTimers`), and `position` is its **Fixed
   position**, where it is when nothing moves it.
 - **A control link** goes from what it reads (a node's pressure, temperature, or a tank's liquid volume; an edge's flow, ΔP, or
-  position) to the valve it moves. To any valve it can **open and close** it as the reading crosses values, or **keep it at a
-  position** while the reading's past one, until it's back past another. Each has its own delay, counted from
+  position) to the valve it controls. To any valve it can be a **bang bang control loop**, which opens and closes it as the reading crosses values, or a
+  **fixed position control**, which keeps it at a position while the reading's past one, until it's back past another. Each has its own delay, counted from
   when the reading crossed; an open or close whose reading crosses back in the meantime still happens, unless it's told not to.
-- To a **throttle valve** (`throttle` on the edge: Simple or Throttle in its inspector) a link can also **hold a target** with a
-  PID or an LQR controller, the target a constant or over time, or set its position **by the reading**, from a table. Its CdA is
-  in proportion to its position, or by a table (`throttle.curve`).
-- **A stop** ends the run once a reading crosses a value and its delay is up. What ran is kept (`stopped.why` `sequence`).
+- To a **throttle valve** (`throttle` on the edge: Simple or Throttle in its inspector) a link can also be a **PID** or an **LQR
+  control loop**, the target a constant or over time, or a **fixed schedule**, its position by the reading, from a table. Its CdA
+  by position is a table (`throttle.curve`), which starts in proportion, and goes when the valve's Simple again. A simple
+  valve's fixed position is open or closed, a switch; a throttle valve's is anywhere between.
+- **An abort** (`stop`) ends the run once a reading crosses a value and its delay is up. What ran is kept (`stopped.why` `sequence`).
 - **Ranking:** a valve can have several, in the order they're in the network's `sequences`; the first with something to say
   moves it. A timer or a controller always has something to say, so nothing under one ever acts, which the ranking says, and
   a link new to a valve goes in over them. A hold only does while it holds, an open-and-close once it has first crossed.
@@ -728,7 +732,7 @@ From Luke's drawings (December 2026):
    (it needs the liquid's density where it leaves), the diffuser (meaningless between two volumes at
    rest), a rotor coupling a turbine to a pump (speeds are held instead), actuators (valves already
    have an opening time), and a thrust chamber, which FullFlow 5.0.1 doesn't have. A relief valve is an edge (done).
-   Sequences: timers, control links, and stops (done).
+   Sequences: timers, control links, and aborts (done).
 6. **Piper** (in progress, M5): Piper beside FullFlow, its parts dragged in and linked (done); a
    Piper diagram's model opened as a network (done); instruments as what parts are measured by, and
    FullFlow's mark in Piper (done); FullFlow's button in Piper, in place of its Simulation mode (done).

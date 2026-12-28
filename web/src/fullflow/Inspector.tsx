@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { UnitMenu } from "../diagram/UnitMenu";
 import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import {
@@ -52,6 +52,7 @@ import { SequencePanel, ValveSequences, type GainsWork } from "./SequencePanel";
 import { isValve, rankedFor, sequenceById } from "./sequences";
 import { SOLID_KINDS } from "./solids";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
+import { Switch } from "./Switch";
 import { shownText, typedValue, unitLabel } from "./units";
 
 // The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then, for an
@@ -744,10 +745,10 @@ export function Inspector({
                 },
             );
         return (
-            <Fragment key={setting.key}>
+            <div key={setting.key} className="ff-size-line">
                 {one("cd", { label, quantity: "ratio", minimum: 0, maximum: 2 })}
                 {one("bore", { label: "Orifice diameter", quantity: "diameter", minimum: 1e-6, maximum: 10 })}
-            </Fragment>
+            </div>
         );
     };
     /** An edge's setting: its size (sizeField), and a relief valve's own: a box to tick, and, of its cracking pressure and its
@@ -761,7 +762,26 @@ export function Inspector({
             return sizeField(setting);
         }
         if (setting.key === "position" && isValve(only)) {
-            const help = "Where it is while no sequence moves it, and in a steady run";
+            const help = "Where it is while no sequence controls it, and in a steady run";
+            const position = typeof all.position === "number" ? all.position : 1;
+            if (only.throttle === null && (position === 0 || position === 1)) {
+                return (
+                    <div key={setting.key} className="ff-toggle-setting" title={help}>
+                        <span>
+                            Fixed position
+                            {mark(setting.key)}
+                        </span>
+                        <Switch
+                            on={position === 1}
+                            off="Closed"
+                            onLabel="Open"
+                            label="Fixed position open"
+                            disabled={readOnly}
+                            onChange={() => onSetting(only.id, setting.key, 1 - position)}
+                        />
+                    </div>
+                );
+            }
             return field({ ...setting, label: "Fixed position", help }, { hint: "0 closed · 1 open" });
         }
         if (only.type !== "relief_valve") {

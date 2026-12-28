@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Point } from "../diagram/geometry";
 import type { PiperModel, PiperModelPart, PiperSymbolOf } from "../piperLink";
 import type { Catalog } from "../systemModels";
@@ -262,10 +263,33 @@ export function modelOf(document: Document, catalog: Catalog, diagram: { id: num
     return model;
 }
 
-/** A part's symbol, small, in black on white: as FullFlow draws everything. */
+const STROKE = 1.2; // a symbol's lines, however small it's drawn
+
+/** A part's symbol, small, in black on white, as FullFlow draws everything: centered on its origin, as large as fits in a
+ * circle `size` across. A part's box leaves room around some and none around others, so what's drawn is measured. */
 export function Symbol({ of, size }: { of: PiperSymbolOf; size: number }) {
     const part = newPart(of.kind, { x: 0, y: 0 }, { id: "symbol", props: { ...of.props } });
-    return <PartIcon part={part} palette={LIGHT} size={size} />;
+    const drawn = useRef<SVGGElement>(null);
+    const [fit, setFit] = useState({ x: size / 2, y: size / 2, scale: 1, stroke: 1.6 });
+    const looks = JSON.stringify(of);
+    useLayoutEffect(() => {
+        const box = drawn.current?.getBBox?.(); // (not in the tests' browser)
+        const own = drawn.current?.querySelector("svg")?.getBBox?.(); // in the part's own units, as its lines are
+        const across = box ? Math.hypot(box.width, box.height) : 0;
+        if (box && own && across > 0) {
+            const stroke = (STROKE * Math.hypot(own.width, own.height)) / size;
+            setFit({ x: box.x + box.width / 2, y: box.y + box.height / 2, scale: size / across, stroke });
+        }
+    }, [looks, size]);
+    return (
+        <g
+            ref={drawn}
+            transform={`scale(${fit.scale}) translate(${-fit.x} ${-fit.y})`}
+            style={{ "--symbol-stroke": fit.stroke } as CSSProperties}
+        >
+            <PartIcon part={part} palette={LIGHT} size={size} />
+        </g>
+    );
 }
 
 /** A diagram's model, from its latest saved drawing. */

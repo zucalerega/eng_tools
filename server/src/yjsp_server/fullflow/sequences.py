@@ -287,7 +287,7 @@ def sequences_of(
             made |= _hold(one)
         elif not valve["throttle"]:
             raise Refused(
-                f"{one.name} moves its valve part way, and {edge['name']} only opens and closes: make it a throttle valve"
+                f"{one.name} moves its valve part way, and {edge['name']} only opens and closes: switch it to Throttle"
             )
         elif one.does == "follow":
             made["rows"] = _rising(one.rows, f"{one.name}'s table", "readings")

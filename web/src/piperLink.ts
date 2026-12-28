@@ -41,7 +41,8 @@ export interface PiperModel {
     left: string[]; // what's set in Piper that FullFlow doesn't take, as text
 }
 
-/** What Piper offers: a diagram's model (the latest saved drawing), and a part's symbol, in black. */
+/** What Piper offers: a diagram's model (the latest saved drawing), and a part's symbol, in black: in an
+ * svg, centered on its origin, as large as fits in a circle `size` across. */
 export interface PiperLinker {
     model: (diagram: number, catalog: Catalog) => Promise<PiperModel>;
     symbol: (of: PiperSymbolOf, size: number) => ReactNode;

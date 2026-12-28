@@ -74,7 +74,8 @@
 
 /* --- the editor --------------------------------------------------------------------------------------------------- */
 
-/* Everything on the canvas is drawn in black: a part's look says its domain and place, never what flows in it. */
+/* Everything on the canvas is drawn in one ink, black (near-white in the dark): a part's look says its domain and
+   place, never what flows in it. */
 .ff-editor {
     --ff-ink: #111;
     --ff-unset: #e8780c; /* orange: Yorg not set */
@@ -83,6 +84,16 @@
     height: calc(100dvh - 3.5rem);
     min-height: 26rem;
     background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .ff-editor {
+        --ff-ink: var(--text);
+    }
+}
+
+:root[data-theme="dark"] .ff-editor {
+    --ff-ink: var(--text);
 }
 
 .ff-loading {
@@ -289,7 +300,7 @@
 
 .ff-wire.ff-selected .ff-line,
 .ff-wire:hover .ff-line {
-    stroke: var(--primary);
+    stroke: var(--accent);
 }
 
 .ff-wire.ff-selected .ff-line {
@@ -322,7 +333,7 @@
 }
 
 .ff-selected .ff-shape {
-    filter: drop-shadow(0 0 3px rgb(29 77 148 / 70%));
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 70%, transparent));
 }
 
 .ff-selected .ff-label {
@@ -398,7 +409,7 @@
 }
 
 .ff-area-port .ff-port {
-    stroke: var(--primary);
+    stroke: var(--accent);
     opacity: 0.75;
 }
 
@@ -432,7 +443,7 @@
     color: var(--ff-unset);
 }
 
-/* Notes: text and shapes, drawn in black, not part of the network. */
+/* Notes: text and shapes, drawn in the same ink, not part of the network. */
 .ff-note {
     cursor: pointer;
 }
@@ -462,7 +473,7 @@
 }
 
 .ff-marquee {
-    fill: rgb(29 77 148 / 8%);
+    fill: color-mix(in srgb, var(--accent) 8%, transparent);
     stroke: var(--accent);
     stroke-width: 1;
     stroke-dasharray: 4 3;
@@ -587,7 +598,7 @@
     padding: 0 0.2rem;
     border: 1px solid transparent;
     background: none;
-    color: var(--ff-ink, #111);
+    color: var(--ff-ink);
     cursor: grab;
 }
 
@@ -820,7 +831,7 @@
 
 .ff-sequence.ff-selected .ff-sequence-box {
     stroke-width: 2.4;
-    filter: drop-shadow(0 0 3px rgb(29 77 148 / 60%));
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 60%, transparent));
 }
 
 .ff-sequence-icon {
@@ -1088,7 +1099,7 @@
 .ff-menus .ff-menu-button[aria-pressed="true"]:hover {
     background: var(--ff-ink);
     border-color: var(--ff-ink);
-    color: #fff;
+    color: var(--surface);
 }
 
 .ff-run-said {
@@ -1577,7 +1588,7 @@
     padding: 0 0.3rem;
     border-radius: 3px;
     background: var(--ff-ink);
-    color: #fff;
+    color: var(--surface);
     font-size: 0.68rem;
     font-weight: 700;
 }
@@ -2509,7 +2520,7 @@ span.ff-link-broken {
 .ff-clump:hover .ff-clump-box,
 .ff-clump.ff-selected .ff-clump-box,
 .ff-clump.ff-clump-target .ff-clump-box {
-    stroke: var(--primary);
+    stroke: var(--accent);
 }
 
 .ff-clump.ff-selected .ff-clump-box {
@@ -3089,7 +3100,7 @@ circle.ff-plot-dot:not([style]) {
 }
 
 .ff-guest.ff-selected .ff-shape {
-    stroke: var(--primary);
+    stroke: var(--accent);
 }
 
 .ff-stage-inside::after {

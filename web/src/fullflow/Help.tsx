@@ -33,11 +33,11 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>The editor:</strong> nodes are boxes (a boundary node, a box in a box) and edges are
-                        circles, all in black; a solid part&apos;s outline is thick; node boxes are empty, and an
-                        edge&apos;s circle shows its type (Electric and Custom parts are to come). Drag a block from the
-                        library on the right onto the canvas (or click it). An edge&apos;s type, picked in the
-                        inspector, decides its settings; a custom part has fields of your own instead. Text and Shape
-                        put notes on the drawing.
+                        circles, all in black (near-white in dark mode); a solid part&apos;s outline is thick; node
+                        boxes are empty, and an edge&apos;s circle shows its type (Electric and Custom parts are to
+                        come). Drag a block from the library on the right onto the canvas (or click it). An edge&apos;s
+                        type, picked in the inspector, decides its settings; a custom part has fields of your own
+                        instead. Text and Shape put notes on the drawing.
                     </li>
                     <li>
                         <strong>A supernode</strong> (the gem, over Text) keeps parts off the main diagram. Double-click

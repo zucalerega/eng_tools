@@ -21,7 +21,7 @@ The editor's first version (roadmap 2). **Networks** (`/fullflow`) are in folder
 diagrams are: New folder, New network, drag networks and folders onto a folder (or Move to),
 Delete (to Deleted networks, restorable by whoever made it or an admin), and **Duplicate**, a copy
 that keeps its parts' Piper links but not its Yorg folder. A network opens in the **editor**
-(`/fullflow/networks/{id}`), all drawn in black: nodes are boxes (an interior node, one box; a
+(`/fullflow/networks/{id}`), all drawn in black (near-white in dark mode): nodes are boxes (an interior node, one box; a
 boundary node, a box in a box) and edges are circles two thirds as wide, each with its type's
 glyph once it has one. A part's domain is in its outline: fluid plain, thermal three times as
 thick, electrical with shaded corners, and a custom boundary node one thick box. The **library**

@@ -30,7 +30,7 @@ import {
     wireOf,
 } from "./network";
 import { clumpsOf, wholeOf, wholesOf } from "./segments";
-import { sequenceBox, SequenceLayer } from "./SequenceLayer";
+import { sequenceBox, SequenceLayer, SequenceLines } from "./SequenceLayer";
 import { Gem, GEM, gemOutline, gemPoint, JoinLayer, nearestGemPort } from "./SuperLayer";
 import { joinOf } from "./supers";
 import { sharedMove, type JoinFrom, type Sequence, type SequenceKind } from "./sequences";
@@ -69,7 +69,8 @@ import {
 // or ⌘. A block or a shape from the library dropped on the canvas is put there. A right-click opens a menu.
 //
 // The network's sequences are drawn over its parts (SequenceLayer.tsx), and move and are selected with them: a line from one
-// of a sequence's points connects it to the part it's let go on, if it can.
+// of a sequence's points connects it to the part it's let go on, if it can,
+// and a click on that line selects it, to delete, as a wire's does.
 //
 // So are its supernodes (SuperLayer.tsx, supers.ts), on the main diagram: a line from anything to one's gem, or from one of
 // its points to anything, connects it to what's in there, and a double-click opens it. In one, what's connected to it from outside is drawn dashed.
@@ -555,6 +556,7 @@ export function Canvas({
 
     // The wires, straight from an edge's point to a node's, from where the parts are drawn.
     const placed = parts.map(shown);
+    const laid = { ...network, nodes: network.nodes.map(shown), edges: network.edges.map(shown) };
     const wires = useMemo(() => {
         const byId = new Map(placed.map((one) => [one.id, one] as const));
         const drawn: Wire[] = [];
@@ -784,6 +786,7 @@ export function Canvas({
                         selection={selection}
                     />
                 )}
+                <SequenceLines network={laid} sequences={sequences} idle={sequencing.idle} selection={selection} />
                 {wiring && (
                     <line
                         className="ff-line ff-line-live"
@@ -998,7 +1001,7 @@ export function Canvas({
                     );
                 })}
                 <SequenceLayer
-                    network={{ ...network, nodes: network.nodes.map(shown), edges: network.edges.map(shown) }}
+                    network={laid}
                     sequences={sequences}
                     problems={problems}
                     idle={sequencing.idle}

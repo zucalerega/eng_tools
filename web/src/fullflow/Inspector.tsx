@@ -17,6 +17,7 @@ import {
     placeOf,
     SHAPE_LABELS,
     typeChoices,
+    removeItems,
     wireOf,
     type setCd,
     type Attach,
@@ -45,7 +46,7 @@ import { anchorsOf, edgeKnob, linkWords, measuredLinksOf } from "./measured";
 import { MeasuredSection } from "./MeasuredBy";
 import { ValueDot } from "./PiperLinks";
 import { vaultValue } from "./solidLinks";
-import { countOf, nameAt, segmentable, spread } from "./segments";
+import { countOf, nameAt, segmentable, spread, wholeOf } from "./segments";
 import { SegmentPanel, SegmentsPanel } from "./SegmentsPanel";
 import { SolidPanel } from "./SolidPanel";
 import { SequencePanel, ValveSequences, type GainsWork } from "./SequencePanel";
@@ -53,7 +54,6 @@ import { isValve, rankedFor, sequenceById } from "./sequences";
 import { joinOf, renameSuper, superById, unjoin } from "./supers";
 import { SOLID_KINDS } from "./solids";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
-import { Switch } from "./Switch";
 import { shownText, typedValue, unitLabel } from "./units";
 
 // The inspector, below the library: what's selected. One part: its name (FullFlow's, which no two share), then, for an
@@ -475,6 +475,26 @@ export function Inspector({
     }
 
     const wired = id === undefined ? null : wireOf(id);
+    const line = wired && sequenceById(network, wired.edge);
+    const lineTo = line && partById(network, wholeOf(line[wired.end] ?? "").whole);
+    if (wired && line && lineTo) {
+        return (
+            <section className="ff-inspector" aria-label="Inspector">
+                <h2>Connection</h2>
+                <p>
+                    {line.name} {wired.end === "source" ? "reads" : "controls"} {lineTo.name}
+                </p>
+                <button
+                    type="button"
+                    className="button-small button-danger"
+                    disabled={readOnly}
+                    onClick={() => onNetworkChange(removeItems(network, new Set([id!])))}
+                >
+                    Delete the connection
+                </button>
+            </section>
+        );
+    }
     const wiredEdge = wired && network.edges.find((one) => one.id === wired.edge);
     const wiredNode = wiredEdge && partById(network, wiredEdge[wired.end]?.node ?? "");
     if (wired && wiredEdge && wiredNode) {
@@ -528,21 +548,21 @@ export function Inspector({
             </section>
         );
     }
-    const line = id === undefined ? null : joinOf(id);
-    if (line) {
-        const item = partById(network, line.item) ?? sequenceById(network, line.item);
+    const across = id === undefined ? null : joinOf(id);
+    if (across) {
+        const item = partById(network, across.item) ?? sequenceById(network, across.item);
         return (
             <section className="ff-inspector" aria-label="Inspector">
                 <h2>Connection</h2>
                 <p>
-                    {item?.name} and {superById(network, line.super)?.name}
+                    {item?.name} and {superById(network, across.super)?.name}
                 </p>
                 <button
                     type="button"
                     className="button-small button-danger"
                     disabled={readOnly}
                     title="Delete it, and every connection it stands for in the supernode"
-                    onClick={() => onNetworkChange(unjoin(network, line.super, line.item))}
+                    onClick={() => onNetworkChange(unjoin(network, across.super, across.item))}
                 >
                     Delete the connection
                 </button>
@@ -687,9 +707,7 @@ export function Inspector({
             !hidden.has(setting.key) &&
             !(holds && HELD.has(setting.key)) &&
             applies(setting.only_when, all) &&
-            !(setting.key === "collapse_factor" && all.mixing === "apart") && // a non-mixed tank condenses at its surface
-            // What a Yorg channel says for closed and open: a timer's own rows are positions.
-            !(["closed_value", "open_value"].includes(setting.key) && !commanded && !(setting.key in only.settings)),
+            !(setting.key === "collapse_factor" && all.mixing === "apart"), // a non-mixed tank condenses at its surface
     );
     // The knob an anchor on this part moves (an edge's CdA, a line's fittings' K), and what it's anchored to.
     const anchoredKnobs = new Map<string, string>();
@@ -705,7 +723,6 @@ export function Inspector({
         more: {
             workedOut?: { value: number | null; why: string };
             before?: ReactNode; // at the start of its line
-            hint?: string; // after its name
             settings?: Values; // what it's read from, in place of the part's
             fitted?: string; // the setting a fit finds, where it isn't this one
             onSet?: (value: number | string | undefined) => void;
@@ -721,15 +738,7 @@ export function Inspector({
                 disabled={readOnly}
                 fitted={only.fitted[found]}
                 anchored={anchoredKnobs.get(found)}
-                mark={
-                    more.hint ? (
-                        <>
-                            {mark(found)} <span className="muted ff-bound-hint">{more.hint}</span>
-                        </>
-                    ) : (
-                        mark(found)
-                    )
-                }
+                mark={mark(found)}
                 before={more.before}
                 onSet={more.onSet ?? ((value) => onSetting(only.id, setting.key, value))}
                 onRevert={() => onRevert(only.id, found)}
@@ -816,28 +825,37 @@ export function Inspector({
         if (setting.key === "cda") {
             return sizeField(setting);
         }
-        if (setting.key === "position" && isValve(only)) {
-            const help = "Where it is while no sequence controls it, and in a steady run";
-            const position = typeof all.position === "number" ? all.position : 1;
-            if (only.throttle === null && (position === 0 || position === 1)) {
+        if (isValve(only) && ["closed_value", "open_value"].includes(setting.key)) {
+            return null; // on the fixed position's line
+        }
+        if (isValve(only) && setting.key === "position") {
+            const command = (key: string, label: string) => {
+                const one = kind?.settings.find((each) => each.key === key);
+                // What a Yorg channel says for closed and open: a timer's own rows are positions.
+                const unread = !commanded && !(key in only.settings);
                 return (
-                    <div key={setting.key} className="ff-toggle-setting" title={help}>
-                        <span>
-                            Fixed position
-                            {mark(setting.key)}
-                        </span>
-                        <Switch
-                            on={position === 1}
-                            off="Closed"
-                            onLabel="Open"
-                            label="Fixed position open"
-                            disabled={readOnly}
-                            onChange={() => onSetting(only.id, setting.key, 1 - position)}
-                        />
-                    </div>
+                    one &&
+                    field(
+                        { ...one, label },
+                        unread
+                            ? {
+                                  workedOut: {
+                                      value: Number(one.default),
+                                      why: "For a timer that follows a Yorg channel: what the channel reads there",
+                                  },
+                              }
+                            : {},
+                    )
                 );
-            }
-            return field({ ...setting, label: "Fixed position", help }, { hint: "0 closed · 1 open" });
+            };
+            const help = "0 closed, 1 open: where it is while no sequence controls it, and in a steady run";
+            return (
+                <div key={setting.key} className="ff-commands-line">
+                    {command("closed_value", "Closed command")}
+                    {command("open_value", "Open command")}
+                    {field({ ...setting, label: "Fixed position", help })}
+                </div>
+            );
         }
         if (only.type !== "relief_valve") {
             return field(setting);

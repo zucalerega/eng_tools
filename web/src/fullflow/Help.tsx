@@ -180,16 +180,16 @@ export function HelpPage() {
                         <strong>Sequences</strong> control the valves as a transient run goes: Timer, Control link, and
                         Abort run, in the parts menu&apos;s last column. Drag from a sequence&apos;s points to the part
                         it reads and the valve it controls, or select those first, then click Control link. A timer
-                        moves its valve at set times. A link&apos;s Function says what it does: a bang bang control loop
-                        opens and closes the valve as the reading crosses your values, and a fixed position control
-                        keeps it at a position while the reading is past one, each after a delay if you set one. A valve
-                        switched to Throttle (in its inspector) has its CdA by position in a table, and can also have a
-                        PID or an LQR control loop, which holds a target (Work out gains finds the LQR&apos;s from two
-                        short runs), or a fixed schedule, its position by the reading. Abort run ends the run at a
-                        value, and keeps what ran. When a valve has several, Priority ranks them: the highest with
-                        something to say at the moment controls it, so a safety that keeps it closed goes over a
-                        controller (the arrows move them). In a steady run none act: valves are at their fixed
-                        positions.
+                        moves its valve at set times. A link&apos;s Function says what it does: bang bang control opens
+                        and closes the valve as the reading crosses your values, and bounded control keeps it at a
+                        position while the reading is past one, each after a delay if you set one. A valve switched to
+                        Throttle (in its inspector) has its CdA by position in a table, and can also have a PID or an
+                        LQR control loop, which holds a target (Work out gains finds the LQR&apos;s from two short
+                        runs), or a fixed schedule, its position by the reading. Abort run ends the run at a value, and
+                        keeps what ran. When a valve has several, Priority ranks them: the highest with something to say
+                        at the moment controls it, so a safety that keeps it closed goes over a controller (the arrows
+                        move them). In a steady run none act: valves are at their fixed positions. Click a
+                        sequence&apos;s line, then Delete, to disconnect it.
                     </li>
                     <li>
                         <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and

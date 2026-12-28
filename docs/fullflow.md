@@ -541,22 +541,22 @@ person can't see leave the dot as it was.
 What moves a network's valves as a transient run goes, and what ends the run early (Luke, 2026-12-28). They're always on the
 drawing, among its parts (an overlay with a button of its own was tried first, and dropped), and the library's third column adds
 them: **Timer**, **Control link**, and **Abort run**. A block's two points connect it, to a part it reads or a valve it
-controls, and to nothing else; one added with a part selected is connected to it, and a control link with two selected, to both.
+controls, and to nothing else, and its lines are selected and deleted as an edge's wires are; one added with a part selected is connected to it, and a control link with two selected, to both.
 Their fields have short names (**Reads**, **Controls**, **Function**); what each function takes for granted is in its
 tooltip and in the run's Assumptions.
 
 - **A timer** moves its valve over time: rows, a CSV file, or a Yorg channel, and a delay that makes all of it later. A simple
   valve is told each position at its row's time; a throttle valve travels from row to row. A valve's command, which was in
   its inspector before, is read as a timer named after it (`sequences.ts` `commandsAsTimers`), and `position` is its **Fixed
-  position**, where it is when nothing moves it.
+  position**, where it is when nothing moves it: a number, 0 closed and 1 open, on a line with its **Closed command** and **Open
+  command** (`closed_value`, `open_value`), which are grayed unless its timer follows a Yorg channel, the only thing they're read for.
 - **A control link** goes from what it reads (a node's pressure, temperature, or a tank's liquid volume; an edge's flow, ΔP, or
-  position) to the valve it controls. To any valve it can be a **bang bang control loop**, which opens and closes it as the reading crosses values, or a
-  **fixed position control**, which keeps it at a position while the reading's past one, until it's back past another. Each has its own delay, counted from
+  position) to the valve it controls. To any valve it can be **bang bang control**, which opens and closes it as the reading crosses values, or
+  **bounded control**, which keeps it at a position while the reading's past one, until it's back past another. Each has its own delay, counted from
   when the reading crossed; an open or close whose reading crosses back in the meantime still happens, unless it's told not to.
 - To a **throttle valve** (`throttle` on the edge: Simple or Throttle in its inspector) a link can also be a **PID** or an **LQR
   control loop**, the target a constant or over time, or a **fixed schedule**, its position by the reading, from a table. Its CdA
-  by position is a table (`throttle.curve`), which starts in proportion, and goes when the valve's Simple again. A simple
-  valve's fixed position is open or closed, a switch; a throttle valve's is anywhere between.
+  by position is a table (`throttle.curve`), which starts in proportion, and goes when the valve's Simple again.
 - **An abort** (`stop`) ends the run once a reading crosses a value and its delay is up. What ran is kept (`stopped.why` `sequence`).
 - **Ranking:** a valve can have several, in the order they're in the network's `sequences`; the first with something to say
   moves it. A timer or a controller always has something to say, so nothing under one ever acts, which the ranking says, and

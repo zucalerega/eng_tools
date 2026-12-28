@@ -264,8 +264,8 @@ test("sequences are always on the network: one is added, connected, set, ranked,
             .getAllByRole("option")
             .map((one) => one.textContent),
     ).toEqual([
-        "Bang bang control loop",
-        "Fixed position control",
+        "Bang bang control",
+        "Bounded control",
         "PID control loop (throttle valves)",
         "LQR control loop (throttle valves)",
         "Fixed schedule (throttle valves)",
@@ -293,9 +293,33 @@ test("sequences are always on the network: one is added, connected, set, ranked,
     expect(await ranking.findByText("Never acts, under Press valve timer")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
 
+    // Its lines are connections of their own: deleted with the key, or from the right-click menu, and its fields say so.
+    const panel = () => within(screen.getByRole("region", { name: "Inspector" })); // another for each kind of thing
+    const line = (key: string) => document.querySelector(`[data-item="${key}"] .ff-wire-hit`)!;
+    const linkId = (await saved()).sequences.find((one) => one.kind === "link")!.id;
+    fireEvent.pointerDown(line(`${linkId}:source`), { ...pointer, ...clientAt(240, -50) });
+    fireEvent.pointerUp(canvas, { ...pointer, ...clientAt(240, -50) });
+    await waitFor(() => expect(panel().getByRole("heading", { name: "Connection" })).toBeTruthy());
+    expect(panel().getByText("Link 1 reads Ullage")).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "Delete" });
+    await waitFor(() => expect(line(`${linkId}:source`)).toBeNull());
+    fireEvent.contextMenu(line(`${linkId}:target`), { clientX: 10, clientY: 10 });
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Delete/ }));
+    await waitFor(async () =>
+        expect((await saved()).sequences.find((one) => one.kind === "link")).toMatchObject({
+            source: null,
+            target: null,
+        }),
+    );
+    expect((await saved()).edges).toHaveLength(2);
+
     // Deleted with the key; the parts under it are still there to be moved.
     const block = screen.getByRole("img", { name: /^Link 1, Control link/ });
     await userEvent.pointer({ keys: "[MouseLeft]", target: block.querySelector("rect")! });
+    for (const name of ["Reads", "Controls"]) {
+        const field = panel().getByRole("combobox", { name }) as HTMLSelectElement;
+        expect(field.selectedOptions[0]!.textContent).toBe("Not connected");
+    }
     fireEvent.keyDown(document.body, { key: "Delete" });
     await waitFor(async () => expect((await saved()).sequences.map((one) => one.kind)).toEqual(["timer"]));
     const vent = screen.getByRole("img", { name: /^Vent,/ });
@@ -305,7 +329,7 @@ test("sequences are always on the network: one is added, connected, set, ranked,
     await waitFor(async () => expect((await saved()).edges[1]!.y).toBe(100));
 });
 
-test("a valve is open or closed by a switch, and has its CdA by position once it throttles", async () => {
+test("a valve's commands and fixed position are on a line, and it has its CdA by position once it throttles", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Throttled", PLANT);
     const saved = async () => readNetwork((await team.fullflowNetwork(team.chief, made.id)).network).edges[1]!;
@@ -313,10 +337,18 @@ test("a valve is open or closed by a switch, and has its CdA by position once it
     const vent = await screen.findByRole("img", { name: /^Vent,/ }, { timeout: 5000 });
     await userEvent.pointer({ keys: "[MouseLeft]", target: vent.querySelector("circle")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
-    const open = () => inspector.queryByRole("switch", { name: "Fixed position open" });
-    expect(open()!.getAttribute("aria-checked")).toBe("true");
-    await userEvent.click(open()!);
-    expect(open()!.getAttribute("aria-checked")).toBe("false");
+    const box = (name: string) => inspector.getByRole("textbox", { name }) as HTMLInputElement;
+    const line = box("Fixed position").closest(".ff-commands-line")! as HTMLElement;
+    const all = within(line).getAllByRole("textbox") as HTMLInputElement[];
+    expect(all).toEqual([box("Closed command"), box("Open command"), box("Fixed position")]);
+    // No timer of its own follows a Yorg channel, which is all the two commands are for: grayed.
+    expect(all.map((one) => [one.value, one.disabled])).toEqual([
+        ["0", true],
+        ["1", true],
+        ["1", false],
+    ]);
+    await userEvent.clear(box("Fixed position"));
+    await userEvent.type(box("Fixed position"), "0{Enter}");
     await waitFor(async () => expect((await saved()).settings.position).toBe(0));
 
     const throttle = inspector.getByRole("switch", { name: "Throttle valve" });
@@ -331,15 +363,29 @@ test("a valve is open or closed by a switch, and has its CdA by position once it
         "100",
         "100",
     ]);
-    // Part way, which only a throttle valve can be: simple again, it's at the nearer end, and its table's gone.
-    const position = inspector.getByRole("textbox", { name: /^Fixed position/ });
-    await userEvent.clear(position);
-    await userEvent.type(position, "0.7{Enter}");
-    await waitFor(async () =>
-        expect(await saved()).toMatchObject({ settings: { position: 0.7 }, throttle: { curve: THROTTLE_START } }),
-    );
+    await waitFor(async () => expect((await saved()).throttle).toEqual({ curve: THROTTLE_START }));
+    // Simple again, its table's gone.
     await userEvent.click(throttle);
     expect(inspector.queryByRole("group", { name: "CdA by position" })).toBeNull();
-    expect(open()!.getAttribute("aria-checked")).toBe("true");
-    await waitFor(async () => expect(await saved()).toMatchObject({ settings: { position: 1 }, throttle: null }));
+    await waitFor(async () => expect((await saved()).throttle).toBeNull());
+});
+
+test("a valve whose timer follows a Yorg channel has its closed and open commands to type", async () => {
+    const team = await Team.create();
+    const press = valve("p4", "Press valve", "p1", "p2", 160, {
+        inputs: { command: { source: "yorg", dataset: 1, channel: "XV-1", test: "Test", start: null } },
+    });
+    const made = await team.network(team.chief, "Followed", { ...PLANT, edges: [press, PLANT.edges[1]] });
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const drawn = await screen.findByRole("img", { name: /^Press valve, (?!Timer)/ }, { timeout: 5000 });
+    await userEvent.pointer({ keys: "[MouseLeft]", target: drawn.querySelector("circle")! });
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    const open = inspector.getByRole("textbox", { name: "Open command" }) as HTMLInputElement;
+    expect(open.disabled).toBe(false);
+    await userEvent.clear(open);
+    await userEvent.type(open, "5{Enter}");
+    await waitFor(async () => {
+        const { network } = await team.fullflowNetwork(team.chief, made.id);
+        expect(readNetwork(network).edges[0]!.settings.open_value).toBe(5);
+    });
 });

@@ -207,7 +207,7 @@ def _sequences(body: NetworkRunIn, checked: Runnable, steady: bool, say: Callabl
         if does & {"switch", "hold"}:
             say(
                 "Sequences",
-                "A bang bang loop does nothing until its reading first crosses a value, and a fixed position control nothing "
+                "Bang bang control does nothing until its reading first crosses a value, and bounded control nothing "
                 "but while its reading is past one: meanwhile what's under it controls its valve, or its fixed position.",
             )
         if does & {"pid", "lqr"}:

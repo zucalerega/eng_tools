@@ -242,17 +242,17 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     await userEvent.type(name, "LOX MOV{Enter}");
     expect(inspector.getByText(/Another part is called LOX MOV/)).toBeTruthy();
 
-    // A valve is open or closed, by a switch.
+    // A valve's fixed position is a number.
     await userEvent.pointer({
         keys: "[MouseLeft]",
         target: screen.getByRole("img", { name: "LOX MOV, Valve" }).querySelector("circle")!,
     });
-    expect(inspector.getByRole("switch", { name: "Fixed position open" })).toBeTruthy();
+    expect(inspector.getByRole("textbox", { name: "Fixed position" })).toBeTruthy();
     await userEvent.pointer({
         keys: "[MouseLeft]",
         target: screen.getByRole("img", { name: "LOX tank, Tank" }).querySelector("rect")!,
     });
-    expect(inspector.queryByRole("switch", { name: "Fixed position open" })).toBeNull();
+    expect(inspector.queryByRole("textbox", { name: "Fixed position" })).toBeNull();
 });
 
 test("a wire is clicked to select it, and deleted, and its right-click menu is only Delete", async () => {

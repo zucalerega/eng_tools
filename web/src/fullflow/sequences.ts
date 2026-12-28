@@ -87,8 +87,8 @@ export const KIND_HELP: Record<SequenceKind, string> = {
     stop: "Ends the run when a reading crosses a value",
 };
 export const DOES_LABELS: Record<Does, string> = {
-    switch: "Bang bang control loop",
-    hold: "Fixed position control",
+    switch: "Bang bang control",
+    hold: "Bounded control",
     pid: "PID control loop",
     lqr: "LQR control loop",
     follow: "Fixed schedule",
@@ -529,22 +529,10 @@ export function setDoes(network: Network, id: string, does: Does): Network {
     return was && now && alwaysActs(was) && !alwaysActs(now) ? rankedOver(next, now) : next;
 }
 
-/** A valve made a throttle valve, with its CdA by position, or a simple one again (null), which is open or closed: its fixed
- * position goes to the nearer of the two. */
+/** A valve made a throttle valve, with its CdA by position, or a simple one again (null). */
 export const setThrottle = (network: Network, id: string, throttle: NetworkEdge["throttle"]): Network => ({
     ...network,
-    edges: network.edges.map((one) => {
-        if (one.id !== id) {
-            return one;
-        }
-        const { position } = one.settings;
-        const between = throttle === null && typeof position === "number" && position > 0 && position < 1;
-        return {
-            ...one,
-            throttle,
-            ...(between ? { settings: { ...one.settings, position: position < 0.5 ? 0 : 1 } } : {}),
-        };
-    }),
+    edges: network.edges.map((one) => (one.id === id ? { ...one, throttle } : one)),
 });
 
 /** The network with its sequences as they must be, as every change is settled: each reads a part that's there, a segment of

@@ -1,11 +1,10 @@
 import type { Box, Point } from "../diagram/geometry";
-import type { Network } from "./network";
+import { wireKey, type End, type Network } from "./network";
 import { clumpsOf } from "./segments";
 import { KIND_LABELS, summaryOf, type Sequence, type SequenceKind } from "./sequences";
 import { outlineOf, RADIUS } from "./shapes";
 
-// The sequences drawn over the network (Canvas.tsx has the pointer): each a
-// block with its name and what it does in a few words, a dashed line to it from what it reads, and one from it to its
+// The sequences drawn on the network (Canvas.tsx has the pointer): each a block with its name and what it does in a few words, a dashed line to it from what it reads, and one from it to its
 // valve, with an arrowhead there. Where a valve has several, each says its rank. A block's two points are what its lines
 // are drawn from again: its left, to what it reads; its right, to its valve.
 
@@ -79,6 +78,63 @@ export function SequenceIcon({ kind }: { kind: SequenceKind }) {
 
 const shortened = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
 
+/** The sequences' lines, under the parts as an edge's wires are: each is selected on its own, to delete. */
+export function SequenceLines({
+    network,
+    sequences,
+    idle,
+    selection,
+}: {
+    network: Network; // spread out, its parts where they're drawn
+    sequences: readonly Sequence[]; // as the network keeps them, where they're drawn
+    idle: ReadonlyMap<string, string>; // those that never move their valve, and why
+    selection: ReadonlySet<string>;
+}) {
+    return (
+        <g className="ff-sequence-lines">
+            {sequences.map((one) => {
+                const box = sequenceBox(one, network.units);
+                const from = one.source === null ? null : placeOfPart(network, one.source);
+                const to = one.target === null ? null : placeOfPart(network, one.target);
+                const lines: { key: End; a: Point; b: Point; arrow: boolean }[] = [];
+                if (from) {
+                    const b = leaving(box, middleOf(from));
+                    lines.push({ key: "source", a: leaving(from, b), b, arrow: false });
+                }
+                if (to) {
+                    const a = leaving(box, middleOf(to));
+                    const middle = middleOf(to);
+                    const far = Math.hypot(a.x - middle.x, a.y - middle.y) || 1;
+                    const single = to.x1 - to.x0 <= 2 * RADIUS + 1; // a circle: the line ends on it
+                    const b = single
+                        ? {
+                              x: middle.x + ((a.x - middle.x) * (RADIUS + 2)) / far,
+                              y: middle.y + ((a.y - middle.y) * (RADIUS + 2)) / far,
+                          }
+                        : leaving(to, a);
+                    lines.push({ key: "target", a, b, arrow: true });
+                }
+                return lines.map((line) => {
+                    const key = wireKey(one.id, line.key);
+                    const at = { x1: line.a.x, y1: line.a.y, x2: line.b.x, y2: line.b.y };
+                    const chosen = selection.has(one.id) || selection.has(key);
+                    return (
+                        <g key={key} data-item={key} className={`ff-sequence-wire${chosen ? " ff-selected" : ""}`}>
+                            <line className="ff-wire-hit" {...at} />
+                            <line
+                                className={`ff-sequence-line${idle.has(one.id) ? " ff-sequence-idle" : ""}`}
+                                {...at}
+                                markerEnd={line.arrow ? "url(#ff-sequence-arrow)" : undefined}
+                            />
+                        </g>
+                    );
+                });
+            })}
+        </g>
+    );
+}
+
+/** The sequences' blocks, over the parts. */
 export function SequenceLayer({
     network,
     sequences,
@@ -97,44 +153,6 @@ export function SequenceLayer({
     const drawn = sequences.map((one) => ({ one, said: summaryOf(one, network.units) }));
     return (
         <g className="ff-sequences">
-            {drawn.map(({ one }) => {
-                const box = sequenceBox(one, network.units);
-                const from = one.source === null ? null : placeOfPart(network, one.source);
-                const to = one.target === null ? null : placeOfPart(network, one.target);
-                const lines: { key: string; a: Point; b: Point; arrow: boolean }[] = [];
-                if (from) {
-                    const b = leaving(box, middleOf(from));
-                    lines.push({ key: "source", a: leaving(from, b), b, arrow: false });
-                }
-                if (to) {
-                    const a = leaving(box, middleOf(to));
-                    const middle = middleOf(to);
-                    const far = Math.hypot(a.x - middle.x, a.y - middle.y) || 1;
-                    const single = to.x1 - to.x0 <= 2 * RADIUS + 1; // a circle: the line ends on it
-                    const b = single
-                        ? {
-                              x: middle.x + ((a.x - middle.x) * (RADIUS + 2)) / far,
-                              y: middle.y + ((a.y - middle.y) * (RADIUS + 2)) / far,
-                          }
-                        : leaving(to, a);
-                    lines.push({ key: "target", a, b, arrow: true });
-                }
-                return (
-                    <g key={one.id} className={selection.has(one.id) ? "ff-selected" : undefined}>
-                        {lines.map((line) => (
-                            <line
-                                key={line.key}
-                                className={`ff-sequence-line${idle.has(one.id) ? " ff-sequence-idle" : ""}`}
-                                x1={line.a.x}
-                                y1={line.a.y}
-                                x2={line.b.x}
-                                y2={line.b.y}
-                                markerEnd={line.arrow ? "url(#ff-sequence-arrow)" : undefined}
-                            />
-                        ))}
-                    </g>
-                );
-            })}
             {drawn.map(({ one, said }) => {
                 const width = blockWidth(one, said);
                 const letters = width < WIDEST ? Infinity : Math.floor((WIDEST - SIDE - 14) / LETTER);

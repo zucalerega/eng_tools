@@ -339,7 +339,7 @@ export function SequencePanel({
     const cancels = (
         <label
             className="ff-check ff-setting-check"
-            title="With this off, a delay that's started runs out, whatever the reading does meanwhile"
+            title="When checked, a delay that's counting down is canceled if the reading crosses back before it's up"
         >
             <input
                 type="checkbox"
@@ -552,26 +552,18 @@ export function SequencePanel({
                     {one.does === "hold" && (
                         <>
                             <Row label="Keep it at" title="0% closed, 100% open">
-                                {!valve?.throttle && (one.position === 0 || one.position === 1) ? (
-                                    <Switch
-                                        on={one.position === 1}
-                                        off="Closed"
-                                        onLabel="Open"
-                                        label="Kept open"
-                                        disabled={readOnly}
-                                        onChange={() => change({ position: 1 - one.position })}
-                                    />
-                                ) : (
-                                    <NumberBox
-                                        label="Position it's kept at"
-                                        value={one.position}
-                                        shown={PERCENT}
-                                        disabled={readOnly}
-                                        low={0}
-                                        high={1}
-                                        onSet={(position) => change({ position: position! })}
-                                    />
-                                )}
+                                <NumberBox
+                                    label="Position it's kept at"
+                                    value={one.position}
+                                    shown={PERCENT}
+                                    disabled={readOnly}
+                                    low={0}
+                                    high={1}
+                                    onSet={(position) => change({ position: position! })}
+                                />
+                                <span className="muted">
+                                    {one.position === 0 ? "closed" : one.position === 1 ? "open" : ""}
+                                </span>
                             </Row>
                             <Row tight label="While">
                                 <WayBox
@@ -897,17 +889,19 @@ export function ValveSequences({
     return (
         <>
             <div className="ff-settings">
-                <h3>Valve</h3>
-                <Switch
-                    on={valve.throttle !== null}
-                    off="Simple"
-                    onLabel="Throttle"
-                    label="Throttle valve"
-                    disabled={readOnly}
-                    onChange={() =>
-                        onChange(setThrottle(network, valve.id, valve.throttle ? null : { curve: THROTTLE_START }))
-                    }
-                />
+                <div className="ff-toggle-setting">
+                    <h3>Valve</h3>
+                    <Switch
+                        on={valve.throttle !== null}
+                        off="Simple"
+                        onLabel="Throttle"
+                        label="Throttle valve"
+                        disabled={readOnly}
+                        onChange={() =>
+                            onChange(setThrottle(network, valve.id, valve.throttle ? null : { curve: THROTTLE_START }))
+                        }
+                    />
+                </div>
                 {valve.throttle && (
                     <PairTable
                         label="CdA by position"

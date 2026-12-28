@@ -30,7 +30,7 @@ import {
     wireOf,
 } from "./network";
 import { clumpsOf, wholeOf, wholesOf } from "./segments";
-import { sequenceBox, SequenceLayer } from "./SequenceLayer";
+import { sequenceBox, SequenceLayer, SequenceLines } from "./SequenceLayer";
 import { sharedMove, type JoinFrom, type Sequence, type SequenceKind } from "./sequences";
 import {
     BOX,
@@ -67,7 +67,8 @@ import {
 // or ⌘. A block or a shape from the library dropped on the canvas is put there. A right-click opens a menu.
 //
 // The network's sequences are drawn over its parts (SequenceLayer.tsx), and move and are selected with them: a line from one
-// of a sequence's points connects it to the part it's let go on, if it can.
+// of a sequence's points connects it to the part it's let go on, if it can,
+// and a click on that line selects it, to delete, as a wire's does.
 
 const CATCH = 10; // how near a point a wire's let go to connect there
 const CATCH_SEGMENT = 5; // and a segment's: past it, what's in the box around them all is all of them
@@ -517,6 +518,7 @@ export function Canvas({
 
     // The wires, straight from an edge's point to a node's, from where the parts are drawn.
     const placed = parts.map(shown);
+    const laid = { ...network, nodes: network.nodes.map(shown), edges: network.edges.map(shown) };
     const wires = useMemo(() => {
         const byId = new Map(placed.map((one) => [one.id, one] as const));
         const drawn: Wire[] = [];
@@ -719,6 +721,7 @@ export function Canvas({
                         </g>
                     );
                 })}
+                <SequenceLines network={laid} sequences={sequences} idle={sequencing.idle} selection={selection} />
                 {wiring && (
                     <line
                         className="ff-line ff-line-live"
@@ -888,7 +891,7 @@ export function Canvas({
                     );
                 })}
                 <SequenceLayer
-                    network={{ ...network, nodes: network.nodes.map(shown), edges: network.edges.map(shown) }}
+                    network={laid}
                     sequences={sequences}
                     problems={problems}
                     idle={sequencing.idle}

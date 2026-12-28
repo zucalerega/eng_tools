@@ -850,10 +850,17 @@
     stroke: var(--accent);
     stroke-width: 1.5;
     stroke-dasharray: 6 4;
-    pointer-events: none;
 }
 
-.ff-selected .ff-sequence-line {
+.ff-sequence-wire {
+    cursor: pointer;
+}
+
+.ff-sequence-wire:hover .ff-sequence-line {
+    stroke: var(--primary);
+}
+
+.ff-sequence-wire.ff-selected .ff-sequence-line {
     stroke-width: 2.4;
 }
 
@@ -1194,7 +1201,7 @@
     min-width: 0;
 }
 
-/* A valve's fixed position, open or closed. */
+/* Simple | Throttle, beside its heading. */
 .ff-toggle-setting {
     display: flex;
     align-items: center;
@@ -1204,8 +1211,37 @@
     font-size: 0.85rem;
 }
 
+.ff-toggle-setting h3 {
+    margin: 0;
+}
+
 .ff-toggle-setting .ff-mode {
     width: 11rem;
+    height: 1.7rem;
+    padding: 0.15rem;
+}
+
+.ff-toggle-setting .ff-mode-knob {
+    top: 0.15rem;
+    bottom: 0.15rem;
+    left: 0.15rem;
+    width: calc(50% - 0.15rem);
+}
+
+.ff-toggle-setting .ff-mode-label {
+    font-size: 0.8rem;
+}
+
+/* A valve's closed and open commands, and its fixed position, on one line. */
+.ff-commands-line {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: end;
+    gap: 0.5rem;
+}
+
+.ff-commands-line > * {
+    min-width: 0;
 }
 
 /* What a size is given as (CdA | Cv | Cd): a small gold switch at the start of its line. */
@@ -1256,6 +1292,11 @@
     padding: 0.2rem;
     border: none;
     border-radius: 999px;
+    background: var(--gold);
+}
+
+/* Still gold under the pointer, where other buttons go pale: its labels are white. */
+.ff-mode:hover:not(:disabled) {
     background: var(--gold);
 }
 

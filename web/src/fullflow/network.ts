@@ -1142,10 +1142,10 @@ export function wireNew(network: Network, from: Hook, at: Point): { network: Net
     return { network: wireNodes(made.network, from, { part: node.id, port: toward(node, first) }), id: made.id };
 }
 
-/** A wire's key, as it's selected: its edge's id and which end ("p3:source"). */
+/** A wire's key, as it's selected: its edge's id and which end ("p3:source"), or a sequence's, for its line ("s1:source"). */
 export const wireKey = (edgeId: string, end: End): string => `${edgeId}:${end}`;
 
-/** The edge and end a selected wire's key is of, or null for a part's or a note's id. */
+/** The edge (or sequence) and end a selected wire's key is of, or null for a part's or a note's id. */
 export function wireOf(key: string): { edge: string; end: End } | null {
     const [edge, end] = key.split(":");
     return edge && (end === "source" || end === "target") ? { edge, end } : null;
@@ -1533,7 +1533,7 @@ export const changeNote = (network: Network, id: string, change: Partial<Pick<No
 /** Parts, notes, and wires taken out: an edge that went to a node taken out, or whose wire was, isn't connected there
  * any more. */
 export function removeItems(network: Network, ids: ReadonlySet<string>): Network {
-    const cut = new Set([...ids].filter((id) => wireOf(id) !== null));
+    const cut = new Set([...ids].filter((id) => wireOf(id) !== null)); // a sequence's lines are keyed as an edge's are
     const gone = (end: Attach | null) => (end !== null && ids.has(end.node) ? null : end);
     const loose = (edge: NetworkEdge, end: End) => (cut.has(wireKey(edge.id, end)) ? null : gone(edge[end]));
     const kept = <T>(keyed: Record<string, T>) =>
@@ -1548,7 +1548,14 @@ export function removeItems(network: Network, ids: ReadonlySet<string>): Network
         // A valve's sequences go with it; one that read a part taken out reads nothing, until it's connected again.
         sequences: network.sequences
             .filter((one) => !ids.has(one.id) && !(one.target !== null && ids.has(one.target)))
-            .map((one) => (one.source !== null && ids.has(wholeOf(one.source).whole) ? { ...one, source: null } : one)),
+            .map((one) => {
+                const unread = one.source !== null && ids.has(wholeOf(one.source).whole);
+                return {
+                    ...one,
+                    source: unread || cut.has(wireKey(one.id, "source")) ? null : one.source,
+                    target: cut.has(wireKey(one.id, "target")) ? null : one.target,
+                };
+            }),
         notes: network.notes.filter((one) => !ids.has(one.id)),
     };
 }

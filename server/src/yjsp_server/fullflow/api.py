@@ -1,7 +1,7 @@
 """FullFlow's API (/api/fullflow), for everyone signed in: the version of the FullFlow package the server has, the parts
 a network can have, networks in their folders, saving them, their revisions, and who's editing one, and its script; and,
-for FullFlow's analysts only (models.User.is_analyst), running one and fitting one (on the site's runner), which take
-the server's time."""
+for FullFlow's analysts only (models.User.is_analyst), running one, fitting one, and sweeping one (on the site's
+runner), which take the server's time."""
 
 from importlib import metadata
 from typing import Annotated, Any
@@ -14,7 +14,7 @@ from ..errors import Forbidden
 from ..models import User
 from ..simulation import catalog
 from ..simulation.runs import Runs
-from . import folders, history, library, networks, runs
+from . import folders, history, library, networks, runs, sweeps
 from .assumptions import assumptions_of, phase_warnings, warnings_of
 from .models import Network
 from .schemas import (
@@ -41,6 +41,8 @@ from .schemas import (
     RevisionRestoreIn,
     RunRecordIn,
     RunRecordOut,
+    SweepDetailOut,
+    SweepOut,
     VaultUseOut,
 )
 
@@ -54,8 +56,9 @@ def analyst_user(user: ActiveUser) -> User:
 
 
 AnalystUser = Annotated[User, Depends(analyst_user)]
-# A FullFlow run, a fit, and a controller's gains, yours, never at once (a new one of the same kind replaces yours still going).
-ONE_AT_A_TIME = ("fullflow", "fullflow-fit", "fullflow-gains")
+# A FullFlow run, a fit, a controller's gains, and a sweep, yours, never at once (a new one of the same kind replaces
+# yours still going, but a sweep's).
+ONE_AT_A_TIME = ("fullflow", "fullflow-fit", "fullflow-gains", sweeps.KIND)
 
 
 @router.get("/about")
@@ -353,6 +356,68 @@ def post_script(body: runs.ScriptIn, user: ActiveUser, db: DB) -> dict[str, str]
     """The FullFlow script a run of the network runs, as the server runs it (the series it follows are its
     data); or, standalone, one that runs anywhere FullFlow is installed, with them in it."""
     return {"script": runs.script_of(body, library.team_entries(db))}
+
+
+# --- sweeps -------------------------------------------------------------------------------------------------------
+
+
+@router.get("/networks/{network_id}/sweeps")
+def get_sweeps(network_id: int, user: ActiveUser, db: DB, model_runs: NetworkRuns) -> list[SweepOut]:
+    """A network's sweeps, the newest first, those still going too: without what their runs came to."""
+    return [SweepOut.of(one) for one in sweeps.sweeps(db, network_id, model_runs)]
+
+
+@router.post("/networks/{network_id}/sweeps", status_code=201)
+def post_sweep(
+    network_id: int, body: sweeps.NetworkSweepIn, user: AnalystUser, db: DB, model_runs: NetworkRuns
+) -> SweepOut:
+    """Start a sweep: the network as sent (as POST /runs has it) run at each point, with what's different there
+    (changes), for up to 30 minutes, keeping the runs it made if it's stopped or out of time. 422 `unrunnable` or
+    `bad_model` says what keeps the network as it is from running; a point that can't run is one that failed."""
+    team = library.team_entries(db)
+    return SweepOut.of(sweeps.start(db, user, network_id, body, team, model_runs, ONE_AT_A_TIME))
+
+
+@router.get("/networks/{network_id}/sweeps/{number}")
+def get_sweep(
+    network_id: int, number: int, user: ActiveUser, db: DB, model_runs: NetworkRuns, since: int = 0
+) -> SweepDetailOut:
+    """A sweep, and what its runs came to, from the since-th made on, for a plot that follows it."""
+    found = sweeps.sweep(db, network_id, number, model_runs)
+    done, elapsed = sweeps.points(found, model_runs)
+    return SweepDetailOut(
+        **{**SweepOut.fields_of(found), "elapsed": elapsed},
+        setup=found.setup,
+        samples=found.samples,
+        assumptions=found.assumptions,
+        warnings=found.warnings,
+        names=done.names,
+        records=done.records[max(since, 0) :],
+        count=len(done.records),
+    )
+
+
+@router.get("/networks/{network_id}/sweeps/{number}/traces")
+def get_sweep_traces(
+    network_id: int, number: int, output: str, user: ActiveUser, db: DB, model_runs: NetworkRuns
+) -> dict[str, Any]:
+    """One output (part.output) over time in each run a sweep made: its times (t) and each point's values at them
+    (traces, by the point); a steady sweep has none."""
+    return sweeps.traces(sweeps.sweep(db, network_id, number, model_runs), output, model_runs)
+
+
+@router.post("/networks/{network_id}/sweeps/{number}/stop")
+def post_stop_sweep(network_id: int, number: int, user: ActiveUser, db: DB, model_runs: NetworkRuns) -> SweepOut:
+    """Stop a sweep, keeping the runs it made (whoever started it, or an admin: 409 `sweep_going`)."""
+    return SweepOut.of(sweeps.stop(db, user, network_id, number, model_runs))
+
+
+@router.delete("/networks/{network_id}/sweeps/{number}", status_code=204)
+def delete_sweep(network_id: int, number: int, user: ActiveUser, db: DB, model_runs: NetworkRuns) -> Response:
+    """A sweep out of the network's list, for good (one still going, only by whoever started it, or an admin: 409
+    `sweep_going`)."""
+    sweeps.remove(db, user, network_id, number, model_runs)
+    return Response(status_code=204)
 
 
 # --- user-defined gases, liquids, and materials ------------------------------------------------------------------

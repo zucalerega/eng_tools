@@ -18,9 +18,17 @@ import {
     type SplitRun,
 } from "../split";
 import { piperLink } from "../piperLink";
+import { SplitFrame } from "../SplitFrame";
 import { vaultLink, type VaultSolid } from "../vaultLink";
 import type { Catalog, PartKind } from "../systemModels";
-import { fullflow, type Assumptions, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
+import {
+    fullflow,
+    type Assumptions,
+    type Library as FluidLibrary,
+    type NetworkInfo,
+    type RunRecord,
+    type SweepInfo,
+} from "./api";
 import {
     anyMeasured,
     fieldNamed,
@@ -42,6 +50,9 @@ import { FitDialog, knobAt, knobSent, type Fitting, type Knob } from "./Fit";
 import { yorg, type Series, type YorgTestDetail } from "./inputs";
 import { anchorsOf, measuredFromPiper, overConstrainedOf, testUnsetOf } from "./measured";
 import { StudiesMenu } from "./Studies";
+import { SensitivityDialog, SweepDialog, type Asked } from "./SweepDialog";
+import { changesOf, partsNamed, settingsOf, type SweepSetup } from "./sweeps";
+import { SweepViewer } from "./SweepViewer";
 import { TestList } from "./Tests";
 import { Inspector } from "./Inspector";
 import { Library } from "./Library";
@@ -373,6 +384,12 @@ export function EditorPage({ id }: { id: number }) {
         (Fitting & { measured: Record<string, Series>; assumptions?: Assumptions }) | null
     >(null);
     const [fitOpen, setFitOpen] = useState(false);
+    // Its sweeps (SweepViewer.tsx): those made, the one being set up, and the one plotted beside the network.
+    const [sweeps, setSweeps] = useState<SweepInfo[] | null>(null);
+    const [sweepAsk, setSweepAsk] = useState<{ kind: SweepInfo["kind"]; busy: boolean; problem: string | null } | null>(
+        null,
+    );
+    const [sweepShown, setSweepShown] = useState<number | null>(null);
     const [choosingTest, setChoosingTest] = useState<string | null>(null); // the test config whose test is picked
     const [testDetail, setTestDetail] = useState<YorgTestDetail | null>(null); // the picked config's test
     const [starting, setStarting] = useState(false);
@@ -1152,8 +1169,11 @@ export function EditorPage({ id }: { id: number }) {
     // and the zoom's.
     useEffect(() => {
         const key = (event: KeyboardEvent) => {
-            if ((piperSplit.get() !== null || caliperSplit.get() !== null) && !paneKeys.mine(root.current)) {
-                return; // Piper's or Caliper's, beside it
+            if (
+                (piperSplit.get() !== null || caliperSplit.get() !== null || sweepShown !== null) &&
+                !paneKeys.mine(root.current)
+            ) {
+                return; // Piper's, Caliper's, or a sweep's plots', beside it
             }
             const mod = event.ctrlKey || event.metaKey;
             const letter = event.key.toLowerCase();
@@ -1214,6 +1234,54 @@ export function EditorPage({ id }: { id: number }) {
         window.addEventListener("keydown", key);
         return () => window.removeEventListener("keydown", key);
     });
+
+    // One thing beside the network at a time: Yorg, Piper, or Caliper opened, the sweep's plots close.
+    const besideOpen = beside !== null || piperSide !== null || caliperBeside;
+    useEffect(() => {
+        if (besideOpen) {
+            setSweepShown(null);
+        }
+    }, [besideOpen]);
+
+    /** A sweep's plots, beside the network, in place of what's there. */
+    function showSweep(number: number) {
+        split.close();
+        piperSplit.close();
+        caliperSplit.close();
+        setSweepShown(number);
+    }
+
+    const readSweeps = () => fullflow.sweeps(id).then(setSweeps, () => undefined); // the next time it's opened, then
+
+    /** A sweep starting, of the network as it is now, and its plots opened to fill in as it goes. */
+    async function startSweep(asked: Asked, kind: SweepInfo["kind"]) {
+        if (!network || !info) {
+            return;
+        }
+        setSweepAsk({ kind, busy: true, problem: null });
+        try {
+            const setup: SweepSetup = {
+                format: 1,
+                axes: asked.axes,
+                points: asked.points,
+                parts: partsNamed(network),
+            };
+            const made = await fullflow.startSweep(id, {
+                name: asked.name,
+                kind: asked.kind,
+                revision: info.revision,
+                network: spread(network),
+                series: await runSeries(network, byType),
+                anchors: anchorsOf(network, byType),
+                setup,
+                points: changesOf(network, asked.swept, asked.axes, asked.points, byType, fluids),
+            });
+            setSweepAsk(null);
+            showSweep(made.number);
+        } catch (error) {
+            setSweepAsk({ kind, busy: false, problem: `The sweep didn't go: ${message(error)}` });
+        }
+    }
 
     // A run going: asked how it's going every moment, until it's done (its result kept) or failed (why, said).
     useEffect(() => {
@@ -1671,21 +1739,20 @@ export function EditorPage({ id }: { id: number }) {
             gauges.set(partId, measured.anchor ? "anchored" : "measured");
         }
     }
+    const channelUnset = unset.has("")
+        ? unset.get("")!
+        : unset.size > 0
+          ? `Yorg channel not set: ${[...unset.keys()]
+                .slice(0, 1)
+                .map(nameOf)
+                .join("")}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
+          : null;
     const blocks: RunBlocks = {
         red:
             problems.size > 0
                 ? `Underdefined. ${firstOf(problems)}${problems.size > 1 ? ` (and ${problems.size - 1} more)` : ""}`
                 : null,
-        orange: unset.has("")
-            ? unset.get("")!
-            : unset.size > 0
-              ? `Yorg channel not set: ${[...unset.keys()]
-                    .slice(0, 1)
-                    .map(nameOf)
-                    .join("")}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
-              : !steadyMode && info.yorg_folder_id === null
-                ? "Yorg path not set"
-                : null,
+        orange: channelUnset ?? (!steadyMode && info.yorg_folder_id === null ? "Yorg path not set" : null),
     };
     const changedSince = last !== null && last.network !== network;
     const runSaid = running
@@ -1715,7 +1782,9 @@ export function EditorPage({ id }: { id: number }) {
                   ? `Not saved: ${status.message}. Trying again with your next change.`
                   : "Not saved";
 
-    return (
+    const SweepAsked = sweepAsk?.kind === "sensitivity" ? SensitivityDialog : SweepDialog;
+
+    const editor = (
         <section className="ff-editor" ref={root}>
             <header className="ff-toolbar">
                 <div className="ff-where">
@@ -1791,6 +1860,11 @@ export function EditorPage({ id }: { id: number }) {
                                 : null
                         }
                         onFit={() => setFitOpen(true)}
+                        sweeps={sweeps}
+                        onSweeps={() => void readSweeps()}
+                        onSweep={() => setSweepAsk({ kind: "sweep", busy: false, problem: null })}
+                        onSensitivity={() => setSweepAsk({ kind: "sensitivity", busy: false, problem: null })}
+                        onShowSweep={showSweep}
                         testsLabel={test ? `Tests: ${test.name}` : "Tests"}
                         tests={(close) => (
                             <TestList
@@ -2035,6 +2109,22 @@ export function EditorPage({ id }: { id: number }) {
                             setFitting(null);
                         }
                     }}
+                />
+            )}
+            {sweepAsk && (
+                <SweepAsked
+                    key={sweepAsk.kind}
+                    settings={settingsOf(network, byType, fluids)}
+                    selected={selection}
+                    units={network.units}
+                    steady={steadyMode}
+                    length={network.run.length}
+                    each={last?.result.elapsed ?? null}
+                    blocked={running ? "A run is going: wait for it, or stop it" : (blocks.red ?? channelUnset)}
+                    problem={sweepAsk.problem}
+                    busy={sweepAsk.busy}
+                    onStart={(asked) => void startSweep(asked, sweepAsk.kind)}
+                    onCancel={() => setSweepAsk(null)}
                 />
             )}
             {choosingTest !== null && (
@@ -2368,5 +2458,31 @@ export function EditorPage({ id }: { id: number }) {
                 />
             )}
         </section>
+    );
+    // A sweep's plots beside it, in a split screen of FullFlow's own.
+    return (
+        <SplitFrame
+            left={editor}
+            right={
+                sweepShown === null ? null : (
+                    <SweepViewer
+                        key={sweepShown}
+                        networkId={id}
+                        number={sweepShown}
+                        network={network}
+                        kinds={byType}
+                        settings={settingsOf(network, byType, fluids)}
+                        selection={selection}
+                        readOnly={readOnly}
+                        mayStop={(sweep) => me?.is_admin || (me != null && sweep.created_by?.id === me.id)}
+                        onSelect={(part) => setSelection(new Set([part]))}
+                        onUse={(used) => commit(used)}
+                        onGone={() => setSweepShown(null)}
+                        onClose={() => setSweepShown(null)}
+                    />
+                )
+            }
+            rightLabel="Sweep"
+        />
     );
 }

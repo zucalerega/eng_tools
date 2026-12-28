@@ -36,9 +36,10 @@ if os.name == "posix":
 log = logging.getLogger(__name__)
 
 TIME_LIMIT = 600.0  # seconds a run may take
-# And a fit, or an anchored run that may fit too: it stops itself a minute before, with the best it found.
+# And a fit, an anchored run that may fit too, or a sweep: it stops itself a minute before, with what it has.
 FIT_LIMIT = 1800.0
 KEEP = 1800.0  # seconds a finished run's results are kept
+KEEP_SWEEP = 86400.0  # and a sweep's, until its app has taken them: whoever started it may have left it going
 RUNNING_AT_ONCE = 2  # the server has one CPU: more would only slow each other
 CHECK_EVERY = 5.0  # seconds between the watchdog's looks at the runs
 GRACE = 5.0  # seconds a run asked to stop has to end before it's killed
@@ -53,7 +54,8 @@ RUNNER = ("-m", "yjsp_server.simulation.runner")  # what a run's Python runs, gi
 class Run:
     id: str
     user_id: int
-    kind: str  # run, fit, or anchor (a run with anchored knobs); an app's own, as "fullflow" and "fullflow-fit"
+    # run, fit, anchor (a run with anchored knobs), gains, or sweep; an app's own, as "fullflow" and "fullflow-fit"
+    kind: str
     folder: Path
     process: subprocess.Popen
     started: float
@@ -90,11 +92,13 @@ class Runs:
         """Start a run (or a fit) of job (see runner.py), with inputs: each linked channel's times and values, by
         part.link. alone: the other kinds this one can't run beside, for the same person (409 one_at_a_time while one
         of theirs is still going): FullFlow's runs and fits, one at a time."""
-        limit = FIT_LIMIT if method(kind) in ("fit", "anchor") else TIME_LIMIT
+        limit = FIT_LIMIT if method(kind) in ("fit", "anchor", "sweep") else TIME_LIMIT
         with self._lock:
             self._sweep()
             for run in self._runs.values():
-                if run.user_id == user_id and run.kind != kind and run.kind in alone and run.finished is None:
+                # A sweep isn't replaced by another: what it's made so far would be lost.
+                other = run.kind != kind or method(kind) == "sweep"
+                if run.user_id == user_id and other and run.kind in alone and run.finished is None:
                     going = named(run.kind)
                     raise Conflict(
                         f"Your {going} is still going: stop it, or wait for it to finish", code="one_at_a_time"
@@ -145,7 +149,7 @@ class Runs:
             elapsed = (run.finished or now) - run.started
             progress = _load(run.folder / "progress.json") or {}
             status = {"elapsed": elapsed, "duration": run.duration}
-            if method(run.kind) in ("fit", "anchor"):
+            if method(run.kind) in ("fit", "anchor", "sweep"):
                 status["progress"] = progress
             if run.finished is None:
                 if since is not None:
@@ -156,6 +160,20 @@ class Runs:
                 return {**status, "state": "done", "result": result}
             error = _load(run.folder / "error.json") or {"message": _crash(run.folder)}
             return {**status, "state": "failed", "message": error["message"]}
+
+    def folder(self, run_id: str, user_id: int) -> Path:
+        """Where a run's process writes: for a sweep's points, which are read as they're done."""
+        with self._lock:
+            return self._find(run_id, user_id).folder
+
+    def forget(self, run_id: str, user_id: int) -> None:
+        """Delete a run's folder, once what it found is kept somewhere else."""
+        with self._lock:
+            run = self._find(run_id, user_id)
+            if run.finished is None:
+                self._stop(run)
+            shutil.rmtree(run.folder, ignore_errors=True)
+            del self._runs[run_id]
 
     def check(self) -> None:
         """Stop each run past its time limit, and forget those done a while ago: what the watchdog does every few
@@ -243,7 +261,7 @@ class Runs:
         now = self.clock()
         for run_id, run in list(self._runs.items()):
             self._update(run, now)
-            if run.finished is not None and now - run.finished > KEEP:
+            if run.finished is not None and now - run.finished > (KEEP_SWEEP if method(run.kind) == "sweep" else KEEP):
                 shutil.rmtree(run.folder, ignore_errors=True)
                 del self._runs[run_id]
 
@@ -255,7 +273,7 @@ def method(kind: str) -> str:
 
 def named(kind: str) -> str:
     """What a run of a kind is called when it says what happened to it."""
-    return {"fit": "fit", "anchor": "anchored run"}.get(method(kind), "run")
+    return {"fit": "fit", "anchor": "anchored run", "sweep": "sweep"}.get(method(kind), "run")
 
 
 def _live(path: Path, since: int) -> dict[str, Any]:

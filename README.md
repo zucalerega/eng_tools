@@ -734,11 +734,11 @@ Buildflow's top bar, has all of this on one page.
 FullFlow (`/fullflow`) draws the team's fluid systems as networks of FullFlow's components, for
 the systems a P&ID can't say enough about, and simulates them. It's everyone's: anyone signed in
 opens it from the switcher or the site's own page, and makes and edits networks. Only FullFlow's
-**analysts** run networks and fit them, as runs take the server's time; for anyone else **Run**
-and **Fit to Data** are grayed ("Only analysts can run networks. Ask an admin."). An admin makes
+**analysts** run, fit, and sweep networks, as runs take the server's time; for anyone else **Run**,
+**Fit to Data**, and starting a sweep are grayed ("Only analysts can run networks. Ask an admin."). An admin makes
 analysts under **FullFlow analysts** on Admin > Vault Access (being an admin doesn't make you one),
 and Admin > People marks each with an "analyst" badge. An analyst runs one thing at a time: a run
-waits for their fit to finish or be stopped, and a fit for their run.
+waits for their fit to finish or be stopped, and a fit for their run, and all of them for their sweep.
 
 - **Networks** are in folders, as Piper's diagrams are: **New folder**, **New network**, drag
   networks and folders onto a folder (or choose some and **Move to**), and **Delete** (they go to
@@ -916,7 +916,7 @@ waits for their fit to finish or be stopped, and a fit for their run.
   trade heat and boil or condense at the surface between them, by the **Liquid's surface area**
   and **Surface heat transfer coefficient** you type. Off, they're mixed: one temperature, at the boiling pressure. A liquid drained fast can get warmer than it boils
   here, as nothing boils inside it (a run says so), and the run stops when the liquid or the gas runs out.
-- **Tests/Studies**, in the header: **Fit to Data**, **Tests**, and (to come, grayed) Sweeps and Monte
+- **Tests/Studies**, in the header: **Fit to Data**, **Tests**, **Sweeps**, and (to come, grayed) Monte
   Carlo.
 - **User-defined** (beside Networks): the team's own gases (assumed ideal: gamma and molecular weight), liquids
   (density and vapor pressure, a viscosity if it's to run in a line, and a bulk modulus if it's to compress), and materials (density, ultimate and yield strengths, and Cp and K,
@@ -945,6 +945,16 @@ waits for their fit to finish or be stopped, and a fit for their run.
   them all at once (one undo), and its best run is kept as a run of its own ("Run 4 · fit"). A setting a
   fit or an anchor found is marked **Fitted** (hover for which test config, and when) until you change it;
   ↺ beside it puts back what it was before.
+- **Sweeps** (Tests/Studies > Sweeps) run the network many times, steady or over time as Properties say, and plot the
+  results beside it as they come. **New sweep** steps a setting (a CdA, a pressure, a controller's gain or delay) from one
+  value to another in so many points, and **+ Second setting** another with it. **Sensitivity** moves each setting you tick
+  0.5% down and up, and ranks how far 1% more of each moves a result. Pick the result to plot (or click its part on the
+  network), and, over time, its final, highest, lowest, or average value; under that is every run over time. Two settings
+  make a map, or lines, and **Swap axes** turns it. The dashed line on a steady plot is what a linear model of the network as it is now
+  would say. Click a run for everything it came to, and **Use these settings** puts them in the network (one undo). ✕ is a run
+  that failed; click it for why. **Table** and **Export .csv** have the numbers, and **Assumptions** what the runs took for
+  granted. Up to 400 runs and 30 minutes, keeping what it's made; it goes on if you close the page, and anyone can open
+  it later from the menu.
 - **Piper diagrams:** **From Piper diagram**, beside New network, makes a network of a whole P&ID,
   laid out as it's drawn. In the editor, **Import** (at the top left) lists the Piper diagrams the
   network uses by name, each with its parts' dot (below); click one for **Show**, **Add all parts**, **Refresh**,

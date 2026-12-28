@@ -362,14 +362,14 @@ function RunFound({
 
 /** What a run took for granted (server: fullflow/assumptions.py), in a list: each setting nobody set, at the default it
  * ran at, and what the model leaves out or simplifies, by what it's about. */
-function AssumptionsDialog({
-    run,
+export function AssumptionsDialog({
+    of,
     assumptions,
     network,
     kinds,
     onClose,
 }: {
-    run: RunRecord;
+    of: string; // whose: "run 3"
     assumptions: Assumptions;
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -392,7 +392,7 @@ function AssumptionsDialog({
     });
     const about = [...new Set(assumptions.model.map((one) => one.about))];
     return (
-        <Dialog title={`What run ${run.number} assumed`} cancel="Close" onCancel={onClose} tall>
+        <Dialog title={`What ${of} assumed`} cancel="Close" onCancel={onClose} tall>
             <div className="ff-assumptions">
                 <section aria-label="Settings left at their defaults">
                     <h3>Settings left at their defaults</h3>
@@ -454,7 +454,7 @@ export function HistoryMenu({
         <div className="popover" ref={within}>
             {assumed?.details.assumptions && (
                 <AssumptionsDialog
-                    run={assumed}
+                    of={`run ${assumed.number}`}
                     assumptions={assumed.details.assumptions}
                     network={network}
                     kinds={kinds}

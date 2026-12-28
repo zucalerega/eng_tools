@@ -24,7 +24,7 @@ import type {
 import type { Diagram, DiagramDetail, DiagramFolder, Revision, Scheme } from "../src/piper/api";
 import { readDocument, readDrawing, type Document, type Drawing } from "../src/piper/drawing";
 import type { Catalog } from "../src/systemModels";
-import type { NetworkDetail, NetworkInfo, RunRecord } from "../src/fullflow/api";
+import type { Library, NetworkDetail, NetworkInfo, RunRecord, SweepInfo } from "../src/fullflow/api";
 import type { DataFolder, Dataset, DatasetDetail, Formula, SavedView, ViewFolder } from "../src/yorg/api";
 import { CHIEF } from "./server";
 
@@ -394,6 +394,20 @@ export class Team {
     /** A FullFlow network as the server keeps it. */
     async fullflowNetwork(who: Member, id: number): Promise<NetworkDetail> {
         return call<NetworkDetail>("GET", `/api/fullflow/networks/${id}`, who.token);
+    }
+
+    /** What FullFlow's networks are made of: the parts there are, and the team's own fluids and materials. */
+    async fullflowParts(who: Member): Promise<{ catalog: Catalog; library: Library }> {
+        const [catalog, library] = await Promise.all([
+            call<Catalog>("GET", "/api/fullflow/catalog", who.token),
+            call<Library>("GET", "/api/fullflow/library", who.token),
+        ]);
+        return { catalog, library };
+    }
+
+    /** A FullFlow network's sweeps, the last first. */
+    async fullflowSweeps(who: Member, id: number): Promise<SweepInfo[]> {
+        return call<SweepInfo[]>("GET", `/api/fullflow/networks/${id}/sweeps`, who.token);
     }
 
     /** The Yorg folder a FullFlow network's runs go to. */

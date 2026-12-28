@@ -1,7 +1,7 @@
 """A model run's (or fit's, or anchored run's) process: python -m yjsp_server.simulation.runner <folder>.
 
 The folder holds job.json (the checked model, the window, the time step, the solver; for a fit, what to fit; for an
-anchored run, its anchors and what to fit if they don't work; for a controller's gains, which; the memory it may use) and inputs/ (each linked
+anchored run, its anchors and what to fit if they don't work; for a controller's gains, which; for a sweep, its points; the memory it may use) and inputs/ (each linked
 channel's times and values, as little-endian float64s). The process writes progress.json as it goes, then result.json
 or error.json. runs.py starts it in that folder, held to limits on what it may use: one that runs out of memory says so.
 """
@@ -22,6 +22,7 @@ from .fit import fit, tune
 from .gains import gains
 from .network import MAX_POINTS, ModelError, run
 from .runs import method, named
+from .sweeps import sweep
 
 LIVE_RATE = 6  # live.jsonl's writes a second at most: a plot following the run is drawn as often
 
@@ -110,6 +111,8 @@ def main(folder: Path) -> None:
             result = tune(job, inputs, _Progress(progress), report)
         elif method(job.get("kind", "run")) == "gains":
             result = gains(job, inputs, report)
+        elif method(job.get("kind", "run")) == "sweep":
+            result = sweep(job, inputs, report, folder)
         elif job.get("solver") == "steady":
             result = run(job, inputs, _Progress(progress))
         else:

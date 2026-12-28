@@ -2558,3 +2558,490 @@ span.ff-link-broken {
 .ff-properties-units .unit-sections {
     grid-template-columns: repeat(5, minmax(0, 1fr));
 }
+
+/* --- Sweeps -------------------------------------------------------------------------------------------------------- */
+
+/* The scale a sweep's lines and map are colored by, from a setting's (or a result's) least to its most: one hue, light to
+   dark on a light page and dark to light on a dark one, so the most always stands out from the page. */
+.ff-sweep {
+    --ff-scale-low: #a9cff8;
+    --ff-scale-high: #0e3d7e;
+    --ff-up: #257de0;
+    --ff-down: #f47230;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--surface);
+}
+
+:root[data-theme="dark"] .ff-sweep {
+    --ff-scale-low: #1b4f8c;
+    --ff-scale-high: #cce3fd;
+    --ff-up: #338ced;
+    --ff-down: #e76624;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .ff-sweep {
+        --ff-scale-low: #1b4f8c;
+        --ff-scale-high: #cce3fd;
+        --ff-up: #338ced;
+        --ff-down: #e76624;
+    }
+}
+
+.ff-sweep-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-sweep-head h2 {
+    margin: 0;
+    font-family: inherit;
+    font-size: 0.95rem;
+    letter-spacing: normal;
+    text-transform: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-sweep-status {
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-sweep-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-left: auto;
+}
+
+.ff-sweep-progress {
+    display: block;
+    flex: none;
+    width: 100%;
+    height: 3px;
+    border: none;
+    appearance: none;
+    background: var(--border);
+}
+
+.ff-sweep-progress[hidden] {
+    display: none;
+}
+
+.ff-sweep-progress::-webkit-progress-bar {
+    background: var(--border);
+}
+
+.ff-sweep-progress::-webkit-progress-value {
+    background: var(--ff-up);
+}
+
+.ff-sweep-progress::-moz-progress-bar {
+    background: var(--ff-up);
+}
+
+.ff-sweep > .notice {
+    flex: none;
+    margin: 0.5rem 0.75rem 0;
+}
+
+.ff-sweep-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem 0.2rem;
+}
+
+.ff-sweep-body .ff-sweep-controls {
+    padding: 0 0 0.4rem;
+}
+
+.ff-sweep-controls select {
+    width: auto;
+    max-width: 20rem;
+}
+
+.ff-choice {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.ff-choice button {
+    border: none;
+    border-radius: 0;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.82rem;
+    background: transparent;
+}
+
+.ff-choice button[aria-checked="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.ff-sweep-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.4rem 0.75rem 1rem;
+}
+
+.ff-sweep-time h3,
+.ff-sweep-run h3 {
+    margin: 0;
+    font-size: 0.88rem;
+}
+
+.ff-sweep-time {
+    margin-top: 1rem;
+}
+
+.ff-map-title {
+    margin: 0 0 0.3rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.ff-map-title .muted {
+    font-weight: 400;
+}
+
+.ff-plot {
+    position: relative;
+    height: clamp(15rem, 42vh, 26rem);
+}
+
+/* Over time below it: both in view. */
+.ff-sweep-body:has(.ff-sweep-time) .ff-plot {
+    height: clamp(14rem, 34vh, 26rem);
+}
+
+.ff-plot svg {
+    position: absolute;
+    inset: 0;
+    display: block;
+    touch-action: pan-y;
+}
+
+.ff-plot svg:focus:not(:focus-visible) {
+    outline: none;
+}
+
+.ff-plot svg g:focus,
+.ff-plot svg circle:focus {
+    outline: none;
+}
+
+.ff-plot svg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.ff-plot-axes line {
+    stroke: var(--border);
+}
+
+.ff-plot-axes .ff-plot-base {
+    stroke: var(--border-strong);
+}
+
+.ff-plot-axes text {
+    fill: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-plot-axes .ff-plot-name {
+    fill: var(--text);
+    font-size: 12px;
+}
+
+.ff-plot-now line {
+    stroke: var(--muted);
+    stroke-dasharray: 2 4;
+}
+
+.ff-plot-now text {
+    fill: var(--muted);
+    font-size: 11px;
+}
+
+.ff-plot-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.ff-plot-over {
+    stroke: var(--text);
+    stroke-width: 3;
+}
+
+.ff-plot-straight {
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-dasharray: 6 5;
+}
+
+.ff-plot-dot,
+.ff-map-dot {
+    stroke: var(--surface);
+    stroke-width: 1.5;
+    cursor: pointer;
+}
+
+.ff-plot-dot.ff-plot-lit,
+.ff-map-dot.ff-plot-lit {
+    stroke: var(--text);
+    stroke-width: 2;
+}
+
+circle.ff-plot-dot:not([style]) {
+    fill: var(--text);
+}
+
+.ff-map-bands path {
+    stroke-width: 1.5;
+}
+
+.ff-map-hit,
+.ff-plot-failed circle {
+    fill: transparent;
+    cursor: pointer;
+}
+
+.ff-plot-failed path {
+    fill: none;
+    stroke: var(--danger);
+    stroke-width: 2;
+    pointer-events: none;
+}
+
+.ff-plot-failed.ff-plot-lit circle {
+    stroke: var(--text);
+    stroke-width: 1.5;
+}
+
+.ff-plot-tip {
+    position: absolute;
+    z-index: 2;
+    max-width: 20rem;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+    font-size: 0.78rem;
+    pointer-events: none;
+    transform: translateY(-50%);
+}
+
+.ff-plot-key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.6rem;
+    margin: 0.35rem 0 0 4rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.ff-plot-key > span[title] {
+    cursor: help;
+}
+
+.ff-key-line {
+    display: inline-block;
+    width: 1.4rem;
+    border-top: 2px solid var(--ff-up);
+    vertical-align: middle;
+}
+
+.ff-key-dashed {
+    margin-right: 0.4rem;
+    border-top: 2px dashed var(--muted);
+}
+
+.ff-key-scale {
+    width: 7rem;
+    height: 0.55rem;
+    border-radius: 3px;
+    background: linear-gradient(to right in oklab, var(--ff-scale-low), var(--ff-scale-high));
+}
+
+/* A sensitivity's bars, either side of nothing. */
+.ff-bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.ff-bar {
+    display: grid;
+    grid-template-columns: minmax(8rem, 14rem) 1fr 7.5rem;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    height: auto;
+    padding: 0.28rem 0.4rem;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    font-size: 0.82rem;
+    font-weight: 400;
+    text-align: left;
+}
+
+.ff-bar:hover {
+    background: var(--row-hover);
+}
+
+.ff-bar-lit {
+    background: var(--accent-soft);
+}
+
+.ff-bar-name {
+    overflow-wrap: anywhere;
+}
+
+.ff-bar-track {
+    position: relative;
+    height: 1rem;
+    background: linear-gradient(var(--border-strong), var(--border-strong)) center / 1px 100% no-repeat;
+}
+
+.ff-bar-up,
+.ff-bar-down {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 2px;
+}
+
+.ff-bar-up {
+    border-radius: 0 4px 4px 0;
+    background: var(--ff-up);
+}
+
+.ff-bar-down {
+    border-radius: 4px 0 0 4px;
+    background: var(--ff-down);
+}
+
+.ff-bar-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-curved {
+    color: var(--muted);
+    cursor: help;
+    text-decoration: underline dotted;
+}
+
+.ff-sweep-none {
+    margin: 0.8rem 0 0;
+    font-size: 0.82rem;
+}
+
+.ff-sweep-run {
+    margin-top: 1rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.ff-sweep-run header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.ff-sweep-run h3 {
+    flex: 1;
+}
+
+.ff-sweep-table {
+    overflow-x: auto;
+}
+
+.ff-sweep-body tr[aria-selected="true"] {
+    background: var(--accent-soft);
+}
+
+.ff-row-pick {
+    height: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+}
+
+.ff-row-pick:hover {
+    background: none;
+    text-decoration: underline;
+}
+
+.ff-sweep-axis {
+    display: grid;
+    grid-template-columns: 2.4fr 1fr 1fr 0.7fr;
+    align-items: end;
+    gap: 0.6rem;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    border: none;
+}
+
+.ff-sweep-axis > * {
+    min-width: 0;
+}
+
+.ff-sweep-summary {
+    margin: 0.75rem 0 0;
+    font-size: 0.85rem;
+}
+
+.ff-sweep-all {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.6rem;
+}
+
+.ff-sweep-list {
+    min-width: 17rem;
+}
+
+.ff-sweep-made {
+    max-height: 18rem;
+    margin-top: 0.3rem;
+    padding-top: 0.3rem;
+    border-top: 1px solid var(--border);
+    overflow-y: auto;
+}
+
+.ff-sweep-made .menu-item {
+    display: grid;
+    gap: 0.1rem;
+    text-align: left;
+}
+
+.ff-sweep-made .muted {
+    font-size: 0.75rem;
+}

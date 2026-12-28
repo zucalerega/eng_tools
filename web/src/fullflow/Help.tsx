@@ -239,6 +239,17 @@ export function HelpPage() {
                         what it was.
                     </li>
                     <li>
+                        <strong>Tests/Studies &gt; Sweeps</strong> runs the network many times, steady or over time as
+                        Properties say, and plots the results beside it as they come. New sweep steps a setting, or two,
+                        from one value to another; Sensitivity moves each setting you tick 0.5% down and up, and ranks
+                        how far 1% more of each moves a result. Pick the result to plot, or click its part on the
+                        network. The dashed line on a steady plot is what a linear model of the network as it is now
+                        would say. Click a run for everything it came to; Use these settings puts them in the network
+                        (one undo), and ✕ is a run that failed. Two settings make a map, or lines. Up to 400 runs and 30
+                        minutes, keeping what it&apos;s made; it goes on if you close the page, and anyone can open it
+                        later from the menu.
+                    </li>
+                    <li>
                         <strong>Piper diagrams:</strong> Networks &gt; From Piper diagram makes a network of a whole
                         P&amp;ID, laid out as it&apos;s drawn. In the editor, <strong>Import</strong> (top left) lists
                         the Piper diagrams the network uses, and Connect Piper diagram adds one. Show puts Piper on the
@@ -293,7 +304,7 @@ export function HelpPage() {
                 <ul>
                     <li>Segments for nodes with a liquid and a gas, and correlations for chambers.</li>
                     <li>A rotor that couples a turbine to a pump.</li>
-                    <li>Sweeps of a setting, and Monte Carlo runs, with their plots beside the network.</li>
+                    <li>Monte Carlo runs, with their plots beside the network.</li>
                     <li>Uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

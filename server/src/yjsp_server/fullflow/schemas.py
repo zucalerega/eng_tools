@@ -9,7 +9,7 @@ from pydantic_core import ErrorDetails
 from ..api.schemas import UserRef
 from ..errors import ApiError
 from ..models import User
-from .models import LibraryEntry, Network, NetworkFolder, NetworkRevision, NetworkRun
+from .models import LibraryEntry, Network, NetworkFolder, NetworkRevision, NetworkRun, NetworkSweep
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 # A folder's name: no slashes, as its path is its folders' names with slashes between.
@@ -582,3 +582,47 @@ class LibraryOut(BaseModel):
     database: dict[str, list[dict[str, Any]]]
     entries: list[LibraryEntryOut]
     can_delete: bool
+
+
+class SweepOut(BaseModel):
+    """A sweep, as the network's list has it: without what its runs came to."""
+
+    number: int
+    name: str
+    kind: str
+    mode: str
+    length: float
+    revision: int
+    points: int
+    state: str
+    message: str
+    elapsed: float
+    created_at: datetime
+    created_by: UserRef | None
+
+    @classmethod
+    def fields_of(cls, one: NetworkSweep) -> dict[str, Any]:
+        same = ("number", "name", "kind", "mode", "length", "revision", "points", "state", "message", "elapsed")
+        return {
+            **{name: getattr(one, name) for name in same},
+            "created_at": one.created_at,
+            "created_by": _ref(one.creator),
+        }
+
+    @classmethod
+    def of(cls, one: NetworkSweep) -> "SweepOut":
+        return cls(**cls.fields_of(one))
+
+
+class SweepDetailOut(SweepOut):
+    """And what each of its runs came to, in the order they were made, from the one asked for on: the point it is, and
+    its values (last, high, low, and mean, each by names) or why it failed (failed), what was said of it (notes), and
+    where it ended early (stopped). count: how many runs are made."""
+
+    setup: dict[str, Any]
+    samples: int
+    assumptions: dict[str, Any]
+    warnings: list[str]
+    names: list[str]
+    records: list[dict[str, Any]]
+    count: int

@@ -6,13 +6,14 @@ simulated with FullFlow and ThermoProp, the Python packages it's named for. Pipe
 and opens networks made of them here ([piper.md](piper.md#fullflow)); FullFlow also has the systems a
 P&ID can't say enough about, with every component FullFlow has, set up as
 FullFlow sets it up. It's everyone's: anyone signed in opens, makes, and edits networks. Only
-FullFlow's **analysts** run them and fit them, as runs take the server's time (`POST /runs`,
-`/fits`, and `/networks/{id}/history` refuse anyone else, 403 `fullflow_analysts_only`; for them
-Run and Fit to Data are grayed, saying "Only analysts can run networks. Ask an admin."). An
+FullFlow's **analysts** run, fit, and sweep them, as runs take the server's time (`POST /runs`,
+`/fits`, `/networks/{id}/sweeps`, and `/networks/{id}/history` refuse anyone else, 403 `fullflow_analysts_only`; for them
+Run, Fit to Data, and starting a sweep are grayed, saying "Only analysts can run networks. Ask an admin."). An
 admin makes analysts in an admins-only box on Admin > Vault Access (`PATCH /api/users/{id}`,
 `is_analyst`); being an admin doesn't make one, and nobody is one at first. An analyst runs one
 thing at a time: a new run replaces their run still going, and a new fit their fit, but a run
-while their fit is going (or a fit while their run is) is refused, 409 `one_at_a_time`.
+while their fit is going (or a fit while their run is) is refused, 409 `one_at_a_time`; so is anything
+while their sweep is, another sweep included, which would lose what the first had made.
 
 ## Now
 
@@ -385,7 +386,7 @@ part's measured by (`measured`, by `part.link`: a `channel`, a ΔP's `less` chan
 pressures' difference, `anchor`, and `from`/`to` in the run, null for its start and end), and the
 channel each boundary value linked to Yorg follows in that test (`follows`, by `part.link`; one not
 named follows the channel it was linked to, by name, as a test's channels usually are). The header's
-**Tests/Studies** menu (`Studies.tsx`: Fit to Data, Tests, and Sweeps and Monte Carlo grayed until M6) has
+**Tests/Studies** menu (`Studies.tsx`: Fit to Data, Tests, Sweeps, and Monte Carlo, grayed until it's built) has
 **Tests**, a submenu that adds one (a copy of the picked one's channels), picks its test (the Link a Yorg
 channel dialog, its channel only to view), renames, deletes, or picks None. A boundary linked to Yorg
 reads its test config's test, from its start. The inspector's **Measured by** rows (`measured.ts`,
@@ -579,6 +580,47 @@ proportional and an integral gain from how closely to hold the target and how fa
 opening time, are for around that position, and go when the link reads or moves something else; a change to the network doesn't
 work them out again.
 
+### Sweeps
+
+**Tests/Studies > Sweeps** runs the network again and again and plots what comes of it. **New sweep** steps one setting, or
+two together, through values; **Sensitivity** moves each of many settings a little and ranks what they do. Steady or over
+time, as Properties say. Every point is a real run.
+
+**What's swept** (`web/src/fullflow/sweeps.ts`, `settingsOf`) is every number the run reads: parts' settings, a tank's fill,
+solids' and heat edges', and sequences' (their thresholds, targets, delays, gains). Left out are those that would do
+nothing or have no one value: steady, a node's starting pressure, temperature, and volume and every sequence's; a value
+that follows rows, a file, or a channel; and a CdA an anchor moves. A sweep starts out from 20% under to 20% over the
+setting's value (5% for a temperature) in 11 points, or 9 by 9 for two.
+
+**A point is a list of changes** to the network as it's run (`{where, id, path, value}`, or `gone`), which the web app works out by
+making the change and comparing (`changesBetween`), so a sweep means just what typing the value in would: a segmentized
+node's pieces, a CdA from its Cd and diameter. The server (`fullflow/sweeps.py`) applies them, checks each point as it
+checks a run, and hands the runner one job and what's different in it at each point. A point that can't run, or whose run
+fails, is a point that says why; the network as it is must run. The runner (`simulation/sweeps.py`) makes all the runs in
+one process, so FullFlow is imported once, and writes each as it's done: every output's last, highest, lowest, and average
+value, and over time up to 200 samples of each. A sweep's ends are run first, then halfway between them, and so on, so
+its whole range shows early.
+
+**Slopes** (a sensitivity's bars; the dashed line on a steady one-setting plot) are from two runs, the setting 0.5% down and
+0.5% up, solved to a residual of 1e-9 (1e-7 over time) so the difference is the setting's. FullFlow's own `linearize()` was
+to give them, and does for one line, to 4 digits; but 5.0.1 refuses any network with two or more lines as singular. This
+says the same, on any network, for two runs a setting. A setting whose two sides differ by over a quarter is marked
+"bends"; one that moves the result by under 0.001% for 1% is listed under No effect; one that's 0 is left out, as
+it has no 1%.
+
+**Limits**: 400 runs, and 20,000 runs times parts; 10 minutes a run and 30 in all, keeping the runs it made, as when it's
+stopped. One at a time each. The results stay the runner's until someone next asks, then go in `fullflow_sweeps`: a sweep
+goes on with the page closed, but is lost if the server restarts before it's done. It's kept with the revision it ran, for
+everyone who can see the network, until it's deleted.
+
+**The plots** (`SweepViewer.tsx`, `SweepPlots.tsx`) are beside the network in a split screen of FullFlow's own, not Yorg's,
+and one thing's beside it at a time. One setting: a result against it, each dot a run, "now" where the network was. Over
+time: that (its final, highest, lowest, or average value), and the result over time in every run, colored by the setting. Two: a
+filled map, or lines colored by the second, and Swap axes; between runs both go straight. A sensitivity: bars of how far
+1% more of each setting moves the result. A click on a run picks it out, lists what it came to, and **Use these settings**
+puts its settings in the network (one undo). A click on a sensitivity's bar selects its part; a part selected on the network has its own
+result plotted. Table, Export .csv, and Assumptions (the sweep's and its runs') are beside them.
+
 ### A network's JSON
 
 ```json
@@ -622,7 +664,7 @@ are unique, that names are unique (FullFlow refuses a network where two componen
 that an edge's ends are nodes of the network (or null: not connected yet), and not the same node,
 that no part's value over time has more than 5000 rows, and its size (`invalid_network`); the rest is kept as sent (`fullflow/schemas.py`).
 
-### API (`/api/fullflow`, anyone signed in; runs and fits, analysts)
+### API (`/api/fullflow`, anyone signed in; runs, fits, and sweeps, analysts)
 
 | Route | What |
 |---|---|
@@ -643,6 +685,11 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `POST /gains` | (Analysts.) Work out an LQR's gains, for the `sequence` named, as `POST /runs` otherwise: `{id}`. Its result has `gains` (`proportional`, `integral`, `raises`, and the `position` and `reading` they were found at). |
 | `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. `?since=N`: a transient run's steps so far from N on (`live`: names, rows, count). |
 | `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `method` (`run` or `fit`), `test_name` (its test config), `details` (`found`: `[{part, key, value, start, how}]`; `errors`: `[{name, key, rms, rms_start}]`), `ran_at`, `ran_by`, `overwrites`. |
+| `GET /networks/{id}/sweeps` | Its sweeps, the last first: `number`, `name`, `kind` (`sweep`, `sensitivity`), `mode`, `length`, `revision`, `points`, `state` (`running`, `done`, `stopped`, `failed`), `message`, `elapsed`, `created_at`, `created_by`. |
+| `POST /networks/{id}/sweeps` | (Analysts.) Start one: the network, series, and anchors as `POST /runs`, `name`, `kind`, `revision`, `setup` (the web app's, kept as sent), and `points` (`[{changes}]`, up to 400). |
+| `GET /networks/{id}/sweeps/{number}` | One, with `setup`, `assumptions`, `warnings`, `names` (`part.output`), and `records`, a run each in the order made (`point`; `last`, `high`, `low`, `mean`, in `names`' order, SI; or `failed`; `notes`; `stopped`), from `?since=N` on; `count`, how many there are. |
+| `GET /networks/{id}/sweeps/{number}/traces?output=` | That output over time in each run: `t`, and `traces` by point. |
+| `POST /networks/{id}/sweeps/{number}/stop`, `DELETE` | Stop it, keeping its runs; delete it. While it's going, its starter's or an admin's (409 `sweep_going`). |
 | `POST /networks/{id}/history` | (Analysts.) A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
 | `DELETE /networks/{id}/history/{number}` | A run out of its history (its Yorg test stays in Yorg). |
 | `POST /script` | The FullFlow script that run runs, as the server writes it; `standalone`: one that runs without the site. |
@@ -736,8 +783,8 @@ From Luke's drawings (December 2026):
 6. **Piper** (in progress, M5): Piper beside FullFlow, its parts dragged in and linked (done); a
    Piper diagram's model opened as a network (done); instruments as what parts are measured by, and
    FullFlow's mark in Piper (done); FullFlow's button in Piper, in place of its Simulation mode (done).
-7. **Studies** (next): sweeps (by linearization where steady, real runs where transient), Monte Carlo, and a plot viewer beside
-   the network in FullFlow's own split screen.
+7. **Studies** (in progress): sweeps and sensitivities, steady and over time, with their plots beside the network in FullFlow's
+   own split screen (done); Monte Carlo (next).
 
 Later, with no date: subroutines (a group of parts used as one block), and the electrical
 domain's components (FullFlow can solve circuits given the right assumptions).

@@ -1,5 +1,5 @@
 """FullFlow's tables: networks, in their folders, and their revisions, each with a network as the web app sent it; and
-each network's runs, as its run history."""
+each network's runs, as its run history, and its sweeps."""
 
 from datetime import datetime
 from typing import Any
@@ -138,6 +138,41 @@ class NetworkRun(Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     runner: Mapped[User | None] = relationship(foreign_keys=[ran_by], lazy="selectin")
+
+
+class NetworkSweep(Base):
+    """One of a network's sweeps, numbered from 1: what was swept (setup, as the web app sent it), how it went, and what
+    each of its runs came to (sweeps.py). While it's running, its results are its run's (run_id); once it's done, or
+    stopped, they're here."""
+
+    __tablename__ = "fullflow_sweeps"
+    __table_args__ = (UniqueConstraint("network_id", "number", name="uq_fullflow_sweeps_network_number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    network_id: Mapped[int] = mapped_column(ForeignKey("fullflow_networks.id"), index=True)
+    number: Mapped[int]
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(20))  # "sweep" or "sensitivity"
+    mode: Mapped[str] = mapped_column(String(20))  # "steady" or "transient"
+    length: Mapped[float] = mapped_column(Float)  # s each run covers
+    revision: Mapped[int]  # the network's revision it ran
+    setup: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    points: Mapped[int]  # how many runs it was to make
+    samples: Mapped[int]  # times kept of each output over time; 0: steady
+    assumptions: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    warnings: Mapped[list[str]] = mapped_column(JSON, default=list)
+    state: Mapped[str] = mapped_column(String(20))  # "running", "done", "stopped", or "failed"
+    message: Mapped[str] = mapped_column(Text, default="")  # why it stopped or failed
+    run_id: Mapped[str] = mapped_column(String(32))  # its run's on the server, while it's running
+    elapsed: Mapped[float] = mapped_column(Float, default=0.0)  # s it took
+    # What its runs came to: {"names", "records"} (simulation/sweeps.py Points) as JSON, and their outputs over time as
+    # float32s, both zlib-compressed and loaded only when they're asked for.
+    results: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    traces: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+    creator: Mapped[User | None] = relationship(foreign_keys=[created_by], lazy="selectin")
 
 
 class LibraryEntry(Base):

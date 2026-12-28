@@ -156,6 +156,48 @@ export interface Library {
     can_delete: boolean;
 }
 
+/** One of a network's sweeps, as its list has it (server: fullflow/sweeps.py). */
+export interface SweepInfo {
+    number: number;
+    name: string;
+    kind: "sweep" | "sensitivity";
+    mode: "steady" | "transient";
+    length: number; // s each run covers
+    revision: number;
+    points: number; // how many runs it's to make
+    state: "running" | "done" | "stopped" | "failed";
+    message: string; // why it stopped or failed
+    elapsed: number;
+    created_at: string;
+    created_by: UserRef | null;
+}
+
+/** What one of a sweep's runs came to: which of its points it is, each output's value at its end, highest, lowest, and
+ * average (in names' order, SI), or why it failed; what was said of it, and where it ended early. */
+export interface SweepRecord {
+    point: number;
+    last?: (number | null)[];
+    high?: (number | null)[];
+    low?: (number | null)[];
+    mean?: (number | null)[];
+    failed?: string;
+    notes: string[];
+    elapsed?: number;
+    stopped?: { part: string; at: number; why?: "freezing" | "emptied" | "sequence" | null };
+}
+
+/** A sweep, with what was swept (sweeps.ts reads it) and its runs from the one asked for on, in the order they were made;
+ * count: how many there are. */
+export interface SweepDetail extends SweepInfo {
+    setup: Record<string, unknown>;
+    samples: number; // times kept of each output over time; 0: steady
+    assumptions: Assumptions;
+    warnings: string[];
+    names: string[];
+    records: SweepRecord[];
+    count: number;
+}
+
 const BASE = "/api/fullflow";
 const one = (id: number) => `${BASE}/networks/${id}`;
 
@@ -197,6 +239,20 @@ export const fullflow = {
     record: (id: number, body: RunRecordIn) => request<RunRecord>("POST", `${one(id)}/history`, body),
     forget: (id: number, number: number) => request<void>("DELETE", `${one(id)}/history/${number}`),
 
+    /** Its sweeps, the last first, and one of them, its runs from since on. */
+    sweeps: (id: number) => request<SweepInfo[]>("GET", `${one(id)}/sweeps`),
+    sweep: (id: number, number: number, since = 0) =>
+        request<SweepDetail>("GET", `${one(id)}/sweeps/${number}?since=${since}`),
+    /** One output over time in each run of a sweep: its times (s), and its values (SI) by the point the run is. */
+    sweepTraces: (id: number, number: number, output: string) =>
+        request<{ t: number[]; traces: Record<string, (number | null)[]> }>(
+            "GET",
+            `${one(id)}/sweeps/${number}/traces?output=${encodeURIComponent(output)}`,
+        ),
+    startSweep: (id: number, body: SweepIn) => request<SweepInfo>("POST", `${one(id)}/sweeps`, body),
+    stopSweep: (id: number, number: number) => request<SweepInfo>("POST", `${one(id)}/sweeps/${number}/stop`),
+    removeSweep: (id: number, number: number) => request<void>("DELETE", `${one(id)}/sweeps/${number}`),
+
     /** The networks connected to a Piper diagram, the most recently changed first. */
     piperUses: (diagram: number) => request<PiperUse[]>("GET", `${BASE}/piper/${diagram}/uses`),
 
@@ -214,6 +270,19 @@ export const fullflow = {
         request<LibraryEntry>("PATCH", `${BASE}/library/${id}`, body),
     removeEntry: (id: number) => request<void>("DELETE", `${BASE}/library/${id}`),
 };
+
+/** A sweep to start: the network as it's run (spread out), its series and anchors as a run's, what's swept, and what each
+ * of its runs changes. */
+export interface SweepIn {
+    name: string;
+    kind: SweepInfo["kind"];
+    revision: number;
+    network: Network;
+    series: Record<string, unknown>;
+    anchors: unknown[];
+    setup: unknown;
+    points: { changes: unknown[] }[];
+}
 
 /** A network connected to a Piper diagram, and which of its parts and lines the network's were taken from. */
 export interface PiperUse {

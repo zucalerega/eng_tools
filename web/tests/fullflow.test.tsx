@@ -206,7 +206,7 @@ test("the editor draws a network, says what keeps it from running, and saves a p
     ).toEqual([
         ["Fit to Data", false],
         ["Tests▸", false],
-        ["Sweeps▸", true],
+        ["Sweeps▸", false],
         ["Monte Carlo▸", true],
     ]);
     await userEvent.click(screen.getByRole("button", { name: "Tests/Studies" }));

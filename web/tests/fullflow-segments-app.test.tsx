@@ -95,6 +95,7 @@ async function opened(network: object = TUBE) {
     const made = await team.network(team.chief, "Tube", network);
     renderApp(team.chief, `/fullflow/networks/${made.id}`);
     await screen.findByRole("img", { name: /^Tube/ });
+    await screen.findByText("Saved"); // it's theirs to edit
     const saved = async () => (await team.fullflowNetwork(team.chief, made.id)).network as unknown as Saved;
     return { team, made, saved };
 }

@@ -1052,11 +1052,18 @@ a number. A few codes come up in more than one place.
 ### FullFlow
 
 - **Only FullFlow's analysts run networks: ask an admin** (`fullflow_analysts_only`): anyone can open and
-  edit FullFlow networks, but only analysts run them or fit them, as runs take the server's time. An admin
+  edit FullFlow networks, but only analysts run, fit, or sweep them, as runs take the server's time. An admin
   makes you one, under Admin > Vault Access (FullFlow analysts). Being an admin doesn't make you one.
 - **Your fit is still going: stop it, or wait for it to finish** (or *Your run is still going*;
   `one_at_a_time`): an analyst runs one thing at a time. A new run replaces your run still going, but not
-  your fit (nor a fit your run): stop the other one first, or wait.
+  your fit (nor a fit your run): stop the other one first, or wait. A sweep isn't replaced by anything, another
+  sweep included: stop it from its plots (Tests/Studies > Sweeps, in the network it's of).
+- **...'s sweep is still going: only they, or an admin, can stop it** (`sweep_going`): wait for it, or ask them.
+  Once it's done, anyone can delete it.
+- **... runs of ... parts is more than a sweep keeps** (`unrunnable`): take fewer points, as it says.
+- **A sweep that says it reached its 30-minute limit, or was stopped**, has the runs it made: sweep a narrower
+  range, take fewer points, or shorten the run in Properties. **The server restarted before it was done**: start it again. A **✕** in
+  its plot is a run that failed: click it for why (a value the part can't have, or the solver not settling there).
 - **Two parts are called ...: FullFlow needs each part's name to be its own**, **... goes to ..., which isn't
   one of the network's nodes**, **Node ... has no name**, and the like (`invalid_network`): the network as
   the web app sent it isn't one the server keeps, so nothing was saved. FullFlow names every part in the

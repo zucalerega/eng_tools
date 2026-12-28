@@ -1124,6 +1124,19 @@ a number. A few codes come up in more than one place.
 - **Set ...'s inner diameter**, **Set ...'s absolute roughness** (`unrunnable`), of a heat edge: a correlation that reads the flow
   (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter, Boiling) at a node in one piece needs the tube the flow goes through: type
   it on the edge. A node in segments has its own.
+- **Connect ... to the node or edge it reads**, **Connect ... to the valve it moves**, **... is connected to ..., which isn't a
+  valve**, **Set when ... opens its valve, or closes it**, **Set the target ... holds**, **Set ...'s gains** (`unrunnable`): a
+  sequence isn't finished. Click **Sequences** in the header to see them; the ones with a red dot say what's missing.
+  **... moves its valve part way, and ... only opens and closes**: switch the valve to Throttle, in its inspector.
+  **... has two timers**: only the first would ever move it, so delete one.
+- **A sequence never moves its valve**: something ranked above it always has something to say (a timer or a controller
+  does), so it's dotted and the ranking says **Never acts**. Move it up with the arrows, in **What moves ...**. In a steady run
+  none of them act: valves stay at their fixed positions.
+- **Moving ... doesn't move what the controller reads**, **The run used to work out the gains ... ended early**, and the like, from
+  Work out gains: it holds the valve a little to each side of its fixed position and watches the reading. Set the valve's
+  Fixed position near where it will work, with the network's pressures as they are then, or use a PID with gains of your own.
+- **A valve opens later than in older runs**: a row of a valve's times used to act over the time step before it, or ramp from
+  the row before; now a simple valve is told to move at the time you typed.
 - **...: FullFlow's ... correlation ...: give its coefficient, or use ...** (`unrunnable`):
   Miropolskii and Bartz don't run: Boiling covers the first, and the second is for a chamber's gas.
 - **Set its length, to segmentize it**, **Set its roughness, to segmentize it**, **Its segments are too short, or too

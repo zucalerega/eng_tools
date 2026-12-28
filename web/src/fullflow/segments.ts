@@ -1,5 +1,6 @@
 import { toLocal, toWorld, type Box, type Point } from "../diagram/geometry";
 import type { Network, NetworkEdge, NetworkNode, Part, TestConfig, Values } from "./network";
+import { settleSequences, spreadSequences } from "./sequences";
 import { HALF, RADIUS } from "./shapes";
 
 // Auto Segmentize: an interior node cut into segments, in a row, as a long tube or its wall is modeled. The network keeps
@@ -188,6 +189,7 @@ function spreadNode(node: NetworkNode, count: number): { nodes: NetworkNode[]; e
         fields: [],
         inputs: {},
         mix: null,
+        throttle: null,
         segment: { of: node.id, kind: "edge", index: at + 1, count },
         source: { node: segmentId(node.id, at + 1), port: "e" },
         target: { node: segmentId(node.id, at + 2), port: "w" },
@@ -276,12 +278,16 @@ export function spread(network: Network): Network {
     const cut = network.nodes.map((node) =>
         node.segments === null ? { nodes: [node], edges: [] } : spreadNode(node, node.segments),
     );
+    const countIn = (id: string) => {
+        const edge = network.edges.find((one) => one.id === id);
+        return nodes.get(id)?.segments ?? (edge ? edgesIn(nodes, edge) : null);
+    };
     const follows = (test: TestConfig): TestConfig["follows"] =>
         Object.fromEntries(
             Object.entries(test.follows).flatMap(([key, channel]) => {
                 const [part = "", link = ""] = key.split(".", 2);
-                const edge = network.edges.find((one) => one.id === part);
-                const count = nodes.get(part)?.segments ?? (edge ? edgesIn(nodes, edge) : null);
+                const target = network.sequences.find((one) => one.id === part)?.target;
+                const count = countIn(target ?? part);
                 return count === null
                     ? [[key, channel]]
                     : Array.from({ length: count }, (_, at) => [`${segmentId(part, at + 1)}.${link}`, channel]);
@@ -291,6 +297,7 @@ export function spread(network: Network): Network {
         ...network,
         nodes: cut.flatMap((one) => one.nodes),
         edges: [...network.edges.flatMap((edge) => spreadEdge(nodes, edge)), ...cut.flatMap((one) => one.edges)],
+        sequences: spreadSequences(settleSequences(network, countIn).sequences, countIn),
         tests: network.tests.map((test) => ({ ...test, follows: follows(test) })),
     };
     spreads.set(network, made);
@@ -372,6 +379,7 @@ function makeRoom(network: Network, node: NetworkNode, before: number, after: nu
         nodes: network.nodes.map(move),
         edges: network.edges.map(move),
         notes: network.notes.map(move),
+        sequences: network.sequences.map(move),
     };
 }
 
@@ -448,6 +456,7 @@ export function settleSegments(network: Network): Network {
     }
     const pieces = new Map(next.edges.map((edge) => [edge.id, edgesIn(nodes, edge)] as const));
     const countIn = (id: string) => nodes.get(id)?.segments ?? pieces.get(id) ?? null;
+    next = settleSequences(next, countIn);
     const tests = next.tests.map((test) => {
         const measured = settleMeasured(countIn, test.measured);
         return measured === test.measured ? test : { ...test, measured };

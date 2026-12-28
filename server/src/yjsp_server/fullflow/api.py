@@ -54,8 +54,8 @@ def analyst_user(user: ActiveUser) -> User:
 
 
 AnalystUser = Annotated[User, Depends(analyst_user)]
-# A FullFlow run and a fit, yours, never at once (a new one of the same kind replaces yours still going).
-ONE_AT_A_TIME = ("fullflow", "fullflow-fit")
+# A FullFlow run, a fit, and a controller's gains, yours, never at once (a new one of the same kind replaces yours still going).
+ONE_AT_A_TIME = ("fullflow", "fullflow-fit", "fullflow-gains")
 
 
 @router.get("/about")
@@ -323,6 +323,15 @@ def post_fit(body: runs.NetworkFitIn, user: AnalystUser, db: DB, model_runs: Net
     started = model_runs.start(user.id, job, inputs, kind="fullflow-fit", alone=ONE_AT_A_TIME)
     warnings = [*phase_warnings(body, checked, settings, thermal), *warnings_of(lossless)]
     return {"id": started.id, "assumptions": assumptions, "warnings": warnings}
+
+
+@router.post("/gains", status_code=201)
+def post_gains(body: runs.NetworkGainsIn, user: AnalystUser, db: DB, model_runs: NetworkRuns) -> dict[str, str]:
+    """Start working out an LQR controller's gains (a sequence's, by its id) from how the network answers its valve: two
+    short runs with the valve held still, and nothing changed in the network. Ask GET /runs/{id} how it's going; its
+    result has them ("gains")."""
+    job, inputs = runs.gains_job_of(body, library.team_entries(db))
+    return {"id": model_runs.start(user.id, job, inputs, kind="fullflow-gains", alone=ONE_AT_A_TIME).id}
 
 
 @router.get("/runs/{run_id}")

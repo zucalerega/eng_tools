@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { UnitMenu } from "../diagram/UnitMenu";
 import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import {
@@ -36,8 +36,8 @@ import {
     type Values,
 } from "./network";
 import { BoundaryField } from "./Boundary";
-import { MeasurableContext, useMeasurable, type Measurable, type MeasuredField } from "./caliper";
-import { MeasureButton } from "./Measure";
+import { CommitField } from "./CommitField";
+import { MeasurableContext, useMeasurable, type Measurable } from "./caliper";
 import type { FluidInfo, MaterialInfo } from "./fluids";
 import { Concentration, NodeValues, NonMixedTank } from "./FluidNode";
 import { followedOf, type YorgChannel } from "./inputs";
@@ -48,6 +48,8 @@ import { vaultValue } from "./solidLinks";
 import { countOf, nameAt, segmentable, spread } from "./segments";
 import { SegmentPanel, SegmentsPanel } from "./SegmentsPanel";
 import { SolidPanel } from "./SolidPanel";
+import { SequencePanel, ValveSequences, type GainsWork } from "./SequencePanel";
+import { isValve, rankedFor, sequenceById } from "./sequences";
 import { SOLID_KINDS } from "./solids";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
@@ -89,106 +91,6 @@ const SIZE_HELP: Record<(typeof SIZES)[number], string> = {
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** A text field that changes what it's for only when it's left or Enter is pressed (Escape: back as it was). */
-function CommitField({
-    label,
-    value,
-    disabled,
-    suffix,
-    problemOf,
-    onCommit,
-    multiline = false,
-    after,
-    before,
-    wanted = false,
-    mark,
-    measure,
-}: {
-    label: string;
-    value: string;
-    disabled: boolean;
-    suffix?: string;
-    problemOf?: (typed: string) => string | null;
-    onCommit: (typed: string) => void;
-    multiline?: boolean;
-    after?: ReactNode; // in line with the box, after its unit: a tag, a button
-    before?: ReactNode; // in line with the box, before it: what it's given as
-    wanted?: boolean; // blank, it's red: a run needs it
-    mark?: ReactNode; // after its name: the dot of a value linked to Piper
-    measure?: MeasuredField; // one Caliper can measure
-}) {
-    const [typed, setTyped] = useState(value);
-    const [problem, setProblem] = useState<string | null>(null);
-    useEffect(() => {
-        setTyped(value);
-        setProblem(null);
-    }, [value]);
-    const commit = () => {
-        if (typed === value) {
-            setProblem(null);
-            return;
-        }
-        const wrong = problemOf?.(typed) ?? null;
-        setProblem(wrong);
-        if (!wrong) {
-            onCommit(typed);
-        }
-    };
-    const key = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-        if (event.key === "Enter" && !multiline) {
-            event.currentTarget.blur();
-        } else if (event.key === "Escape") {
-            setTyped(value);
-            setProblem(null);
-        }
-    };
-    const Field = before ? "div" : "label"; // a label would press the first button in it
-    return (
-        <Field className="field ff-field">
-            <span>
-                {label}
-                {mark}
-            </span>
-            <span className="ff-input">
-                {before}
-                {multiline ? (
-                    <textarea
-                        rows={3}
-                        value={typed}
-                        disabled={disabled}
-                        aria-invalid={problem !== null}
-                        onChange={(event) => setTyped(event.target.value)}
-                        onBlur={commit}
-                        onKeyDown={key}
-                    />
-                ) : (
-                    <input
-                        aria-label={suffix ? `${label} (${suffix})` : label}
-                        value={typed}
-                        disabled={disabled}
-                        aria-invalid={problem !== null || (wanted && value === "")}
-                        onChange={(event) => setTyped(event.target.value)}
-                        onBlur={commit}
-                        onKeyDown={key}
-                    />
-                )}
-                {measure && !disabled && (
-                    <MeasureButton
-                        field={measure}
-                        onOpen={() => {
-                            setTyped(value);
-                            setProblem(null);
-                        }}
-                    />
-                )}
-                {suffix && <span className="ff-unit">{suffix}</span>}
-                {after}
-            </span>
-            {problem && <span className="ff-field-problem">{problem}</span>}
-        </Field>
-    );
-}
 
 /** What's beside a value a fit (or an anchor) found: a tag, and, for a fitted one, the button back to what it was before. */
 function FitTag({
@@ -507,6 +409,10 @@ export function Inspector({
     onPickTest,
     linkOf,
     measurableOf,
+    onNetworkChange,
+    analyst,
+    gains,
+    onGains,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -544,6 +450,10 @@ export function Inspector({
     onPickTest: () => void;
     linkOf?: (part: Part) => ReactNode; // what a part linked to Piper (PiperLinks.tsx), or a solid to Vault, says of it
     measurableOf: (part: Part) => Measurable; // which of its fields Caliper can measure (Measure.tsx)
+    onNetworkChange: (network: Network) => void; // a sequence, or a valve's own (its CdA by position, its ranking), changed
+    analyst: boolean; // who can work out an LQR controller's gains
+    gains: GainsWork | null;
+    onGains: (sequence: string) => void;
 }) {
     const [problem, setProblem] = useState<string | null>(null);
     const id = selection.size === 1 ? [...selection][0]! : undefined;
@@ -586,6 +496,32 @@ export function Inspector({
 
     if (note) {
         return <NotePanel note={note} readOnly={readOnly} onNote={onNote} />;
+    }
+
+    /** What a value linked to Yorg follows in the picked test config, by its key in a run's series. */
+    const followedTest = (key: string) =>
+        test && test.dataset !== null
+            ? { name: test.name, dataset: test.dataset, test: test.test, start: test.start, channel: test.follows[key] }
+            : undefined;
+    const sequence = id === undefined ? undefined : sequenceById(network, id);
+    if (sequence) {
+        return (
+            <SequencePanel
+                key={sequence.id}
+                network={network}
+                one={sequence}
+                problem={problems.get(sequence.id)}
+                unset={unset.get(sequence.id)}
+                analyst={analyst}
+                readOnly={readOnly}
+                testOf={followedTest}
+                onFollow={onFollow}
+                onChange={onNetworkChange}
+                onSelect={onSelect}
+                gains={gains}
+                onGains={onGains}
+            />
+        );
     }
 
     // A segment of a node, or an edge between two (segments.ts): its node's what's changed, and it has its own test channels.
@@ -681,7 +617,11 @@ export function Inspector({
     // A fluid boundary node's pressure and temperature may follow values over time before what it holds is picked too.
     const holds = only.domain === "fluid" && !isEdge(only) && only.mix !== null ? only.mix : null;
     const bounds = kind ?? (holds && !isEdge(only) && only.role === "boundary" ? kinds.get("outlet") : undefined);
-    const followed = followedOf(only, bounds);
+    // A valve's command is a timer's (sequences.ts): here, only its fixed position.
+    const followed = isEdge(only) ? [] : followedOf(only, bounds);
+    const commanded =
+        isValve(only) &&
+        rankedFor(network, only.id).some((one) => one.kind === "timer" && one.input?.source === "yorg");
     const mark = (key: string) => <ValueDot look={linkedValue(only, key)} />;
     const hidden = new Set(followed.map((one) => one.setting));
     const solid = only.domain === "thermal"; // its own fields (SolidPanel.tsx)
@@ -691,7 +631,9 @@ export function Inspector({
             !hidden.has(setting.key) &&
             !(holds && HELD.has(setting.key)) &&
             applies(setting.only_when, all) &&
-            !(setting.key === "collapse_factor" && all.mixing === "apart"), // a non-mixed tank condenses at its surface
+            !(setting.key === "collapse_factor" && all.mixing === "apart") && // a non-mixed tank condenses at its surface
+            // What a Yorg channel says for closed and open: a timer's own rows are positions.
+            !(["closed_value", "open_value"].includes(setting.key) && !commanded && !(setting.key in only.settings)),
     );
     // The knob an anchor on this part moves (an edge's CdA, a line's fittings' K), and what it's anchored to.
     const anchoredKnobs = new Map<string, string>();
@@ -707,6 +649,7 @@ export function Inspector({
         more: {
             workedOut?: { value: number | null; why: string };
             before?: ReactNode; // at the start of its line
+            hint?: string; // after its name
             settings?: Values; // what it's read from, in place of the part's
             fitted?: string; // the setting a fit finds, where it isn't this one
             onSet?: (value: number | string | undefined) => void;
@@ -722,7 +665,15 @@ export function Inspector({
                 disabled={readOnly}
                 fitted={only.fitted[found]}
                 anchored={anchoredKnobs.get(found)}
-                mark={mark(found)}
+                mark={
+                    more.hint ? (
+                        <>
+                            {mark(found)} <span className="muted ff-bound-hint">{more.hint}</span>
+                        </>
+                    ) : (
+                        mark(found)
+                    )
+                }
                 before={more.before}
                 onSet={more.onSet ?? ((value) => onSetting(only.id, setting.key, value))}
                 onRevert={() => onRevert(only.id, found)}
@@ -808,6 +759,10 @@ export function Inspector({
         }
         if (setting.key === "cda") {
             return sizeField(setting);
+        }
+        if (setting.key === "position" && isValve(only)) {
+            const help = "Where it is while no sequence moves it, and in a steady run";
+            return field({ ...setting, label: "Fixed position", help }, { hint: "0 closed · 1 open" });
         }
         if (only.type !== "relief_valve") {
             return field(setting);
@@ -978,9 +933,7 @@ export function Inspector({
                 )}
                 {bounds && followed.length > 0 && (
                     <div className="ff-settings ff-bounds">
-                        <h3>
-                            {isEdge(only) ? "Command" : solid && only.role === "interior" ? "Heat" : "Boundary values"}
-                        </h3>
+                        <h3>{solid && !isEdge(only) && only.role === "interior" ? "Heat" : "Boundary values"}</h3>
                         {followed.map((one) => (
                             <BoundaryField
                                 key={one.link.key}
@@ -992,17 +945,7 @@ export function Inspector({
                                 units={network.units}
                                 length={network.run.length}
                                 disabled={readOnly}
-                                test={
-                                    test && test.dataset !== null
-                                        ? {
-                                              name: test.name,
-                                              dataset: test.dataset,
-                                              test: test.test,
-                                              start: test.start,
-                                              channel: test.follows[`${only.id}.${one.link.key}`],
-                                          }
-                                        : undefined
-                                }
+                                test={followedTest(`${only.id}.${one.link.key}`)}
                                 blank={holds !== null || (solid && one.setting === "temperature")}
                                 onFollow={(channel) => onFollow(`${only.id}.${one.link.key}`, channel)}
                                 onConstant={(value) => onSetting(only.id, one.setting, value)}
@@ -1081,6 +1024,15 @@ export function Inspector({
                             {shown.map((setting) => (isEdge(only) ? edgeField(setting) : field(setting)))}
                         </div>
                     ))}
+                {isValve(only) && (
+                    <ValveSequences
+                        network={network}
+                        valve={only}
+                        readOnly={readOnly}
+                        onChange={onNetworkChange}
+                        onSelect={onSelect}
+                    />
+                )}
                 {segmentable(only) && (
                     <SegmentsPanel
                         key={`segments-${only.id}`}

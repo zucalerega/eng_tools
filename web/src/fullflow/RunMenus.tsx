@@ -267,12 +267,15 @@ function RunFound({
         <div className="ff-history-found">
             {stopped && (
                 <p className="ff-small">
-                    Stopped at {time(stopped.at)}: {stopped.name}
+                    Stopped at {time(stopped.at)}
+                    {stopped.why === "sequence" ? `, by a sequence that reads ${stopped.name}.` : `: ${stopped.name}`}
                     {stopped.why === "freezing"
                         ? " got as cold as its fluid freezes."
                         : stopped.why === "emptied"
                           ? " ran out of its liquid or its gas."
-                          : "'s liquid fell to its boiling pressure."}
+                          : stopped.why === "sequence"
+                            ? ""
+                            : "'s liquid fell to its boiling pressure."}
                 </p>
             )}
             {peaks.length > 0 && (

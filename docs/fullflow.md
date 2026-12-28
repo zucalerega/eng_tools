@@ -355,8 +355,8 @@ CSV file beside itself. Copy copies what's shown, which imports the site's code.
 segmentized): its pressure given, or worked
 out as the network runs (a bottle from Piper comes over as given; one that blows down is made interior).
 
-**Boundary values:** a boundary node's pressure and temperature (whatever its type) and a valve's position (its command) are in the inspector's Boundary
-values (Command, for a valve), each a box for a constant with a dropdown arrow at its right:
+**Boundary values:** a boundary node's pressure and temperature (whatever its type) are in the inspector's Boundary
+values, and a valve's position over time in its timer (Sequences, below), each a box for a constant with a dropdown arrow at its right:
 **Upload a .csv** (two columns, time in s and the value in the field's unit, a header row or not;
 at most 5000 rows, kept in the network), **Link a Yorg channel** (Yorg's tests in their folders,
 then a channel, and where in the test the run starts: the test's T0 where this browser's Yorg
@@ -370,7 +370,7 @@ and with it a time column: the value ramps (linearly) between rows; hovering a r
 the arrow shows a trash can, which takes the row out (one row left is a constant again). The web
 app sends each value over time with the run as a series, in SI units from the run's start: a
 table's and a file's as kept (a valve's position as its command, from its closed and open
-values), a channel's read through Yorg's API and put in SI from its unit, as Yorg's runs read
+values, and a simple valve's stepping at each row's time), a channel's read through Yorg's API and put in SI from its unit, as Yorg's runs read
 channels (psig, psia, barg, bara, K, C, F, R; plain psi, bar, and none, as the network shows
 pressures; a valve's as its command).
 
@@ -535,6 +535,46 @@ newer version or is in the trash; hovering says which file, version, and measure
 dot away. The editor asks Vault for the files' versions as it opens and as the page comes back into view; files this
 person can't see leave the dot as it was.
 
+### Sequences
+
+What moves a network's valves as a transient run goes, and what ends the run early (Luke, 2026-12-28: "sequences", an
+overlay on the drawing). The header's **Sequences** button shows them over the network, its parts faded and staying where they
+are, and puts **Timer**, **Control link**, and **Stop run** under the library's parts. With it off they still act: a valve
+they move has a small mark, and the button a red dot when one keeps the network from running.
+
+- **A timer** moves its valve over time: rows, a CSV file, or a Yorg channel, and a delay that makes all of it later. A simple
+  valve is told each position at its row's time; a throttle valve travels from row to row. A valve's command, which was in
+  its inspector before, is read as a timer named after it (`sequences.ts` `commandsAsTimers`), and `position` is its **Fixed
+  position**, where it is when nothing moves it.
+- **A control link** goes from what it reads (a node's pressure, temperature, or a tank's liquid volume; an edge's flow, ΔP, or
+  position) to the valve it moves. To any valve it can **open and close** it as the reading crosses values, or **keep it at a
+  position** while the reading's past one, until it's back past another. Each has its own delay, counted from
+  when the reading crossed; an open or close whose reading crosses back in the meantime still happens, unless it's told not to.
+- To a **throttle valve** (`throttle` on the edge: Simple or Throttle in its inspector) a link can also **hold a target** with a
+  PID or an LQR controller, the target a constant or over time, or set its position **by the reading**, from a table. Its CdA is
+  in proportion to its position, or by a table (`throttle.curve`).
+- **A stop** ends the run once a reading crosses a value and its delay is up. What ran is kept (`stopped.why` `sequence`).
+- **Ranking:** a valve can have several, in the order they're in the network's `sequences`; the first with something to say
+  moves it. A timer or a controller always has something to say, so nothing under one ever acts, which the ranking says, and
+  a link new to a valve goes in over them. A hold only does while it holds, an open-and-close once it has first crossed.
+- **Steady runs** have no time for them to act in: valves are at their fixed positions, and Assumptions says so.
+
+**How they run** (`fullflow/sequences.py` checks them, `simulation/controls.py` runs them, `script.py` `_sequences` writes them):
+each valve's are one component that reads the network when a step's accepted and sets the valve's command for the
+next, so a valve acts up to one time step after a crossing. The crossing itself is placed on a straight line between
+the two steps, for delays to count from. Times that are known (a timer's rows, a delay that's up, a controller's next update) are
+landed on by shortening the step before. FullFlow's own `Sequence(event=True)` was tried: it looks for each crossing inside the
+step, and took 28 s where this takes 2 s. A controller's integral stops adding up while the valve is at an end of its
+travel, or something ranked above has it.
+
+**An LQR's gains** (**Work out gains**, `simulation/gains.py`, `POST /gains`) come from two short runs, the valve held 5% of its
+travel to each side of its fixed position. What's between the two is fitted as a reading that keeps part of itself from one
+update to the next and gains some from the valve, and the discrete Riccati equation, with an integral, gives a
+proportional and an integral gain from how closely to hold the target and how far the valve may move for it. FullFlow's
+`linearize` would give the same model without the runs, but refuses most of a transient's States. The gains leave out the valve's
+opening time, are for around that position, and go when the link reads or moves something else; a change to the network doesn't
+work them out again.
+
 ### A network's JSON
 
 ```json
@@ -559,7 +599,9 @@ person can't see leave the dot as it was.
  "tests": [{"id": "t1", "name": "Cold flow 3", "dataset": 12, "test": "CF3", "start": 3.0,
             "measured": {"p2.flow": {"channel": "FM-1", "less": "", "anchor": true, "from": null, "to": null}},
             "follows": {}}],
- "test": "t1"}
+ "test": "t1",
+ "sequences": [{"id": "s1", "kind": "link", "name": "Tank guard", "x": 80, "y": -60, "source": "p1", "reads": "pressure",
+                "target": "p2", "does": "hold", "way": "above", "at": 3.4e6, "until": 3.2e6, "position": 0, "delay": 0.05}]}
 ```
 
 Close to a Yorg system model's shape (nodes, edges with a `source` and a `target`, settings in
@@ -568,7 +610,8 @@ or boundary), rotation and flip, a custom part's fields, a description, notes, a
 end is connected (`node`, at its point `port`), each part's values over time (`inputs`, by link:
 `{"source": "table" | "csv", "rows": [[t, SI value], ...]}`, a CSV file's with its `file` name, or
 `{"source": "yorg", "dataset", "test", "channel", "start"}`), and how it runs (`run`, its
-Properties). A segmentized node has `segments`, how many, and an end wired to one of them its number, or to the area `"all"` (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
+Properties). Its `sequences` are above, in the order they rank, their
+readings in SI and their gains in shares of the valve's travel; a throttle valve has `throttle` (`{"curve": [[position, share of its CdA], ...]}`, or a null `curve`). A segmentized node has `segments`, how many, and an end wired to one of them its number, or to the area `"all"` (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
 (`fullflow/runs.py`). A part's `type` is ""
 until it's picked. A setting that isn't there is at its default. The server checks only that ids
 are unique, that names are unique (FullFlow refuses a network where two components share one),
@@ -593,6 +636,7 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `GET`, `POST /folders`; `PATCH`, `DELETE /folders/{id}` | The folder tree (`name_taken`, `cycle`, `not_empty`). |
 | `POST /runs` | (Analysts.) Run a network as sent (`network`, as its Properties say), with its values over time and what it's measured by (`series`, by `part.link`: `{name, t, v}`, SI, seconds from the run's start), and `anchors` (`[{part, link, start, end}]`): `{id}`, or 422 `unrunnable` or `bad_model` saying what keeps it from running. Its result has `anchors` (what each found) and `anchored` (each knob's value at its times). |
 | `POST /fits` | (Analysts.) Fit `knobs` (`[{part, key, also}]`, 1 to 8 tunable settings; `also`, parts that turn with it) to what's measured and not anchored, the rest as `POST /runs`: `{id}`. Its status has `progress` (`tries`, `cost_start`, `cost`, `values`); its result is the best run, with `fit` (each knob's `start` and `value`, each compared output's `rms_start` and `rms`, `tries`, `stopped`). |
+| `POST /gains` | (Analysts.) Work out an LQR's gains, for the `sequence` named, as `POST /runs` otherwise: `{id}`. Its result has `gains` (`proportional`, `integral`, `raises`, and the `position` and `reading` they were found at). |
 | `GET`, `DELETE /runs/{id}` | How it's going (running, done with its result, failed and why); stop it. `?since=N`: a transient run's steps so far from N on (`live`: names, rows, count). |
 | `GET /networks/{id}/history` | Its runs, the last first: how each ran (`mode`, `length`, `dt`, `rtol`), the `revision` it ran, `yorg_dataset_id` and `yorg_name` (a transient run's test), `values` (a steady run's, by `part.output`, SI), `method` (`run` or `fit`), `test_name` (its test config), `details` (`found`: `[{part, key, value, start, how}]`; `errors`: `[{name, key, rms, rms_start}]`), `ran_at`, `ran_by`, `overwrites`. |
 | `POST /networks/{id}/history` | (Analysts.) A run, done, kept: as sent, a new run (numbered), or `overwrite` over the last run of its mode (409 `no_last_run` if there's none). |
@@ -683,12 +727,13 @@ From Luke's drawings (December 2026):
    edges (done: a pump, a gas line, a gas turbine, and a nozzle). Left for later: the polytropic pump
    (it needs the liquid's density where it leaves), the diffuser (meaningless between two volumes at
    rest), a rotor coupling a turbine to a pump (speeds are held instead), actuators (valves already
-   have an opening time), sequences and sensors (with subroutines), and a thrust chamber, which
-   FullFlow 5.0.1 doesn't have; PID controllers would be written in the script. A relief valve is an edge (done).
+   have an opening time), and a thrust chamber, which FullFlow 5.0.1 doesn't have. A relief valve is an edge (done).
+   Sequences: timers, control links, and stops (done).
 6. **Piper** (in progress, M5): Piper beside FullFlow, its parts dragged in and linked (done); a
    Piper diagram's model opened as a network (done); instruments as what parts are measured by, and
    FullFlow's mark in Piper (done); FullFlow's button in Piper, in place of its Simulation mode (done).
-7. **Studies:** sweeps, Monte Carlo, linearization, runs side by side.
+7. **Studies** (next): sweeps (by linearization where steady, real runs where transient), Monte Carlo, and a plot viewer beside
+   the network in FullFlow's own split screen.
 
 Later, with no date: subroutines (a group of parts used as one block), and the electrical
 domain's components (FullFlow can solve circuits given the right assumptions).

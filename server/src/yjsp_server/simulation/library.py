@@ -37,6 +37,7 @@ from fullflow import (
 from fullplot import Trace
 
 from .components import TURBULENT_FROM, Anchor, Boiling, Friction, Joined, Recorder, tube_friction
+from .controls import Asked, Commander, Controller, Follow, Hold, Stop, Switch, Timed, landing, through
 from .twophase import (
     LEAST,
     Carried,
@@ -125,6 +126,7 @@ ON = "on:"  # and whether its anchor held it
 HELD = 0.9  # an anchor that held its knob for less of its span than this says so
 STARTS = (10, 100)  # a first time step FullFlow can't start in: taken in this many steps, then this many
 FINE = 20  # time steps a pressure wave takes to cross a network's lines, for its later swings to come out well
+BENDS = 500  # the most rows of a throttle valve's position over time the solver lands a step on, each
 COMMANDED = 1e-6  # s: how long a valve's command takes to change
 # FullFlow's transient solver (and its steady sweep): each time step solved to within rtol of its implicit equations.
 # FullFlow chooses the rest itself (its Jacobians, its tolerances, how often it retries a step), since 5.0. A model's
@@ -599,6 +601,8 @@ class Run:
         self.wet: list[tuple[str, str]] = []  # the edges an ideal gas flows through, and the node each is fed by
         self.emptied: Emptied | None = None  # what stops it where a tank's liquid, or the gas over it, is gone
         self.freezing: Freezing | None = None  # what stops it where one of them would freeze
+        self.commanders: dict[str, Commander] = {}  # what moves each valve that has sequences, by id
+        self.stoppers: list[Stop] = []  # what may end it early
         self.recorder = Recorder(RECORDER, self.net)
         self.recorder.on_progress(progress)
         if not steady:
@@ -638,12 +642,13 @@ class Run:
         Sequence(f"{key}:data", self.net, target=state, function=lambda t: float(np.interp(t, times, values)))
         return state
 
-    def command(self, key: str, closed: float, opened: float, otherwise: float) -> State:
+    def command(self, key: str, closed: float, opened: float, otherwise: float, delay: float = 0.0) -> State:
         """A valve's command, 0 closed to 1 open, from its channel (data[key], read closed to opened). A sample says
         what the command was since the sample before it, as FullFlow records a run (each step's states at its end): so
         each change is a step the solver lands on, a hair after the sample before it, and the step from there to the
         sample is a whole one, as a run's results there (and an anchor's) want. A run of FullFlow's, fed back as a
-        test, gets its commands when it had them. With no samples, otherwise."""
+        test, gets its commands when it had them. With no samples, otherwise. delay: how much later than its samples say
+        (s), as it was at the start until then."""
         found = self.series(key)
         if found is None:
             return State(float(otherwise))
@@ -656,7 +661,7 @@ class Run:
         first = min(int(np.searchsorted(times, 0.0, side="left")), len(times) - 1)  # what holds from the start
         points_t, points_v = [0.0], [float(commanded[first])]
         for index in np.flatnonzero(np.diff(commanded) != 0) + 1:
-            t, value = float(times[index - 1]), float(commanded[index])
+            t, value = float(times[index - 1]) + delay, float(commanded[index])
             if t < points_t[-1] or t + COMMANDED >= self.duration:
                 continue
             if t > points_t[-1]:
@@ -669,6 +674,78 @@ class Run:
         state = State(points_v[0])
         Sequence(f"{part}:command", self.net, target=state, times=points_t, values=points_v)
         return state
+
+    def travel(self, key: str, closed: float, opened: float, otherwise: float, delay: float = 0.0) -> State:
+        """A throttle valve's position over time, 0 closed to 1 open, from its channel (data[key], read closed to
+        opened): on a straight line between its samples, as command's is not, and as its first until then."""
+        found = self.series(key)
+        if found is None:
+            return State(float(otherwise))
+        part = key.split(".", 1)[0]
+        if opened == closed:
+            raise ModelError(f"{self.names.get(part, part)}: its command's open and closed values are the same")
+        times, raw = found[0] + delay, np.clip((found[1] - closed) / (opened - closed), 0.0, 1.0)
+        # The solver lands on its bends: a channel's thousands of samples aren't bends worth a step each.
+        state = State(float(np.interp(0.0, times, raw)))
+        inside = (times > 0.0) & (times < self.duration) & np.concatenate([np.diff(times) > 0.0, [True]])
+        if np.count_nonzero(inside) <= BENDS and np.all(np.diff(times) > 0.0):
+            points = [0.0, *times[inside].tolist(), self.duration]
+            positions = [float(np.interp(t, times, raw)) for t in points]
+            Sequence(f"{part}:command", self.net, target=state, times=points, values=positions)
+        else:
+            Sequence(f"{part}:command", self.net, target=state, function=lambda t: float(np.interp(t, times, raw)))
+        return state
+
+    # --- sequences -----------------------------------------------------------------------------------------------
+
+    def sequences(self, part: str, command: Any, fixed: float, ranked: list[Any]) -> None:
+        """What moves a valve while the run goes, the highest ranked first (switch, hold, follow, controller, timed):
+        its command is what the first with something to say says, or its fixed position."""
+        self.commanders[part] = Commander(f"{part}:sequences", self.net, command, fixed, ranked)
+
+    def timed(self, name: str, position: Any) -> Timed:
+        """A valve's position over time (command's, or travel's), ranked among its other sequences."""
+        return Timed(name, position)
+
+    def switch(self, name: str, reading: Any, **rules: Any) -> Switch:
+        """Opens a valve when a reading crosses a value, and closes it when it crosses another (controls.Switch)."""
+        return Switch(name, reading, **rules)
+
+    def hold(self, name: str, reading: Any, **rule: Any) -> Hold:
+        """Holds a valve at a position while a reading is past a value (controls.Hold)."""
+        return Hold(name, reading, **rule)
+
+    def follow(self, name: str, reading: Any, readings: list[float], positions: list[float]) -> Follow:
+        """Sets a valve's position from a reading, by a table."""
+        return Follow(name, reading, readings, positions)
+
+    def controller(self, name: str, reading: Any, target: float, key: str, **how: Any) -> Controller:
+        """Holds a reading at a target (or its channel's, data[key], where it has one), by its gains
+        (controls.Controller)."""
+        found = self.series(key)
+        if found is None:
+            return Controller(name, reading, lambda t: target, **how)
+        times, values = found
+        return Controller(name, reading, lambda t: float(np.interp(t, times, values)), **how)
+
+    def liquid_left(self, held: Any, fluid: str, volume: float) -> Asked:
+        """How much liquid (m³) a tank whose fluid can boil holds, worked out when it's read."""
+
+        def left() -> float:
+            at = np.array([held.density.value]), np.array([held.temperature.value])
+            return volume * (1.0 - float(fluid_property(fluid, *at, "void")[0]))
+
+        return Asked(left)
+
+    def stop(self, name: str, part: str, reading: Any, way: str, limit: float, delay: float = 0.0) -> None:
+        """End the run once a reading crosses a value, and its delay is up."""
+        self.stoppers.append(Stop(name, self.net, part, reading, way, limit, delay))
+
+    def throttled(self, position: Any, positions: list[float], shares: list[float]) -> State:
+        """How open a throttle valve is, as a share of its full CdA, at its position, by its table."""
+        return State(float(np.interp(_start(position), positions, shares))).derive_from(
+            through(position, positions, shares)
+        )
 
     # --- relief valves -------------------------------------------------------------------------------------------
 
@@ -1448,7 +1525,11 @@ class Run:
             "series": {name: [_finite(values.get(t)) for t in times] for name, values in series.items()},
             "liquids": self.liquids,
             "initial": self.initial,
-            "notes": self.notes + self._relieved(solved["tracked"]) + self._dry(series) + self._roughly(series),
+            "notes": self.notes
+            + [one for part, had in self.commanders.items() for one in had.said(self.names.get(part, part), self.start)]
+            + self._relieved(solved["tracked"])
+            + self._dry(series)
+            + self._roughly(series),
             "steps": len(times),
             "elapsed": elapsed,
         }
@@ -1485,6 +1566,11 @@ class Run:
                 f"The run stopped at {self.start + at:.4g} s of {self.end:.4g} s, where {self.names.get(node, node)} ran out "
                 f"of {what}: a non-mixed tank needs both its liquid and its gas. The results up to there are kept.",
             )
+        ended = next((one for one in self.stoppers if one.found is not None), None)
+        if ended is not None and "stopped" not in result:
+            node, at = ended.found
+            result["stopped"] = {"part": node, "at": self.start + at, "why": "sequence"}
+            result["notes"].insert(0, f"{ended.name} ended the run at {self.start + at:.4g} s of {self.end:.4g} s.")
         if anchors:
             result["anchored"] = {key: [values.get(t) for t in times] for key, values in knobs.items()}
             result["anchors"] = anchors
@@ -1543,7 +1629,7 @@ class Run:
         for kept in nodes:
             kept.settling(None, heats)
         for one in list(self.net.component_list):
-            if isinstance(one, Sequence | Actuator | Recorder | Freezing | Boiling | Emptied):
+            if isinstance(one, Sequence | Actuator | Commander | Stop | Recorder | Freezing | Boiling | Emptied):
                 self.net.remove_component(one)
         self.net.mark_structure_changed()
         now = float(self.net.time.value)
@@ -1568,6 +1654,8 @@ class Run:
                     raise
                 return self._settled()
         transient = Stepping(self.net) if self.phases else Transient(self.net)
+        if watched := [*self.commanders.values(), *self.stoppers]:
+            landing(transient, watched)
         try:
             return transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
         except DerivativeError as error:
@@ -1588,7 +1676,8 @@ class Run:
                 "would let it start in its own."
             )
             if first >= self.duration or any(
-                one is not None and one.found is not None for one in (self.boiling, self.freezing, self.emptied)
+                one is not None and one.found is not None
+                for one in (self.boiling, self.freezing, self.emptied, *self.stoppers)
             ):
                 return started
             rest = transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)

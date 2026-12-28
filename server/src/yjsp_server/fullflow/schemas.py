@@ -19,6 +19,7 @@ FolderName = Annotated[
 MAX_CHOSEN = 1000  # networks moved, deleted, or restored together
 MAX_NODES = 2000  # far more than a feed system has: Vespula's is a few dozen
 MAX_EDGES = 5000
+MAX_SEQUENCES = 300
 MAX_ROWS = 5000  # in a boundary value's table or CSV file, which the network keeps
 NETWORK_FORMAT = 1
 
@@ -84,10 +85,21 @@ class EdgeShape(_Checked):
     inputs: Inputs
 
 
+class SequenceShape(_Checked):
+    """What moves a valve while a run goes, or ends it (sequences.py checks the rest of it, when it's run: it's kept
+    unfinished)."""
+
+    id: Id
+    kind: Literal["timer", "link", "stop"]
+    name: PartName
+    input: InputShape | None = None  # a timer's rows, or a controller's target over time
+
+
 class NetworkShape(_Checked):
     format: int = Field(strict=True, ge=1, le=NETWORK_FORMAT)
     nodes: list[NodeShape] = Field(max_length=MAX_NODES)
     edges: list[EdgeShape] = Field(max_length=MAX_EDGES)
+    sequences: list[SequenceShape] = Field(default_factory=list, max_length=MAX_SEQUENCES)
 
 
 def check_network(network: dict[str, Any]) -> None:
@@ -108,6 +120,12 @@ def check_network(network: dict[str, Any]) -> None:
         for key, value in item.inputs.items():
             if len(value.rows) > MAX_ROWS:
                 raise InvalidNetwork(f"{item.name}'s {key} has more than {MAX_ROWS} rows: shorten the file")
+    for one in checked.sequences:
+        if one.id in ids:
+            raise InvalidNetwork(f"Two parts share the id {one.id}")
+        ids.add(one.id)
+        if one.input is not None and len(one.input.rows) > MAX_ROWS:
+            raise InvalidNetwork(f"{one.name} has more than {MAX_ROWS} rows: shorten the file")
     nodes = {node.id for node in checked.nodes}
     for edge in checked.edges:
         for end, said in ((edge.source, "from"), (edge.target, "to")):
@@ -117,7 +135,7 @@ def check_network(network: dict[str, Any]) -> None:
             raise InvalidNetwork(f"{edge.name} goes from a node back to the same one")
 
 
-_ITEMS = {"nodes": "Node", "edges": "Edge"}
+_ITEMS = {"nodes": "Node", "edges": "Edge", "sequences": "Sequence"}
 _SAID = {
     "missing": "{whose} has no {field}",
     "string_too_short": "{whose} has no {field}",
@@ -426,12 +444,13 @@ class PeakIn(BaseModel):
 
 class StoppedIn(BaseModel):
     """The node whose liquid fell to its boiling pressure, or whose fluid got as cold as it freezes, or that ran out of
-    liquid or gas (why: a non-mixed tank's, emptied), which stopped the run, and when (s)."""
+    liquid or gas (why: a non-mixed tank's, emptied), or the part a sequence that ends the run reads, which stopped the
+    run, and when (s)."""
 
     part: str = Field(max_length=64)
     name: str = Field(max_length=200)
     at: float
-    why: Literal["freezing", "emptied"] | None = None
+    why: Literal["freezing", "emptied", "sequence"] | None = None
 
 
 class RunDetailsIn(BaseModel):

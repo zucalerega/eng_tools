@@ -140,19 +140,35 @@ import {
     runSeries,
     runsApi,
     steadyLabels,
+    type GainsFound,
     type RunAs,
     type RunResult,
     type RunStatus,
 } from "./runs";
 import { DeleteRunDialog, HistoryMenu, RunMenu, YorgPathDialog, type RunBlocks } from "./RunMenus";
 import { ScriptDock } from "./ScriptDock";
+import { movedBy, sequenceBox } from "./SequenceLayer";
+import type { GainsWork } from "./SequencePanel";
+import {
+    addSequence,
+    changeSequence,
+    isValve,
+    joined,
+    keptOutBy,
+    sequenceById,
+    setSource,
+    setTarget,
+    type Sequence,
+    type SequenceKind,
+} from "./sequences";
 import { boxOf, noteBox } from "./shapes";
 
 // A network's editor: the canvas, the library and the inspector beside it, and the header with the network's name,
 // whether it's saved, undo and redo, the zoom, and finding a part, as Piper's are. While it's open it holds the network for you (only you change
 // it, as the server sees to; it says you're still at it every minute), and saves each change a moment after it's made,
 // as the next version: if someone else saved it since you opened it, or took it over, nothing of yours is saved over
-// theirs, and the editor says so. Someone else editing it: it's shown, and an admin can take it over.
+// theirs, and the editor says so. The header's Sequences button draws what moves the valves over the network
+// (sequences.ts), and offers more of it in the library. Someone else editing it: it's shown, and an admin can take it over.
 
 const SAVE_AFTER = 800; // ms after the last change
 const ASK_EVERY = 400; // ms between asking how a run's going
@@ -171,6 +187,7 @@ const ICONS: Record<string, ReactNode> = {
     redo: <path d="m10 4 3.5 3.5L10 11m3-3.5H6a3.5 3.5 0 0 0 0 7h2" />,
     minus: <path d="M4 8h8" />,
     plus: <path d="M4 8h8M8 4v8" />,
+    clock: <path d="M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2M8 4.8V8l2.3 1.5" />,
     code: <path d="m6 4.5-3.5 3.5L6 11.5m4-7 3.5 3.5-3.5 3.5" />,
 };
 
@@ -325,6 +342,8 @@ export function EditorPage({ id }: { id: number }) {
     const [undo, setUndo] = useState<Network[]>([]);
     const [redo, setRedo] = useState<Network[]>([]);
     const [scriptOpen, setScriptOpen] = useState(false);
+    const [sequencing, setSequencing] = useState(false); // the header's Sequences button: they're drawn, and changed
+    const [gains, setGains] = useState<GainsWork | null>(null); // an LQR's gains, being worked out
     const [running, setRunning] = useState<{
         id: string;
         network: Network;
@@ -928,6 +947,79 @@ export function EditorPage({ id }: { id: number }) {
         schedule();
     }
 
+    /** What's picked in the inspector, or found: selected, and a sequence shown. */
+    function choose(chosen: string) {
+        if (network && sequenceById(network, chosen)) {
+            setSequencing(true);
+        }
+        setSelection(new Set([chosen]));
+    }
+
+    /** The Sequences button: off, none of them stays selected. */
+    function toggleSequences() {
+        if (sequencing && network) {
+            setSelection((chosen) => new Set([...chosen].filter((one) => !sequenceById(network, one))));
+        }
+        setSequencing(!sequencing);
+    }
+
+    /** A sequence from the library, at a point: connected to the part it's dropped on, if there's one (a timer or a link to a
+     * valve it moves; a link from anything else, or a stop, to what it reads), and drawn over it. */
+    function putSequence(kind: SequenceKind, at: Point, on: string | null) {
+        if (!network) {
+            return;
+        }
+        const part = on === null ? undefined : partById(spread(network), on);
+        const whole = on === null ? undefined : partById(network, wholeOf(on).whole);
+        const made = addSequence(network, kind, part ? { x: part.x, y: part.y - 60 } : at);
+        const next = !whole
+            ? made.network
+            : kind !== "stop" && isValve(whole)
+              ? setTarget(made.network, made.id, whole.id)
+              : setSource(made.network, made.id, on);
+        commit(next, [made.id]);
+    }
+
+    /** An LQR controller's gains, worked out on the server and put in it, if it's still what it was. */
+    async function findGains(id: string) {
+        const one = network && sequenceById(network, id);
+        if (!network || !one) {
+            return;
+        }
+        setGains({ id, state: "working", message: "" });
+        try {
+            const started = await runsApi.gains(network, await runSeries(network, byType), id);
+            let status = await runsApi.status(started.id);
+            while (status.state === "running") {
+                await new Promise((resolve) => setTimeout(resolve, ASK_EVERY));
+                if (!here.current) {
+                    void runsApi.stop(started.id).catch(() => undefined); // the network's closed
+                    return;
+                }
+                status = await runsApi.status(started.id);
+            }
+            if (status.state === "failed") {
+                throw new Error(status.message);
+            }
+            foundGains.current(one, status.result.gains!);
+            setGains(null);
+        } catch (error) {
+            setGains({ id, state: "failed", message: message(error) });
+        }
+    }
+    const foundGains = useRef<(was: Sequence, found: GainsFound) => void>(() => undefined);
+    foundGains.current = (was, found) => {
+        const now = network && sequenceById(network, was.id);
+        const same = (["source", "reads", "target", "does", "tight", "effort", "rate"] as const).every(
+            (key) => now?.[key] === was[key],
+        );
+        if (!network || !now || !same || readOnly) {
+            throw new Error("It changed while they were worked out: work them out again");
+        }
+        const { proportional, integral, raises, position, reading } = found;
+        commit(changeSequence(network, was.id, { proportional, integral, raises, measured: { position, reading } }));
+    };
+
     const closeMenu = useCallback(() => setMenu(null), []);
     // A canvas that changes size (Piper or Yorg opening beside it, or closing) keeps what was in its middle there.
     const onSize = useCallback((measured: Size) => {
@@ -962,6 +1054,9 @@ export function EditorPage({ id }: { id: number }) {
             .filter((one) => !only || only.has(one.id) || (one.segment && only.has(one.segment.of)))
             .map(boxOf),
         ...of.notes.filter((one) => !only || only.has(one.id)).map(noteBox),
+        ...of.sequences
+            .filter((one) => (only ? only.has(one.id) : sequencing))
+            .map((one) => sequenceBox(one, of.units)),
     ];
 
     const framedAround = (box: Box): View =>
@@ -1031,7 +1126,13 @@ export function EditorPage({ id }: { id: number }) {
                 }
                 return;
             case "selectAll":
-                setSelection(new Set(itemsOf(network).map((one) => one.id)));
+                setSelection(
+                    new Set(
+                        itemsOf(network)
+                            .map((one) => one.id)
+                            .filter((one) => sequencing || !sequenceById(network, one)),
+                    ),
+                );
                 return;
             case "fit":
                 fit();
@@ -1050,7 +1151,7 @@ export function EditorPage({ id }: { id: number }) {
     function goTo(id: string) {
         const box = network && union(boxesOf(network, new Set([id])));
         if (box) {
-            setSelection(new Set([id]));
+            choose(id);
             setView(zoomToBox(box, size.current));
         }
     }
@@ -1460,13 +1561,11 @@ export function EditorPage({ id }: { id: number }) {
         : last && last.run.mode === "steady"
           ? steadyLabels(network, byType, last.result)
           : undefined;
+    const nameOf = (one: string) =>
+        (partById(spread(network), one) ?? partById(network, one) ?? sequenceById(network, one))?.name ?? one;
     const firstOf = (said: ReadonlyMap<string, string>) => {
         const [partId, why] = [...said.entries()][0] ?? [];
-        return partId === undefined
-            ? null
-            : partId === ""
-              ? (why ?? null)
-              : `${partById(spread(network), partId)?.name ?? partById(network, partId)?.name ?? partId}: ${why}`;
+        return partId === undefined ? null : partId === "" ? (why ?? null) : `${nameOf(partId)}: ${why}`;
     };
     const steadyMode = network.run.mode === "steady";
     // How each part taken from Piper stands with its Piper part (its dot), and how many of each diagram's do.
@@ -1566,6 +1665,13 @@ export function EditorPage({ id }: { id: number }) {
         }
     };
     const names = new Map(partsOf(network).map((one) => [one.id, one.name]));
+    const idle = new Map(
+        network.sequences.flatMap((one) => {
+            const over = keptOutBy(network, one);
+            return over ? [[one.id, `It never moves its valve: ${over.name} is ranked over it`] as const] : [];
+        }),
+    );
+    const wrongSequence = network.sequences.find((one) => problems.has(one.id) || unset.has(one.id));
     // A gauge on each part the picked test config measures: filled where it's anchored.
     const gauges = new Map<string, "measured" | "anchored">();
     for (const [key, measured] of Object.entries(test?.measured ?? {})) {
@@ -1584,7 +1690,7 @@ export function EditorPage({ id }: { id: number }) {
             : unset.size > 0
               ? `Yorg channel not set: ${[...unset.keys()]
                     .slice(0, 1)
-                    .map((partId) => (partById(network, partId) ?? partById(spread(network), partId))?.name ?? partId)
+                    .map(nameOf)
                     .join("")}${unset.size > 1 ? ` (and ${unset.size - 1} more)` : ""}`
               : !steadyMode && info.yorg_folder_id === null
                 ? "Yorg path not set"
@@ -1715,6 +1821,20 @@ export function EditorPage({ id }: { id: number }) {
                             />
                         )}
                     />
+                    <button
+                        type="button"
+                        className="ff-menu-button"
+                        aria-pressed={sequencing}
+                        title={
+                            wrongSequence && !sequencing
+                                ? `${wrongSequence.name}: ${problems.get(wrongSequence.id) ?? unset.get(wrongSequence.id)}`
+                                : "Show and change what moves the valves as a run goes: timers, links, and controllers"
+                        }
+                        onClick={toggleSequences}
+                    >
+                        <Icon name="clock" /> Sequences
+                        {wrongSequence && !sequencing && <span className="ff-menu-dot" aria-hidden="true" />}
+                    </button>
                     <button
                         type="button"
                         className="ff-menu-button"
@@ -2065,6 +2185,23 @@ export function EditorPage({ id }: { id: number }) {
                             gauges={gauges}
                             links={linkMarks}
                             onDropPiper={(sent, at) => void addSent(sent, at)}
+                            moved={movedBy(network.sequences)}
+                            overlay={
+                                sequencing
+                                    ? {
+                                          sequences: network.sequences,
+                                          idle,
+                                          canJoin: (from, to) => joined(network, from, to) !== null,
+                                          onJoin: (from, to) => {
+                                              const made = joined(network, from, to);
+                                              if (made) {
+                                                  commit(made.network, [made.id]);
+                                              }
+                                          },
+                                      }
+                                    : null
+                            }
+                            onDropSequence={putSequence}
                         />
                     </div>
                     {scriptOpen && (
@@ -2087,6 +2224,16 @@ export function EditorPage({ id }: { id: number }) {
                             const made = addNote(network, kind, middle());
                             commit(made.network, [made.id]);
                         }}
+                        steady={steadyMode}
+                        onSequence={
+                            sequencing
+                                ? (kind) => {
+                                      const [only] = selection.size === 1 ? selection : [];
+                                      const on = only !== undefined && partById(spread(network), only) ? only : null;
+                                      putSequence(kind, middle(), on);
+                                  }
+                                : null
+                        }
                     />
                     <Inspector
                         network={network}
@@ -2096,7 +2243,11 @@ export function EditorPage({ id }: { id: number }) {
                         onMix={(part, mix) => commit(setMix(network, part, mix))}
                         onRole={(part, role) => commit(setRole(network, part, role))}
                         onSegments={(part, count) => commitCut(setSegments(network, part, count))}
-                        onSelect={(part) => setSelection(new Set([part]))}
+                        onSelect={choose}
+                        onNetworkChange={commit}
+                        analyst={me?.is_analyst ?? false}
+                        gains={gains}
+                        onGains={(sequence) => void findGains(sequence)}
                         problems={problems}
                         unset={unset}
                         selection={selection}

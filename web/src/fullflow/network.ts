@@ -12,6 +12,17 @@ import {
     wholeOf,
     type SegmentOf,
 } from "./segments";
+import {
+    commandsAsTimers,
+    freeSequenceName,
+    nextSequenceId,
+    readSequences,
+    readThrottle,
+    sequenceProblems,
+    sharedMove,
+    VALVES,
+    type Sequence,
+} from "./sequences";
 import { settleSolids, solidProblem } from "./solids";
 import type { PiperModel, PiperSymbolOf } from "../piperLink";
 
@@ -273,6 +284,9 @@ export interface Attach {
 export interface NetworkEdge extends PartBase {
     source: Attach | null; // its inlet: where it was first connected
     target: Attach | null; // its outlet
+    // A throttle valve's CdA by its position (rows: each a share of its travel, and of its CdA when open), or null in
+    // proportion to it; null for a simple valve, which opens and closes, and for every other edge.
+    throttle: { curve: [number, number][] | null } | null;
 }
 
 export type Part = NetworkNode | NetworkEdge;
@@ -299,6 +313,7 @@ export interface Network {
     format: 1;
     nodes: NetworkNode[];
     edges: NetworkEdge[];
+    sequences: Sequence[]; // what moves its valves as it runs (sequences.ts), a valve's ranked as they come
     notes: Note[];
     units: NetworkUnits;
     run: RunSettings;
@@ -316,6 +331,7 @@ export const emptyNetwork = (): Network => ({
     format: 1,
     nodes: [],
     edges: [],
+    sequences: [],
     notes: [],
     units: STANDARD_UNITS,
     run: DEFAULT_RUN,
@@ -702,7 +718,7 @@ export function readNetwork(raw: unknown): Network {
     const units = isRecord(found.units) ? found.units : {};
     const refs = (value: unknown) =>
         Array.isArray(value) ? [...new Set(value.filter((one): one is string => typeof one === "string"))] : [];
-    return converted({
+    const read = converted({
         format: 1,
         nodes: listed(found.nodes).map((one) => ({
             ...readFluid(one, [...GONE, ...WORKED_OUT]),
@@ -719,7 +735,9 @@ export function readNetwork(raw: unknown): Network {
             ...readFluid(one, WORKED_OUT),
             source: readAttach(one.source, "source"),
             target: readAttach(one.target, "target"),
+            throttle: readThrottle(one.throttle, rowsOf),
         })),
+        sequences: readSequences(found.sequences, readInput, rowsOf),
         notes: listed(found.notes).map((one) => ({
             id: text(one.id),
             kind: oneOf(one.kind, ["text", ...SHAPES] as const, "rect"),
@@ -741,6 +759,7 @@ export function readNetwork(raw: unknown): Network {
         materials: refs(found.materials),
         piper: readPiperDiagrams(found.piper),
     });
+    return commandsAsTimers(read);
 }
 
 // --- networks from before nodes held fluids --------------------------------------------------------------------
@@ -863,10 +882,11 @@ export const noteById = (network: Network, id: string): Note | undefined => netw
 
 export const isEdge = (part: Part): part is NetworkEdge => "source" in part;
 
-/** Everything selectable: parts and notes, with where each is. */
+/** Everything selectable: parts, notes, and sequences, with where each is. */
 export const itemsOf = (network: Network): { id: string; x: number; y: number }[] => [
     ...network.notes,
     ...partsOf(network),
+    ...network.sequences,
 ];
 
 /** An id nothing has: p1, p2, ... */
@@ -934,7 +954,10 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
         piper: null,
     };
     if (block.place === "edge") {
-        return { network: { ...network, edges: [...network.edges, { ...base, source: null, target: null }] }, id };
+        return {
+            network: { ...network, edges: [...network.edges, { ...base, source: null, target: null, throttle: null }] },
+            id,
+        };
     }
     return {
         network: { ...network, nodes: [...network.nodes, { ...base, role: block.place, vault: null, segments: null }] },
@@ -980,12 +1003,27 @@ function changeItems(
 
 /** Parts and notes moved by (dx, dy). */
 export const moveItems = (network: Network, ids: ReadonlySet<string>, dx: number, dy: number): Network =>
-    changeItems(
-        network,
-        ids,
-        (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
-        (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
+    movedSequences(
+        changeItems(
+            network,
+            ids,
+            (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
+            (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
+        ),
+        (one) => ({ x: dx * sharedMove(one, ids), y: dy * sharedMove(one, ids) }),
     );
+
+/** Sequences moved, each by so much. */
+const movedSequences = (network: Network, by: (one: Sequence) => Point): Network =>
+    network.sequences.length === 0
+        ? network
+        : {
+              ...network,
+              sequences: network.sequences.map((one) => {
+                  const { x, y } = by(one);
+                  return { ...one, x: one.x + x, y: one.y + y };
+              }),
+          };
 
 const TURNED: Record<Rotation, Rotation> = { 0: 90, 90: 180, 180: 270, 270: 0 };
 
@@ -1152,7 +1190,14 @@ export const rename = (network: Network, id: string, name: string): Network =>
 export function setType(network: Network, id: string, choice: TypeChoice | null, kind: PartKind | undefined): Network {
     return changeItems(network, new Set([id]), (part) => {
         if (choice === null) {
-            return { ...part, type: "", settings: {}, inputs: {}, fitted: {} };
+            return {
+                ...part,
+                type: "",
+                settings: {},
+                inputs: {},
+                fitted: {},
+                ...(isEdge(part) ? { throttle: null } : {}),
+            };
         }
         const keys = new Set((kind?.settings ?? []).map((one) => one.key));
         const same = part.type === choice.type;
@@ -1164,6 +1209,8 @@ export function setType(network: Network, id: string, choice: TypeChoice | null,
             settings: { ...settings, ...choice.fixed },
             inputs: same ? part.inputs : {},
             fitted: same ? part.fitted : {},
+            // A gas valve made a liquid one is still the throttle valve it was.
+            ...(isEdge(part) ? { throttle: VALVES.includes(choice.type) ? part.throttle : null } : {}),
         };
     });
 }
@@ -1445,6 +1492,21 @@ export function setInput(network: Network, id: string, key: string, input: Bound
     });
 }
 
+/** Every value over time a network has: a part's (pressure, temperature, heat), a timer's (its valve's command), and a
+ * controller's target; each with what it's on, and its key in a run's series and a test config's follows. */
+export const inputsOf = (network: Network): { id: string; key: string; follows: string; input: BoundaryInput }[] => [
+    ...partsOf(network).flatMap((part) =>
+        Object.entries(part.inputs).map(([key, input]) => ({ id: part.id, key, follows: `${part.id}.${key}`, input })),
+    ),
+    ...network.sequences.flatMap((one) =>
+        one.input === null
+            ? []
+            : one.kind === "timer"
+              ? [{ id: one.id, key: "command", follows: `${one.target ?? one.id}.command`, input: one.input }]
+              : [{ id: one.id, key: "target", follows: `${one.id}.target`, input: one.input }],
+    ),
+];
+
 /** A fitted setting put back to what it was before its fit (or anchor). */
 export function revertFit(network: Network, id: string, key: string): Network {
     const part = partById(network, id);
@@ -1483,13 +1545,17 @@ export function removeItems(network: Network, ids: ReadonlySet<string>): Network
         edges: network.edges
             .filter((one) => !ids.has(one.id))
             .map((one) => ({ ...one, source: loose(one, "source"), target: loose(one, "target") })),
+        // A valve's sequences go with it; one that read a part taken out reads nothing, until it's connected again.
+        sequences: network.sequences
+            .filter((one) => !ids.has(one.id) && !(one.target !== null && ids.has(one.target)))
+            .map((one) => (one.source !== null && ids.has(wholeOf(one.source).whole) ? { ...one, source: null } : one)),
         notes: network.notes.filter((one) => !ids.has(one.id)),
     };
 }
 
 /** Copies of parts and notes, `by` from them, each with an id (and a part, a name) of its own: an edge copied with the
- * nodes it goes to goes to their copies, and to the same node where only it was copied. The network with them, and
- * their ids. */
+ * nodes it goes to goes to their copies, and to the same node where only it was copied. A valve's sequences are copied with
+ * it, and read the copy of what they read where that's copied too. The network with them, and their ids. */
 export function duplicateItems(
     network: Network,
     ids: ReadonlySet<string>,
@@ -1522,11 +1588,33 @@ export function duplicateItems(
                 : one,
         );
     const notes = network.notes.filter((one) => ids.has(one.id)).map(place);
+    const reading = (source: string) => {
+        const { whole } = wholeOf(source);
+        return `${newIds.get(whole) ?? whole}${source.slice(whole.length)}`;
+    };
+    const sequences: Sequence[] = [];
+    const kept = network.sequences.filter((one) => !skip.has(one.id));
+    for (const one of sequencesWith(network, ids)) {
+        const id = nextSequenceId([...network.sequences, ...sequences]);
+        newIds.set(one.id, id);
+        const target = one.target === null ? null : (newIds.get(one.target) ?? null);
+        sequences.push({
+            ...one,
+            id,
+            name: freeSequenceName([...kept, ...sequences], one.name),
+            x: one.x + by.x,
+            y: one.y + by.y,
+            source: one.source === null ? null : reading(one.source),
+            // A valve has one timer: a copy of a timer alone has none to move yet.
+            target: target ?? (one.kind === "link" ? one.target : null),
+        });
+    }
     return {
         network: {
             ...network,
             nodes: [...network.nodes, ...nodes],
             edges: [...network.edges, ...edges],
+            sequences: [...network.sequences, ...sequences],
             notes: [...network.notes, ...notes],
         },
         ids: new Set(newIds.values()),
@@ -1537,19 +1625,26 @@ export function duplicateItems(
 export interface Copied {
     nodes: NetworkNode[];
     edges: NetworkEdge[];
+    sequences: Sequence[];
     notes: Note[];
 }
+
+/** The sequences copied with parts: those picked, and what moves the valves that are. */
+const sequencesWith = (network: Network, ids: ReadonlySet<string>): Sequence[] =>
+    network.sequences.filter((one) => ids.has(one.id) || (one.target !== null && ids.has(one.target)));
 
 export const copyItems = (network: Network, ids: ReadonlySet<string>): Copied => ({
     nodes: network.nodes.filter((one) => ids.has(one.id)),
     edges: network.edges.filter((one) => ids.has(one.id)),
+    sequences: sequencesWith(network, ids),
     notes: network.notes.filter((one) => ids.has(one.id)),
 });
 
 /** What's copied put in a network, its middle at `at`, as duplicateItems puts copies: an edge goes to the copy of a
  * node pasted with it, or to the node itself if it's still in the network. */
 export function pasteItems(network: Network, copied: Copied, at: Point): { network: Network; ids: Set<string> } {
-    const all = [...copied.nodes, ...copied.edges, ...copied.notes];
+    const parts = [...copied.nodes, ...copied.edges, ...copied.notes];
+    const all = parts.length > 0 ? parts : copied.sequences;
     if (all.length === 0) {
         return { network, ids: new Set() };
     }
@@ -1570,6 +1665,9 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
               : present.has(attach.node)
                 ? attach
                 : null;
+    const pastedPart = new Set([...copied.nodes, ...copied.edges].map((one) => one.id));
+    const there = (id: string, whole: string): string | null =>
+        pastedPart.has(whole) ? mark(id) : partById(network, whole) ? id : null;
     const withCopied: Network = {
         ...network,
         nodes: [...network.nodes, ...copied.nodes.map((one) => ({ ...one, id: mark(one.id) }))],
@@ -1582,9 +1680,18 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
                 target: end(one.target),
             })),
         ],
+        sequences: [
+            ...network.sequences,
+            ...copied.sequences.map((one) => ({
+                ...one,
+                id: mark(one.id),
+                source: one.source === null ? null : there(one.source, wholeOf(one.source).whole),
+                target: one.target === null ? null : there(one.target, one.target),
+            })),
+        ],
         notes: [...network.notes, ...copied.notes.map((one) => ({ ...one, id: mark(one.id) }))],
     };
-    const temporary = new Set(all.map((one) => mark(one.id)));
+    const temporary = new Set([...parts, ...copied.sequences].map((one) => mark(one.id)));
     const pasted = duplicateItems(withCopied, temporary, { x: at.x - middle.x, y: at.y - middle.y }, temporary);
     return { network: removeItems(pasted.network, temporary), ids: pasted.ids };
 }
@@ -1656,8 +1763,9 @@ function filledIn(said: Mix | null, mix: Mix | null): Mix | null {
     };
 }
 
-/** Whether a setting's value over time stands in for it: a boundary value's, or a valve's position, by its command. */
-const overTime = (part: Part, key: string): boolean => part.inputs[key === "position" ? "command" : key] !== undefined;
+/** Whether a setting's value over time stands in for it: a boundary value's. (A valve's timer leaves its fixed position as it
+ * was.) */
+const overTime = (part: Part, key: string): boolean => part.inputs[key] !== undefined;
 
 /**
  * Whether a part is what it was taken as: its name, an edge's type, a node's concentration, and its settings, but for
@@ -1735,7 +1843,7 @@ export function partsOfModel(
         .filter((one) => one.place === "edge")
         .map((one) => {
             const made = base(one);
-            return { ...made, source: attach(one.source, made), target: attach(one.target, made) };
+            return { ...made, source: attach(one.source, made), target: attach(one.target, made), throttle: null };
         });
     const settled = settle(converted({ ...emptyNetwork(), nodes, edges }, true), fluids, kinds);
     const of = new Map(model.parts.map((one) => [one.id, one]));
@@ -1942,7 +2050,7 @@ export function revertToLink(network: Network, id: string, fresh?: Taken, kind?:
             name,
             type: isEdge(part) ? to.type : part.type,
             settings: { ...owned(part.settings), ...to.settings },
-            inputs: without(part.inputs, [...Object.keys(to.settings), "position" in to.settings ? "command" : ""]),
+            inputs: without(part.inputs, Object.keys(to.settings)),
             mix: filledIn(to.mix, part.mix),
             fitted: owned(part.fitted),
             piper: { ...part.piper, taken: { ...to, name } },
@@ -2174,20 +2282,18 @@ export function yorgUnsetOf(network: Network, tests: ReadonlySet<number> | null)
     if (inTest && tests !== null && !tests.has(test.dataset!)) {
         unset.set("", `${test.test || test.name} isn't in Yorg anymore: pick another test for ${test.name}`);
     }
-    for (const part of partsOf(network)) {
-        for (const [key, input] of Object.entries(part.inputs)) {
-            if (input.source !== "yorg") {
-                continue;
+    for (const { id, key, follows, input } of inputsOf(network)) {
+        if (input.source !== "yorg") {
+            continue;
+        }
+        if (inTest) {
+            if (!input.channel && !test.follows[follows]) {
+                unset.set(id, `Pick the Yorg channel its ${key} follows`);
             }
-            if (inTest) {
-                if (!input.channel && !test.follows[`${part.id}.${key}`]) {
-                    unset.set(part.id, `Pick the Yorg channel its ${key} follows`);
-                }
-            } else if (!input.dataset || !input.channel) {
-                unset.set(part.id, `Pick the Yorg channel its ${key} follows`);
-            } else if (tests !== null && !tests.has(input.dataset)) {
-                unset.set(part.id, `Its ${key} follows ${input.test}, which isn't in Yorg anymore: link another test`);
-            }
+        } else if (!input.dataset || !input.channel) {
+            unset.set(id, `Pick the Yorg channel its ${key} follows`);
+        } else if (tests !== null && !tests.has(input.dataset)) {
+            unset.set(id, `Its ${key} follows ${input.test}, which isn't in Yorg anymore: link another test`);
         }
     }
     return unset;
@@ -2299,6 +2405,9 @@ export function problemsOf(
                       : "its outlet";
             problems.set(edge.id, problems.get(edge.id) ?? `Not connected at ${missing}`);
         }
+    }
+    for (const [id, wrong] of sequenceProblems(network)) {
+        problems.set(id, problems.get(id) ?? wrong);
     }
     return problems;
 }

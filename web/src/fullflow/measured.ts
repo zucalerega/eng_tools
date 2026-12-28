@@ -2,6 +2,7 @@ import { applies, defaultsOf, type Link, type Output, type PartKind, type Quanti
 import { channelToSI, windowOf, yorg, type Series, type YorgTestDetail } from "./inputs";
 import {
     activeTest,
+    inputsOf,
     isEdge,
     partById,
     partsOf,
@@ -396,22 +397,16 @@ export function testUnsetOf(
         }
     }
     if (channels !== null) {
-        for (const part of partsOf(network)) {
-            for (const [link, input] of Object.entries(part.inputs)) {
-                const followed = input.source === "yorg" ? (test.follows[`${part.id}.${link}`] ?? input.channel) : "";
-                if (followed && !channels.has(followed)) {
-                    unset.set(
-                        part.id,
-                        `${test.test || test.name} has no channel ${followed}, which its ${link} follows`,
-                    );
-                }
+        for (const { id, key, follows, input } of inputsOf(network)) {
+            const followed = input.source === "yorg" ? (test.follows[follows] ?? input.channel) : "";
+            if (followed && !channels.has(followed)) {
+                unset.set(id, `${test.test || test.name} has no channel ${followed}, which its ${key} follows`);
             }
         }
     }
     if (
         test.dataset === null &&
-        (Object.keys(test.measured).length > 0 ||
-            partsOf(network).some((part) => Object.values(part.inputs).some((one) => one.source === "yorg")))
+        (Object.keys(test.measured).length > 0 || inputsOf(network).some((one) => one.input.source === "yorg"))
     ) {
         unset.set("", `Pick the Yorg test ${test.name} is of`);
     }

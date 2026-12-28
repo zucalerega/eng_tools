@@ -12,6 +12,7 @@ import {
     yorgUnsetOf,
     type Network,
 } from "../src/fullflow/network";
+import { addSequence, changeSequence, setTarget, setThrottle } from "../src/fullflow/sequences";
 import type { PartKind } from "../src/systemModels";
 
 // A network's boundary values over time (src/fullflow/inputs.ts): CSV files read in the field's unit, Yorg channels
@@ -89,7 +90,7 @@ test("a Yorg channel is put in SI from its unit, and cut to the run, on its cloc
     expect(windowOf(samples, 0.5, 2, (value) => value * 10)).toEqual({ t: [-0.5, 1.5, 2.5], v: [10, 30, 40] });
 });
 
-test("a boundary node's and a valve's values over time are sent as series, a valve's position as its command", async () => {
+test("a boundary node's and a valve's values over time are sent as series, a valve's timer as its command", async () => {
     let network: Network = emptyNetwork();
     network = addPart(network, { domain: "fluid", place: "boundary" }, { x: 0, y: 0 }).network; // p1
     network = addPart(network, { domain: "fluid", place: "edge" }, { x: 100, y: 0 }).network; // p2
@@ -110,12 +111,15 @@ test("a boundary node's and a valve's values over time are sent as series, a val
             [1, 2e5],
         ],
     });
-    network = setInput(network, "p2", "command", {
-        source: "table",
-        rows: [
-            [0, 0],
-            [0.5, 1],
-        ],
+    const timer = addSequence(network, "timer", { x: 100, y: -60 });
+    network = changeSequence(setTarget(timer.network, timer.id, "p2"), timer.id, {
+        input: {
+            source: "table",
+            rows: [
+                [0, 0],
+                [0.5, 1],
+            ],
+        },
     });
     network = {
         ...network,
@@ -123,8 +127,11 @@ test("a boundary node's and a valve's values over time are sent as series, a val
     };
     expect(await seriesOf(network, KINDS)).toEqual({
         "p1.pressure": { name: "Back.csv", t: [0, 1], v: [1e5, 2e5] },
-        "p2.command": { name: "Table", t: [0, 0.5], v: [5, 0] }, // closed at 5, open at 0
+        "p2.command": { name: "Table", t: [0, 0.5, 0.5], v: [5, 5, 0] }, // closed at 5, open at 0, from 0.5 s on
     });
+    // A throttle valve travels from one row's position to the next's.
+    const throttled = setThrottle(network, "p2", { curve: null });
+    expect((await seriesOf(throttled, KINDS))["p2.command"]).toMatchObject({ t: [0, 0.5], v: [5, 0] });
     // A Yorg channel, for the script: one point, reading no test.
     network = setInput(network, "p1", "pressure", {
         source: "yorg",

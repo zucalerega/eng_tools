@@ -158,12 +158,26 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>Boundary values:</strong> a boundary node&apos;s pressure and temperature, and a
-                        valve&apos;s position, are typed as constants, or the arrow at their right uploads a CSV file
-                        (time in seconds, then the value in the field&apos;s unit) or links a Yorg test&apos;s channel
-                        (from where the run starts in the test: its T0 if Yorg has one, or pick it with Select from
-                        file, where scroll zooms, a drag pans, and a click puts the start). A valve&apos;s position is 0
-                        closed, 1 open. + adds a row, with a time column: the value ramps between rows, and a row&apos;s
-                        trash can (hover under the arrow) takes it out.
+                        valve&apos;s timer (Sequences), are typed as constants, or the arrow at their right uploads a
+                        CSV file (time in seconds, then the value in the field&apos;s unit) or links a Yorg test&apos;s
+                        channel (from where the run starts in the test: its T0 if Yorg has one, or pick it with Select
+                        from file, where scroll zooms, a drag pans, and a click puts the start). A valve&apos;s position
+                        is 0 closed, 1 open: a simple valve goes to each at its row&apos;s time. + adds a row, with a
+                        time column: the value ramps between rows, and a row&apos;s trash can (hover under the arrow)
+                        takes it out.
+                    </li>
+                    <li>
+                        <strong>Sequences</strong>, in the header, shows what moves the valves as a transient run goes,
+                        over the network, and adds Timer, Control link, and Stop run under the parts. Drag from a node
+                        or an edge to a valve to link them, or add a timer to a valve for its times. A link opens and
+                        closes its valve as what it reads crosses your values, or keeps it at a position while the
+                        reading is past one, each after a delay if you set one. A valve switched to Throttle (in its
+                        inspector) can also hold a target, with a PID or an LQR controller (Work out gains finds the
+                        LQR&apos;s from two short runs), or be set by the reading, from a table. Stop run ends the run
+                        at a value, and keeps what ran. When a valve has several, What moves it ranks them: the highest
+                        with something to say at the moment moves it, so a safety that keeps it closed goes over a
+                        controller (the arrows move them). Sequences still act with the button off, and a small mark
+                        shows the valves they move. In a steady run none act: valves are at their fixed positions.
                     </li>
                     <li>
                         <strong>Runs:</strong> Properties, beside Run, has Solver (steady or transient, the length and
@@ -275,7 +289,8 @@ export function HelpPage() {
                 <h2 id="ff-help-next">What&apos;s coming</h2>
                 <ul>
                     <li>Segments for nodes with a liquid and a gas, and correlations for chambers.</li>
-                    <li>A rotor that couples a turbine to a pump, and sequences with aborts.</li>
+                    <li>A rotor that couples a turbine to a pump.</li>
+                    <li>Sweeps of a setting, and Monte Carlo runs, with their plots beside the network.</li>
                     <li>Uploading a FullFlow script to make a network of it.</li>
                 </ul>
             </section>

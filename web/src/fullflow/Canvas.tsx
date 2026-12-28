@@ -30,6 +30,8 @@ import {
     wireOf,
 } from "./network";
 import { clumpsOf, wholeOf, wholesOf } from "./segments";
+import { SequenceIcon, sequenceBox, SequenceLayer } from "./SequenceLayer";
+import { sharedMove, type JoinFrom, type Sequence, type SequenceKind } from "./sequences";
 import {
     BOX,
     endHandle,
@@ -63,6 +65,10 @@ import {
 // on none of them, it connects to them all, as one drawn from the middle of one of the box's sides does (its points, shown
 // once it's selected). A click on a wire selects it, to delete. Space or the middle button drags the view; the wheel scrolls it, and zooms with Ctrl
 // or ⌘. A block or a shape from the library dropped on the canvas is put there. A right-click opens a menu.
+//
+// With the Sequences button on, the network's sequences are drawn over it (SequenceLayer.tsx) and its parts are faded, and
+// stay where they are: dragging from one to a valve draws a link between them, or to a sequence, connects it there; and the
+// box dragged on nothing selects sequences alone.
 
 const CATCH = 10; // how near a point a wire's let go to connect there
 const CATCH_SEGMENT = 5; // and a segment's: past it, what's in the box around them all is all of them
@@ -70,6 +76,8 @@ const NEW_NODE = 2.5 * BOX; // how far from its node a wire's let go on nothing 
 
 export const BLOCK_DRAG = "application/x-fullflow-block"; // a library block: "fluid:interior"
 export const NOTE_DRAG = "application/x-fullflow-note"; // a note's kind: "text", "rect", ...
+
+export const SEQUENCE_DRAG = "application/x-fullflow-sequence"; // a sequence's kind: "timer", "link", "stop"
 
 export const blockData = (block: Block): string => `${block.domain}:${block.place}`;
 export function readBlock(data: string): Block | null {
@@ -82,6 +90,7 @@ export function readBlock(data: string): Block | null {
 type Drag =
     | { kind: "move"; start: Point; ids: Set<string>; moved: boolean }
     | { kind: "wire"; from: Hook; start: Point }
+    | { kind: "join"; from: JoinFrom; start: Point } // a sequence's line
     | { kind: "marquee"; start: Point; before: string[] }
     | { kind: "pan"; client: Point; view: View };
 
@@ -101,6 +110,14 @@ interface Wire {
 }
 
 const NONE: ReadonlyMap<string, string> = new Map();
+
+/** The sequences drawn over the network, while the header's button is on. */
+export interface Overlay {
+    sequences: readonly Sequence[]; // as the network keeps them
+    idle: ReadonlyMap<string, string>; // those that never move their valve, and why
+    canJoin: (from: JoinFrom, to: string) => boolean; // whether a line between two would connect anything
+    onJoin: (from: JoinFrom, to: string) => void;
+}
 
 export function Canvas({
     network,
@@ -124,6 +141,9 @@ export function Canvas({
     gauges,
     links,
     onDropPiper,
+    overlay = null,
+    moved = NONE,
+    onDropSequence,
 }: {
     network: Network; // spread out (segments.ts)
     names: ReadonlyMap<string, string>; // each segmentized part's, by its id
@@ -146,11 +166,15 @@ export function Canvas({
     gauges?: ReadonlyMap<string, "measured" | "anchored">; // the parts the picked test config measures
     links?: ReadonlyMap<string, LinkMark>; // the parts taken from Piper: their dots, and their Piper symbols
     onDropPiper?: (sent: PiperSent, at: Point) => void; // Piper's parts dragged in from beside it (split.ts)
+    overlay?: Overlay | null;
+    moved?: ReadonlyMap<string, string>; // the valves its sequences move, and which do: marked, with the overlay off
+    onDropSequence?: (kind: SequenceKind, at: Point, on: string | null) => void; // on: the part it's dropped on
 }) {
     const svg = useRef<SVGSVGElement>(null);
     const drag = useRef<Drag | null>(null);
     const [offset, setOffset] = useState<Point | null>(null); // what's being moved, how far, before it's let go
     const [wiring, setWiring] = useState<{ from: Point; at: Point; to: Hook | null; fresh: Point | null } | null>(null);
+    const [joining, setJoining] = useState<{ from: Point; at: Point; to: string | null } | null>(null);
     const [marquee, setMarquee] = useState<Box | null>(null);
     const [space, setSpace] = useState(false);
     const viewRef = useRef(view);
@@ -257,6 +281,29 @@ export function Canvas({
     const shown = <T extends { id: string; x: number; y: number }>(one: T): T =>
         moving?.has(wholeOf(one.id).whole) && offset ? { ...one, x: one.x + offset.x, y: one.y + offset.y } : one;
 
+    const sequences: Sequence[] = (overlay?.sequences ?? []).map((one) => {
+        const share = moving && offset ? sharedMove(one, moving) : 0;
+        return share === 0 ? one : { ...one, x: one.x + offset!.x * share, y: one.y + offset!.y * share };
+    });
+
+    /** What a sequence's line is over at a point: a sequence, or a part (all of a node's segments, in the box around them). */
+    function joinAt(at: Point): string | null {
+        const block = [...sequences].reverse().find((one) => inBox(at, sequenceBox(one, network.units)));
+        const under = (among: readonly Part[]) => among.find((one) => inBox(at, grow(outlineOf(one), 5)));
+        return (
+            block?.id ??
+            under(network.edges)?.id ??
+            under(network.nodes)?.id ??
+            clumpsOf(parts).find((one) => inBox(at, one.box))?.whole ??
+            null
+        );
+    }
+    /** And what it would connect to there: null, nothing. */
+    const joinTo = (at: Point, from: JoinFrom): string | null => {
+        const to = joinAt(at);
+        return to !== null && overlay?.canJoin(from, to) ? to : null;
+    };
+
     /** What a wire let go at `at` connects to: from a node, the edge it's on, or else another node's point within
      * reach, or the nearest point of the node it's on; from an edge, a node's point or node in the same way. */
     function hookNear(at: Point, from: Hook, start: Point): Hook | null {
@@ -336,6 +383,17 @@ export function Canvas({
         }
         const hit = target?.closest("[data-item]")?.getAttribute("data-item");
         const additive = event.shiftKey || event.ctrlKey || event.metaKey;
+        const [sequence, end] = (target?.closest("[data-join]")?.getAttribute("data-join") ?? "").split(":");
+        if (overlay && !readOnly && !additive && hit) {
+            const handle = sequence && (end === "source" || end === "target");
+            if (handle || parts.some((one) => one.id === hit || one.segment?.of === hit)) {
+                // From a sequence's point, or a part: a line, not a move.
+                drag.current = { kind: "join", from: handle ? { sequence, end } : { part: hit }, start: at };
+                setJoining({ from: at, at, to: null });
+                onSelect([hit]);
+                return;
+            }
+        }
         if (hit && wireOf(hit)) {
             onSelect([hit]); // a wire: selected on its own, not moved
             return;
@@ -386,6 +444,8 @@ export function Canvas({
             const dy = snapToGrid(at.y - now.start.y);
             now.moved = now.moved || dx !== 0 || dy !== 0;
             setOffset({ x: dx, y: dy });
+        } else if (now.kind === "join") {
+            setJoining({ from: now.start, at, to: joinTo(at, now.from) });
         } else if (now.kind === "wire") {
             const to = hookNear(at, now.from, now.start);
             setWiring((wire) => wire && { ...wire, at, to, fresh: to ? null : newNodeAt(at, now.from) });
@@ -397,7 +457,7 @@ export function Canvas({
                 y1: Math.max(now.start.y, at.y),
             };
             setMarquee(box);
-            const inside = [...network.notes, ...parts]
+            const inside = (overlay ? sequences : [...network.notes, ...parts])
                 .filter((one) => one.x >= box.x0 && one.x <= box.x1 && one.y >= box.y0 && one.y <= box.y1)
                 .map((one) => wholeOf(one.id).whole);
             onSelect([...new Set([...now.before, ...inside])]);
@@ -409,6 +469,12 @@ export function Canvas({
         drag.current = null;
         if (now?.kind === "move" && now.moved && offset && (offset.x !== 0 || offset.y !== 0)) {
             onMove(now.ids, offset.x, offset.y);
+        } else if (now?.kind === "join") {
+            const at = pointAt(event);
+            const to = Math.hypot(at.x - now.start.x, at.y - now.start.y) < 3 ? null : joinTo(at, now.from);
+            if (to !== null) {
+                overlay?.onJoin(now.from, to);
+            }
         } else if (now?.kind === "wire") {
             const at = pointAt(event);
             if (Math.hypot(at.x - now.start.x, at.y - now.start.y) < 3) {
@@ -425,6 +491,7 @@ export function Canvas({
         }
         setOffset(null);
         setWiring(null);
+        setJoining(null);
         setMarquee(null);
     }
 
@@ -452,7 +519,7 @@ export function Canvas({
     }
 
     const dropped = (event: DragEvent) =>
-        event.dataTransfer.types.includes(BLOCK_DRAG) || event.dataTransfer.types.includes(NOTE_DRAG);
+        [BLOCK_DRAG, NOTE_DRAG, SEQUENCE_DRAG].some((one) => event.dataTransfer.types.includes(one));
 
     // The wires, straight from an edge's point to a node's, from where the parts are drawn.
     const placed = parts.map(shown);
@@ -488,7 +555,7 @@ export function Canvas({
     // A node's 8 points, and an edge's free ends (its inlet's on its left, its outlet's on its right), to draw wires
     // from: shown on hover, on what's selected, and while a wire's drawn.
     const ports = (part: Part) => {
-        if (readOnly) {
+        if (readOnly || overlay) {
             return null;
         }
         if (isEdge(part)) {
@@ -522,7 +589,9 @@ export function Canvas({
     return (
         <svg
             ref={svg}
-            className={`ff-canvas${space || drag.current?.kind === "pan" ? " ff-panning" : ""}${wiring ? " ff-wiring" : ""}`}
+            className={`ff-canvas${space || drag.current?.kind === "pan" ? " ff-panning" : ""}${wiring ? " ff-wiring" : ""}${
+                overlay ? " ff-sequencing" : ""
+            }`}
             role="application"
             aria-label="Network"
             onPointerDown={onPointerDown}
@@ -544,7 +613,10 @@ export function Canvas({
                 const at = snapPoint(pointAt(event));
                 const block = readBlock(event.dataTransfer.getData(BLOCK_DRAG));
                 const note = event.dataTransfer.getData(NOTE_DRAG) as NoteKind;
-                if (block) {
+                const sequence = event.dataTransfer.getData(SEQUENCE_DRAG) as SequenceKind | "";
+                if (sequence) {
+                    onDropSequence?.(sequence, at, joinAt(pointAt(event)));
+                } else if (block) {
                     onDropBlock(block, at);
                 } else if (note) {
                     onDropNote(note, at);
@@ -572,6 +644,17 @@ export function Canvas({
                     orient="auto"
                 >
                     <path d="M0 1.5L10 5L0 8.5z" className="ff-arrow" />
+                </marker>
+                <marker
+                    id="ff-sequence-arrow"
+                    viewBox="0 0 10 10"
+                    refX="9"
+                    refY="5"
+                    markerWidth="5"
+                    markerHeight="5"
+                    orient="auto"
+                >
+                    <path d="M0 1L10 5L0 9z" className="ff-sequence-arrow" />
                 </marker>
                 <marker
                     id="ff-note-arrow"
@@ -611,7 +694,7 @@ export function Canvas({
                         key={whole}
                         data-item={whole}
                         className={`ff-clump${edges ? " ff-clump-edges" : ""}${selection.has(whole) ? " ff-selected" : ""}${
-                            wiring?.to?.part === whole ? " ff-clump-target" : ""
+                            wiring?.to?.part === whole || joining?.to === whole ? " ff-clump-target" : ""
                         }`}
                         role="img"
                         aria-label={`${names.get(whole) ?? ""}, its segments`}
@@ -680,7 +763,9 @@ export function Canvas({
                             key={part.id}
                             data-item={part.id}
                             className={`ff-part${chosen ? " ff-selected" : ""}${
-                                wiring?.to?.part === part.id && "end" in wiring.to ? " ff-wire-target" : ""
+                                (wiring?.to?.part === part.id && "end" in wiring.to) || joining?.to === part.id
+                                    ? " ff-wire-target"
+                                    : ""
                             }`}
                             role="img"
                             aria-label={`${part.name}, ${kind?.label ?? "no type yet"}`}
@@ -728,6 +813,16 @@ export function Canvas({
                                     </title>
                                     <path d="M-4 1.5a4 4 0 1 1 8 0z" />
                                     <line x1={0} y1={1.5} x2={2.2} y2={-1.6} />
+                                </g>
+                            )}
+                            {!overlay && moved.has(wholeOf(part.id).whole) && isEdge(part) && (
+                                <g
+                                    className="ff-moved"
+                                    transform={`translate(${part.x - half * 0.85} ${part.y + half * 0.85}) scale(0.62)`}
+                                >
+                                    <title>{moved.get(wholeOf(part.id).whole)}</title>
+                                    <circle className="ff-moved-back" r={9} />
+                                    <SequenceIcon kind="timer" />
                                 </g>
                             )}
                             {links?.has(part.id) && (
@@ -798,6 +893,27 @@ export function Canvas({
                         </g>
                     );
                 })}
+                {overlay && (
+                    <SequenceLayer
+                        network={{ ...network, nodes: network.nodes.map(shown), edges: network.edges.map(shown) }}
+                        sequences={sequences}
+                        problems={problems}
+                        idle={overlay.idle}
+                        selection={selection}
+                        target={joining?.to ?? null}
+                        readOnly={readOnly}
+                    />
+                )}
+                {joining && (
+                    <line
+                        className="ff-sequence-line ff-sequence-live"
+                        x1={joining.from.x}
+                        y1={joining.from.y}
+                        x2={joining.at.x}
+                        y2={joining.at.y}
+                        markerEnd="url(#ff-sequence-arrow)"
+                    />
+                )}
                 {marquee && (
                     <rect
                         className="ff-marquee"

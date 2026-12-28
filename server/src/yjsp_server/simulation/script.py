@@ -259,6 +259,11 @@ class _Writer:
         self.leads: dict[str, str] = {node_id: one["nodes"][0] for one in self.lossless for node_id in one["nodes"][1:]}
         self.reliefs: dict[str, bool] = {}  # the relief valves, by id: whether each stays open once it pops
         self.probes: dict[str, str] = {}
+        # What moves the valves as the run goes (fullflow/sequences.py): each one's sequences, by its id.
+        self.sequenced: dict[str, dict[str, Any]] = job.get("sequences", {}).get("valves", {})
+        self.timers: dict[str, str] = {}  # each such valve's timer's position ("": it has none)
+        self.commands: dict[str, str] = {}  # and its command, which they set
+        self.positions: dict[str, str] = {}  # every valve's position (a throttle valve's share of its CdA is another)
 
     # --- writing ---------------------------------------------------------------------------------------------------
 
@@ -280,6 +285,8 @@ class _Writer:
         self._record()
         if self.reliefs and not self.steady:
             self.line(f"run.reliefs({self.reliefs!r})", "it says when each cracked and shut (True: it stays open)")
+        if not self.steady:
+            self._sequences()
         for anchor in self.job.get("anchors", []):
             self._anchor(anchor)
         if self.compressed:
@@ -859,7 +866,7 @@ class _Writer:
             )
             self.flow[edge_id] = f"{self.assign(base, orifice, own=True)}.mass_flow"
             if position is not None:
-                self.outputs[f"{edge_id}.position"] = position
+                self.outputs[f"{edge_id}.position"] = self.positions.get(edge_id, position)
             return
         tank = self.liquid_of[edge_id]
         density = self.density[source]
@@ -915,7 +922,7 @@ class _Writer:
             )
             self.flow[edge_id] = f"{self.assign(base, restriction, own=True)}.mass_flow"
             if kind != "orifice":
-                self.outputs[f"{edge_id}.position"] = opening
+                self.outputs[f"{edge_id}.position"] = self.positions.get(edge_id, opening)
         else:  # a cavitating venturi
             vapor = self.vapor[tank]
             if self.network and source in self.liquid:
@@ -1217,19 +1224,34 @@ class _Writer:
         edge_id, settings = edge["id"], edge["settings"]
         base = self.base[edge_id]
         channel = self.linked(edge, "command")
-        if channel is None:
-            return self.assign(f"{base}_position", f"State({_number(settings['position'])})", "0 closed, 1 open")
-        command = self.assign(
-            f"{base}_command",
-            _call(
-                "run.command",
-                repr(f"{edge_id}.command"),
-                closed=_number(settings["closed_value"]),
-                opened=_number(settings["open_value"]),
-                otherwise=_number(settings["position"]),
-            ),
-            f"{channel}, as 0 closed to 1 open",
-        )
+        sequenced = self.sequenced.get(edge_id, {})
+        ranked = [] if self.steady else sequenced.get("ranked", [])
+        if channel is None and not ranked:
+            position = self.assign(f"{base}_position", f"State({_number(settings['position'])})", "0 closed, 1 open")
+            return self._throttled(edge, position)
+        timer = next((one for one in ranked if one["does"] == "timer"), {})
+        command = ""
+        if channel is not None:
+            delay = {"delay": _number(timer["delay"])} if timer.get("delay") else {}
+            command = self.assign(
+                f"{base}_{'timer' if len(ranked) > 1 else 'command'}",
+                _call(
+                    "run.travel" if sequenced.get("throttle") else "run.command",
+                    repr(f"{edge_id}.command"),
+                    closed=_number(settings["closed_value"]),
+                    opened=_number(settings["open_value"]),
+                    otherwise=_number(settings["position"]),
+                    **delay,
+                ),
+                f"{channel}, as 0 closed to 1 open",
+            )
+        if len(ranked) > 1 or not command:  # more than its timer: _sequences says which moves it
+            self.timers[edge_id] = command
+            # Where the highest ranked that knows before the run starts has it.
+            first = next((one["does"] for one in ranked if one["does"] in ("timer", "controller")), "")
+            start = f"{command}.value" if first == "timer" else _number(settings["position"])
+            command = self.assign(f"{base}_command", f"State({start})", "where its sequences have it, as the run goes")
+            self.commands[edge_id] = command
         position = self.assign(f"{base}_position", f"State({command}.value)")
         opening_time = self.knob(edge, "opening_time")
         actuator = _call(
@@ -1243,7 +1265,100 @@ class _Writer:
             rate_limit=_derived(_number(1.0 / settings["opening_time"]), f"1.0 / {opening_time}.value"),
         )
         self.line(actuator.render(), "It moves to its command, no faster than its opening time allows")
-        return position
+        return self._throttled(edge, position)
+
+    def _throttled(self, edge: dict[str, Any], position: str) -> str:
+        """How open a valve is, as a share of its full CdA: its position, but a throttle valve's by its table."""
+        self.positions[edge["id"]] = position
+        curve = self.sequenced.get(edge["id"], {}).get("curve")
+        if not curve:
+            return position
+        positions, shares = (_listed("[", [_number(row[at]) for row in curve], "]") for at in (0, 1))
+        return self.assign(
+            f"{self.base[edge['id']]}_share",
+            _call("run.throttled", position, positions, shares),
+            "its CdA there, as a share of its full one",
+        )
+
+    def _read(self, reads: dict[str, str]) -> str:
+        """The variable a sequence reads: a part's output (part.output), as the run reports it."""
+        part, output = reads["part"], reads["output"]
+        reading = self.probes.get(f"{part}.{output}")
+        if reading is None and output == "pressure_drop" and part in self.edges:
+            edge = self.edges[part]
+            ends = self.pressure if _phase(edge) == "gas" else self.liquid_pressure
+            reading = f"({ends[edge['source']]} - {ends[edge['target']]})"
+        if reading is None and output in ("temperature", "liquid_temperature"):
+            reading = self.liquid_temperature.get(part) or self.temperature.get(part)
+        if reading is None and output == "liquid_volume" and part in self.stored:  # its fluid can boil
+            volume = _number(self.nodes[part]["settings"]["volume"])
+            reading = f"run.liquid_left({self.stored[part]}, {self.boils[part]!r}, {volume})"
+        if reading is None and output == "gas_temperature":
+            reading = self.temperature.get(part)
+        if reading is None:
+            named = {**self.nodes, **self.edges, **self.solids}.get(part, {}).get("name", part)
+            raise Unrunnable(f"{named}'s {output.replace('_', ' ')} can't be read while a run goes")
+        return reading
+
+    def _sequences(self) -> None:
+        """What moves the valves as the run goes, and what ends it (fullflow/sequences.py, sequences_of): written last, as
+        they read what the rest works out."""
+        for edge_id, command in self.commands.items():
+            edge = self.edges[edge_id]
+            self.emit("")
+            self.comment(
+                f"{edge['name']}'s sequences, highest rank first: the first with something to say moves it. They read the "
+                "network once a time step"
+            )
+            ranked = [self._sequence(edge_id, one).render("", 4) for one in self.sequenced[edge_id]["ranked"]]
+            self.emit(f"run.sequences({edge_id!r}, {command}, {_number(edge['settings']['position'])}, [")
+            for one in ranked:
+                self.lines.extend(textwrap.indent(f"{one},", "    ").split("\n"))
+            self.emit("])")
+        for one in self.job.get("sequences", {}).get("stops", []):
+            self.emit("")
+            self.line(
+                _call(
+                    "run.stop",
+                    repr(one["name"]),
+                    repr(one["reads"]["part"]),
+                    self._read(one["reads"]),
+                    repr(one["way"]),
+                    _number(one["at"]),
+                    delay=_number(one["delay"]),
+                ).render(),
+                "it ends the run there",
+            )
+
+    def _sequence(self, edge_id: str, one: dict[str, Any]) -> _Call:
+        name, does = repr(one["name"]), one["does"]
+        if does == "timer":
+            return _call("run.timed", name, self.timers[edge_id])
+        reading = self._read(one["reads"])
+        if does == "switch":
+            rules = {
+                key: f"({rule[0]!r}, {_number(rule[1])}, {_number(rule[2])})" if rule else "None"
+                for key, rule in (("opens", one["opens"]), ("closes", one["closes"]))
+            }
+            return _call("run.switch", name, reading, **rules, cancels=repr(one["cancels"]))
+        if does == "hold":
+            numbers = {key: _number(one[key]) for key in ("limit", "until", "position", "delay", "until_delay")}
+            return _call("run.hold", name, reading, way=repr(one["way"]), **numbers, cancels=repr(one["cancels"]))
+        if does == "follow":
+            readings, positions = (_listed("[", [_number(row[at]) for row in one["rows"]], "]") for at in (0, 1))
+            return _call("run.follow", name, reading, readings, positions)
+        gains = {key: _number(one[key]) for key in ("proportional", "integral", "derivative", "rate")}
+        around = _number(self.edges[edge_id]["settings"]["position"])
+        return _call(
+            "run.controller",
+            name,
+            reading,
+            _number(one["target"]),
+            repr(f"{one['id']}.target"),
+            **gains,
+            around=around,
+            raises=repr(one["raises"]),
+        )
 
     def _regulator(self, edge: dict[str, Any]) -> str:
         """A regulator's opening: where the pressure it holds (where it flows to) puts it, solved with the rest in each
@@ -1728,7 +1843,7 @@ class _Writer:
         name = self.assign(base, restriction, own=True)
         self.flow[edge_id] = f"{name}.mass_flow"
         if position is not None:
-            self.outputs[f"{edge_id}.position"] = position
+            self.outputs[f"{edge_id}.position"] = self.positions.get(edge_id, position)
         self.outputs[f"{edge_id}.{'cavitating' if kind == 'venturi' else 'choked'}"] = f"{name}.choked"
 
     def _boiling_balance(self, node: dict[str, Any]) -> None:

@@ -2267,10 +2267,11 @@ def test_what_a_compressible_run_takes_for_granted_and_finds_is_kept(team):
     assert kept.status_code == 201, kept.text
     assert kept.json()["details"]["peaks"] == peaks
     assert kept.json()["details"]["stopped"]["at"] == 0.001
-    details["stopped"]["why"] = "emptied"  # a non-mixed tank's
-    kept = team.client.post(f"{API}/networks/{made['id']}/history", json=record, headers=chief)
-    assert kept.status_code == 201, kept.text
-    assert kept.json()["details"]["stopped"]["why"] == "emptied"
+    for why in ("emptied", "sequence"):  # a non-mixed tank's, and a Stop run's
+        details["stopped"]["why"] = why
+        kept = team.client.post(f"{API}/networks/{made['id']}/history", json=record, headers=chief)
+        assert kept.status_code == 201, kept.text
+        assert kept.json()["details"]["stopped"]["why"] == why
 
 
 def test_a_compressed_liquid_below_boiling_stays_liquid_as_a_run_goes():

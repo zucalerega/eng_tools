@@ -166,6 +166,7 @@ function feed(): Network {
                 settings: {},
                 source: { node: "tank", port: "e" },
                 target: { node: "feed", port: "w" },
+                throttle: null,
             },
             {
                 ...part,
@@ -178,6 +179,7 @@ function feed(): Network {
                 settings: {},
                 source: { node: "feed", port: "e" },
                 target: { node: "out", port: "w" },
+                throttle: null,
             },
         ],
     };

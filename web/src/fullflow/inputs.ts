@@ -13,6 +13,7 @@ import {
     type Values,
 } from "./network";
 import { spread } from "./segments";
+import { holdsTarget, quantityOf, withCommands } from "./sequences";
 import { fromShown } from "./units";
 
 // A network's boundary values: what a boundary node follows (a gas supply's, an outlet's, a fixed tank's pressure and
@@ -296,6 +297,12 @@ const commandOf = (settings: Values, kind: PartKind, position: number) => {
     return closed + position * (value("open_value", 1) - closed);
 };
 
+/** A command's rows as samples that step from each to the next: a valve stays as one row says until the next row's time.
+ * (Sent as they are, a run would take each value as what the valve was told since the row before.) */
+function stepped(rows: readonly [number, number][]): [number, number][] {
+    return rows.flatMap((row, at) => (at === 0 ? [row] : [[row[0], rows[at - 1]![1]] as [number, number], row]));
+}
+
 /** What an input is called, as the inspector and the script say it. */
 export function inputName(input: BoundaryInput): string {
     switch (input.source) {
@@ -330,7 +337,8 @@ export function followedIn(
 }
 
 /**
- * A network's values over time, as a run's series by part.link: tables and CSV files as they're kept, Yorg channels
+ * A network's values over time, as a run's series by part.link (a valve's timer is its command; steady, valves stay at
+ * their fixed positions, so none is sent), and a controller's target by its sequence's id: tables and CSV files as they're kept, Yorg channels
  * read from their tests (each test read once; the picked test config's, when there is one), over the run. A channel
  * that isn't in its test any more says so.
  */
@@ -339,10 +347,40 @@ export async function seriesOf(
     kinds: ReadonlyMap<string, PartKind>,
     channels = true, // false: a Yorg channel as one point, for the script (its data doesn't change it), reading no test
 ): Promise<Record<string, Series>> {
-    const network = spread(whole);
+    const steady = whole.run.mode === "steady";
+    const network = spread(steady ? whole : withCommands(whole));
     const series: Record<string, Series> = {};
     const tests = new Map<number, Promise<YorgTestDetail>>();
-    const length = network.run.mode === "steady" ? network.run.dt : network.run.length;
+    const length = steady ? network.run.dt : network.run.length;
+    /** A Yorg channel over the run, in SI. */
+    const read = async (
+        input: Extract<BoundaryInput, { source: "yorg" }>,
+        quantity: Quantity,
+        whose: string,
+        share = 1,
+    ): Promise<Pick<Series, "t" | "v">> => {
+        if (!channels) {
+            return { t: [0], v: [0] };
+        }
+        if (!tests.has(input.dataset)) {
+            tests.set(input.dataset, yorg.test(input.dataset));
+        }
+        const detail = await tests.get(input.dataset)!;
+        const channel = detail.channels.find((one) => one.name === input.channel);
+        if (!channel || !detail.data_version) {
+            throw new Error(`${whose}: ${detail.name} has no channel ${input.channel}`);
+        }
+        const found = windowOf(
+            await yorg.samples(detail, channel),
+            input.start,
+            length,
+            (value) => channelToSI(quantity, channel.unit, value, network.units) * share,
+        );
+        if (found.t.length === 0) {
+            throw new Error(`${whose}: ${input.channel} has no values then`);
+        }
+        return found;
+    };
     for (const part of partsOf(network)) {
         const kind = kinds.get(part.type);
         // A segmentized node's heat source is shared between its segments.
@@ -356,45 +394,38 @@ export async function seriesOf(
             const input = kept.source === "yorg" ? followedIn(network, key, kept) : kept;
             const command = followed.link.role === "command";
             if (input.source !== "yorg") {
-                if (input.rows.length < 2 && input.source === "table") {
+                if (input.rows.length < 2 && input.source === "table" && !command) {
                     continue; // one row is its constant
                 }
+                // A throttle valve travels from row to row; a simple one is told to open or close at each.
+                const throttle = isEdge(part) && part.throttle !== null;
+                const rows = command && !throttle ? stepped(input.rows) : input.rows;
                 series[key] = {
                     name: inputName(input),
-                    t: input.rows.map((row) => row[0]),
-                    v: input.rows.map((row) =>
+                    t: rows.map((row) => row[0]),
+                    v: rows.map((row) =>
                         command ? commandOf(part.settings, kind, row[1]) : row[1] * share(followed.link.quantity),
                     ),
                 };
                 continue;
             }
-            if (!channels) {
-                series[key] = { name: inputName(input), t: [0], v: [0] };
-                continue;
-            }
-            if (!tests.has(input.dataset)) {
-                tests.set(input.dataset, yorg.test(input.dataset));
-            }
-            const detail = await tests.get(input.dataset)!;
-            const channel = detail.channels.find((one) => one.name === input.channel);
-            if (!channel || !detail.data_version) {
-                throw new Error(
-                    `${part.name}'s ${followed.label.toLowerCase()}: ${detail.name} has no channel ${input.channel}`,
-                );
-            }
-            const read = windowOf(
-                await yorg.samples(detail, channel),
-                input.start,
-                length,
-                (value) =>
-                    channelToSI(followed.link.quantity, channel.unit, value, network.units) *
-                    share(followed.link.quantity),
-            );
-            if (read.t.length === 0) {
-                throw new Error(`${part.name}'s ${followed.label.toLowerCase()}: ${input.channel} has no values then`);
-            }
-            series[key] = { name: inputName(input), ...read };
+            const whose = `${part.name}'s ${followed.label.toLowerCase()}`;
+            series[key] = {
+                name: inputName(input),
+                ...(await read(input, followed.link.quantity, whose, share(followed.link.quantity))),
+            };
         }
+    }
+    for (const one of steady ? [] : network.sequences.filter((each) => holdsTarget(each) && each.input !== null)) {
+        const key = `${one.id}.target`;
+        const kept = one.input!;
+        const input = kept.source === "yorg" ? followedIn(network, key, kept) : kept;
+        series[key] = {
+            name: inputName(input),
+            ...(input.source === "yorg"
+                ? await read(input, quantityOf(one), `${one.name}'s target`)
+                : { t: input.rows.map((row) => row[0]), v: input.rows.map((row) => row[1]) }),
+        };
     }
     return series;
 }

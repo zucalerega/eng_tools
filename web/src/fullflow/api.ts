@@ -77,7 +77,7 @@ export interface RunDetails {
     // Each node of compressed liquid's highest and lowest pressure (Pa), at any step, and when (s); and the node whose
     // liquid fell to its boiling pressure, or got as cold as it freezes, or a non-mixed tank's that ran out of its liquid or its gas (why), where that stopped the run.
     peaks?: { part: string; name: string; high: number; high_at: number; low: number; low_at: number }[];
-    stopped?: { part: string; name: string; at: number; why?: "freezing" | "emptied" | null } | null;
+    stopped?: { part: string; name: string; at: number; why?: "freezing" | "emptied" | "sequence" | null } | null;
 }
 
 /** What a run took for granted (server: fullflow/assumptions.py): the settings nobody set, each at its default (SI), and

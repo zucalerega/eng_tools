@@ -28,6 +28,7 @@ from ..simulation.spec import DisplayIn, EdgeIn, PartIn, Runnable, SystemModelIn
 from ..simulation.standalone import standalone
 from . import library
 from .schemas import check_network
+from .sequences import Refused, SequenceIn, sequences_of, targets_of
 
 MAX_DURATION = 600.0  # simulated seconds in one run, as Yorg's
 MAX_STEPS = 200_000
@@ -130,6 +131,14 @@ class NetworkFitIn(NetworkRunIn):
     """A fit: the knobs to turn (settings marked tunable), until the model best matches what was measured."""
 
     knobs: list[KnobIn] = Field(min_length=1, max_length=MAX_KNOBS)
+
+
+class NetworkGainsIn(NetworkRunIn):
+    """An LQR controller's gains to work out: which sequence is it, and how long to watch what it reads answer its valve
+    (seconds; at most the run's length)."""
+
+    sequence: str = Field(min_length=1, max_length=64)
+    length: float = Field(default=1.0, gt=0, le=60.0)
 
 
 def settings_of(network: dict[str, Any]) -> RunSettingsIn:
@@ -628,11 +637,15 @@ def model_of(
         network, body, team or {}, {one["id"]: one for one in parts if one["id"] in fluid_nodes}, settings.boils
     )
     solid = set(thermal["solids"]) if thermal else set()
+    targets = targets_of(network)
     for key, series in body.series.items():
         part_id, _, link_key = key.partition(".")
         part = known.get(part_id)
         if part_id in solid:
             continue  # thermal_of's
+        if key in targets:  # a controller's, which moves a valve (sequences.py)
+            inputs[key] = _series(key, targets[key], "target", series)
+            continue
         if part is None:
             raise Unrunnable(f"A boundary value is for {names.get(part_id, part_id)}, which isn't a fluid part to run")
         link = next((one for one in catalog.IN_NETWORK[part["type"]].links if one.key == link_key), None)
@@ -911,6 +924,14 @@ def job_of(
         job["two_phase"] = two_phase
     if lossless := lossless_of(body, checked, settings, moved, pins):
         job["lossless"] = lossless
+    try:
+        solids = (thermal or {}).get("solids", {})
+        length = None if steady else settings.length
+        moves = sequences_of(body.network, checked, body.series, solids, length, MAX_STEPS)
+    except Refused as error:
+        raise Unrunnable(str(error)) from None
+    if moves:
+        job["sequences"] = moves
     return {**job, "thermal": thermal} if thermal else job
 
 
@@ -1084,6 +1105,42 @@ def fit_job_of(
             "Nothing measured is left to fit to: measure a part by a test's channel (and leave it unanchored)"
         )
     job["fit"] = {"knobs": knobs, "compared": compared}
+    return job, inputs
+
+
+def gains_job_of(
+    body: NetworkGainsIn, team: dict[str, dict[str, Any]] | None = None
+) -> tuple[dict[str, Any], dict[str, tuple[array, array]]]:
+    """The job of working out an LQR controller's gains (simulation/gains.py): the network's run, and what's asked of
+    it."""
+    listed = [one for one in body.network.get("sequences") or [] if isinstance(one, dict)]
+    asked = next((one for one in listed if one.get("id") == body.sequence and one.get("does") == "lqr"), None)
+    if asked is None:
+        raise Unrunnable("That isn't one of the network's LQR controllers")
+    # Its own gains, not worked out yet, are what's asked for: any do, to check the rest of it.
+    stand_in = {**asked, "proportional": 1.0, "integral": 0.0, "setpoint": asked.get("setpoint") or 0.0}
+    network = {**body.network, "sequences": [stand_in if one is asked else one for one in listed]}
+    body = body.model_copy(update={"network": network, "anchors": []})
+    checked, inputs, settings, thermal = model_of(body, team)
+    if settings.mode == "steady":
+        raise Unrunnable("Gains come from a run over time: turn steady off (Properties > Solver)")
+    compressible = compressible_of(body, checked, settings, team)
+    job = job_of(body, checked, settings, thermal, compressible, two_phase_of(body, checked, settings))
+    found = SequenceIn.model_validate(stand_in)
+    if found.tight is None:
+        raise Unrunnable(f"Set how closely {found.name} holds its target")
+    length = min(body.length, settings.length)
+    if length * found.rate < 5:
+        raise Unrunnable(f"Watch {found.name}'s reading for longer: it needs 5 updates at least")
+    reads = {"part": found.source, "output": found.reads}
+    job["gains"] = {
+        "valve": found.target,
+        "reads": reads,
+        "rate": found.rate,
+        "length": length,
+        "tight": found.tight,
+        "effort": found.effort,
+    }
     return job, inputs
 
 

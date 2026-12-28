@@ -24,9 +24,19 @@ export interface RunResult {
     anchored?: Record<string, (number | null)[]>; // each anchored knob's value (part.key), at its times
     anchors?: AnchorFound[];
     fit?: FitFound;
+    gains?: GainsFound; // of a controller's, in place of all the rest
     peaks?: Record<string, Peak>; // each node of compressed liquid's, by part
     // The node whose liquid fell to boiling, or whose fluid got as cold as it freezes (why), ending it, and when (s).
-    stopped?: { part: string; at: number; why?: "freezing" | "emptied" | null };
+    stopped?: { part: string; at: number; why?: "freezing" | "emptied" | "sequence" | null };
+}
+
+/** An LQR controller's gains (SI, of the valve's travel), and around where they were found. */
+export interface GainsFound {
+    proportional: number;
+    integral: number;
+    raises: boolean;
+    position: number;
+    reading: number;
 }
 
 /** A node's highest and lowest pressure (Pa) at any step of a run, though its results keep fewer, and when (s). */
@@ -113,6 +123,17 @@ export const runsApi = {
         anchors: AnchorIn[],
         knobs: { part: string; key: string; also?: string[] }[],
     ) => request<Started>("POST", `${BASE}/fits`, { network: spread(network), series, anchors, knobs }),
+    /** An LQR controller's gains, worked out from two short runs: its result has them (RunResult's gains). */
+    gains: (network: Network, series: Record<string, Series>, sequence: string) => {
+        const run = spread(network);
+        // One that moves an edge run as several is a copy for each: they're alike, so the first's gains are all theirs.
+        const first = run.sequences.find((one) => one.id === sequence || one.id === `${sequence}-s1`);
+        return request<{ id: string }>("POST", `${BASE}/gains`, {
+            network: run,
+            series,
+            sequence: first?.id ?? sequence,
+        });
+    },
     status: (id: string, since?: number) =>
         request<RunStatus>("GET", `${BASE}/runs/${id}${since === undefined ? "" : `?since=${since}`}`),
     stop: (id: string) => request<void>("DELETE", `${BASE}/runs/${id}`),

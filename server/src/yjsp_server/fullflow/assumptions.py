@@ -187,6 +187,37 @@ def phase_warnings(
     return list(said)
 
 
+def _sequences(body: NetworkRunIn, checked: Runnable, steady: bool, say: Callable[[str, str], None]) -> None:
+    """What moves the valves while a run goes, and a throttle valve's CdA."""
+    listed = [one for one in body.network.get("sequences") or [] if isinstance(one, dict)]
+    moved = [one.get("target") for one in listed if one.get("target") in checked.edges]
+    drawn = [one for one in body.network.get("edges", []) if one["id"] in checked.edges]
+    if steady and moved:
+        names = [one["name"] for one in drawn if one["id"] in moved]
+        stay = "stays at its fixed position" if len(names) == 1 else "stay at their fixed positions"
+        say("Sequences", f"Sequences don't act in a steady run: {_named(names)} {stay}.")
+    elif any(one.get("kind") != "timer" for one in listed):
+        say(
+            "Sequences",
+            "Sequences read the network once a time step, and what they say holds through the next: a valve acts up to a "
+            "time step after a reading crosses its value.",
+        )
+        if any(one.get("does") in ("pid", "lqr") for one in listed):
+            say("Sequences", "A controller reads exact values, with no sensor noise or lag.")
+        if any(one.get("does") == "lqr" for one in listed):
+            say("Sequences", "An LQR's gains don't count its valve's opening time.")
+    straight = [
+        one["name"]
+        for one in drawn
+        if one.get("type") in ("valve", "gas_valve")
+        and isinstance(one.get("throttle"), dict)
+        and not one["throttle"].get("curve")
+    ]
+    if straight:
+        its = "its" if len(straight) == 1 else "their"
+        say("Sequences", f"{_named(straight)}: CdA in proportion to {its} position, as no table of it was given.")
+
+
 def _segments(body: NetworkRunIn, lossless: list[dict[str, Any]], say: Callable[[str, str], None]) -> None:
     """What nodes cut into segments (Auto Segmentize) take for granted."""
     wholes: dict[str, list[str]] = {}
@@ -521,6 +552,7 @@ def assumptions_of(
     commanded = [one for one in edges_of("valve", "gas_valve") if one["links"].get("command")]
     if commanded:
         say("Edges", f"The command of {names(commanded)} is read to the nearest 1%.")
+    _sequences(body, checked, steady, say)
     if edges_of("pump"):
         say(
             "Edges",

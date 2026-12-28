@@ -2,9 +2,9 @@ import type { Box, Point } from "../diagram/geometry";
 import { PORTS, type Network, type Port } from "./network";
 import { leaving, middleOf, placeOfPart, sequenceBox } from "./SequenceLayer";
 import { portPoint, RADIUS } from "./shapes";
-import { joinLines, levelOf } from "./supers";
+import { joinLines, levelsOf } from "./supers";
 
-// The supernodes drawn on the main diagram (Canvas.tsx has the pointer): each a gem with its name under it, and a line to it from
+// The supernodes drawn on the main diagram, or in another (Canvas.tsx has the pointer): each a gem with its name under it, and a line to it from
 // everything connected to what's in it, from the item's point to the gem's: plain where something flows (an arrowhead where it
 // goes), dashed for a sequence's, and dotted while nothing's connected in there yet. A gem has 8 points to draw them from.
 
@@ -51,17 +51,13 @@ export function nearestGemPort(one: Point, to: Point): Port {
     return PORTS.reduce((best, port) => (far(port) < far(best) - 1e-9 ? port : best));
 }
 
-/** A cut diamond from the side: a flat top, its crown out to its widest, and down to its tip, with its facets. */
+/** A cut diamond from the side: a flat top, its crown out to its widest, and down to its tip. */
 export function Gem() {
     return (
         <g className="ff-gem">
             <path
                 className="ff-gem-outline"
                 d={`M${-TABLE} ${TOP}H${TABLE}L${GEM} ${WAIST}L0 ${TIP}L${-GEM} ${WAIST}Z`}
-            />
-            <path
-                className="ff-gem-facets"
-                d={`M${-GEM} ${WAIST}H${GEM}M${-TABLE} ${TOP}L-9 ${WAIST}L0 ${TOP}L9 ${WAIST}L${TABLE} ${TOP}M-9 ${WAIST}L0 ${TIP}L9 ${WAIST}`}
             />
         </g>
     );
@@ -87,20 +83,22 @@ const HOW = { flow: "", sequence: " ff-join-sequence", open: " ff-join-open" };
 /** The lines to them, under the parts. */
 export function JoinLayer({
     whole,
+    level,
     drawn,
     selection,
 }: {
     whole: Network; // all of it
-    drawn: Network; // the main diagram, spread out, its parts and supernodes where they're drawn
+    level: string; // the one that's open
+    drawn: Network; // what's drawn at it, spread out, its parts and supernodes where they're drawn
     selection: ReadonlySet<string>;
 }) {
     const nameOf = (id: string) =>
         [...whole.nodes, ...whole.edges, ...whole.sequences].find((one) => one.id === id)?.name ?? "";
     return (
         <>
-            {joinLines(whole).map(({ key, super: { id, name }, join, how, into }) => {
+            {joinLines(whole, level).map(({ key, super: { id, name }, join, how, into }) => {
                 const gem = drawn.supers.find((one) => one.id === id);
-                const other = drawn.supers.find((one) => one.id === levelOf(whole, join.item));
+                const other = drawn.supers.find((one) => levelsOf(whole, join.item).includes(one.id));
                 if (!gem) {
                     return null;
                 }

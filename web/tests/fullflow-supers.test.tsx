@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, test } from "vitest";
 import {
@@ -22,12 +22,14 @@ import {
     endWanted,
     enter,
     expel,
-    flattened,
+    gather,
     joinKey,
     joinLines,
     joinTo,
     leave,
     levelOf,
+    levelsOf,
+    putIn,
     seen,
     superById,
     unjoined,
@@ -240,12 +242,13 @@ test("a supernode is deleted, duplicated, and pasted with what's in it", () => {
     expect(superById(with2, "g2")).toMatchObject({ x: 0, y: 400, joins: [{ item: "p2" }] });
     expect(with2.edges[2]).toMatchObject({ within: "g2", x: 480, source: { node: "p2" } });
     expect(with2.supers).toHaveLength(2);
-    // Another network has nothing it was connected to; in a supernode, what was in it goes in on its own.
+    // Another network has nothing it was connected to.
     const other = tidy(leave(emptyNetwork(), "", pasteItems(emptyNetwork(), clipboard, { x: 0, y: 0 }).network));
     expect(other.supers).toMatchObject([{ id: "g1", joins: [] }]);
-    const here = inside(network, (one) => pasteItems(one, flattened(clipboard), { x: 0, y: 0 }).network);
-    expect(here.supers).toHaveLength(1);
-    expect(here.nodes[3]!.within).toBe("g1");
+    // Pasted in a supernode, it's one in that, with what was in it.
+    const here = inside(network, (one) => pasteItems(one, clipboard, { x: 0, y: 0 }).network);
+    expect(superById(here, "g2")).toMatchObject({ within: "g1", x: 0, y: 0 });
+    expect(levelsOf(here, here.nodes[3]!.id)).toEqual(["g2", "g1"]);
 });
 
 test("a supernode's contents expelled are on the main diagram, clear of what's there, and connected as they were", () => {
@@ -263,6 +266,134 @@ test("a supernode's contents expelled are on the main diagram, clear of what's t
             expect(Math.max(Math.abs(one.x - there.x), Math.abs(one.y - there.y))).toBeGreaterThanOrEqual(60);
         }
     }
+});
+
+/** The vent and what it vents to in a supernode in another. */
+const nested = () => {
+    const two = gather(gathered(), "g1", new Set(["p3", "p5"]))!;
+    expect(two.id).toBe("g2");
+    return tidy(two.network);
+};
+const wiring = (network: Network) =>
+    network.edges.map(({ id, source, target }) => [id, source?.node ?? null, target?.node ?? null]);
+
+test("a supernode in another is joined to what's outside both, at each level", () => {
+    const network = nested();
+    expect(wiring(network)).toEqual(wiring(plant()));
+    expect(levelsOf(network, "p5")).toEqual(["g2", "g1"]);
+    expect(readNetwork(JSON.parse(JSON.stringify(network)))).toEqual(network);
+    expect(tidy(network)).toBe(network);
+    // The ullage, on the main diagram, has a line to the first, is drawn in it with a line to the second, and in that with its wire.
+    expect(joinLines(network)).toMatchObject([{ key: "g1~p2", how: "flow", into: true }]);
+    expect(joinLines(network, "g1")).toMatchObject([{ key: "g2~p2", how: "flow", into: true }]);
+    expect(seen(network, "").supers.map((one) => one.id)).toEqual(["g1"]);
+    const middle = seen(network, "g1");
+    expect([middle.nodes.map((one) => one.id), middle.edges, middle.supers.map((one) => one.id)]).toEqual([
+        ["p2"],
+        [],
+        ["g2"],
+    ]);
+    expect(seen(network, "g2").nodes.map((one) => one.id)).toEqual(["p2", "p3"]);
+    // The line taken out at the first level takes out the connection, and the item from both.
+    const cut = tidy(unjoined(network, "", new Set(["g1~p2"])).network);
+    expect(cut.edges[1]).toMatchObject({ source: null, target: { node: "p3" } });
+    expect(cut.supers.map((one) => one.joins)).toEqual([[], []]);
+    // A line drawn in the first to the second, from what's joined to the first.
+    const line = joinTo(joinTo(cut, { part: "p2", port: "s" }, { part: "g1", port: "n" })!.network, { part: "p2", port: "e" }, { part: "g2", port: "w" })!; // prettier-ignore
+    expect(line.id).toBe("g2~p2");
+    expect(joinLines(tidy(line.network), "g1")).toMatchObject([{ key: "g2~p2", how: "open" }]);
+    // And taken out of the first, it's not in the second either.
+    expect(tidy(unjoined(line.network, "", new Set(["g1~p2"])).network).supers.map((one) => one.joins)).toEqual([
+        [],
+        [],
+    ]);
+});
+
+test("a supernode in another is deleted, copied, and expelled with what's in it, however far in", () => {
+    const network = nested();
+    const gone = tidy(removeItems(network, new Set(["g1"])));
+    expect([gone.nodes.length, gone.edges.length, gone.supers.length]).toEqual([2, 1, 0]);
+
+    const twice = tidy(leave(network, "", duplicateItems(network, new Set(["g1"]), { x: 40, y: 40 }).network));
+    expect(twice.supers.map(({ id, within }) => [id, within])).toEqual([
+        ["g1", undefined],
+        ["g2", "g1"],
+        ["g3", undefined],
+        ["g4", "g3"],
+    ]);
+    expect(superById(twice, "g4")).toMatchObject({ x: superById(network, "g2")!.x, joins: [{ item: "p2" }] });
+    expect(levelsOf(twice, twice.edges[2]!.id)).toEqual(["g4", "g3"]);
+    // The second alone, pasted in another network with what's beside it there: that isn't in it.
+    const beside = inside(
+        network,
+        (here) => addPart(here, { domain: "fluid", place: "interior" }, { x: 0, y: 0 }).network,
+    );
+    const pasted = pasteItems(emptyNetwork(), copyItems(beside, new Set(["g2", "p6"])), { x: 0, y: 0 }).network;
+    const other = tidy(leave(emptyNetwork(), "", pasted));
+    expect(other.supers).toMatchObject([{ id: "g1" }]);
+    expect(other.nodes.map((one) => one.within)).toEqual(["g1", undefined]);
+
+    const out = tidy(expel(network, "g2").network);
+    expect(out.supers).toHaveLength(1);
+    expect([levelOf(out, "p3"), levelOf(out, "p5")]).toEqual(["g1", "g1"]);
+    const first = tidy(expel(network, "g1").network);
+    expect(first.supers).toMatchObject([{ id: "g2", joins: [{ item: "p2" }] }]);
+    expect(first.supers[0]!.within).toBeUndefined();
+    expect(wiring(first)).toEqual(wiring(plant()));
+    // Saved in itself, it's on the main diagram.
+    const round = readNetwork({ ...PLANT, supers: ["g1", "g2"].map((id, at) => ({ id, name: id, within: ["g2", "g1"][at] })) }); // prettier-ignore
+    expect(round.supers.some((one) => one.within === undefined)).toBe(true);
+});
+
+test("parts are gathered in a new supernode as they were laid out, with the edge between them", () => {
+    const network = plant();
+    const made = gather(network, "", new Set(["p2", "p3"]), { x: 480, y: 0 })!;
+    const done = tidy(made.network);
+    expect(superById(done, made.id)).toMatchObject({ x: 480, y: 0, name: "Supernode 1" });
+    expect(["p1", "p2", "p3", "p4", "p5"].map((id) => levelOf(done, id))).toEqual(["", "g2", "g2", "", "g2"]);
+    expect(wiring(done)).toEqual(wiring(network));
+    const inner = seen(done, "g2");
+    // Around its middle, as they were, and the valve that feeds them where it was from them.
+    expect(
+        ["p4", "p2", "p5", "p3"].map((id) => [...inner.nodes, ...inner.edges].find((one) => one.id === id)!.x),
+    ).toEqual([-320, -160, 0, 160]);
+    expect(joinLines(done)).toMatchObject([{ key: "g2~p4", how: "flow", into: true }]);
+    // Where they were, with no point given, and clear of what's left there.
+    const alone = gather(network, "", new Set(["p1", "p5"]))!;
+    const gem = superById(alone.network, alone.id)!;
+    expect(Math.max(Math.abs(gem.x - 320), Math.abs(gem.y))).toBeGreaterThanOrEqual(50);
+    // What's only joined there isn't in it to be gathered.
+    expect(gather(gathered(), "g1", new Set(["p2"]))).toBeNull();
+});
+
+test("a part put in a supernode is drawn where it was joined, or beside what's there, and stays connected", () => {
+    const network = gathered();
+    const join = superById(network, "g1")!.joins[0]!;
+    const ullage = tidy(putIn(network, "g1", new Set(["p2"]))!);
+    expect(ullage.nodes[1]).toMatchObject({ within: "g1", x: join.x, y: join.y });
+    expect(wiring(ullage)).toEqual(wiring(plant()));
+    expect(superById(ullage, "g1")!.joins).toMatchObject([{ item: "p4" }]);
+    // The last end of the press valve put in takes that with it.
+    const all = tidy(putIn(ullage, "g1", new Set(["p1"]))!);
+    expect(seen(all, "").nodes).toEqual([]);
+    expect(seen(all, "").edges).toEqual([]);
+    expect(superById(all, "g1")!.joins).toEqual([]);
+    const drawn = seen(all, "g1");
+    const places = [...drawn.nodes, ...drawn.edges].map((one) => `${one.x} ${one.y}`);
+    expect(new Set(places).size).toBe(5);
+    // A supernode in another, and what was joined to it with nothing connected yet is still, through both.
+    const two = addSuper(network, { x: 600, y: 200 });
+    const open = joinTo(two.network, { part: "p1", port: "s" }, { part: two.id, port: "w" })!.network;
+    const within = tidy(putIn(open, "g1", new Set([two.id]))!);
+    expect(levelOf(within, two.id)).toBe("g1");
+    expect(superById(within, two.id)!.joins).toMatchObject([{ item: "p1" }]);
+    expect(
+        superById(within, "g1")!
+            .joins.map((one) => one.item)
+            .sort(),
+    ).toEqual(["p1", "p2"]);
+    // Not one in itself.
+    expect(putIn(network, "g1", new Set(["g1"]))).toBeNull();
 });
 
 /** Where a point of the drawing is on the page (jsdom lays nothing out, so the canvas is at its corner). */
@@ -308,7 +439,7 @@ test("a supernode is added, connected, opened, filled, closed, and expelled in t
     // Opened: the ullage is in it, and a wire from it to nothing makes a node and an edge in there.
     fireEvent.doubleClick(canvas, clientAt(320, 200));
     expect(await screen.findByRole("navigation", { name: "Supernode" })).toBeTruthy();
-    expect(button.disabled).toBe(true);
+    expect(button.disabled).toBe(false);
     expect(screen.queryByRole("img", { name: /^COPV/ })).toBeNull();
     const join = (await saved()).supers[0]!.joins[0] ?? { x: -160, y: 0 };
     drag(document.querySelector('[data-port="p2:e"] circle')!, [join.x + 20, join.y], [join.x + 300, join.y]);
@@ -339,4 +470,105 @@ test("a supernode is added, connected, opened, filled, closed, and expelled in t
         expect(now.nodes[3]!.within).toBeUndefined();
         expect(now.edges[2]!.source).toMatchObject({ node: "p2" });
     });
+});
+
+test("parts go in a supernode from the right-click menu, by dragging one in, and by dropping one on them", async () => {
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Three ways", { ...PLANT, supers: [] });
+    const saved = async () => readNetwork((await team.fullflowNetwork(team.chief, made.id)).network);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    const part = (name: RegExp) => screen.findByRole("img", { name }, { timeout: 5000 });
+    await part(/^Ullage/);
+    const canvas = document.querySelector(".ff-canvas")!;
+    const pointer = { pointerId: 1, button: 0 };
+    const pick = async (...names: RegExp[]) => {
+        for (const [at, name] of names.entries()) {
+            const one = await part(name);
+            const { x, y } = (await saved()).nodes.find((each) => name.test(each.name))!;
+            fireEvent.pointerDown(one, { ...pointer, ...clientAt(x, y), shiftKey: at > 0 });
+            fireEvent.pointerUp(canvas, { ...pointer, ...clientAt(x, y) });
+        }
+    };
+
+    // From the menu: the two, and the vent between them.
+    await pick(/^Ullage/, /^Ambient/);
+    fireEvent.contextMenu(await part(/^Ambient/), clientAt(640, 0));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Create supernode" }));
+    const gem = () => screen.findByRole("img", { name: "Supernode 1, supernode" });
+    await gem();
+    expect(screen.queryByRole("img", { name: /^Ambient/ })).toBeNull();
+    const first = await waitFor(async () => {
+        const now = await saved();
+        expect(now.edges.map((one) => one.within)).toEqual([undefined, "g1"]);
+        return now.supers[0]!;
+    });
+
+    // The COPV dragged in.
+    fireEvent.pointerDown(await part(/^COPV/), { ...pointer, ...clientAt(0, 0) });
+    fireEvent.pointerMove(canvas, { ...pointer, ...clientAt(first.x, first.y) });
+    expect((await gem()).classList.contains("ff-super-target")).toBe(true);
+    fireEvent.pointerUp(canvas, { ...pointer, ...clientAt(first.x, first.y) });
+    await waitFor(async () => {
+        const now = await saved();
+        expect(now.nodes.map((one) => one.within)).toEqual(["g1", "g1", "g1"]);
+        expect(now.edges[0]!.within).toBe("g1");
+    });
+
+    // Undone, both times; then one dropped on two of them, from the library.
+    for (const nodes of [
+        [undefined, "g1", "g1"],
+        [undefined, undefined, undefined],
+    ]) {
+        fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+        await waitFor(async () => expect((await saved()).nodes.map((one) => one.within)).toEqual(nodes));
+    }
+    await pick(/^COPV/, /^Ullage/);
+    const data = new Map<string, string>();
+    const dataTransfer = {
+        setData: (kind: string, value: string) => data.set(kind, value),
+        getData: (kind: string) => data.get(kind) ?? "",
+        get types() {
+            return [...data.keys()];
+        },
+    };
+    const library = within(screen.getByRole("region", { name: "Library" }));
+    const drop = (button: string, x: number, y: number) => {
+        data.clear();
+        fireEvent.dragStart(library.getByRole("button", { name: button }), { dataTransfer });
+        const event = createEvent.drop(canvas, { dataTransfer });
+        const at = clientAt(x, y);
+        Object.defineProperties(event, { clientX: { value: at.clientX }, clientY: { value: at.clientY } });
+        fireEvent(canvas, event);
+    };
+    drop("Supernode", 320, 0);
+    await waitFor(async () => {
+        const now = await saved();
+        expect(now.nodes.map((one) => one.within)).toEqual(["g1", "g1", undefined]);
+        expect(now.supers).toMatchObject([{ id: "g1", x: 320, y: 0 }]);
+    });
+    // And one more, and a node, dropped on the supernode: in it, where it's opened from there.
+    drop("Supernode", 320, 0);
+    drop("Fluid interior node", 320, 0);
+    await waitFor(async () => {
+        const now = await saved();
+        expect(now.supers.map((one) => one.within)).toEqual([undefined, "g1"]);
+        expect(now.nodes[3]!.within).toBe("g1");
+    });
+    fireEvent.doubleClick(canvas, clientAt(320, 0));
+    const second = await screen.findByRole("img", { name: "Supernode 2, supernode" });
+    const at = (await saved()).supers[1]!;
+    expect(second).toBeTruthy();
+    fireEvent.doubleClick(canvas, clientAt(at.x, at.y));
+    const levels = await screen.findByRole("navigation", { name: "Supernode" });
+    expect(
+        within(levels)
+            .getAllByRole("button")
+            .map((one) => one.textContent),
+    ).toEqual(["← Main diagram", "← Supernode 1"]);
+    // Esc goes back one at a time.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(await screen.findByRole("img", { name: "Supernode 2, supernode" })).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(await part(/^Ambient/)).toBeTruthy();
 });

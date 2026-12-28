@@ -583,11 +583,18 @@ work them out again.
 
 What keeps parts off the main diagram, to clear it up (Luke, 2026-12-28). A **supernode** is a gem on the main diagram, added by
 the library's button over Text and Shape; a double-click (Enter, or Open in its right-click menu) opens it, a diagram of its own
-where nodes, edges, sequences, and notes are added as anywhere, and **← Main diagram** (or Esc) goes back. It changes only
+where nodes, edges, sequences, notes, and more supernodes are added as anywhere, and **← Main diagram** goes back (in one in
+another, there's a button for each it's in, and Esc goes back one). It changes only
 how a network's drawn, never how it runs: every part stays in the network's own lists with the supernode it's in
 (`within`), an edge's ends are at the nodes it's really connected to, and a run, a script, a fit, and Yorg see no supernode.
 Names are still each part's own across the whole network. The rules are in `supers.ts`.
 
+- **Putting parts in one**, three ways (Luke, 2026-12-28): with parts selected, **Create supernode** in the right-click menu
+  (`gather`); a part, or several selected, dragged onto a gem (`putIn`; what's dragged from the library too); or the library's gem
+  dropped on what's selected, or among it. They needn't be connected to each other. They keep their layout, and their connections: one to what stays
+  outside is drawn as any across a supernode is. An edge or a control link with both its ends in goes in with them. In a new
+  supernode what they're connected to is drawn where it was from them; in one that has something already, they go where they were
+  drawn in there if they were joined to it, or else beside what's there.
 - **Connecting across.** A line on the main diagram, from anything to a gem or from one of a gem's points to anything (a node,
   an edge, a sequence, either way), brings that item into the supernode (a `join`), where it's drawn dashed in gold, can be moved without
   moving outside, and is connected to what's in there. The line is dotted until something is, then plain with an arrowhead the
@@ -601,7 +608,8 @@ Names are still each part's own across the whole network. The rules are in `supe
   room, connected as it was, and deletes the supernode.
 - A gem has a red (or orange) dot when a part in it has one, and says which. Finding a part, or clicking its trace in Yorg, opens the
   supernode it's in.
-- One can't go in another.
+- **One in another**, however deep: a connection from in there to something outside both has a line at each level
+  (a `join` in each), and one deleted takes the connections further in with it.
 
 ### A network's JSON
 
@@ -639,7 +647,7 @@ end is connected (`node`, at its point `port`), each part's values over time (`i
 `{"source": "table" | "csv", "rows": [[t, SI value], ...]}`, a CSV file's with its `file` name, or
 `{"source": "yorg", "dataset", "test", "channel", "start"}`), and how it runs (`run`, its
 Properties). Its `sequences` are above, in the order they rank, their
-readings in SI and their gains in shares of the valve's travel; a throttle valve has `throttle` (`{"curve": [[position, share of its CdA], ...]}`, or a null `curve`). Its supernodes are `supers` (`{"id": "g1", "name", "x", "y", "joins": [{"item": "p1", "port": "e", "at": "w", "end": null, "x", "y"}]}`:
+readings in SI and their gains in shares of the valve's travel; a throttle valve has `throttle` (`{"curve": [[position, share of its CdA], ...]}`, or a null `curve`). Its supernodes are `supers` (`{"id": "g1", "name", "x", "y", "within", "joins": [{"item": "p1", "port": "e", "at": "w", "end": null, "x", "y"}]}`:
 each join's item, the points its line runs between, the end of an edge to connect, and where it's drawn inside), and what's in one has its
 id as `within`. A segmentized node has `segments`, how many, and an end wired to one of them its number, or to the area `"all"` (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
 (`fullflow/runs.py`). A part's `type` is ""

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { Dialog, Notice, usePopover } from "../components";
-import { union, type Box, type Point } from "../diagram/geometry";
+import { inBox, union, type Box, type Point } from "../diagram/geometry";
 import { framing, resized, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
 import { useSession } from "../session";
@@ -171,12 +171,14 @@ import {
     endWanted,
     enter,
     expel,
-    flattened,
+    gather,
     guestsOf,
     joinOf,
     joinTo,
     leave,
     levelOf,
+    levelsOf,
+    putIn,
     saidOfSupers,
     seen,
     superById,
@@ -377,7 +379,7 @@ export function EditorPage({ id }: { id: number }) {
     const [view, setView] = useState<View>({ x: -400, y: -250, zoom: 1 });
     const [menu, setMenu] = useState<CanvasMenu | null>(null);
     const [inside, setInside] = useState(""); // the supernode that's open, by its id ("": the main diagram)
-    const mainView = useRef<View | null>(null); // the main diagram's, to come back to
+    const views = useRef(new Map<string, View>()); // the main diagram's, and each supernode's gone further into, to come back to
     const [undo, setUndo] = useState<Network[]>([]);
     const [redo, setRedo] = useState<Network[]>([]);
     const [scriptOpen, setScriptOpen] = useState(false);
@@ -437,8 +439,9 @@ export function EditorPage({ id }: { id: number }) {
     useEffect(() => {
         if (network && inside !== level) {
             setInside("");
-            if (mainView.current) {
-                setView(mainView.current);
+            const was = views.current.get("");
+            if (was) {
+                setView(was);
             }
         }
     }, [network, inside, level]);
@@ -1009,6 +1012,7 @@ export function EditorPage({ id }: { id: number }) {
         if (!here || !drawn) {
             return;
         }
+        const gem = on !== null && superById(network!, on) ? on : null;
         const part = on === null ? undefined : partById(spread(drawn), on);
         const whole = on === null ? undefined : partById(here, wholeOf(on).whole);
         const made = addSequence(here, kind, part ? { x: part.x, y: part.y - 60 } : at);
@@ -1017,7 +1021,7 @@ export function EditorPage({ id }: { id: number }) {
             : kind !== "stop" && isValve(whole)
               ? setTarget(made.network, made.id, whole.id)
               : setSource(made.network, made.id, on);
-        commit(back(next), [made.id]);
+        commitInto(back(next), made.id, gem);
     }
 
     /** An LQR controller's gains, worked out on the server and put in it, if it's still what it was. */
@@ -1093,19 +1097,20 @@ export function EditorPage({ id }: { id: number }) {
         return !network || changed === here ? network! : leave(network, level, changed);
     }
 
-    /** A supernode opened, all of what's in it in view; or, closed, the main diagram as it was. */
+    /** A supernode opened, all of what's in it in view; or, going back out of it, what it's in as it was. */
     function open(id: string) {
         if (!network || id === level) {
             return;
         }
-        if (level === "") {
-            mainView.current = view;
-        }
+        const out = [level, ...levelsOf(network, level)]; // what's open, and what it's in
+        const at = id === "" ? out.length : out.indexOf(id); // going back out: how far
+        views.current.set(level, view);
         setMenu(null);
         setInside(id);
-        setSelection(new Set(id === "" ? [level] : []));
-        if (id === "" && mainView.current) {
-            setView(mainView.current);
+        setSelection(new Set(at > 0 ? [out[at - 1]!] : []));
+        const was = at > 0 ? views.current.get(id) : undefined;
+        if (was) {
+            setView(was);
         } else {
             fit(network, id);
         }
@@ -1146,9 +1151,31 @@ export function EditorPage({ id }: { id: number }) {
         }
     }
 
-    function putSuper(at: Point) {
-        if (network && level === "") {
-            const made = addSuper(network, at);
+    /** A supernode from the library, at a point: dropped on what's selected (a part of it, or among them), one with that in it; on
+     * another supernode, one in that; and otherwise an empty one there. */
+    function putSuper(at: Point, on: string | null = null, dropped = false) {
+        if (!network) {
+            return;
+        }
+        const chosen = wholesOf(selection);
+        const part = on === null ? null : wholeOf(on).whole;
+        const gem = part !== null && (chosen.size === 1 || !chosen.has(part)) ? superById(network, part) : undefined;
+        const among = chosen.size > 1 ? union(boxesOf(network, selection)) : null;
+        const over = (part !== null && chosen.has(part)) || (among !== null && inBox(at, among));
+        const made = (dropped && over && !gem && gather(network, level, chosen, at)) || addSuper(network, at, level);
+        commitInto(made.network, made.id, gem?.id ?? null);
+    }
+
+    /** Something new, put in the supernode it was dropped on, if it was on one. */
+    function commitInto(made: Network, id: string, gem: string | null) {
+        const within = gem === null ? null : putIn(made, gem, new Set([id]));
+        commit(within ?? made, [within ? gem! : id]);
+    }
+
+    /** What's selected gathered in a new supernode, where it was. */
+    function gatherChosen() {
+        const made = network && gather(network, level, wholesOf(selection));
+        if (made) {
             commit(made.network, [made.id]);
         }
     }
@@ -1177,6 +1204,9 @@ export function EditorPage({ id }: { id: number }) {
         const some = own.size > 0;
         const turns = [...own].some((one) => joinOf(one) === null && !superById(network, one)); // a supernode doesn't
         switch (command) {
+            case "gather":
+                gatherChosen();
+                return;
             case "open": {
                 const gem = drawn.supers.find((one) => chosen.has(one.id));
                 if (gem && chosen.size === 1) {
@@ -1195,7 +1225,7 @@ export function EditorPage({ id }: { id: number }) {
                 return;
             case "paste":
                 if (clipboard) {
-                    const pasted = pasteItems(here, level === "" ? clipboard : flattened(clipboard), at ?? middle());
+                    const pasted = pasteItems(here, clipboard, at ?? middle());
                     commit(back(pasted.network), pasted.ids);
                 }
                 return;
@@ -1309,7 +1339,7 @@ export function EditorPage({ id }: { id: number }) {
                 run("back");
             } else if (event.key === "Escape") {
                 if (selection.size === 0 && level !== "") {
-                    open("");
+                    open(levelOf(network!, level));
                 } else {
                     setSelection(new Set());
                 }
@@ -2256,9 +2286,16 @@ export function EditorPage({ id }: { id: number }) {
                         <Canvas
                             network={spread(drawn)}
                             whole={network}
+                            level={level}
                             guests={guestsOf(network, level)}
                             onOpen={open}
-                            onDropSuper={(at) => putSuper(at)}
+                            onDropSuper={(at, on) => putSuper(at, on, true)}
+                            onInto={(ids, gem) => {
+                                const within = putIn(network, gem, ids);
+                                if (within) {
+                                    commit(within, [gem]);
+                                }
+                            }}
                             names={names}
                             kinds={byType}
                             problems={new Map([...problems, ...saidOfSupers(network, problems)])}
@@ -2284,13 +2321,13 @@ export function EditorPage({ id }: { id: number }) {
                             }}
                             onView={setView}
                             onSize={onSize}
-                            onDropBlock={(block, at) => {
+                            onDropBlock={(block, at, gem) => {
                                 const made = addPart(here, block, at);
-                                commit(back(made.network), [made.id]);
+                                commitInto(back(made.network), made.id, gem);
                             }}
-                            onDropNote={(kind, at) => {
+                            onDropNote={(kind, at, gem) => {
                                 const made = addNote(here, kind, at);
-                                commit(back(made.network), [made.id]);
+                                commitInto(back(made.network), made.id, gem);
                             }}
                             onMenu={setMenu}
                             results={labels}
@@ -2322,9 +2359,20 @@ export function EditorPage({ id }: { id: number }) {
                         />
                         {level !== "" && (
                             <nav className="ff-level" aria-label="Supernode">
-                                <button type="button" title="Back to the main diagram (Esc)" onClick={() => open("")}>
-                                    ← Main diagram
-                                </button>
+                                {[...levelsOf(network, level).reverse(), null].map((one, index, all) => {
+                                    // The main diagram, then each supernode it's in: the last is where Esc goes.
+                                    const to = index === 0 ? "" : all[index - 1]!;
+                                    return (
+                                        <button
+                                            key={to}
+                                            type="button"
+                                            title={`Back to ${to === "" ? "the main diagram" : superById(network, to)?.name}${one === null ? " (Esc)" : ""}`}
+                                            onClick={() => open(to)}
+                                        >
+                                            ← {to === "" ? "Main diagram" : superById(network, to)?.name}
+                                        </button>
+                                    );
+                                })}
                                 <span className="ff-level-name">
                                     <GemIcon />
                                     {superById(network, level)?.name}
@@ -2352,7 +2400,7 @@ export function EditorPage({ id }: { id: number }) {
                             const made = addNote(here, kind, middle());
                             commit(back(made.network), [made.id]);
                         }}
-                        onSuper={level === "" ? () => putSuper(middle()) : null}
+                        onSuper={() => putSuper(middle())}
                         steady={steadyMode}
                         onSequence={(kind) => {
                             // With a part selected, it's connected there; a link, with one and a valve, between the two.
@@ -2518,6 +2566,7 @@ export function EditorPage({ id }: { id: number }) {
                     menu={menu}
                     readOnly={readOnly}
                     canPaste={clipboard !== null}
+                    canGather={gather(network, level, wholesOf(selection)) !== null}
                     close={closeMenu}
                     run={(command) => run(command, menu.point)}
                 />

@@ -540,7 +540,7 @@ export function Inspector({
                     type="button"
                     className="button-small"
                     disabled={readOnly}
-                    title="Put everything in it on the main diagram, and delete the supernode"
+                    title="Take everything in it out, onto the diagram it's on, and delete the supernode"
                     onClick={() => onExpel(gem.id)}
                 >
                     Expel contents

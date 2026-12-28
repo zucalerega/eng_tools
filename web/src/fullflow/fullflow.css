@@ -614,7 +614,7 @@
     display: flex;
     flex-direction: column;
     align-self: stretch;
-    gap: 0.4rem;
+    justify-content: space-between;
     padding-left: 0.4rem;
     border-left: 2px dotted var(--border-strong);
 }
@@ -623,12 +623,16 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.05rem;
 }
 
 .ff-notes-one .ff-library-head {
     align-self: center;
-    line-height: 1.2rem;
+}
+
+/* Each under its own name, and as high together as the parts' rows beside them. */
+.ff-notes-one > .ff-block {
+    height: 1.85rem;
 }
 
 .ff-shapes {
@@ -2567,17 +2571,15 @@ span.ff-link-broken {
     stroke-linejoin: round;
 }
 
-.ff-gem-facets {
-    fill: none;
-    stroke: var(--gold);
-    stroke-width: 1.3;
-    stroke-linejoin: round;
-}
-
 .ff-super.ff-selected .ff-gem-outline,
 .ff-super-target .ff-gem-outline {
     stroke-width: 3.4;
     filter: drop-shadow(0 0 3px color-mix(in srgb, var(--gold) 75%, transparent));
+}
+
+/* What's dragged over one, seen through, so the one it would go in shows. */
+.ff-into .ff-selected:not(.ff-super-target) {
+    opacity: 0.45;
 }
 
 /* What's connected to one from outside: a sequence's line dashed, one with nothing connected in there yet dotted. */

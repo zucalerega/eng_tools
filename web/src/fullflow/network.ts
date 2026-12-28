@@ -1597,16 +1597,16 @@ export function duplicateItems(
     const takenIds = new Set<string>();
     const takenNames = new Set<string>();
     const supers: Supernode[] = [];
-    for (const one of network.supers.filter((each) => ids.has(each.id))) {
-        const id = nextSuperId([...network.supers, ...supers]);
-        newIds.set(one.id, id);
-        supers.push({ ...one, id, x: one.x + by.x, y: one.y + by.y });
+    const gems = network.supers.filter((each) => ids.has(each.id));
+    for (const one of gems) {
+        newIds.set(one.id, nextSuperId([...network.supers, ...[...newIds.values()].map((id) => ({ id }))]));
     }
     /** Where a copy goes: with its supernode, as it was in it, where that's copied; else `by` from the first. */
     const beside = <T extends Point & { within?: string }>(one: T): T => {
         const within = one.within === undefined ? undefined : newIds.get(one.within);
         return within === undefined ? { ...one, x: one.x + by.x, y: one.y + by.y } : { ...one, within };
     };
+    supers.push(...gems.map((one) => ({ ...beside(one), id: newIds.get(one.id)! })));
     const place = <T extends { id: string; x: number; y: number; within?: string }>(one: T): T => {
         const id = nextId(network, takenIds);
         takenIds.add(id);
@@ -1651,12 +1651,16 @@ export function duplicateItems(
     }
     const made = new Set(supers.map((one) => one.id));
     const inCopied = (one: { within?: string }) => one.within !== undefined && made.has(one.within);
-    /** Whether something copied in a supernode is still connected to a part outside it that wasn't copied. */
-    const reached = (within: string, item: string) =>
-        edges.some((one) => one.within === within && (one.source?.node === item || one.target?.node === item)) ||
-        sequences.some(
-            (one) => one.within === within && (one.target === item || wholeOf(one.source ?? "").whole === item),
+    /** Whether something copied in a supernode, or in one in it, is still connected to a part outside it that wasn't copied. */
+    const reached = (superId: string, item: string) => {
+        const inner = withContents({ ...network, nodes, edges, notes, sequences, supers }, new Set([superId]));
+        return (
+            edges.some((one) => inner.has(one.id) && (one.source?.node === item || one.target?.node === item)) ||
+            sequences.some(
+                (one) => inner.has(one.id) && (one.target === item || wholeOf(one.source ?? "").whole === item),
+            )
         );
+    };
     return {
         network: {
             ...network,
@@ -1681,7 +1685,10 @@ export function duplicateItems(
         // What's selected then: the copies, but for what's in a supernode.
         ids: new Set(
             [...newIds.values()].filter(
-                (id) => ![...nodes, ...edges, ...notes, ...sequences].some((one) => one.id === id && inCopied(one)),
+                (id) =>
+                    ![...nodes, ...edges, ...notes, ...sequences, ...supers].some(
+                        (one) => one.id === id && inCopied(one),
+                    ),
             ),
         ),
     };
@@ -1744,16 +1751,18 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
     const pastedPart = new Set([...copied.nodes, ...copied.edges].map((one) => one.id));
     const there = (id: string, whole: string): string | null =>
         pastedPart.has(whole) ? mark(id) : partById(network, whole) ? id : null;
-    const inside = (one: { within?: string }) =>
-        one.within !== undefined && copiedSupers.has(one.within) ? { within: mark(one.within) } : {};
+    /** A copy to paste: in its supernode, where that's copied too, and otherwise wherever it's pasted. */
+    const loose = <T extends { within?: string }>({ within, ...one }: T) => ({
+        ...one,
+        ...(within !== undefined && copiedSupers.has(within) ? { within: mark(within) } : {}),
+    });
     const withCopied: Network = {
         ...network,
-        nodes: [...network.nodes, ...copied.nodes.map((one) => ({ ...one, ...inside(one), id: mark(one.id) }))],
+        nodes: [...network.nodes, ...copied.nodes.map((one) => ({ ...loose(one), id: mark(one.id) }))],
         edges: [
             ...network.edges,
             ...copied.edges.map((one) => ({
-                ...one,
-                ...inside(one),
+                ...loose(one),
                 id: mark(one.id),
                 source: end(one.source),
                 target: end(one.target),
@@ -1762,18 +1771,17 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
         sequences: [
             ...network.sequences,
             ...copied.sequences.map((one) => ({
-                ...one,
-                ...inside(one),
+                ...loose(one),
                 id: mark(one.id),
                 source: one.source === null ? null : there(one.source, wholeOf(one.source).whole),
                 target: one.target === null ? null : there(one.target, one.target),
             })),
         ],
-        notes: [...network.notes, ...copied.notes.map((one) => ({ ...one, ...inside(one), id: mark(one.id) }))],
+        notes: [...network.notes, ...copied.notes.map((one) => ({ ...loose(one), id: mark(one.id) }))],
         supers: [
             ...network.supers,
             ...copied.supers.map((one) => ({
-                ...one,
+                ...loose(one),
                 id: mark(one.id),
                 joins: one.joins.flatMap((join) => {
                     const known = pastedPart.has(join.item) || copied.sequences.some((each) => each.id === join.item);

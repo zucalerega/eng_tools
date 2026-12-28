@@ -72,8 +72,8 @@ import {
 // of a sequence's points connects it to the part it's let go on, if it can,
 // and a click on that line selects it, to delete, as a wire's does.
 //
-// So are its supernodes (SuperLayer.tsx, supers.ts), on the main diagram: a line from anything to one's gem, or from one of
-// its points to anything, connects it to what's in there, and a double-click opens it. In one, what's connected to it from outside is drawn dashed.
+// So are its supernodes (SuperLayer.tsx, supers.ts): a line from anything to one's gem, or from one of
+// its points to anything, connects it to what's in there, and a double-click opens it; what's dragged onto one goes in it. In one, what's connected to it from outside is drawn dashed.
 
 const CATCH = 10; // how near a point a wire's let go to connect there
 const CATCH_SEGMENT = 5; // and a segment's: past it, what's in the box around them all is all of them
@@ -152,8 +152,10 @@ export function Canvas({
     sequencing,
     onDropSequence,
     whole,
+    level = "",
     guests = NO_GUESTS,
     onDropSuper,
+    onInto,
     onOpen,
 }: {
     network: Network; // spread out (segments.ts)
@@ -170,8 +172,8 @@ export function Canvas({
     onWireNew: (from: Hook, at: Point) => void; // let go on nothing: a new node there, and an edge to it
     onView: (view: View) => void;
     onSize: (size: Size) => void;
-    onDropBlock: (block: Block, at: Point) => void;
-    onDropNote: (kind: NoteKind, at: Point) => void;
+    onDropBlock: (block: Block, at: Point, gem: string | null) => void; // gem: the supernode it's dropped on
+    onDropNote: (kind: NoteKind, at: Point, gem: string | null) => void;
     onMenu: (menu: CanvasMenu) => void;
     results?: ReadonlyMap<string, string[]>; // a steady run's values beside each part, by its id
     gauges?: ReadonlyMap<string, "measured" | "anchored">; // the parts the picked test config measures
@@ -180,8 +182,10 @@ export function Canvas({
     sequencing: Sequencing;
     onDropSequence?: (kind: SequenceKind, at: Point, on: string | null) => void; // on: the part it's dropped on
     whole: Network; // all of the network, whichever of its supernodes is open: what the lines to them stand for
+    level?: string; // the one that's open
     guests?: ReadonlyMap<string, End | null>; // in a supernode, what's drawn from outside it, and an edge's end to connect
-    onDropSuper?: (at: Point) => void;
+    onDropSuper?: (at: Point, on: string | null) => void;
+    onInto?: (ids: ReadonlySet<string>, gem: string) => void; // items dragged onto a supernode
     onOpen?: (id: string) => void; // a supernode
 }) {
     const svg = useRef<SVGSVGElement>(null);
@@ -189,6 +193,7 @@ export function Canvas({
     const [offset, setOffset] = useState<Point | null>(null); // what's being moved, how far, before it's let go
     const [wiring, setWiring] = useState<{ from: Point; at: Point; to: Hook | null; fresh: Point | null } | null>(null);
     const [joining, setJoining] = useState<{ from: Point; at: Point; to: string | null } | null>(null);
+    const [into, setInto] = useState<string | null>(null); // the supernode what's dragged would go in, let go now
     const [marquee, setMarquee] = useState<Box | null>(null);
     const [space, setSpace] = useState(false);
     const viewRef = useRef(view);
@@ -301,6 +306,13 @@ export function Canvas({
     });
 
     const gems = network.supers.map(shown);
+
+    /** The supernode at a point, for what's dragged there to go in: not one that's dragged, nor for what's only joined here. */
+    function gemAt(at: Point, dragged: ReadonlySet<string> | null = null): string | null {
+        const can = dragged === null || [...dragged].some((id) => !guests.has(id));
+        const gem = gems.find((one) => !dragged?.has(one.id) && inBox(at, grow(gemOutline(one), 4)));
+        return (can && gem?.id) || null;
+    }
 
     /** What a sequence's line is over at a point: a sequence, or a part (all of a node's segments, in the box around them). */
     function joinAt(at: Point): string | null {
@@ -476,6 +488,7 @@ export function Canvas({
             const dy = snapToGrid(at.y - now.start.y);
             now.moved = now.moved || dx !== 0 || dy !== 0;
             setOffset({ x: dx, y: dy });
+            setInto(now.moved && onInto ? gemAt(at, now.ids) : null);
         } else if (now.kind === "join") {
             setJoining({ from: now.start, at, to: joinTo(at, now.from) });
         } else if (now.kind === "wire") {
@@ -499,7 +512,11 @@ export function Canvas({
     function onPointerUp(event: PointerEvent<SVGSVGElement>) {
         const now = drag.current;
         drag.current = null;
-        if (now?.kind === "move" && now.moved && offset && (offset.x !== 0 || offset.y !== 0)) {
+        const gem =
+            now?.kind === "move" && now.moved && event.type === "pointerup" ? gemAt(pointAt(event), now.ids) : null;
+        if (now?.kind === "move" && gem !== null && onInto) {
+            onInto(now.ids, gem);
+        } else if (now?.kind === "move" && now.moved && offset && (offset.x !== 0 || offset.y !== 0)) {
             onMove(now.ids, offset.x, offset.y);
         } else if (now?.kind === "join") {
             const at = pointAt(event);
@@ -522,6 +539,7 @@ export function Canvas({
             }
         }
         setOffset(null);
+        setInto(null);
         setWiring(null);
         setJoining(null);
         setMarquee(null);
@@ -627,7 +645,7 @@ export function Canvas({
     return (
         <svg
             ref={svg}
-            className={`ff-canvas${space || drag.current?.kind === "pan" ? " ff-panning" : ""}${wiring ? " ff-wiring" : ""}`}
+            className={`ff-canvas${space || drag.current?.kind === "pan" ? " ff-panning" : ""}${wiring ? " ff-wiring" : ""}${into !== null && moving ? " ff-into" : ""}`}
             role="application"
             aria-label="Network"
             onPointerDown={onPointerDown}
@@ -647,25 +665,29 @@ export function Canvas({
                 if (dropped(event) && !readOnly) {
                     event.preventDefault();
                     event.dataTransfer.dropEffect = "copy";
+                    setInto(gemAt(pointAt(event)));
                 }
             }}
+            onDragLeave={() => setInto(null)}
             onDrop={(event) => {
                 if (!dropped(event) || readOnly) {
                     return;
                 }
                 event.preventDefault();
+                setInto(null);
                 const at = snapPoint(pointAt(event));
+                const gem = gemAt(pointAt(event));
                 const block = readBlock(event.dataTransfer.getData(BLOCK_DRAG));
                 const note = event.dataTransfer.getData(NOTE_DRAG) as NoteKind;
                 const sequence = event.dataTransfer.getData(SEQUENCE_DRAG) as SequenceKind | "";
                 if (event.dataTransfer.types.includes(SUPER_DRAG)) {
-                    onDropSuper?.(at);
+                    onDropSuper?.(at, gem ?? joinAt(pointAt(event)));
                 } else if (sequence) {
                     onDropSequence?.(sequence, at, joinAt(pointAt(event)));
                 } else if (block) {
-                    onDropBlock(block, at);
+                    onDropBlock(block, at, gem);
                 } else if (note) {
-                    onDropNote(note, at);
+                    onDropNote(note, at, gem);
                 }
             }}
         >
@@ -776,6 +798,7 @@ export function Canvas({
                 {gems.length > 0 && (
                     <JoinLayer
                         whole={whole}
+                        level={level}
                         drawn={{
                             ...network,
                             nodes: network.nodes.map(shown),
@@ -809,7 +832,7 @@ export function Canvas({
                 )}
                 {gems.map((one) => {
                     const said = [problems.get(one.id), unset.get(one.id)].filter(Boolean).join("; ");
-                    const target = wiring?.to?.part === one.id || joining?.to === one.id;
+                    const target = wiring?.to?.part === one.id || joining?.to === one.id || into === one.id;
                     return (
                         <g
                             key={one.id}
@@ -1079,6 +1102,7 @@ const DELETE = MAC ? "⌫" : "Del";
 const lineOf = (key: string): boolean => wireOf(key) !== null || joinOf(key) !== null;
 
 export type MenuCommand =
+    | "gather"
     | "open"
     | "cut"
     | "copy"
@@ -1099,12 +1123,14 @@ export function CanvasContextMenu({
     menu,
     readOnly,
     canPaste,
+    canGather,
     close,
     run,
 }: {
     menu: CanvasMenu;
     readOnly: boolean;
     canPaste: boolean;
+    canGather: boolean; // what's selected can go in a new supernode
     close: () => void;
     run: (command: MenuCommand) => void;
 }) {
@@ -1202,6 +1228,8 @@ export function CanvasContextMenu({
                     {item("Flip", "flip", some, "F")}
                     {item("Bring to front", "front", some, "]")}
                     {item("Send to back", "back", some, "[")}
+                    <hr />
+                    {item("Create supernode", "gather", some && canGather)}
                     <hr />
                     {item("Zoom to", "zoomTo", some)}
                     {item("Fit all", "fit", true, "0")}

@@ -34,7 +34,7 @@ export function Library({
     onNote: (kind: NoteKind) => void;
     onSequence: (kind: SequenceKind) => void;
     steady: boolean; // it runs steady, so none of them act
-    onSuper: (() => void) | null; // null: one's open, and none goes in another
+    onSuper: () => void;
 }) {
     const [shapes, setShapes] = useState(false);
     const pop = useRef<HTMLDivElement>(null);
@@ -121,19 +121,15 @@ export function Library({
                     <button
                         type="button"
                         className="ff-block"
-                        draggable={!readOnly && onSuper !== null}
-                        disabled={readOnly || onSuper === null}
+                        draggable={!readOnly}
+                        disabled={readOnly}
                         aria-label="Supernode"
-                        title={
-                            onSuper === null
-                                ? "A supernode can't go in another"
-                                : "Supernode, to keep parts in, off the main diagram: drag it onto the network, or click"
-                        }
+                        title="Supernode, to keep parts in, out of the way: drag it onto the network, or onto parts selected there to put them in it, or click"
                         onDragStart={(event) => {
                             event.dataTransfer.setData(SUPER_DRAG, "supernode");
                             event.dataTransfer.effectAllowed = "copy";
                         }}
-                        onClick={() => onSuper?.()}
+                        onClick={() => onSuper()}
                     >
                         <GemIcon />
                     </button>

@@ -72,6 +72,30 @@
     font-size: 0.9rem;
 }
 
+/* New network: what it starts with. */
+.ff-start {
+    margin: 0.85rem 0;
+    padding: 0;
+    border: none;
+}
+
+.ff-start legend {
+    margin-bottom: 0.4rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.ff-start .check {
+    display: flex;
+    margin: 0.35rem 0;
+    align-items: flex-start;
+}
+
+.ff-start input {
+    margin-top: 0.3rem;
+}
+
 /* --- the editor --------------------------------------------------------------------------------------------------- */
 
 /* Everything on the canvas is drawn in one ink, black (near-white in the dark): a part's look says its domain and

@@ -365,6 +365,11 @@ export class Team {
         });
     }
 
+    /** Yorg's folders of datasets, as the server lists them. */
+    async yorgFolders(who: Member): Promise<DataFolder[]> {
+        return call<DataFolder[]>("GET", "/api/yorg/folders", who.token);
+    }
+
     /** A Piper diagram (named to be unique to this test), with a drawing, or an empty one. */
     async diagram(who: Member, name: string, drawing?: Drawing, folder = ""): Promise<DiagramDetail> {
         return call<DiagramDetail>("POST", "/api/piper/diagrams", who.token, {

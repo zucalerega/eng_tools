@@ -744,6 +744,24 @@ waits for their fit to finish or be stopped, and a fit for their run, and all of
   networks and folders onto a folder (or choose some and **Move to**), and **Delete** (they go to
   **Deleted networks**, where whoever made one, or an admin, restores it). **Duplicate** makes a
   copy that keeps its links to Piper but not the Yorg folder its runs' results go to.
+- **Examples:** a new network starts empty, or with an example (**Start with**), to learn from or change. Its
+  description says what it shows, and a finished run of it is in **History**, so there's something to look at
+  before anyone runs anything (making one doesn't take an analyst; running it again does):
+  - **Simple blowdown:** a nitrogen bottle, an orifice, and the atmosphere. Its orifice's CdA is a wrong guess, and a
+    made-up test (with noise) says so: **Tests/Studies > Fit to Data** finds the right one, 2 mm². **Tests/Studies >
+    Sweeps** has a finished sweep of the same CdA.
+  - **COPV blowdown:** a composite tank with its liner and overwrap, emptied through a control valve. Sequences run
+    the valve: a PID holding a pressure, a guard that closes it when the gas gets cold, and an abort.
+  - **Self-pressurized nitrous:** a tank under its own vapor, through a main valve (on a timer) and an injector.
+  - **Water hammer:** a valve shut fast on a long line of water, cut into segments.
+  - **LOX chilldown:** liquid oxygen boiling its way down a warm tube, the tube and its wall in segments.
+  - **Pump and turbine:** solved steady, the turbine's side in a supernode. Nothing links the two: their powers were
+    matched by hand.
+
+  Each is in different units, and every number in them is a round one, made up. The results over time are
+  tests in Yorg, in a **FullFlow examples** folder: the first time anyone makes an example, they're added there, and
+  every network made from it uses the same ones. So deleting an example's run from History leaves its test in Yorg.
+  Runs you make of an example go in that folder too, until **Export > Set Yorg path** puts them elsewhere.
 - **The editor:** everything is drawn in black. Nodes are boxes (a boundary node, a box in a box)
   and edges are circles; a solid part's outline is thick, and an electrical one's box has
   shaded corners. Node boxes are empty; an edge's circle shows its type. Drag a block from the library

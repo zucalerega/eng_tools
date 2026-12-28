@@ -598,10 +598,10 @@ export function EditorPage({ id }: { id: number }) {
         [],
     );
 
-    /** A run deleted: its Yorg test deleted in Yorg (where it can be restored from), then the run out of the history;
-     * Yorg beside it plots another run, or closes with none left. */
+    /** A run deleted: its Yorg test deleted in Yorg (where it can be restored from; but not an example's, which others'
+     * networks have too), then the run out of the history; Yorg beside it plots another run, or closes with none left. */
     async function deleteRun(run: RunRecord) {
-        if (run.yorg_dataset_id !== null) {
+        if (run.yorg_dataset_id !== null && !run.details.example) {
             try {
                 await yorg.remove([run.yorg_dataset_id]);
             } catch (error) {

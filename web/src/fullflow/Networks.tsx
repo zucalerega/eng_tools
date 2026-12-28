@@ -5,6 +5,7 @@ import { pathTo, within } from "../folders";
 import { formatTime } from "../format";
 import { Link, navigate } from "../router";
 import { fullflow, type About, type NetworkFolder, type NetworkInfo } from "./api";
+import { NewNetworkDialog } from "./NewNetwork";
 import { ConnectPiperDialog, networkOfDiagram } from "./PiperLinks";
 
 // The networks, in folders, as Piper's diagrams are: a folder's own folders and networks, and every network when
@@ -391,12 +392,11 @@ export function NetworksPage({ folder }: { folder: number | null }) {
                 <Link to="/fullflow/deleted">Deleted networks</Link>
             </p>
             {dialog?.kind === "new-network" && (
-                <NameDialog
+                <NewNetworkDialog
                     title={here ? `New network in ${here.name}` : "New network"}
-                    confirm="Make it"
+                    folder={folder}
                     onCancel={() => setDialog(null)}
-                    onName={async (name) => {
-                        const made = await fullflow.create({ name, folder_id: folder });
+                    onDone={(made) => {
                         setDialog(null);
                         navigate(networkUrl(made.id));
                     }}

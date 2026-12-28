@@ -653,6 +653,28 @@ Names are still each part's own across the whole network. The rules are in `supe
 - **One in another**, however deep: a connection from in there to something outside both has a line at each level
   (a `join` in each), and one deleted takes the connections further in with it.
 
+### Examples
+
+New network's **Start with** (`NewNetwork.tsx`) makes an empty network or one of six examples (`GET /examples`), each
+with a description, a finished run in its history, and, for the simple blowdown, a finished sweep and a made-up test. The server
+has each whole, in `fullflow/examples/<key>.json.gz`, and `POST /examples/{key}` makes a network of one (`examples.py`).
+It's for anyone: nothing runs.
+
+- **What's only known then** has a stand-in in the example's network: `example:material` (a user-defined
+  material, added to the team's as "Carbon fiber (example)" if it isn't there) and `example:<file>` (a Yorg test's id).
+- **Results over time are Yorg's**, and FullFlow's server doesn't touch Yorg's tables, so the web app adds an example's CSV files
+  through Yorg's API, once, to a **FullFlow examples** folder at its top (found by their names), and sends which test each is. A run whose
+  test isn't sent is left out of the history.
+- **A run that came with an example** has `details.example`. Its test is every copy's, so deleting the run, or running
+  over it, leaves the test in Yorg. A run and a sweep that came with one say nobody made them.
+- **Making them:** they're drawn in `web/scripts/examples/networks.ts`, in round numbers and made-up ones (the repository
+  may be read by anyone: no real hardware's), and `node scripts/examples/make.mjs` runs each on a development server with the web app's
+  own code (segments, history, sweeps) and writes the files. Run it when an example, or what FullFlow works out,
+  changes: `test_fullflow_examples.py` runs the steady one again, and fails if it's different.
+- **Found on the way:** a valve that opens into, or shuts all the way on, a very small volume near the outlet's pressure makes the solver
+  crawl. So the COPV's 20 mL node starts at the pressure it's held at, and its cold guard closes the valve to 5%, not 0.
+- The turbine and pump are matched by hand, as nothing holds two speeds together yet.
+
 ### A network's JSON
 
 ```json
@@ -707,6 +729,8 @@ that no part's value over time has more than 5000 rows, and its size (`invalid_n
 | `GET /networks` (`?deleted=true`), `POST /networks` | The networks, without what's drawn; a new one. |
 | `GET`, `PATCH /networks/{id}` | One, as drawn; its name, description, folder, or Yorg folder (`yorg_folder_id`). |
 | `PUT /networks/{id}/network` | Save it, from `version` (409 `changed`, `locked`; `fresh` for a new revision). |
+| `GET /examples`, `GET /examples/{key}/files/{file}` | The examples a new network can start as (`key`, `label`, `name`, `files`), and one of an example's CSV files for Yorg. |
+| `POST /examples/{key}` | A new network as an example is, with its run and sweep: `name`, `folder_id`, `yorg_folder_id`, and `tests` (the Yorg test each of its files is, by name). |
 | `POST /networks/{id}/duplicate` | A copy: Piper links kept, Yorg folder not. |
 | `GET /piper/{diagram}/uses` | The networks connected to a Piper diagram (not deleted), the most recently changed first: `id`, `name`, `folder`, and `parts` (the Piper parts' and lines' ids theirs were taken from: none, maybe). |
 | `GET /vault/{file}/uses` | The networks with solids linked to a Vault file (not deleted), the most recently changed first: `id`, `name`, `folder`, and `solids` (their names). |

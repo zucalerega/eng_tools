@@ -106,7 +106,7 @@ def test_theres_no_such_example(team, bob):
         team.client.get(f"{API}/examples/nothing/files/a.csv", headers=bob),
         team.client.get(f"{API}/examples/nitrous/files/a.csv", headers=bob),
     ):
-        assert (response.status_code, response.json()["error"]["code"]) == (404, "not_found")
+        assert (response.status_code, response.json()["error"]) == (404, "not_found")
 
 
 def test_the_kept_runs_are_what_the_networks_give_now(team):

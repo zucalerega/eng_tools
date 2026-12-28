@@ -511,7 +511,7 @@ export function detailsOf(
  * folder as a test, named for the network and the run ("Feed system run 3"; a fit's best run, "Feed system run 4 ·
  * fit"), with what it was measured by and its anchored knobs, then the run in the history, with what it found. Over
  * the last run, the test it wrote is replaced: a new one, with its name, and the old one deleted in Yorg (where it can
- * be restored from), as Yorg keeps a test's file as it was uploaded.
+ * be restored from), as Yorg keeps a test's file as it was uploaded. An example's run is every copy's, so its test stays.
  */
 export async function keepRun(
     {
@@ -550,7 +550,7 @@ export async function keepRun(
     const testName = over?.yorg_name || `${name} run ${over?.number ?? next}${method === "fit" ? " · fit" : ""}`;
     const test = await yorg.upload(resultCsv(network, kinds, result, { measured }), testName.slice(0, 200), folder);
     const record = await fullflow.record(id, { ...base, values: {}, yorg_dataset_id: test.id, yorg_name: test.name });
-    if (over?.yorg_dataset_id != null && over.yorg_dataset_id !== test.id) {
+    if (over?.yorg_dataset_id != null && over.yorg_dataset_id !== test.id && !over.details.example) {
         await yorg.remove([over.yorg_dataset_id]).catch(() => undefined); // gone already, or not yours: it stays
     }
     return record;

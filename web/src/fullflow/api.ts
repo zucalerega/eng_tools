@@ -1,4 +1,4 @@
-import { request, requestAsLeaving, type UserRef } from "../api";
+import { request, requestAsLeaving, requestBytes, type UserRef } from "../api";
 import type { Catalog } from "../systemModels";
 import type { Network } from "./network";
 
@@ -78,6 +78,8 @@ export interface RunDetails {
     // liquid fell to its boiling pressure, or got as cold as it freezes, or a non-mixed tank's that ran out of its liquid or its gas (why), where that stopped the run.
     peaks?: { part: string; name: string; high: number; high_at: number; low: number; low_at: number }[];
     stopped?: { part: string; name: string; at: number; why?: "freezing" | "emptied" | "sequence" | null } | null;
+    // The run an example comes with: its Yorg test is every copy's, so it's never deleted with a network's run.
+    example?: boolean;
 }
 
 /** What a run took for granted (server: fullflow/assumptions.py): the settings nobody set, each at its default (SI), and
@@ -104,6 +106,15 @@ export type RunRecordIn = Pick<
     | "steps"
     | "elapsed"
 > & { overwrite: boolean };
+
+/** An example a new network can start as (server: fullflow/examples.py), and the files it needs in Yorg: each a CSV file,
+ * and what its test is called there. */
+export interface ExampleInfo {
+    key: string;
+    label: string; // what it is, after its name
+    name: string;
+    files: { file: string; name: string }[];
+}
 
 /** A folder of networks, in another folder or at the top (parent_id null). */
 export interface NetworkFolder {
@@ -214,6 +225,15 @@ export const fullflow = {
         id: number,
         body: { name?: string; description?: string; folder_id?: number | null; yorg_folder_id?: number | null },
     ) => request<NetworkInfo>("PATCH", one(id), body),
+    /** The examples, the simplest first; one of one's files for Yorg; and a new network as an example is, once those are
+     * in Yorg (tests: each one's test there, by its file). */
+    examples: () => request<ExampleInfo[]>("GET", `${BASE}/examples`),
+    exampleFile: async (key: string, file: string) =>
+        new TextDecoder().decode(await requestBytes(`${BASE}/examples/${key}/files/${encodeURIComponent(file)}`)),
+    createExample: (
+        key: string,
+        body: { name: string; folder_id: number | null; yorg_folder_id: number | null; tests: Record<string, number> },
+    ) => request<NetworkDetail>("POST", `${BASE}/examples/${key}`, body),
     duplicate: (id: number, body: { name?: string; folder_id?: number | null } = {}) =>
         request<NetworkDetail>("POST", `${one(id)}/duplicate`, body),
     moveAll: (ids: number[], folder: number | null) =>

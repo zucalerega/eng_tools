@@ -32,6 +32,16 @@ export function HelpPage() {
                         Piper but not its Yorg folder.
                     </li>
                     <li>
+                        <strong>Examples:</strong> New network starts empty, or with one of six (Start with), to learn
+                        from or change: a simple blowdown, a COPV blowdown with a control valve that sequences run,
+                        self-pressurized nitrous, water hammer, a LOX chilldown, and a pump and turbine. Each says what
+                        it shows in its description (press the background to see it) and has a finished run in History.
+                        The simple blowdown also has a finished sweep (Tests/Studies &gt; Sweeps) and a made-up test
+                        that shows its orifice is wrong: Fit to Data finds the right one. Their results over time are in
+                        Yorg, in a FullFlow examples folder, which every network made from an example shares, so
+                        deleting an example&apos;s run from History leaves its test in Yorg.
+                    </li>
+                    <li>
                         <strong>The editor:</strong> nodes are boxes (a boundary node, a box in a box) and edges are
                         circles, all in black (near-white in dark mode); a solid part&apos;s outline is thick; node
                         boxes are empty, and an edge&apos;s circle shows its type (Electric and Custom parts are to

@@ -609,9 +609,11 @@ export function DeleteRunDialog({
             }}
         >
             <p>
-                {run.yorg_dataset_id !== null
-                    ? `It goes from the history, and its Yorg test, ${run.yorg_name}, is deleted in Yorg.`
-                    : "It goes from the history."}
+                {run.yorg_dataset_id !== null && run.details.example
+                    ? `It goes from the history. Its Yorg test, ${run.yorg_name}, stays: every network made from the example has it.`
+                    : run.yorg_dataset_id !== null
+                      ? `It goes from the history, and its Yorg test, ${run.yorg_name}, is deleted in Yorg.`
+                      : "It goes from the history."}
             </p>
             {problem && <Notice tone="error">{problem}</Notice>}
         </Dialog>

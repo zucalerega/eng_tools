@@ -7,7 +7,7 @@ import type { Port } from "../../src/fullflow/network";
 
 export interface Example {
     key: string;
-    label: string; // what the New network dialog says of it
+    label: string; // what the New network dialog says of it, after its name
     name: string; // what its network is called, until it's named
     description: string;
     network: Record<string, unknown>; // as network.ts reads one
@@ -102,7 +102,7 @@ function simpleBlowdown(): Example {
     d.edge("p3", "gas_orifice", "Orifice", [0, 0], ["p1", "e"], ["p2", "w"], { cda: d.si("area", 1.5) });
     return {
         key: "simple-blowdown",
-        label: "Simple blowdown: a nitrogen bottle venting through an orifice, with a sweep and test data to fit to",
+        label: "a nitrogen bottle venting through an orifice, with a sweep and test data to fit to",
         name: "Simple blowdown",
         description:
             "A 10 L nitrogen bottle at 200 bar empties through an orifice to the atmosphere, with no heat transfer. " +
@@ -184,7 +184,7 @@ function copvBlowdown(): Example {
     const link = { kind: "link", target: "p11" };
     return {
         key: "copv-blowdown",
-        label: "COPV blowdown: a composite tank and its walls, with a control valve run by sequences",
+        label: "a composite tank and its walls, with a control valve run by sequences",
         name: "COPV blowdown",
         description:
             "A 50 L COPV of nitrogen at 4,500 psi blows down through a control valve and an orifice, while its aluminum " +
@@ -317,7 +317,7 @@ function chilldown(): Example {
     });
     return {
         key: "lox-chilldown",
-        label: "LOX chilldown: liquid oxygen boiling its way down a warm pipe, segment by segment",
+        label: "liquid oxygen boiling its way down a warm pipe, segment by segment",
         name: "LOX chilldown",
         description:
             "Liquid oxygen at 90 K flows through a 5 m stainless tube that starts at room temperature, and out through a valve. " +
@@ -379,7 +379,7 @@ function waterHammer(): Example {
     });
     return {
         key: "water-hammer",
-        label: "Water hammer: a valve shuts fast on a long line, and the pressure spike runs back up it",
+        label: "a valve shuts fast on a long line, and the pressure spike runs back up it",
         name: "Water hammer",
         description:
             "Water at 5 MPa flows down a 20 m line until a timer shuts the valve at its end in 5 ms. The moving water " +
@@ -459,7 +459,7 @@ function nitrous(): Example {
     d.edge("p5", "orifice", "Injector", [160, 0], ["p2", "e"], ["p3", "w"], { cda: d.si("area", 0.05) });
     return {
         key: "nitrous",
-        label: "Self-pressurized nitrous: a tank under its own vapor, through a main valve and an injector",
+        label: "a tank under its own vapor, through a main valve and an injector",
         name: "Self-pressurized nitrous",
         description:
             "Nitrous oxide pushes itself out of its tank: as liquid leaves, more boils to fill the space, which cools the tank and " +
@@ -587,7 +587,7 @@ function turbopump(): Example {
     d.edge("p10", "gas_orifice", "Exhaust", [160, -160], ["p7", "e"], ["p8", "w"], { cda: d.si("area", 0.2) });
     return {
         key: "turbopump",
-        label: "Pump and turbine: a water pump and the nitrogen turbine that would drive it, solved steady",
+        label: "a water pump and the nitrogen turbine that would drive it, solved steady",
         name: "Pump and turbine",
         description:
             "A pump lifts water from 50 psi through an orifice, and a nitrogen turbine beside it makes the power the pump takes " +

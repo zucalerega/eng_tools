@@ -1,7 +1,7 @@
 import { STANDARD_SETUP, unitOf, type Dimension, type UnitSetup } from "../../src/diagram/units";
-import type { Network, Port } from "../../src/fullflow/network";
+import type { Port } from "../../src/fullflow/network";
 
-// The examples a new network can start as (New network > Start with), as they're drawn. make.ts runs them, and writes
+// The examples a new network can start as (New network > Start with), as they're drawn. make.ts runs them (node scripts/examples/make.mjs), and writes
 // what they come with, runs and all, for the server to hand out (server: fullflow/examples.py). Every value is a round
 // number in its example's units, each example in units of its own.
 
@@ -10,7 +10,7 @@ export interface Example {
     label: string; // what the New network dialog says of it
     name: string; // what its network is called, until it's named
     description: string;
-    network: Partial<Network> & Record<string, unknown>;
+    network: Record<string, unknown>; // as network.ts reads one
     gather?: { ids: string[]; name: string }; // the parts a supernode of its holds
     material?: { name: string; properties: Record<string, unknown> }; // one it needs in User-defined, as "example:material"
     test?: { name: string; channel: string; measures: string; changes: [string, string, number][]; noise: number };
@@ -117,7 +117,7 @@ function simpleBlowdown(): Example {
             fluids: ["gas:Nitrogen"],
             materials: [],
             run: { ...RUN, mode: "transient", length: 60, dt: 0.1 },
-        } as Example["network"],
+        },
         test: {
             name: "Simple blowdown test (made up)",
             channel: "PT-1",
@@ -143,57 +143,42 @@ function copvBlowdown(): Example {
     const nitrogen = { "gas:Nitrogen": 1 };
     const warm = { temperature: 293 };
     const full = { pressure: d.si("pressure", 4500), ...warm };
-    const small = { volume: d.si("volume", 0.02) };
     const long = d.si("length", 45);
-    const along = { rotation: 90, segments: 3 };
-    d.fluid(
-        "p1",
-        "COPV",
-        [-240, -290],
-        "interior",
-        nitrogen,
-        { volume: d.si("volume", 50), ...full, length: long, roughness: d.si("length", 0.0001) },
-        along,
-    );
-    d.solid("p2", "Liner", [40, -290], { material: "material:Aluminum 6061", mass: 12, length: long, ...warm }, along);
-    d.solid("p4", "Overwrap", [280, -290], { material: "example:material", mass: 15, length: long, ...warm }, along);
+    d.fluid("p1", "COPV", [-240, -290], "interior", nitrogen, { volume: d.si("volume", 50), ...full });
+    d.solid("p2", "Liner", [40, -290], { material: "material:Aluminum 6061", mass: 12, ...warm });
+    d.solid("p4", "Overwrap", [280, -290], { material: "example:material", mass: 15, ...warm });
     d.fluid("p6", "Ambient", [540, -290], "boundary", { "gas:Air": 1 }, { pressure: d.si("pressure", 15), ...warm });
-    d.fluid("p8", "Tube", [-240, 10], "interior", nitrogen, { ...small, ...full });
-    d.fluid("p10", "Orifice inlet", [40, 10], "interior", nitrogen, {
-        ...small,
-        pressure: d.si("pressure", 15),
+    d.fluid("p10", "Orifice inlet", [-240, 50], "interior", nitrogen, {
+        volume: d.si("volume", 0.02),
+        // Where the PID holds it: a valve opening into an empty volume this small takes the solver a long time.
+        pressure: d.si("pressure", 1000),
         ...warm,
     });
-    d.fluid("p12", "Outlet", [320, 10], "boundary", nitrogen, { pressure: d.si("pressure", 15), ...warm });
+    d.fluid("p12", "Outlet", [60, 50], "boundary", nitrogen, { pressure: d.si("pressure", 15), ...warm });
     const free = { correlation: "NaturalConvection", characteristic_length: long };
-    d.edge("p3", "convection", "Inside convection", [-105, -290], ["p2", "s"], ["p1", "n"], {
+    d.edge("p3", "convection", "Inside convection", [-105, -290], ["p2", "w"], ["p1", "e"], {
         area: d.si("area", 1400),
         ...free,
     });
-    d.edge("p5", "conduction", "Liner to overwrap", [160, -290], ["p4", "s"], ["p2", "n"], {
+    d.edge("p5", "conduction", "Liner to overwrap", [160, -290], ["p4", "w"], ["p2", "e"], {
         area: d.si("area", 1400),
         length: d.si("length", 0.3),
     });
-    d.edge("p7", "convection", "Outside convection", [410, -290], ["p6", "w"], ["p4", "n"], {
+    d.edge("p7", "convection", "Outside convection", [410, -290], ["p6", "w"], ["p4", "e"], {
         area: d.si("area", 1500),
         ...free,
-    });
-    d.edge("p9", "gas_line", "Outlet tube", [-240, -90], ["p1", "e"], ["p8", "n"], {
-        length: d.si("length", 10),
-        diameter: d.si("length", 0.5),
-        roughness: d.si("length", 0.0001),
     });
     d.edge(
         "p11",
         "gas_valve",
         "Control valve",
-        [-100, 10],
-        ["p8", "e"],
-        ["p10", "w"],
-        { cda: d.si("area", 0.1), opening_time: 0.5, position: 0 },
+        [-240, -110],
+        ["p1", "s"],
+        ["p10", "n"],
+        { cda: d.si("area", 0.1), opening_time: 0.5, position: 0.09 },
         { throttle: { curve: null } },
     );
-    d.edge("p13", "gas_orifice", "Blowdown orifice", [180, 10], ["p10", "e"], ["p12", "w"], {
+    d.edge("p13", "gas_orifice", "Blowdown orifice", [-90, 50], ["p10", "e"], ["p12", "w"], {
         cda: d.si("area", 0.04),
     });
     const link = { kind: "link", target: "p11" };
@@ -203,39 +188,38 @@ function copvBlowdown(): Example {
         name: "COPV blowdown",
         description:
             "A 50 L COPV of nitrogen at 4,500 psi blows down through a control valve and an orifice, while its aluminum " +
-            "liner and carbon fiber overwrap give their heat to the cooling gas. The tank and both walls are cut into 3 " +
-            "segments (Auto Segmentize).\n\n" +
+            "liner and carbon fiber overwrap give heat back to the cooling gas.\n\n" +
             "Three sequences run it. A PID moves the valve to hold 1,000 psi at the orifice. A cold guard, ranked above it, " +
-            "shuts the valve when the gas in the tube falls to 210 K, until the walls have warmed it back to 225 K. " +
-            "An abort ends the run once the COPV is under 500 psi.",
+            "closes the valve to 5% when the gas falls to 210 K, until the liner has warmed it to 220 K. " +
+            "An abort ends the run when the COPV is down to 500 psi.",
         network: {
             nodes: d.nodes,
             edges: d.edges,
             units: d.units,
             fluids: ["gas:Nitrogen", "gas:Air"],
             materials: ["material:Aluminum 6061", "example:material"],
-            run: { ...RUN, mode: "transient", length: 90, dt: 0.02 },
+            run: { ...RUN, mode: "transient", length: 90, dt: 0.05 },
             sequences: [
                 {
                     ...link,
                     id: "s1",
                     name: "Cold guard",
-                    x: -170,
-                    y: 110,
-                    source: "p8",
+                    x: -380,
+                    y: -200,
+                    source: "p1",
                     reads: "temperature",
                     does: "hold",
                     way: "below",
                     at: 210,
-                    until: 225,
-                    position: 0,
+                    until: 220,
+                    position: 0.05,
                 },
                 {
                     ...link,
                     id: "s2",
                     name: "Hold 1,000 psi",
-                    x: -30,
-                    y: 110,
+                    x: -380,
+                    y: -30,
                     source: "p10",
                     reads: "pressure",
                     does: "pid",
@@ -243,22 +227,22 @@ function copvBlowdown(): Example {
                     proportional: 5e-9,
                     integral: 1e-7,
                     derivative: 0,
-                    rate: 50,
+                    rate: 20,
                     raises: true,
                 },
                 {
                     id: "s3",
                     kind: "stop",
                     name: "COPV empty",
-                    x: -380,
-                    y: -290,
+                    x: -240,
+                    y: -400,
                     source: "p1",
                     reads: "pressure",
                     way: "below",
                     at: d.si("pressure", 500),
                 },
             ],
-        } as unknown as Example["network"],
+        },
         material: {
             name: "Carbon fiber (example)",
             properties: {
@@ -285,14 +269,13 @@ function chilldown(): Example {
     });
     const oxygen = { "gas:Oxygen": 1 };
     const cut = { segments: 5 };
-    const bore = { diameter: d.si("length", 10), roughness: d.si("length", 0.002) };
     d.fluid(
         "p1",
         "LOX supply",
         [-420, 0],
         "boundary",
         { "liquid:Oxygen": 1 },
-        { pressure: d.si("pressure", 800), temperature: 90 },
+        { pressure: d.si("pressure", 300), temperature: 90 },
     );
     d.fluid(
         "p2",
@@ -301,11 +284,11 @@ function chilldown(): Example {
         "interior",
         oxygen,
         {
-            volume: d.si("volume", 80),
+            volume: d.si("volume", 400),
             pressure: d.si("pressure", 100),
             temperature: 295,
-            length: d.si("length", 1000),
-            ...{ roughness: bore.roughness },
+            length: d.si("length", 5000),
+            roughness: d.si("length", 0.002),
         },
         cut,
     );
@@ -316,20 +299,20 @@ function chilldown(): Example {
         [-40, -200],
         {
             material: "material:Stainless Steel 304",
-            mass: d.si("mass", 300),
+            mass: d.si("mass", 700),
             temperature: 295,
-            length: d.si("length", 1000),
+            length: d.si("length", 5000),
         },
         cut,
     );
-    d.edge("p5", "line", "Inlet line", [-330, 0], ["p1", "e"], ["p2", "w"], { length: d.si("length", 100), ...bore });
+    d.edge("p5", "orifice", "Inlet orifice", [-330, 0], ["p1", "e"], ["p2", "w"], { cda: d.si("area", 0.5) });
     d.edge("p6", "valve", "Valve", [420, 0], ["p2", "e"], ["p3", "w"], {
         cda: d.si("area", 10),
         opening_time: 0.05,
         position: 1,
     });
     d.edge("p7", "convection", "Boiling", [-40, -100], ["p4", "s"], ["p2", "n"], {
-        area: d.si("area", 30000),
+        area: d.si("area", 160000),
         correlation: "Boiling",
     });
     return {
@@ -337,9 +320,9 @@ function chilldown(): Example {
         label: "LOX chilldown: liquid oxygen boiling its way down a warm pipe, segment by segment",
         name: "LOX chilldown",
         description:
-            "Liquid oxygen at 90 K flows through a 1 m stainless pipe that starts at room temperature, out through a valve. " +
-            "The pipe and its wall are each cut into 5 segments (Auto Segmentize), so the wall's temperatures show the cold " +
-            "front moving along it, and each segment's quench as the liquid first wets it.\n\n" +
+            "Liquid oxygen at 90 K flows through a 5 m stainless tube that starts at room temperature, and out through a valve. " +
+            "The tube and its wall are each cut into 5 segments (Auto Segmentize), so the wall's temperatures show the cold " +
+            "moving along it: a slow fall while a film of gas keeps the liquid off the wall, then a fast one once it's wetted.\n\n" +
             "It needs Compressible liquids and Two-phase flow (Properties > Models), and the Boiling correlation between the wall and the oxygen.",
         network: {
             nodes: d.nodes,
@@ -347,8 +330,8 @@ function chilldown(): Example {
             units: d.units,
             fluids: ["liquid:Oxygen", "gas:Oxygen"],
             materials: ["material:Stainless Steel 304"],
-            run: { ...RUN, mode: "transient", length: 20, dt: 0.02, compressible: true, two_phase: true },
-        } as Example["network"],
+            run: { ...RUN, mode: "transient", length: 60, dt: 0.1, compressible: true, two_phase: true },
+        },
     };
 }
 
@@ -427,7 +410,7 @@ function waterHammer(): Example {
                     },
                 },
             ],
-        } as unknown as Example["network"],
+        },
     };
 }
 
@@ -490,7 +473,7 @@ function nitrous(): Example {
             units: d.units,
             fluids: ["liquid:NitrousOxide", "gas:NitrousOxide"],
             materials: [],
-            run: { ...RUN, mode: "transient", length: 20, dt: 0.02, compressible: true, two_phase: true },
+            run: { ...RUN, mode: "transient", length: 10, dt: 0.02, compressible: true, two_phase: true },
             sequences: [
                 {
                     id: "s1",
@@ -519,7 +502,7 @@ function nitrous(): Example {
                     at: d.si("volume", 0.1),
                 },
             ],
-        } as unknown as Example["network"],
+        },
     };
 }
 
@@ -599,14 +582,18 @@ function turbopump(): Example {
     d.edge("p9", "turbine", "Turbine", [-160, -160], ["p6", "e"], ["p7", "w"], {
         speed,
         flow_parameter: d.si("area", 0.016),
-        efficiency: 0.5,
+        efficiency: 0.55,
     });
     d.edge("p10", "gas_orifice", "Exhaust", [160, -160], ["p7", "e"], ["p8", "w"], { cda: d.si("area", 0.2) });
     return {
         key: "turbopump",
         label: "Pump and turbine: a water pump and the nitrogen turbine that would drive it, solved steady",
         name: "Pump and turbine",
-        description: "",
+        description:
+            "A pump lifts water from 50 psi through an orifice, and a nitrogen turbine beside it makes the power the pump takes " +
+            "(each near 12.7 hp). Nothing links them: both are held at 20,000 rpm, and the turbine's flow and efficiency were picked to match. " +
+            "Change either one, and match them again.\n\n" +
+            "The turbine and its gas are in the supernode: double-click it to open it. It runs steady, so its values are shown beside its parts.",
         network: {
             nodes: d.nodes,
             edges: d.edges,
@@ -614,7 +601,7 @@ function turbopump(): Example {
             fluids: ["liquid:Water", "gas:Nitrogen"],
             materials: [],
             run: { ...RUN, mode: "steady", length: 5, dt: 0.1 },
-        } as Example["network"],
+        },
         gather: { ids: ["p6", "p7", "p8", "p9", "p10"], name: "Turbine side" },
     };
 }

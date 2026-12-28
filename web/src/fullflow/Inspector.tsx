@@ -36,6 +36,8 @@ import {
     type Values,
 } from "./network";
 import { BoundaryField } from "./Boundary";
+import { MeasurableContext, useMeasurable, type Measurable, type MeasuredField } from "./caliper";
+import { MeasureButton } from "./Measure";
 import type { FluidInfo, MaterialInfo } from "./fluids";
 import { Concentration, NodeValues, NonMixedTank } from "./FluidNode";
 import { followedOf, type YorgChannel } from "./inputs";
@@ -101,6 +103,7 @@ function CommitField({
     before,
     wanted = false,
     mark,
+    measure,
 }: {
     label: string;
     value: string;
@@ -113,6 +116,7 @@ function CommitField({
     before?: ReactNode; // in line with the box, before it: what it's given as
     wanted?: boolean; // blank, it's red: a run needs it
     mark?: ReactNode; // after its name: the dot of a value linked to Piper
+    measure?: MeasuredField; // one Caliper can measure
 }) {
     const [typed, setTyped] = useState(value);
     const [problem, setProblem] = useState<string | null>(null);
@@ -167,6 +171,15 @@ function CommitField({
                         onChange={(event) => setTyped(event.target.value)}
                         onBlur={commit}
                         onKeyDown={key}
+                    />
+                )}
+                {measure && !disabled && (
+                    <MeasureButton
+                        field={measure}
+                        onOpen={() => {
+                            setTyped(value);
+                            setProblem(null);
+                        }}
                     />
                 )}
                 {suffix && <span className="ff-unit">{suffix}</span>}
@@ -247,6 +260,7 @@ function SettingField({
     // Where another setting says this one: what it comes to (null: not known yet), shown but not typed.
     workedOut?: { value: number | null; why: string };
 }) {
+    const measured = useMeasurable()?.dot(setting.key) ?? null;
     const set = setting.key in settings;
     const value = settings[setting.key] ?? setting.default;
     const after = (anchored || fitted) && (
@@ -284,6 +298,12 @@ function SettingField({
     const blank = setting.default === null; // it can be cleared
     const shown = (limit: number) =>
         `${shownText(setting.quantity, limit, units)} ${unitLabel(setting.quantity, units)}`;
+    const beyond = (si: number): string | null =>
+        setting.minimum !== null && si < setting.minimum * (1 - 1e-9)
+            ? `At least ${shown(setting.minimum).trim()}`
+            : setting.maximum !== null && si > setting.maximum * (1 + 1e-9)
+              ? `At most ${shown(setting.maximum).trim()}`
+              : null;
     return (
         <div
             className={`ff-setting${set ? " ff-setting-set" : ""}`}
@@ -291,7 +311,7 @@ function SettingField({
         >
             <CommitField
                 label={setting.label}
-                mark={mark}
+                mark={measured ?? mark}
                 value={si === null ? "" : shownText(setting.quantity, si, units)}
                 suffix={unitLabel(setting.quantity, units)}
                 disabled={disabled || workedOut !== undefined}
@@ -303,16 +323,13 @@ function SettingField({
                         return null;
                     }
                     const read = typedValue(setting.quantity, typed, units);
-                    if (read === null) {
-                        return "That isn't a number";
-                    }
-                    if (setting.minimum !== null && read < setting.minimum * (1 - 1e-9)) {
-                        return `At least ${shown(setting.minimum).trim()}`;
-                    }
-                    if (setting.maximum !== null && read > setting.maximum * (1 + 1e-9)) {
-                        return `At most ${shown(setting.maximum).trim()}`;
-                    }
-                    return null;
+                    return read === null ? "That isn't a number" : beyond(read);
+                }}
+                measure={{
+                    key: setting.key,
+                    label: setting.label,
+                    quantity: setting.quantity,
+                    problemOf: beyond,
                 }}
                 onCommit={(typed) =>
                     onSet(typed.trim() === "" ? undefined : typedValue(setting.quantity, typed, units)!)
@@ -489,6 +506,7 @@ export function Inspector({
     onAddTest,
     onPickTest,
     linkOf,
+    measurableOf,
 }: {
     network: Network;
     kinds: ReadonlyMap<string, PartKind>;
@@ -525,6 +543,7 @@ export function Inspector({
     onAddTest: () => void;
     onPickTest: () => void;
     linkOf?: (part: Part) => ReactNode; // what a part linked to Piper (PiperLinks.tsx), or a solid to Vault, says of it
+    measurableOf: (part: Part) => Measurable; // which of its fields Caliper can measure (Measure.tsx)
 }) {
     const [problem, setProblem] = useState<string | null>(null);
     const id = selection.size === 1 ? [...selection][0]! : undefined;
@@ -871,250 +890,254 @@ export function Inspector({
         );
     };
     return (
-        <section className="ff-inspector" aria-label="Inspector">
-            <div className="ff-title">
-                <h2>{placeOf(only)}</h2>
-                {linkOf?.(only)}
-            </div>
-            {wrong && <p className="ff-field-problem">{wrong}</p>}
-            {unread && <p className="ff-field-problem ff-unset-text">{unread}</p>}
-            <CommitField
-                label="Name"
-                mark={mark("name")}
-                value={only.name}
-                disabled={readOnly}
-                problemOf={(typed) => nameProblem(network, only.id, typed)}
-                onCommit={(typed) => onRename(only.id, typed)}
-            />
-            {solid && (
-                <SolidPanel
-                    network={network}
-                    part={only}
-                    materials={materials}
-                    units={network.units}
+        <MeasurableContext value={measurableOf(only)}>
+            <section className="ff-inspector" aria-label="Inspector">
+                <div className="ff-title">
+                    <h2>{placeOf(only)}</h2>
+                    {linkOf?.(only)}
+                </div>
+                {wrong && <p className="ff-field-problem">{wrong}</p>}
+                {unread && <p className="ff-field-problem ff-unset-text">{unread}</p>}
+                <CommitField
+                    label="Name"
+                    mark={mark("name")}
+                    value={only.name}
                     disabled={readOnly}
-                    fitted={(key, label) => (
-                        <FitTag
-                            label={label}
-                            fitted={only.fitted[key]}
-                            disabled={readOnly}
-                            onRevert={() => onRevert(only.id, key)}
-                        />
-                    )}
-                    mark={(key) => <ValueDot look={isEdge(only) ? null : vaultValue(only, key)} from="Vault" />}
-                    onSet={(key, value) => onSetting(only.id, key, value)}
-                    onType={(type) =>
-                        onType(
-                            only.id,
-                            type === null
-                                ? null
-                                : { type, label: SOLID_KINDS.find((one) => one.type === type)!.label, fixed: {} },
-                        )
-                    }
+                    problemOf={(typed) => nameProblem(network, only.id, typed)}
+                    onCommit={(typed) => onRename(only.id, typed)}
                 />
-            )}
-            {only.domain !== "custom" && !holds && !solid && (
-                <label className="field ff-field" title={kind?.help || undefined}>
-                    <span>
-                        Type
-                        {mark("type")}
-                    </span>
-                    <select
-                        value={choice ? String(choices.indexOf(choice)) : ""}
-                        disabled={readOnly || choices.length === 0}
-                        onChange={(event) =>
-                            onType(only.id, event.target.value === "" ? null : choices[Number(event.target.value)]!)
+                {solid && (
+                    <SolidPanel
+                        network={network}
+                        part={only}
+                        materials={materials}
+                        units={network.units}
+                        disabled={readOnly}
+                        fitted={(key, label) => (
+                            <FitTag
+                                label={label}
+                                fitted={only.fitted[key]}
+                                disabled={readOnly}
+                                onRevert={() => onRevert(only.id, key)}
+                            />
+                        )}
+                        mark={(key) => <ValueDot look={isEdge(only) ? null : vaultValue(only, key)} from="Vault" />}
+                        onSet={(key, value) => onSetting(only.id, key, value)}
+                        onType={(type) =>
+                            onType(
+                                only.id,
+                                type === null
+                                    ? null
+                                    : { type, label: SOLID_KINDS.find((one) => one.type === type)!.label, fixed: {} },
+                            )
                         }
-                    >
-                        <option value="">{choices.length === 0 ? "None yet in FullFlow" : "Pick a type"}</option>
-                        {choices.map((one, index) => (
-                            <option key={`${one.type}-${index}`} value={index}>
-                                {one.label}
-                            </option>
+                    />
+                )}
+                {only.domain !== "custom" && !holds && !solid && (
+                    <label className="field ff-field" title={kind?.help || undefined}>
+                        <span>
+                            Type
+                            {mark("type")}
+                        </span>
+                        <select
+                            value={choice ? String(choices.indexOf(choice)) : ""}
+                            disabled={readOnly || choices.length === 0}
+                            onChange={(event) =>
+                                onType(only.id, event.target.value === "" ? null : choices[Number(event.target.value)]!)
+                            }
+                        >
+                            <option value="">{choices.length === 0 ? "None yet in FullFlow" : "Pick a type"}</option>
+                            {choices.map((one, index) => (
+                                <option key={`${one.type}-${index}`} value={index}>
+                                    {one.label}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                )}
+                {isEdge(only) && (
+                    <div className="ff-ends">
+                        {nodeChoices("source")}
+                        {nodeChoices("target")}
+                        <button
+                            type="button"
+                            className="button-small"
+                            disabled={readOnly || (only.source === null && only.target === null)}
+                            onClick={() => onReverse(only.id)}
+                        >
+                            Reverse the flow
+                        </button>
+                    </div>
+                )}
+                {only.domain === "custom" && (
+                    <CustomFields
+                        fields={only.fields}
+                        disabled={readOnly}
+                        onChange={(fields) => onFields(only.id, fields)}
+                    />
+                )}
+                {bounds && followed.length > 0 && (
+                    <div className="ff-settings ff-bounds">
+                        <h3>
+                            {isEdge(only) ? "Command" : solid && only.role === "interior" ? "Heat" : "Boundary values"}
+                        </h3>
+                        {followed.map((one) => (
+                            <BoundaryField
+                                key={one.link.key}
+                                followed={holds ? { ...one, label: HELD_LABELS[one.setting] ?? one.label } : one}
+                                settings={only.settings}
+                                kind={bounds}
+                                mark={mark(one.setting)}
+                                input={only.inputs[one.link.key]}
+                                units={network.units}
+                                length={network.run.length}
+                                disabled={readOnly}
+                                test={
+                                    test && test.dataset !== null
+                                        ? {
+                                              name: test.name,
+                                              dataset: test.dataset,
+                                              test: test.test,
+                                              start: test.start,
+                                              channel: test.follows[`${only.id}.${one.link.key}`],
+                                          }
+                                        : undefined
+                                }
+                                blank={holds !== null || (solid && one.setting === "temperature")}
+                                onFollow={(channel) => onFollow(`${only.id}.${one.link.key}`, channel)}
+                                onConstant={(value) => onSetting(only.id, one.setting, value)}
+                                onInput={(input, constant) =>
+                                    onInput(
+                                        only.id,
+                                        one.link.key,
+                                        input,
+                                        constant === undefined ? undefined : [one.setting, constant],
+                                    )
+                                }
+                            />
                         ))}
-                    </select>
-                </label>
-            )}
-            {isEdge(only) && (
-                <div className="ff-ends">
-                    {nodeChoices("source")}
-                    {nodeChoices("target")}
+                    </div>
+                )}
+                {holds && !isEdge(only) && (
+                    <>
+                        <div className="ff-settings">
+                            <NodeValues
+                                settings={only.settings}
+                                interior={only.role === "interior"}
+                                skip={hidden}
+                                units={network.units}
+                                run={network.run}
+                                disabled={readOnly}
+                                mark={mark}
+                                onSet={(key, value) => onSetting(only.id, key, value)}
+                            />
+                        </div>
+                        <Concentration
+                            mix={holds}
+                            picked={network.fluids}
+                            fluids={fluids}
+                            disabled={readOnly}
+                            mark={(index) => {
+                                const taken = only.piper?.taken.mix;
+                                const same =
+                                    taken?.basis === holds.basis &&
+                                    JSON.stringify(taken.rows[index]) === JSON.stringify(holds.rows[index]);
+                                return <ValueDot look={!only.piper ? null : same ? "linked" : "edited"} />;
+                            }}
+                            onChange={(mix) => onMix(only.id, mix)}
+                        />
+                        {network.run.unmixed_tanks && only.role === "interior" && (
+                            <NonMixedTank
+                                on={isApart(only, network.run)}
+                                settings={only.settings}
+                                blocked={apartBlocked(only)}
+                                units={network.units}
+                                disabled={readOnly}
+                                fitted={(key, label) => (
+                                    <FitTag
+                                        label={label}
+                                        fitted={only.fitted[key]}
+                                        disabled={readOnly}
+                                        onRevert={() => onRevert(only.id, key)}
+                                    />
+                                )}
+                                onApart={(apart) => onApart(only.id, apart)}
+                                onSet={(key, value) => onSetting(only.id, key, value)}
+                            />
+                        )}
+                    </>
+                )}
+                {shown.length > 0 &&
+                    (holds ? (
+                        // What a node may add to its state (an injector's stiffness, an ullage's collapse), each nothing
+                        // until it's set: folded away, so every node has the same fields.
+                        <details className="ff-more" key={only.id} open={shown.some(changedFrom)}>
+                            <summary>More</summary>
+                            {shown.map((setting) => field(setting))}
+                        </details>
+                    ) : (
+                        <div className="ff-settings">
+                            <h3>Settings{pieces !== null && isEdge(only) && `, each of its ${pieces}`}</h3>
+                            {shown.map((setting) => (isEdge(only) ? edgeField(setting) : field(setting)))}
+                        </div>
+                    ))}
+                {segmentable(only) && (
+                    <SegmentsPanel
+                        key={`segments-${only.id}`}
+                        network={network}
+                        node={only}
+                        materials={materials}
+                        disabled={readOnly}
+                        mark={(key) => (
+                            <FitTag
+                                label="Absolute roughness"
+                                fitted={only.fitted[key]}
+                                disabled={readOnly}
+                                onRevert={() => onRevert(only.id, key)}
+                            />
+                        )}
+                        onSegments={(count) => onSegments(only.id, count)}
+                        onSet={(key, value) => onSetting(only.id, key, value)}
+                    />
+                )}
+                {(pieces === null || solid) && (
+                    <MeasuredSection
+                        part={only}
+                        kind={kind}
+                        network={network}
+                        test={test}
+                        channels={testChannels}
+                        disabled={readOnly}
+                        onMeasured={(link, measured) => onMeasured(only.id, link, measured)}
+                        onAddTest={onAddTest}
+                        onPickTest={onPickTest}
+                    />
+                )}
+                <CommitField
+                    label="Description"
+                    value={only.description}
+                    disabled={readOnly}
+                    multiline
+                    onCommit={(typed) => onDescribe(only.id, typed.trim())}
+                />
+                {only.domain === "fluid" && !isEdge(only) && (
                     <button
                         type="button"
-                        className="button-small"
-                        disabled={readOnly || (only.source === null && only.target === null)}
-                        onClick={() => onReverse(only.id)}
+                        className="button-small ff-convert"
+                        disabled={readOnly || only.segments !== null}
+                        title={
+                            only.segments !== null
+                                ? "Turn Auto Segmentize off first"
+                                : only.role === "interior"
+                                  ? "At the boundary, its pressure is given"
+                                  : "Inside the network, its pressure is worked out as it runs"
+                        }
+                        onClick={() => onRole(only.id, only.role === "interior" ? "boundary" : "interior")}
                     >
-                        Reverse the flow
+                        Convert to {only.role === "interior" ? "boundary" : "interior"} node
                     </button>
-                </div>
-            )}
-            {only.domain === "custom" && (
-                <CustomFields
-                    fields={only.fields}
-                    disabled={readOnly}
-                    onChange={(fields) => onFields(only.id, fields)}
-                />
-            )}
-            {bounds && followed.length > 0 && (
-                <div className="ff-settings ff-bounds">
-                    <h3>{isEdge(only) ? "Command" : solid && only.role === "interior" ? "Heat" : "Boundary values"}</h3>
-                    {followed.map((one) => (
-                        <BoundaryField
-                            key={one.link.key}
-                            followed={holds ? { ...one, label: HELD_LABELS[one.setting] ?? one.label } : one}
-                            settings={only.settings}
-                            kind={bounds}
-                            mark={mark(one.setting)}
-                            input={only.inputs[one.link.key]}
-                            units={network.units}
-                            length={network.run.length}
-                            disabled={readOnly}
-                            test={
-                                test && test.dataset !== null
-                                    ? {
-                                          name: test.name,
-                                          dataset: test.dataset,
-                                          test: test.test,
-                                          start: test.start,
-                                          channel: test.follows[`${only.id}.${one.link.key}`],
-                                      }
-                                    : undefined
-                            }
-                            blank={holds !== null || (solid && one.setting === "temperature")}
-                            onFollow={(channel) => onFollow(`${only.id}.${one.link.key}`, channel)}
-                            onConstant={(value) => onSetting(only.id, one.setting, value)}
-                            onInput={(input, constant) =>
-                                onInput(
-                                    only.id,
-                                    one.link.key,
-                                    input,
-                                    constant === undefined ? undefined : [one.setting, constant],
-                                )
-                            }
-                        />
-                    ))}
-                </div>
-            )}
-            {holds && !isEdge(only) && (
-                <>
-                    <div className="ff-settings">
-                        <NodeValues
-                            settings={only.settings}
-                            interior={only.role === "interior"}
-                            skip={hidden}
-                            units={network.units}
-                            run={network.run}
-                            disabled={readOnly}
-                            mark={mark}
-                            onSet={(key, value) => onSetting(only.id, key, value)}
-                        />
-                    </div>
-                    <Concentration
-                        mix={holds}
-                        picked={network.fluids}
-                        fluids={fluids}
-                        disabled={readOnly}
-                        mark={(index) => {
-                            const taken = only.piper?.taken.mix;
-                            const same =
-                                taken?.basis === holds.basis &&
-                                JSON.stringify(taken.rows[index]) === JSON.stringify(holds.rows[index]);
-                            return <ValueDot look={!only.piper ? null : same ? "linked" : "edited"} />;
-                        }}
-                        onChange={(mix) => onMix(only.id, mix)}
-                    />
-                    {network.run.unmixed_tanks && only.role === "interior" && (
-                        <NonMixedTank
-                            on={isApart(only, network.run)}
-                            settings={only.settings}
-                            blocked={apartBlocked(only)}
-                            units={network.units}
-                            disabled={readOnly}
-                            fitted={(key, label) => (
-                                <FitTag
-                                    label={label}
-                                    fitted={only.fitted[key]}
-                                    disabled={readOnly}
-                                    onRevert={() => onRevert(only.id, key)}
-                                />
-                            )}
-                            onApart={(apart) => onApart(only.id, apart)}
-                            onSet={(key, value) => onSetting(only.id, key, value)}
-                        />
-                    )}
-                </>
-            )}
-            {shown.length > 0 &&
-                (holds ? (
-                    // What a node may add to its state (an injector's stiffness, an ullage's collapse), each nothing
-                    // until it's set: folded away, so every node has the same fields.
-                    <details className="ff-more" key={only.id} open={shown.some(changedFrom)}>
-                        <summary>More</summary>
-                        {shown.map((setting) => field(setting))}
-                    </details>
-                ) : (
-                    <div className="ff-settings">
-                        <h3>Settings{pieces !== null && isEdge(only) && `, each of its ${pieces}`}</h3>
-                        {shown.map((setting) => (isEdge(only) ? edgeField(setting) : field(setting)))}
-                    </div>
-                ))}
-            {segmentable(only) && (
-                <SegmentsPanel
-                    key={`segments-${only.id}`}
-                    network={network}
-                    node={only}
-                    materials={materials}
-                    disabled={readOnly}
-                    mark={(key) => (
-                        <FitTag
-                            label="Absolute roughness"
-                            fitted={only.fitted[key]}
-                            disabled={readOnly}
-                            onRevert={() => onRevert(only.id, key)}
-                        />
-                    )}
-                    onSegments={(count) => onSegments(only.id, count)}
-                    onSet={(key, value) => onSetting(only.id, key, value)}
-                />
-            )}
-            {(pieces === null || solid) && (
-                <MeasuredSection
-                    part={only}
-                    kind={kind}
-                    network={network}
-                    test={test}
-                    channels={testChannels}
-                    disabled={readOnly}
-                    onMeasured={(link, measured) => onMeasured(only.id, link, measured)}
-                    onAddTest={onAddTest}
-                    onPickTest={onPickTest}
-                />
-            )}
-            <CommitField
-                label="Description"
-                value={only.description}
-                disabled={readOnly}
-                multiline
-                onCommit={(typed) => onDescribe(only.id, typed.trim())}
-            />
-            {only.domain === "fluid" && !isEdge(only) && (
-                <button
-                    type="button"
-                    className="button-small ff-convert"
-                    disabled={readOnly || only.segments !== null}
-                    title={
-                        only.segments !== null
-                            ? "Turn Auto Segmentize off first"
-                            : only.role === "interior"
-                              ? "At the boundary, its pressure is given"
-                              : "Inside the network, its pressure is worked out as it runs"
-                    }
-                    onClick={() => onRole(only.id, only.role === "interior" ? "boundary" : "interior")}
-                >
-                    Convert to {only.role === "interior" ? "boundary" : "interior"} node
-                </button>
-            )}
-        </section>
+                )}
+            </section>
+        </MeasurableContext>
     );
 }

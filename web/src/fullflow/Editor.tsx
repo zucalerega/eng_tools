@@ -5,11 +5,33 @@ import { union, type Box, type Point } from "../diagram/geometry";
 import { framing, resized, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { paneKeys, piperSplit, split, usePiperSplit, useSplit, type PiperSent, type SplitRun } from "../split";
+import {
+    caliperSplit,
+    paneKeys,
+    piperSplit,
+    split,
+    useCaliperSplit,
+    usePiperSplit,
+    useSplit,
+    type CaliperTaken,
+    type PiperSent,
+    type SplitRun,
+} from "../split";
 import { piperLink } from "../piperLink";
 import { vaultLink, type VaultSolid } from "../vaultLink";
 import type { Catalog, PartKind } from "../systemModels";
 import { fullflow, type Assumptions, type Library as FluidLibrary, type NetworkInfo, type RunRecord } from "./api";
+import {
+    anyMeasured,
+    fieldNamed,
+    latestMeasured,
+    measuredAt,
+    wantsOf,
+    type MeasuredField,
+    type Versions,
+} from "./caliper";
+import { toShown, unitLabel } from "./units";
+import { CaliperDot, MeasureDialog } from "./Measure";
 import { fluidsOf, materialsOf } from "./fluids";
 import { channelsLost, setSegments, spread, wholeOf, wholesOf } from "./segments";
 import { withSolids } from "./solids";
@@ -68,6 +90,7 @@ import {
     setCd,
     setFollows,
     setMeasured,
+    setMeasuredIn,
     wireNew,
     connect,
     copyItems,
@@ -286,6 +309,10 @@ export function EditorPage({ id }: { id: number }) {
     // solid being linked to one; and a file's material being added to User-defined, then the one to take once it's read.
     const [freshVault, setFreshVault] = useState<ReadonlyMap<string, FreshVault>>(new Map());
     const [linkingSolid, setLinkingSolid] = useState<string | null>(null);
+    const [measuring, setMeasuring] = useState<{ part: string; field: MeasuredField } | null>(null);
+    const [pickingFile, setPickingFile] = useState(false); // to measure on
+    const [versions, setVersions] = useState<Versions | null>(null);
+    const caliperBeside = useCaliperSplit() !== null;
     const [addingMaterial, setAddingMaterial] = useState<VaultSolid | null>(null);
     const [takingMaterial, setTakingMaterial] = useState<{ solid: VaultSolid; material: string } | null>(null);
     const [library, setLibrary] = useState<FluidLibrary | null>(null);
@@ -526,6 +553,9 @@ export function EditorPage({ id }: { id: number }) {
                 if (split.get()?.key === splitKey) {
                     split.close();
                 }
+                if (caliperSplit.get()?.key === splitKey) {
+                    caliperSplit.close();
+                }
                 if (piperSplit.get()?.key === splitKey) {
                     piperSplit.close();
                 }
@@ -670,6 +700,57 @@ export function EditorPage({ id }: { id: number }) {
             window.removeEventListener("focus", again);
         };
     }, [vaultKey]);
+
+    // The Vault files its fields were measured on in Caliper: what turns a value's dot gray, once one has changed.
+    const measuredKey = network !== null && anyMeasured(network);
+    useEffect(() => {
+        if (!measuredKey) {
+            return;
+        }
+        let current = true;
+        const read = () =>
+            vaultLink.versions().then(
+                (found) => current && setVersions(found),
+                () => undefined, // Vault can't be reached: they stand as they were
+            );
+        void read();
+        window.addEventListener("focus", read);
+        return () => {
+            current = false;
+            window.removeEventListener("focus", read);
+        };
+    }, [measuredKey]);
+
+    // A measurement taken in Caliper, for the field it's beside the network for.
+    const measured = useRef<(taken: CaliperTaken) => string | null>(() => null);
+    measured.current = (taken) => {
+        const part = network && measuring && partById(network, measuring.part);
+        if (!network || !measuring || !part || caliperSplit.get()?.key !== splitKey) {
+            return "The part it was for is gone";
+        }
+        if (readOnly) {
+            return "You can't change this network now";
+        }
+        const wrong = measuring.field.problemOf(taken.value);
+        if (wrong) {
+            return `${measuring.field.label}: ${wrong}`;
+        }
+        commit(setMeasuredIn(network, part.id, measuring.field.key, { ...taken, at: new Date().toISOString() }), [
+            part.id,
+        ]);
+        caliperSplit.close();
+        // As Vault has them now, for its dot.
+        vaultLink.versions().then(setVersions, () => undefined);
+        return null;
+    };
+    useEffect(() => caliperSplit.onTake((taken) => measured.current(taken)), []);
+    // Closed, or its part deleted: nothing's being measured.
+    const measuringPart = measuring && network ? partById(network, measuring.part) : undefined;
+    useEffect(() => {
+        if (caliperBeside && !measuringPart) {
+            caliperSplit.close();
+        }
+    }, [caliperBeside, measuringPart]);
 
     // Once the team's fluids are known, a node holding one runs as what it holds too (saved, if it changed).
     useEffect(() => {
@@ -978,8 +1059,8 @@ export function EditorPage({ id }: { id: number }) {
     // and the zoom's.
     useEffect(() => {
         const key = (event: KeyboardEvent) => {
-            if (piperSplit.get() !== null && !paneKeys.mine(root.current)) {
-                return; // Piper's, beside it
+            if ((piperSplit.get() !== null || caliperSplit.get() !== null) && !paneKeys.mine(root.current)) {
+                return; // Piper's or Caliper's, beside it
             }
             const mod = event.ctrlKey || event.metaKey;
             const letter = event.key.toLowerCase();
@@ -1751,6 +1832,27 @@ export function EditorPage({ id }: { id: number }) {
                     }}
                 />
             )}
+            {pickingFile && measuring && measuringPart && (
+                <MeasureDialog
+                    field={fieldNamed(measuringPart, measuring.field)}
+                    last={measuredAt(measuringPart, measuring.field.key) ?? latestMeasured(network)}
+                    onCancel={() => setPickingFile(false)}
+                    onMeasure={(on) => {
+                        setPickingFile(false);
+                        const { key, quantity } = measuring.field;
+                        caliperSplit.open({
+                            key: splitKey,
+                            ...on,
+                            wants: wantsOf(measuringPart, key, quantity)!,
+                            field: fieldNamed(measuringPart, measuring.field),
+                            unit: {
+                                label: unitLabel(quantity, network.units),
+                                scale: toShown(quantity, 1, network.units),
+                            },
+                        });
+                    }}
+                />
+            )}
             {addingMaterial?.material && (
                 <EntryDialog
                     kind="material"
@@ -2088,6 +2190,17 @@ export function EditorPage({ id }: { id: number }) {
                             );
                         }}
                         onPickTest={() => test && setChoosingTest(test.id)}
+                        measurableOf={(part) => ({
+                            can: (key, quantity) => wantsOf(part, key, quantity) !== null,
+                            dot: (key) => {
+                                const from = measuredAt(part, key);
+                                return from && <CaliperDot from={from} versions={versions} />;
+                            },
+                            measure: (field) => {
+                                setMeasuring({ part: part.id, field });
+                                setPickingFile(true);
+                            },
+                        })}
                     />
                 </aside>
             </div>

@@ -54,6 +54,7 @@ export function SolidPanel({
                 key={field.key}
                 label={field.key === "area" && split !== null ? "Total area" : field.label}
                 mark={fitted(field.key, field.label)}
+                measure={field.key}
                 quantity={field.quantity}
                 value={fieldValue(field, part.settings)}
                 units={units}
@@ -223,6 +224,7 @@ export function SolidPanel({
             <ValueBox
                 label="Volume"
                 mark={mark("volume")}
+                measure="volume"
                 quantity="volume"
                 value={size.typed === "volume" ? size.volume! : undefined}
                 units={units}

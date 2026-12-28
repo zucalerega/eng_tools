@@ -146,7 +146,7 @@ const placeAlong = (node: NetworkNode, at: number, count: number): Point =>
     toWorld(node, { x: (at - (count + 1) / 2) * PITCH, y: 0 });
 
 function spreadNode(node: NetworkNode, count: number): { nodes: NetworkNode[]; edges: NetworkEdge[] } {
-    const plain = { piper: null, links: {}, fitted: {}, description: "" };
+    const plain = { piper: null, links: {}, fitted: {}, caliper: {}, description: "" };
     const fluid = node.domain === "fluid";
     const nodes = Array.from({ length: count }, (_, at): NetworkNode => ({
         ...node,
@@ -250,6 +250,7 @@ function spreadEdge(nodes: ReadonlyMap<string, NetworkNode>, edge: NetworkEdge):
             name: `${edge.name}-${at + 1}`,
             settings: edge.domain === "thermal" ? shared(edge.settings, ["area"], count) : edge.settings,
             fitted: {},
+            caliper: {},
             description: "",
             segment: { of: edge.id, kind: "segment", index: at + 1, count },
             source: { node: idAt("source", source, at + 1), port: edge.source!.port },

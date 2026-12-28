@@ -112,6 +112,7 @@ function feed(): Network {
         description: "",
         inputs: {},
         fitted: {},
+        caliper: {},
         mix: null,
         piper: null,
     };

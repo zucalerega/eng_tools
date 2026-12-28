@@ -1,5 +1,7 @@
+import { createElement } from "react";
 import type { VaultLinker } from "../vaultLink";
 import { vaultApi } from "./api";
+import { VaultMark } from "./components";
 import { fileFormat, kindOf, parentOf, titleBeside } from "./paths";
 
 // Vault's files as FullFlow takes them (vaultLink.ts). What reads a file's 3D model to weigh it loads only when one's
@@ -25,5 +27,8 @@ export const vaultLinker: VaultLinker = {
         const { configurations } = await vaultApi.caliperConfigurations(id, file.version);
         return configurations.map(({ name, active }) => ({ name, active }));
     },
+    versions: async () =>
+        new Map((await vaultApi.sync(0)).files.map((one) => [one.id, one.deleted_at ? null : one.version])),
+    mark: (size) => createElement(VaultMark, { size }),
     read: async (file, configuration) => (await import("./caliper/solid")).readSolid(file, configuration),
 };

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 // The split screen: one app beside another, put together by App.tsx: FullFlow's network on the left, Yorg's plots of
 // its runs on the right; or Piper's diagram on the left, FullFlow's network on the right (piperSplit), its parts
-// dragged across, as plain data: which diagram, and which of its parts and lines. One at a time. The apps don't import
+// dragged across, as plain data: which diagram, and which of its parts and lines; or Caliper on the right, to measure
+// for one of the network's fields (caliperSplit). One at a time. The apps don't import
 // each other (CLAUDE.md), so they talk through this, in plain data: the left says what's plotted and what's picked out,
 // the right says which run is chosen, which channel was clicked, and which run someone asked to delete (the left asks
 // them, and deletes it).
@@ -59,6 +60,7 @@ export const split = {
     get: (): YorgSplit | null => state,
     open: (next: YorgSplit) => {
         piperSplit.close();
+        caliperSplit.close();
         set(next);
     },
     close: () => set(null),
@@ -164,6 +166,7 @@ export const piperSplit = {
     get: (): PiperSplit | null => piperState,
     open(next: PiperSplit) {
         set(null); // Yorg's beside it closes
+        caliperSplit.close();
         setPiper(next);
     },
     close: () => setPiper(null),
@@ -208,4 +211,68 @@ export const piperSplit = {
 /** Piper beside FullFlow, as it changes: null while it's closed. */
 export function usePiperSplit(): PiperSplit | null {
     return useSyncExternalStore(piperSplit.subscribe, piperSplit.get, piperSplit.get);
+}
+
+// --- Caliper beside FullFlow ------------------------------------------------------------------------------------
+
+/** What a field wants of Caliper: a length; a diameter (a length, but never a radius); an area; a solid's volume; or the
+ * space inside its faces, for what a fluid fills. */
+export type CaliperWants = "length" | "diameter" | "area" | "volume" | "space";
+
+/** Caliper beside FullFlow's network, to measure for one of its fields: over whatever else was there, which comes back
+ * as it closes. */
+export interface CaliperSplit {
+    key: string; // whose field ("fullflow-12")
+    file: number;
+    configuration: string | null; // null: the one the file was saved in
+    wants: CaliperWants;
+    field: string; // what's to be filled: "Edge 1's area"
+    unit: { label: string; scale: number }; // what the field shows an SI value in: times this, with this beside it
+}
+
+/** A measurement taken, for the field: what it came to, and what it was of. */
+export interface CaliperTaken {
+    file: number;
+    name: string;
+    version: number;
+    configuration: string; // "" for a STEP, IGES, or STL file
+    what: string; // "Cylinder, diameter"
+    value: number; // SI: m, m², m³
+    about: boolean; // worked out from a curved surface's flat facets, so not exactly
+    sources: { file: number; version: number }[]; // every file it depends on: in an assembly, its parts' too
+}
+
+type Taker = (taken: CaliperTaken) => string | null;
+
+let caliperState: CaliperSplit | null = null;
+const caliperListeners = new Set<Listener>();
+const takers = new Set<Taker>();
+
+function setCaliper(next: CaliperSplit | null) {
+    if (next !== caliperState) {
+        caliperState = next;
+        caliperListeners.forEach((listener) => listener());
+    }
+}
+
+export const caliperSplit = {
+    get: (): CaliperSplit | null => caliperState,
+    open: (next: CaliperSplit) => setCaliper(next),
+    close: () => setCaliper(null),
+    subscribe(listener: Listener): () => void {
+        caliperListeners.add(listener);
+        return () => caliperListeners.delete(listener);
+    },
+    /** The reading clicked in Caliper, for the left side's field: why it can't be taken, or null, taken. */
+    take: (taken: CaliperTaken): string | null =>
+        [...takers].map((taker) => taker(taken)).find((problem) => problem !== null) ?? null,
+    onTake(taker: Taker): () => void {
+        takers.add(taker);
+        return () => takers.delete(taker);
+    },
+};
+
+/** Caliper beside FullFlow, as it changes: null while it's closed. */
+export function useCaliperSplit(): CaliperSplit | null {
+    return useSyncExternalStore(caliperSplit.subscribe, caliperSplit.get, caliperSplit.get);
 }

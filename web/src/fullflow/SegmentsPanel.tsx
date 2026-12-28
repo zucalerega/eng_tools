@@ -76,6 +76,7 @@ export function SegmentsPanel({
                         value={value("length")}
                         units={network.units}
                         help="From end to end, all its segments together"
+                        measure="length"
                         disabled={disabled}
                         onSet={(length) => onSet("length", length)}
                     />

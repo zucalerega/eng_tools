@@ -1657,6 +1657,24 @@ def test_a_run_says_a_corrected_material_and_a_mass_vault_estimated(team):
     assert result["series"]["fin.temperature"][-1] == pytest.approx(301.0, abs=0.01)  # 954 W into 954 J/K for 1 s
 
 
+def test_a_run_says_a_size_caliper_measured_from_facets(team):
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+
+    def measured(value: float, about: bool) -> dict:
+        return {"caliper": {"mass": {"file": 7, "value": value, "about": about}}}
+
+    network = solids(
+        solid("fin", "Fin", temperature=300.0, mass=1.0) | measured(1.0, True),
+        solid("lug", "Lug", temperature=300.0, mass=2.0) | measured(1.0, True),  # typed over since
+        solid("rib", "Rib", temperature=300.0, mass=1.0) | measured(1.0, False),
+    )
+    response = start(team, chief, network)
+    assert response.status_code == 201, response.text
+    said = [one["text"] for one in response.json()["assumptions"]["model"] if one["about"] == "Measurements"]
+    assert said == ["Fin: a size measured in Caliper from the 3D view's flat facets, not exact."]
+    finished(team, chief, response.json()["id"])
+
+
 def test_a_solid_held_at_a_boundary_and_a_fluid_take_heat_from_a_solid(team):
     """A plate between a solid boundary at 300 K (conduction) and the atmosphere at 300 K (convection, by a coefficient
     given, and radiation) cools from 500 K: the boundary and the outlet stay at their temperatures."""

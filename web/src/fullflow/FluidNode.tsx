@@ -3,6 +3,8 @@ import type { Quantity } from "../systemModels";
 import { labelOf, type FluidInfo } from "./fluids";
 import { boils, type Mix, type NetworkUnits, type RunSettings, type Values } from "./network";
 import { Switch } from "./Switch";
+import { useMeasurable } from "./caliper";
+import { MeasureButton } from "./Measure";
 import { shownText, typedValue, unitLabel } from "./units";
 
 // A fluid node's own fields in the inspector: its volume (inside the network), pressure, and temperature, which a new
@@ -64,6 +66,7 @@ export function ValueBox({
     placeholder,
     locked,
     mark,
+    measure,
 }: {
     label: string;
     quantity: Quantity;
@@ -79,7 +82,9 @@ export function ValueBox({
     placeholder?: string; // what it's taken as, blank
     locked?: { value: number | null; why: string }; // worked out from another field: shown, not typed
     mark?: ReactNode; // after its name: the dot of a value linked to Piper
+    measure?: string; // the setting it is, where Caliper can measure it (caliper.ts)
 }) {
+    const dot = useMeasurable()?.dot(measure ?? "") ?? null;
     const shown = locked ? (locked.value ?? undefined) : value;
     const text = shown === undefined ? "" : shownText(quantity, shown, units);
     const [typed, setTyped] = useState(text);
@@ -89,6 +94,13 @@ export function ValueBox({
         setProblem(null);
     }, [text]);
     const unit = unitLabel(quantity, units);
+    const problemOf = (si: number): string | null => {
+        if ((zero ? si >= 0 : si > 0) && (most === undefined || si <= most)) {
+            return null;
+        }
+        const low = zero ? "0 or more" : "More than 0";
+        return most !== undefined ? `${low}, at most ${shownText(quantity, most, units)}${unit && ` ${unit}`}` : low;
+    };
     const commit = () => {
         if (typed === text) {
             return;
@@ -99,25 +111,17 @@ export function ValueBox({
             return;
         }
         const read = typedValue(quantity, typed, units);
-        if (read === null || (zero ? read < 0 : read <= 0) || (most !== undefined && read > most)) {
-            const low = zero ? "0 or more" : "More than 0";
-            setProblem(
-                read === null
-                    ? "That isn't a number"
-                    : most !== undefined
-                      ? `${low}, at most ${shownText(quantity, most, units)}${unit && ` ${unit}`}`
-                      : low,
-            );
-            return;
+        const wrong = read === null ? "That isn't a number" : problemOf(read);
+        setProblem(wrong);
+        if (read !== null && wrong === null) {
+            onSet(read);
         }
-        setProblem(null);
-        onSet(read);
     };
     return (
         <label className="field ff-field" title={locked ? `${help}. ${locked.why}` : help}>
             <span>
                 {label}
-                {mark}
+                {dot ?? mark}
             </span>
             <span className="ff-input">
                 <input
@@ -137,6 +141,15 @@ export function ValueBox({
                         }
                     }}
                 />
+                {measure !== undefined && !disabled && !locked && (
+                    <MeasureButton
+                        field={{ key: measure, label, quantity, problemOf }}
+                        onOpen={() => {
+                            setTyped(text);
+                            setProblem(null);
+                        }}
+                    />
+                )}
                 {unit && <span className="ff-unit">{unit}</span>}
             </span>
             {problem && <span className="ff-field-problem">{problem}</span>}
@@ -177,6 +190,7 @@ export function NodeValues({
                     help={interior ? helpOf(one, run) : one.help}
                     disabled={disabled}
                     mark={mark(one.key)}
+                    measure={one.key}
                     onSet={(value) => value !== undefined && onSet(one.key, value)}
                 />
             ))}
@@ -377,6 +391,7 @@ export function NonMixedTank({
             help={help}
             disabled={disabled}
             mark={fitted(key, label)}
+            measure={key}
             onSet={(value) => onSet(key, value)}
             {...more}
         />

@@ -257,6 +257,15 @@ export function HelpPage() {
                         User-defined. A file&apos;s page in Vault lists the networks that use it.
                     </li>
                     <li>
+                        <strong>Measure it in Caliper:</strong> click into a length, diameter, area, or volume, then
+                        Vault&apos;s mark at its right. Pick a file, and it opens on the right: click what to measure,
+                        then the reading to use. An area adds up every face you click. A fluid node&apos;s volume is the
+                        space inside the faces you click: cut the part open with Section to reach them, and flat open
+                        ends are closed for you. A blue dot by the field&apos;s name says it was measured (hover for the
+                        file and version), and turns gray once the file has changed since: the value stays as it is
+                        until you measure it again. Typing over it takes the dot away.
+                    </li>
+                    <li>
                         Every change is saved a moment later. One person edits a network at a time: anyone else sees it,
                         and an admin can take it over.
                     </li>

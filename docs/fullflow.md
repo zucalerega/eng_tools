@@ -510,6 +510,31 @@ opens it sees the file's name and what it gave, whatever folders of Vault they c
 network's linked files in its summary (`vault_uses`), and Vault's file page lists the networks
 (`GET /vault/{id}/uses`, `vault/fullflowUses.tsx`).
 
+### Measured in Caliper
+
+A field that's a length, a diameter, an area, or a volume can be filled in from a measurement: while the cursor's
+in it, Vault's mark at its right asks for a file (starting on the last one measured for this network), then opens it
+in Caliper on the right, in the site's split frame (`split.ts` `CaliperSplit`; `vault/caliper/Beside.tsx`,
+`TakePanel.tsx`). Clicking a reading fills in the field and closes Caliper. Not a CdA, a pump's heads, or a turbine's
+flow parameter: they aren't drawn (`caliper.ts` `wantsOf`, which says what each field takes). A reading the field
+doesn't want is grayed out.
+
+- **An area** adds up every face clicked. A face counts whole, whatever Section has cut from it;
+  the cut itself can be picked too.
+- **A solid's volume** is the file's, or the part's that's clicked: SolidWorks' own, else worked out from the 3D view.
+- **A fluid node's volume** is the space its inside faces go round (`vault/caliper/space.ts`): each one's clicked,
+  Section reaching them, and flat open ends are closed (drawn in blue). Outside faces, an open end that isn't flat,
+  and faces that don't close up are refused, with why. Cylinders, cones, and spheres count as the true surfaces;
+  any other curved face as its facets.
+
+It isn't a link: nothing is ever taken again from the file. The part's `caliper` keeps, by setting, where its value was
+measured: `{file, name, version, configuration, what, value, about, at, sources}`, `sources` being every file it
+depends on (in an assembly, its parts' and sub-assemblies' too) and `about` a value worked out from flat facets, close
+but not exact, which Assumptions says. A blue dot by the field's name shows it, gray once any of those files has a
+newer version or is in the trash; hovering says which file, version, and measurement. Typing over the value takes the
+dot away. The editor asks Vault for the files' versions as it opens and as the page comes back into view; files this
+person can't see leave the dot as it was.
+
 ### A network's JSON
 
 ```json
@@ -520,7 +545,10 @@ network's linked files in its summary (`vault_uses`), and Vault's file page list
             "mix": {"basis": "volume", "rows": [{"fluid": "liquid:Oxygen", "x": 0.75}, {"fluid": "gas:Nitrogen", "x": 0.25}]},
             "links": {}, "fields": [], "description": "",
             "inputs": {"temperature": {"source": "table", "rows": [[0, 90], [2, 95]]}},
-            "fitted": {"heat_transfer": {"how": "fit", "test": "Cold flow 3", "at": "2026-12-18T03:00:00Z"}}}],
+            "fitted": {"heat_transfer": {"how": "fit", "test": "Cold flow 3", "at": "2026-12-18T03:00:00Z"}},
+            "caliper": {"volume": {"file": 31, "name": "LOX tank.SLDPRT", "version": 4, "configuration": "Default",
+                                   "what": "space inside 4 faces, 1 opening closed flat", "value": 0.02, "about": false,
+                                   "at": "2026-12-28T03:00:00Z", "sources": [{"file": 31, "version": 4}]}}}],
  "edges": [{"id": "p2", "domain": "fluid", "type": "valve", "name": "LOX MOV", "x": 150, "y": 0, ...,
             "source": {"node": "p1", "port": "e"}, "target": null}],
  "notes": [{"id": "p3", "kind": "text", "x": 0, "y": -80, "w": 120, "h": 24, "text": "Feed system",

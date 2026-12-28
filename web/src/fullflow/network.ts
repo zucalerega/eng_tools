@@ -152,6 +152,20 @@ export interface Fitted {
     before?: number | string | null;
 }
 
+/** Where a setting's value was measured, in Caliper (Measure.tsx): the Vault file, at which version, and what of
+ * it. It stands while the setting is still that value; the file changed since, it's only marked so, to measure again. */
+export interface FromCaliper {
+    file: number;
+    name: string;
+    version: number;
+    configuration: string; // "" for a STEP, IGES, or STL file
+    what: string; // "Cylinder, diameter"
+    value: number; // SI, as it was put in
+    about: boolean; // worked out from the 3D view's flat facets, so it's close, not exact
+    at: string; // when it was taken
+    sources: { file: number; version: number }[]; // every file it depends on: in an assembly, its parts' too
+}
+
 /** What a fluid node holds: each fluid (by reference, fluids.ts; "" until it's picked) and its fraction (null until
  * it's typed), by mass or by volume. */
 export interface MixRow {
@@ -191,6 +205,7 @@ interface PartBase {
     description: string;
     inputs: Record<string, BoundaryInput>; // a link's key (pressure, command): its value over time
     fitted: Record<string, Fitted>; // a setting's key: the fit (or anchor) its value came from
+    caliper: Record<string, FromCaliper>; // a setting's key: where its value was measured
     mix: Mix | null; // what a fluid node holds; null for every other part
     piper: PiperLinkOf | null; // the Piper part it came from, and stays linked to; null for one made here
     segment?: SegmentOf; // on a network spread out (segments.ts): the whole it's a segment of, or an edge between two
@@ -637,8 +652,34 @@ function readPart(value: Record<string, unknown>): PartBase {
                     : [],
             ),
         ),
+        caliper: Object.fromEntries(
+            Object.entries(isRecord(value.caliper) ? value.caliper : {}).flatMap(([key, one]) => {
+                const read = readFromCaliper(one);
+                return read ? [[key, read] as const] : [];
+            }),
+        ),
         mix: readMix(value.mix),
         piper: readPiperLink(value.piper),
+    };
+}
+
+function readFromCaliper(value: unknown): FromCaliper | null {
+    if (!isRecord(value) || !Number.isInteger(value.file) || typeof value.value !== "number") {
+        return null;
+    }
+    return {
+        file: value.file as number,
+        name: text(value.name),
+        version: finite(value.version),
+        configuration: text(value.configuration),
+        what: text(value.what),
+        value: value.value,
+        about: value.about === true,
+        at: text(value.at),
+        sources: (Array.isArray(value.sources) ? value.sources : [])
+            .filter(isRecord)
+            .filter((one) => Number.isInteger(one.file) && Number.isInteger(one.version))
+            .map((one) => ({ file: one.file as number, version: one.version as number })),
     };
 }
 
@@ -888,6 +929,7 @@ export function addPart(network: Network, block: Block, at: Point): { network: N
         description: "",
         inputs: {},
         fitted: {},
+        caliper: {},
         mix: block.domain === "fluid" && block.place !== "edge" ? EMPTY_MIX : null,
         piper: null,
     };
@@ -1267,8 +1309,18 @@ export function setSetting(network: Network, id: string, key: string, value: num
             delete settings.cd; // its Cd is this over its orifice's area from here on (cdOf)
         }
         const { [key]: _gone, ...fitted } = part.fitted;
-        return { ...part, settings, fitted };
+        return { ...part, settings, fitted, caliper: stillMeasured(part.caliper, settings) };
     });
+}
+
+/** Where a part's settings were measured, but those that are no longer what was. */
+const stillMeasured = (caliper: PartBase["caliper"], settings: Values): PartBase["caliper"] =>
+    Object.fromEntries(Object.entries(caliper).filter(([key, one]) => settings[key] === one.value));
+
+/** A setting filled in with what Caliper measured, and marked so. */
+export function setMeasuredIn(network: Network, id: string, key: string, from: FromCaliper): Network {
+    const filled = key === "bore" ? setCd(network, id, { bore: from.value }) : setSetting(network, id, key, from.value);
+    return changeItems(filled, new Set([id]), (part) => ({ ...part, caliper: { ...part.caliper, [key]: from } }));
 }
 
 // --- a size: a CdA, however it's typed ----------------------------------------------------------------------------
@@ -1314,7 +1366,12 @@ export function setCd(
         } else if (cd !== null) {
             settings.cd = cd;
         }
-        return { ...one, settings, fitted: without(one.fitted, ["cda"]) };
+        return {
+            ...one,
+            settings,
+            fitted: without(one.fitted, ["cda"]),
+            caliper: stillMeasured(one.caliper, settings),
+        };
     });
 }
 
@@ -1662,6 +1719,7 @@ export function partsOfModel(
         description: "",
         inputs: {},
         fitted: {},
+        caliper: {},
         mix: null,
         piper: null,
     });

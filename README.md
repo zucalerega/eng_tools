@@ -969,6 +969,13 @@ waits for their fit to finish or be stopped, and a fit for their run.
   (`6061-T6 (SS)` is Aluminum 6061); one that FullFlow doesn't have (316L, say) is left blank, with a button
   that adds it to User-defined. Anyone who opens the network sees the file's name and mass, even if they
   can't see its folder in Vault. On the file's page in Vault, **Used in FullFlow** lists the networks that use it.
+- **Measure it in Caliper:** click into a length, diameter, area, or volume, then Vault's mark at its right (gone when
+  you leave the field). Pick a file (at first, the last one you measured for this network), and it opens in Caliper on the
+  right: click what to measure, then the reading to use; those the field can't take are grayed out. An area adds up every
+  face you click. A solid node's volume is the whole file's, or the part's you click. A fluid node's volume is the space
+  inside the faces you click: cut the part open with **Section** to reach them, and flat open ends are closed for you. A
+  blue dot by the field's name says it was measured (hover for the file and version), and turns gray once the file has
+  changed since. Nothing updates by itself: measure again for the new value, or type over it, which takes the dot away.
 - Every change is saved a moment later, and kept in the network's history. One person edits a
   network at a time: anyone else sees it, and an admin can take it over.
 

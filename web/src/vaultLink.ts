@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 // Vault's files as FullFlow takes them: what a part, an assembly, or a 3D file weighs, and what it's made of, as plain
 // data. The apps don't import each other (CLAUDE.md), so Vault offers it here, and App.tsx, which puts the apps
 // together, hands it over (provide), as it does Piper's P&IDs (piperLink.ts). FullFlow asks for a file as it is now, to
@@ -43,6 +45,10 @@ export interface VaultLinker {
     configurations: (file: number) => Promise<VaultConfiguration[]>;
     /** null: the configuration it was saved in. */
     read: (file: number, configuration: string | null) => Promise<VaultRead>;
+    /** Every file you can see, by its id: its latest version, or null in the trash. */
+    versions: () => Promise<ReadonlyMap<number, number | null>>;
+    /** Vault's mark, as small as said. */
+    mark: (size: number) => ReactNode;
 }
 
 let linker: VaultLinker | null = null;
@@ -60,4 +66,6 @@ export const vaultLink = {
     files: async () => here().files(),
     configurations: async (file: number) => here().configurations(file),
     read: async (file: number, configuration: string | null) => here().read(file, configuration),
+    versions: async () => here().versions(),
+    mark: (size: number): ReactNode => linker?.mark(size) ?? null,
 };

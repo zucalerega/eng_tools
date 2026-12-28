@@ -40,11 +40,21 @@ import { piperLink } from "./piperLink";
 import { onSite } from "./root";
 import { Link, navigate, usePathname } from "./router";
 import { useSession, useSessionStore } from "./session";
-import { piperSplit, split, usePiperSplit, useSplit } from "./split";
+import { caliperSplit, piperSplit, split, useCaliperSplit, usePiperSplit, useSplit } from "./split";
 import { SplitFrame } from "./SplitFrame";
 import { StorageBar } from "./storage";
 import { setTheme, useTheme, type Theme } from "./theme";
-import { inVault, movedToVault, VAULT, VaultMark, VaultPage, vaultSection, wholeWindow, withFolderTree } from "./vault";
+import {
+    CaliperBeside,
+    inVault,
+    movedToVault,
+    VAULT,
+    VaultMark,
+    VaultPage,
+    vaultSection,
+    wholeWindow,
+    withFolderTree,
+} from "./vault";
 import { canUseAdminMode, setAdminMode, useAdminMode } from "./vault/admin";
 import { vaultLinker } from "./vault/linking";
 import { useStore, useVault, type VaultState } from "./vault/store";
@@ -109,6 +119,7 @@ export function App() {
     const fullflowApp = inFullflow(pathname);
     const splitState = useSplit();
     const piperSide = usePiperSplit();
+    const caliperSide = useCaliperSplit();
     // A link from before Vault moved under /vault goes on to the same page there, with its query; one to Yorg's preview,
     // to the page it previewed.
     const moved = movedToVault(pathname) ?? fromPreview(pathname);
@@ -295,13 +306,20 @@ export function App() {
                 </main>
             ) : fullflowApp ? (
                 // FullFlow, and Yorg beside it when a network opens its runs there, or Piper on its left when it
-                // takes a diagram's parts (split.ts): they talk through the split screen in plain data, never
-                // importing each other.
+                // takes a diagram's parts, or Caliper over either while it measures for a field (split.ts): they
+                // talk through the split screen in plain data, never importing each other.
                 <main className={fullflowWholeWindow(pathname) ? "main-full" : undefined}>
                     <SplitFrame
                         left={<FullflowPage pathname={pathname} />}
                         right={
-                            piperSide ? (
+                            caliperSide ? (
+                                <CaliperBeside
+                                    key={`${caliperSide.file}:${caliperSide.configuration}:${caliperSide.field}`}
+                                    state={caliperSide}
+                                    onTake={caliperSplit.take}
+                                    onClose={caliperSplit.close}
+                                />
+                            ) : piperSide ? (
                                 <PiperBeside
                                     diagram={piperSide.diagram}
                                     onSend={(ids) => piperSplit.send({ diagram: piperSide.diagram, ids })}
@@ -313,8 +331,8 @@ export function App() {
                                 <YorgBeside state={splitState} onClose={split.close} />
                             ) : null
                         }
-                        rightLabel={piperSide ? PIPER : YORG}
-                        side={piperSide ? "left" : "right"}
+                        rightLabel={caliperSide ? "Caliper" : piperSide ? PIPER : YORG}
+                        side={piperSide && !caliperSide ? "left" : "right"}
                     />
                 </main>
             ) : (

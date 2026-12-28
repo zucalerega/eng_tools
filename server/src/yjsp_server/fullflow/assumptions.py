@@ -101,6 +101,17 @@ def _mass_estimated(node: dict[str, Any]) -> bool:
     return any(key in link["taken"] and settings.get(key) == link["taken"][key] for key in ("mass", "volume"))
 
 
+def _measured_about(part: dict[str, Any]) -> bool:
+    """Whether a setting of a part's is still what Caliper measured from the 3D view's flat facets, which is close, not
+    exact (web/src/fullflow/network.ts, FromCaliper)."""
+    taken = part.get("caliper")
+    settings = part.get("settings", {})
+    return isinstance(taken, dict) and any(
+        isinstance(one, dict) and one.get("about") is True and key in settings and settings[key] == one.get("value")
+        for key, one in taken.items()
+    )
+
+
 def _whole(part: dict[str, Any]) -> str:
     """What the node a segment is of, or an edge between two, is called."""
     segment = segment_of(part)
@@ -564,6 +575,10 @@ def assumptions_of(
             "Solids",
             f"{_named(estimated)}: mass or volume estimated by Vault from the 3D shape.",
         )
+    parts = [*body.network.get("nodes", []), *body.network.get("edges", [])]
+    about = list(dict.fromkeys(_whole(one) for one in parts if _measured_about(one)))
+    if about:
+        say("Measurements", f"{_named(about)}: a size measured in Caliper from the 3D view's flat facets, not exact.")
     say(
         "Solver",
         f"{'Steady: one operating point' if steady else f'Time steps of {settings.dt:g} s'}, solved to {settings.rtol:g}.",

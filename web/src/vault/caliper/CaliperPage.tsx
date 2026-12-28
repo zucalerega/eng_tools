@@ -5,6 +5,7 @@ import { Link, navigate, useSearch } from "../../router";
 import { vaultApi, type CaliperConfigurations, type CaliperModel, type FileDetail } from "../api";
 import { FileIcon, OpenInSolidWorks } from "../components";
 import { caliperUrl, fileFormat, fileUrl, kindOf, sheetFormat } from "../paths";
+import { paneKeys } from "../../split";
 import { useVault } from "../store";
 import { About, Details } from "./About";
 import { ComponentTree } from "./ComponentTree";
@@ -17,6 +18,8 @@ import { weigh, weighNode, type PartWeight, type Weighing } from "./weigh";
 import { formatLength, measureOne, measureTwo, UNITS } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
 import { initiallyHidden, shownNodes, tally, walk, type Model, type Node, type Units } from "./model";
+import { spaceInside } from "./space";
+import { TakePanel, type Taking } from "./TakePanel";
 import { Viewer, type Pick, type Section, type View } from "./viewer";
 import "./caliper.css";
 
@@ -35,10 +38,33 @@ import "./caliper.css";
 const DrawingPage = lazy(() => import("./DrawingPage").then((module) => ({ default: module.DrawingPage })));
 
 export function CaliperPage({ id }: { id: number }) {
-    const search = useSearch();
-    const params = new URLSearchParams(search);
-    const askedVersion = Number(params.get("version")) || null;
-    const askedConfiguration = params.get("configuration") || null;
+    const params = new URLSearchParams(useSearch());
+    return (
+        <CaliperFile
+            id={id}
+            askedVersion={Number(params.get("version")) || null}
+            askedConfiguration={params.get("configuration") || null}
+            show={(version, configuration) =>
+                navigate(caliperUrl(id, version ?? undefined, configuration ?? undefined))
+            }
+        />
+    );
+}
+
+/** A file in Caliper: at its own page, or beside another app, to take a measurement for (taking: Beside.tsx). */
+export function CaliperFile({
+    id,
+    askedVersion,
+    askedConfiguration,
+    show,
+    taking,
+}: {
+    id: number;
+    askedVersion: number | null;
+    askedConfiguration: string | null;
+    show(version: number | null, configuration: string | null): void;
+    taking?: Taking;
+}) {
     const [detail, setDetail] = useState<FileDetail | null>(null);
     const [models, setModels] = useState<CaliperModel[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
@@ -205,29 +231,26 @@ export function CaliperPage({ id }: { id: number }) {
                         {file.name}
                     </Link>
                 </h1>
-                <label className="caliper-choice">
-                    Version
-                    <select
-                        value={version}
-                        onChange={(event) =>
-                            navigate(caliperUrl(file.id, Number(event.target.value), askedConfiguration ?? undefined))
-                        }
-                    >
-                        {detail.versions.map((v) => (
-                            <option key={v.number} value={v.number}>
-                                v{v.number}
-                                {!cad && why(v.number) !== undefined ? " (no 3D model)" : ""}
-                            </option>
-                        ))}
-                    </select>
-                </label>
+                {!taking && (
+                    <label className="caliper-choice">
+                        Version
+                        <select
+                            value={version}
+                            onChange={(event) => show(Number(event.target.value), askedConfiguration)}
+                        >
+                            {detail.versions.map((v) => (
+                                <option key={v.number} value={v.number}>
+                                    v{v.number}
+                                    {!cad && why(v.number) !== undefined ? " (no 3D model)" : ""}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                )}
                 {!cad && configurations.length > 1 && (
                     <label className="caliper-choice">
                         Configuration
-                        <select
-                            value={showing}
-                            onChange={(event) => navigate(caliperUrl(file.id, version, event.target.value))}
-                        >
+                        <select value={showing} onChange={(event) => show(taking ? null : version, event.target.value)}>
                             {configurations.map((name) => (
                                 <option key={name} value={name}>
                                     {name}
@@ -240,11 +263,19 @@ export function CaliperPage({ id }: { id: number }) {
                 {!cad && configurations.length === 1 && <span className="muted">{configurations[0]}</span>}
                 <span className="caliper-head-about" ref={setAboutSlot} />
                 <span className="caliper-head-actions">
-                    <span className="caliper-head-mass" ref={setMassSlot} />
-                    <OpenInSolidWorks path={file.path} />
-                    <a className="button" href={vaultApi.downloadUrl(file.id, version)} download>
-                        Download
-                    </a>
+                    {taking ? (
+                        <button type="button" className="button-small" onClick={taking.close}>
+                            Close
+                        </button>
+                    ) : (
+                        <>
+                            <span className="caliper-head-mass" ref={setMassSlot} />
+                            <OpenInSolidWorks path={file.path} />
+                            <a className="button" href={vaultApi.downloadUrl(file.id, version)} download>
+                                Download
+                            </a>
+                        </>
+                    )}
                 </span>
             </header>
             {newest !== undefined && newest > file.version && (
@@ -255,7 +286,7 @@ export function CaliperPage({ id }: { id: number }) {
                         className="button-small"
                         onClick={() => {
                             setFresh((n) => n + 1);
-                            navigate(caliperUrl(file.id, undefined, askedConfiguration ?? undefined));
+                            show(null, askedConfiguration);
                         }}
                     >
                         Show version {newest}
@@ -288,6 +319,7 @@ export function CaliperPage({ id }: { id: number }) {
                     saved={saved ? { at: saved.created_at, by: saved.author.name } : null}
                     aboutSlot={aboutSlot}
                     massSlot={massSlot}
+                    taking={taking}
                 />
             )}
         </div>
@@ -398,6 +430,7 @@ function CaliperView({
     saved,
     aboutSlot,
     massSlot,
+    taking,
 }: {
     fileId: number;
     name: string;
@@ -407,7 +440,9 @@ function CaliperView({
     saved: { at: string; by: string } | null; // when this version was checked in, and by whom
     aboutSlot: HTMLElement | null; // where in the header what it shows goes, after the version
     massSlot: HTMLElement | null; // where in the header its mass goes, beside Open in SolidWorks
+    taking?: Taking;
 }) {
+    const root = useRef<HTMLDivElement>(null);
     const container = useRef<HTMLDivElement>(null);
     const viewer = useRef<Viewer | null>(null);
     const [noWebgl, setNoWebgl] = useState(false);
@@ -418,7 +453,9 @@ function CaliperView({
     const [isolated, setIsolated] = useState<ReadonlySet<string> | null>(null);
     const [selected, setSelected] = useState<string | null>(null);
     const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-    const [measuring, setMeasuring] = useState(false);
+    const wants = taking?.wants ?? null;
+    const adding = wants === "area" || wants === "space"; // faces picked are added up, not measured to each other
+    const [measuring, setMeasuring] = useState(wants !== null && wants !== "volume");
     const [picks, setPicks] = useState<Pick[]>([]);
     const [hovering, setHovering] = useState<Pick["entity"] | null>(null);
     const [units, setUnits] = useState<Units>("mm");
@@ -491,7 +528,7 @@ function CaliperView({
                     }
                 },
                 hover: setHovering,
-                pick: (pick) => setPicks((previous) => (previous.length >= 2 ? [pick] : [...previous, pick])),
+                pick: (pick) => picked.current(pick),
                 menu: (node, left, top) => {
                     setSelected(node); // so it's plain which part the menu is for
                     setMenu({ id: node, left, top, inTree: false });
@@ -533,22 +570,67 @@ function CaliperView({
     useEffect(() => viewer.current?.setPerspective(perspective), [perspective]);
     useEffect(() => viewer.current?.setOrigin(origin), [origin]);
     useEffect(() => viewer.current?.setMeasuring(measuring), [measuring]);
+    // What a click picks: one or two things, to measure; or, added up, each face clicked, out again on a second click.
+    const picked = useRef<(pick: Pick) => void>(() => undefined);
+    useEffect(() => {
+        picked.current = (pick) =>
+            setPicks((previous) => {
+                if (!adding) {
+                    return previous.length >= 2 ? [pick] : [...previous, pick];
+                }
+                const again = pick.face && previous.find((one) => one.face?.key === pick.face!.key);
+                return again ? previous.filter((one) => one !== again) : [...previous, pick];
+            });
+    }, [adding]);
+    useEffect(() => {
+        viewer.current?.setPicking(wants === "space" ? "own faces" : adding ? "faces" : "any");
+    }, [wants, adding]);
+    const top = useMemo(
+        () => ({ file: fileId, name, version, configuration: info?.configuration ?? "" }),
+        [fileId, name, version, info],
+    );
+    const space = useMemo(
+        () =>
+            wants === "space" && picks.length > 0
+                ? spaceInside(
+                      picks.flatMap(({ entity, face }) =>
+                          entity.kind === "face" && face
+                              ? [
+                                    {
+                                        key: face.key,
+                                        geometry: entity.face,
+                                        corners: face.corners(),
+                                        outward: face.outward(),
+                                    },
+                                ]
+                              : [],
+                      ),
+                  )
+                : null,
+        [wants, picks],
+    );
+    useEffect(() => viewer.current?.setCaps(space && "caps" in space ? space.caps : []), [space]);
     useEffect(() => viewer.current?.setPicked(picks), [picks]);
     useEffect(() => {
         const [first, second] = picks;
         const measurement =
-            first && second
+            first && second && !adding
                 ? measureTwo(first.entity, second.entity, units)
                 : first
                   ? measureOne(first.entity, units)
                   : null;
         const line = measurement?.line;
         const text = measurement?.readings[0]?.value ?? "";
-        viewer.current?.setAnnotation(line ? { line, text } : null);
-    }, [picks, units]);
+        viewer.current?.setAnnotation(line && !adding ? { line, text } : null);
+    }, [picks, units, adding]);
     useEffect(() => {
         viewer.current?.setSections(sections.filter((section) => section.on));
-    }, [sections, loaded]);
+        if (adding) {
+            setPicks((previous) =>
+                previous.some((pick) => pick.cut) ? previous.filter((pick) => !pick.cut) : previous,
+            );
+        }
+    }, [sections, loaded, adding]);
 
     // F to fit, Esc to let go of what's picked, then of measuring, then of what's selected.
     useEffect(() => {
@@ -557,11 +639,16 @@ function CaliperView({
             if (target?.closest("input, select, textarea, [contenteditable]") || event.metaKey || event.ctrlKey) {
                 return;
             }
+            if (taking && !paneKeys.mine(root.current)) {
+                return; // the app's beside it
+            }
             if (event.key === "f" || event.key === "F") {
                 viewer.current?.fit();
             } else if (event.key === "Escape") {
                 if (picks.length > 0) {
                     setPicks([]);
+                } else if (taking) {
+                    setSelected(null);
                 } else if (measuring) {
                     setMeasuring(false);
                 } else if (weighingOpen) {
@@ -573,7 +660,7 @@ function CaliperView({
         };
         window.addEventListener("keydown", key);
         return () => window.removeEventListener("keydown", key);
-    }, [picks, measuring, weighingOpen]);
+    }, [picks, measuring, weighingOpen, taking]);
 
     const toggle = (set: ReadonlySet<string>, id: string): Set<string> => {
         const changed = new Set(set);
@@ -714,7 +801,7 @@ function CaliperView({
                     </button>
                 </Notice>
             )}
-            <div className="caliper-body">
+            <div className="caliper-body" ref={root}>
                 <aside className="caliper-side" aria-label="Components" ref={tree}>
                     <div className="caliper-side-head">
                         <h2>{info?.kind === "part" ? "Bodies" : "Components"}</h2>
@@ -771,19 +858,21 @@ function CaliperView({
                             </button>
                             <ViewsMenu choose={(view) => viewer.current?.view(view)} />
                             <SectionsMenu sections={sections} bounds={bounds} units={units} change={setSections} />
-                            <button
-                                type="button"
-                                aria-pressed={measuring}
-                                className={measuring ? "caliper-on" : undefined}
-                                title="Measure faces, edges, and corners (Esc to stop)"
-                                onClick={() => {
-                                    setMeasuring(!measuring);
-                                    setWeighingOpen(false);
-                                    setPicks([]);
-                                }}
-                            >
-                                Measure
-                            </button>
+                            {!taking && (
+                                <button
+                                    type="button"
+                                    aria-pressed={measuring}
+                                    className={measuring ? "caliper-on" : undefined}
+                                    title="Measure faces, edges, and corners (Esc to stop)"
+                                    onClick={() => {
+                                        setMeasuring(!measuring);
+                                        setWeighingOpen(false);
+                                        setPicks([]);
+                                    }}
+                                >
+                                    Measure
+                                </button>
+                            )}
                             <DisplayMenu
                                 options={[
                                     ["Edges", edges, setEdges],
@@ -799,7 +888,7 @@ function CaliperView({
                                     ))}
                                 </select>
                             </label>
-                            {mass && (
+                            {mass && !taking && (
                                 <label>
                                     <span className="visually-hidden">Mass units</span>
                                     <select
@@ -836,7 +925,22 @@ function CaliperView({
                                   : "Loading the model…"}
                         </p>
                     )}
-                    {measuring && (
+                    {taking && loaded && (
+                        <TakePanel
+                            taking={taking}
+                            model={loaded.model}
+                            info={info}
+                            top={top}
+                            picks={picks}
+                            hovering={hovering}
+                            selected={selected}
+                            space={space}
+                            units={units}
+                            drop={(pick) => setPicks((previous) => previous.filter((one) => one !== pick))}
+                            clear={() => setPicks([])}
+                        />
+                    )}
+                    {measuring && !taking && (
                         <MeasurePanel
                             hovering={hovering}
                             picked={picks.map((pick) => pick.entity)}

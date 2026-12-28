@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ComponentProps } from "react";
 import { Notice, Time } from "../components";
 import { vaultApi } from "./api";
 import { Link } from "../router";
@@ -25,6 +25,17 @@ export { inVault, movedToVault, VAULT } from "./paths";
 // flat, have a page of their own, without three.js.
 const CaliperPage = lazy(() => import("./caliper/CaliperPage").then((module) => ({ default: module.CaliperPage })));
 const DrawingPage = lazy(() => import("./caliper/DrawingPage").then((module) => ({ default: module.DrawingPage })));
+
+const Beside = lazy(() => import("./caliper/Beside").then((module) => ({ default: module.CaliperBeside })));
+
+/** Caliper beside another app, to measure for one of its fields (split.ts). */
+export function CaliperBeside(props: ComponentProps<typeof Beside>) {
+    return (
+        <Suspense fallback={<p className="muted caliper-page-message">Loading…</p>}>
+            <Beside {...props} />
+        </Suspense>
+    );
+}
 
 /** Which of Vault's sections a page is in, for the top bar. */
 export function vaultSection(pathname: string): string {

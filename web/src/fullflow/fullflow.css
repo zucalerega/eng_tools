@@ -700,6 +700,26 @@
     border-color: var(--danger);
 }
 
+/* Vault's mark, to measure a field in Caliper: only while the field's in use. */
+.ff-measure {
+    display: none;
+    flex: none;
+    height: auto;
+    padding: 0.15rem;
+    border: none;
+    background: none;
+    color: var(--muted);
+}
+
+.ff-input:focus-within > .ff-measure {
+    display: inline-flex;
+}
+
+.ff-measure:hover:not(:disabled) {
+    background: var(--row-hover);
+    color: var(--accent);
+}
+
 .ff-unit {
     flex: 0 0 auto;
     min-width: 3rem;

@@ -594,6 +594,7 @@ test("a part is found by its name, and the right-click menu is Piper's", async (
         "Flip",
         "Bring to front",
         "Send to back",
+        "Create supernode",
         "Zoom to",
         "Fit all",
         "Select all",

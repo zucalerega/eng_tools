@@ -36,7 +36,7 @@ export function placeOfPart(network: Network, id: string): Box | null {
 }
 
 /** Where a line from a box's middle to a point leaves the box. */
-function leaving(box: Box, to: Point): Point {
+export function leaving(box: Box, to: Point): Point {
     const middle = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 };
     const dx = to.x - middle.x;
     const dy = to.y - middle.y;
@@ -48,7 +48,7 @@ function leaving(box: Box, to: Point): Point {
     return { x: middle.x + dx * share, y: middle.y + dy * share };
 }
 
-const middleOf = (box: Box): Point => ({ x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 });
+export const middleOf = (box: Box): Point => ({ x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 });
 
 /** A kind's icon, 16 across, around its middle: a clock, a link with an arrow, or a stop sign. */
 export function SequenceIcon({ kind }: { kind: SequenceKind }) {
@@ -142,6 +142,7 @@ export function SequenceLayer({
     idle,
     selection,
     readOnly,
+    guests,
 }: {
     network: Network; // spread out, its parts where they're drawn
     sequences: readonly Sequence[]; // as the network keeps them, where they're drawn
@@ -149,6 +150,7 @@ export function SequenceLayer({
     idle: ReadonlyMap<string, string>; // those that never move their valve, and why
     selection: ReadonlySet<string>;
     readOnly: boolean;
+    guests: ReadonlyMap<string, unknown>; // those drawn in a supernode from outside it
 }) {
     const drawn = sequences.map((one) => ({ one, said: summaryOf(one, network.units) }));
     return (
@@ -164,7 +166,7 @@ export function SequenceLayer({
                     <g
                         key={one.id}
                         data-item={one.id}
-                        className={`ff-sequence${selection.has(one.id) ? " ff-selected" : ""}${idle.has(one.id) ? " ff-sequence-idle" : ""}`}
+                        className={`ff-sequence${selection.has(one.id) ? " ff-selected" : ""}${idle.has(one.id) ? " ff-sequence-idle" : ""}${guests.has(one.id) ? " ff-guest" : ""}`}
                         role="img"
                         aria-label={`${one.name}, ${KIND_LABELS[one.kind]}: ${said}`}
                         transform={`translate(${one.x} ${one.y})`}

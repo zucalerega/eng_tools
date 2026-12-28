@@ -40,6 +40,19 @@ export function HelpPage() {
                         put notes on the drawing.
                     </li>
                     <li>
+                        <strong>A supernode</strong> (the gem, over Text) keeps parts off the main diagram. Double-click
+                        it to open it and add parts in it, or another supernode; ← Main diagram, or Esc, goes back. To
+                        put parts that are already there in one, drag them onto the gem; or select them, then
+                        right-click and pick Create supernode, or drag the gem from the parts menu onto them. What
+                        they&apos;re connected to stays connected. To connect something outside to what&apos;s in it,
+                        drag a line from it to the gem (or from a point of the gem to it), open the supernode, and
+                        connect it there, where it&apos;s drawn dashed. The line is dotted until it&apos;s connected to
+                        something. Deleting the line, or the dashed part in the supernode, deletes those connections and
+                        nothing else. Expel contents puts everything in it back on the diagram and deletes the
+                        supernode; Delete deletes it with everything in it. It changes only the drawing: a network runs
+                        the same with or without one.
+                    </li>
+                    <li>
                         <strong>A fluid node</strong> has no type: give it a volume (inside the network), a pressure, a
                         temperature, and what it holds (Fluid concentration: pick a fluid, or + for another, from those
                         Properties &gt; Fluids picks, and its fraction; the switch says by mass or by volume). Every

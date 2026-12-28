@@ -405,6 +405,55 @@ test("a sensitivity ranks what moves a result, says what doesn't, and picks its 
     expect(screen.getByRole("img", { name: /^Injector/ })).toBeTruthy();
 });
 
+test("a supernode changes nothing swept, and a sensitivity's bar opens the one its part is in", async () => {
+    // The manifold and what's after it in a supernode, the injector in another in that.
+    const gathered = {
+        ...FEED,
+        nodes: FEED.nodes.map((one) => (one.id === "p1" ? one : { ...one, within: "g1" })),
+        edges: FEED.edges.map((one) => (one.id === "p5" ? { ...one, within: "g2" } : one)),
+        supers: [
+            { id: "g1", name: "Engine", x: 320, y: 200, joins: [] },
+            { id: "g2", name: "Injection", x: 480, y: 200, joins: [], within: "g1" },
+        ],
+    };
+    const { kinds, fluids, of } = await parts();
+    const changes = [FEED, gathered].map((one) => {
+        const network = readNetwork(one);
+        const swept = of(network);
+        const axes = swept.map((each) => axisOf(each));
+        return changesOf(
+            network,
+            swept,
+            axes,
+            axes.flatMap((_, at) => sidesOf(swept[at]!, at)),
+            kinds,
+            fluids,
+        );
+    });
+    expect(changes[1]!.length).toBeGreaterThan(0);
+    expect(changes[1]).toEqual(changes[0]);
+
+    const team = await Team.create();
+    const made = await team.network(team.chief, "Gathered", gathered);
+    renderApp(team.chief, `/fullflow/networks/${made.id}`);
+    await screen.findByRole("img", { name: "Engine, supernode" }, { timeout: 5000 });
+    expect(screen.queryByRole("img", { name: /^Injector/ })).toBeNull();
+    await openStudy(/^Sensitivity/);
+    const dialog = within(await screen.findByRole("dialog", { name: "Sensitivity" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Start" }));
+    await done();
+    const bar = (name: RegExp) => viewer().getByRole("button", { name });
+    await userEvent.click(bar(/^Injector · CdA/));
+    expect(await screen.findByRole("img", { name: /^Injector/ })).toBeTruthy();
+    const inspector = within(screen.getByRole("region", { name: "Inspector" }));
+    expect((inspector.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Injector");
+    // And one on the main diagram goes back out to it.
+    await userEvent.click(bar(/^Run tank · Pressure/));
+    expect(await screen.findByRole("img", { name: "Engine, supernode" })).toBeTruthy();
+    expect((inspector.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Run tank");
+    expect(bar(/^Run tank · Pressure/).getAttribute("aria-pressed")).toBe("true");
+});
+
 test("two settings over time make a map, lines, and each run over time", async () => {
     const team = await Team.create();
     const made = await team.network(team.chief, "Blowdown", BOTTLE);

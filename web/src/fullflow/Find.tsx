@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { PartKind } from "../systemModels";
 import { partsOf, placeOf, type Network, type Part } from "./network";
 import { KIND_LABELS, type Sequence } from "./sequences";
+import type { Supernode } from "./supers";
 
 // Finding a part on the network (Ctrl+F), as Piper's find box does: type its name (LOX MOV) or what it is (valve), and
 // pick it from the list, or press Enter for the first: the view goes to it, and it's selected.
@@ -9,24 +10,26 @@ import { KIND_LABELS, type Sequence } from "./sequences";
 export const FIND_BOX = "ff-find";
 const MOST = 50;
 
-/** What's found is called: its type, or a sequence's kind. */
-const calledIn = (one: Part | Sequence, kinds: ReadonlyMap<string, PartKind>): string =>
-    "kind" in one ? KIND_LABELS[one.kind] : (kinds.get(one.type)?.label ?? placeOf(one));
+type Found = Part | Sequence | Supernode;
 
-/** The parts (and the sequences) a search finds: those whose names start with it first, then those with it in their names, then those
+/** What's found is called: its type, or a sequence's kind. */
+const calledIn = (one: Found, kinds: ReadonlyMap<string, PartKind>): string =>
+    "joins" in one ? "Supernode" : "kind" in one ? KIND_LABELS[one.kind] : (kinds.get(one.type)?.label ?? placeOf(one));
+
+/** The parts (and the sequences and supernodes) a search finds: those whose names start with it first, then those with it in their names, then those
  * whose type has it. */
-export function findParts(network: Network, kinds: ReadonlyMap<string, PartKind>, text: string): (Part | Sequence)[] {
+export function findParts(network: Network, kinds: ReadonlyMap<string, PartKind>, text: string): Found[] {
     const wanted = text.trim().toLowerCase();
     if (!wanted) {
         return [];
     }
-    const typeOf = (one: Part | Sequence) =>
-        ("kind" in one ? KIND_LABELS[one.kind] : (kinds.get(one.type)?.label ?? "")).toLowerCase();
-    const rank = (part: Part | Sequence) => {
+    const typeOf = (one: Found) =>
+        ("joins" in one || "kind" in one ? calledIn(one, kinds) : (kinds.get(one.type)?.label ?? "")).toLowerCase();
+    const rank = (part: Found) => {
         const name = part.name.toLowerCase();
         return name.startsWith(wanted) ? 0 : name.includes(wanted) ? 1 : typeOf(part).includes(wanted) ? 2 : 3;
     };
-    return [...partsOf(network), ...network.sequences]
+    return [...partsOf(network), ...network.sequences, ...network.supers]
         .map((part) => ({ part, rank: rank(part) }))
         .filter((one) => one.rank < 3)
         .sort((a, b) => a.rank - b.rank || a.part.name.localeCompare(b.part.name, undefined, { numeric: true }))
@@ -50,7 +53,7 @@ export function FindBox({
     const found = useMemo(() => findParts(network, kinds, text), [network, kinds, text]);
     const showing = open && text.trim() !== "";
 
-    function go(part: Part | Sequence | undefined) {
+    function go(part: Found | undefined) {
         if (part) {
             onGo(part.id);
             setOpen(false);

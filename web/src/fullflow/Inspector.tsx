@@ -51,6 +51,7 @@ import { SegmentPanel, SegmentsPanel } from "./SegmentsPanel";
 import { SolidPanel } from "./SolidPanel";
 import { SequencePanel, ValveSequences, type GainsWork } from "./SequencePanel";
 import { isValve, rankedFor, sequenceById } from "./sequences";
+import { joinOf, renameSuper, superById, unjoin } from "./supers";
 import { SOLID_KINDS } from "./solids";
 import { endNode, nearestAttach, PORT_LABELS } from "./shapes";
 import { shownText, typedValue, unitLabel } from "./units";
@@ -411,6 +412,7 @@ export function Inspector({
     linkOf,
     measurableOf,
     onNetworkChange,
+    onExpel,
     analyst,
     gains,
     onGains,
@@ -452,6 +454,7 @@ export function Inspector({
     linkOf?: (part: Part) => ReactNode; // what a part linked to Piper (PiperLinks.tsx), or a solid to Vault, says of it
     measurableOf: (part: Part) => Measurable; // which of its fields Caliper can measure (Measure.tsx)
     onNetworkChange: (network: Network) => void; // a sequence, or a valve's own (its CdA by position, its ranking), changed
+    onExpel: (supernode: string) => void;
     analyst: boolean; // who can work out an LQR controller's gains
     gains: GainsWork | null;
     onGains: (sequence: string) => void;
@@ -508,6 +511,58 @@ export function Inspector({
                     className="button-small button-danger"
                     disabled={readOnly}
                     onClick={() => onConnect(wiredEdge.id, wired.end, null)}
+                >
+                    Delete the connection
+                </button>
+            </section>
+        );
+    }
+
+    const gem = id === undefined ? undefined : superById(network, id);
+    if (gem) {
+        return (
+            <section className="ff-inspector" aria-label="Inspector" key={gem.id}>
+                <h2>Supernode</h2>
+                <CommitField
+                    label="Name"
+                    value={gem.name}
+                    disabled={readOnly}
+                    problemOf={(typed) =>
+                        !typed.trim()
+                            ? "A supernode needs a name"
+                            : typed.trim().length > 100
+                              ? "A supernode's name can be up to 100 characters"
+                              : null
+                    }
+                    onCommit={(typed) => onNetworkChange(renameSuper(network, gem.id, typed))}
+                />
+                <button
+                    type="button"
+                    className="button-small"
+                    disabled={readOnly}
+                    title="Take everything in it out, onto the diagram it's on, and delete the supernode"
+                    onClick={() => onExpel(gem.id)}
+                >
+                    Expel contents
+                </button>
+            </section>
+        );
+    }
+    const across = id === undefined ? null : joinOf(id);
+    if (across) {
+        const item = partById(network, across.item) ?? sequenceById(network, across.item);
+        return (
+            <section className="ff-inspector" aria-label="Inspector">
+                <h2>Connection</h2>
+                <p>
+                    {item?.name} and {superById(network, across.super)?.name}
+                </p>
+                <button
+                    type="button"
+                    className="button-small button-danger"
+                    disabled={readOnly}
+                    title="Delete it, and every connection it stands for in the supernode"
+                    onClick={() => onNetworkChange(unjoin(network, across.super, across.item))}
                 >
                     Delete the connection
                 </button>

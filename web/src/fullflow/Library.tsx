@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { BLOCK_DRAG, blockData, NOTE_DRAG, SEQUENCE_DRAG } from "./Canvas";
+import { BLOCK_DRAG, blockData, NOTE_DRAG, SEQUENCE_DRAG, SUPER_DRAG } from "./Canvas";
 import { BlockIcon, ShapeIcon } from "./icons";
 import { DOMAIN_LABELS, SHAPE_LABELS, SHAPES, type Block, type Domain, type NoteKind, type Role } from "./network";
 import { SequenceIcon } from "./SequenceLayer";
+import { GemIcon } from "./SuperLayer";
 import { KIND_HELP, KIND_LABELS, type SequenceKind } from "./sequences";
 
 // The library, above the inspector: a block for each domain FullFlow runs (fluid and solid; electric and custom parts are
 // drawn where a network has them, but aren't offered) and place (a node inside
 // the network, a node at its boundary, an edge between nodes), dragged onto the canvas or clicked to put it in the
-// middle of the view; its type is picked in the inspector once it's there. Beside them, past a dotted line, text and
+// middle of the view; its type is picked in the inspector once it's there. Beside them, past a dotted line, the supernode (supers.ts), and text and
 // shapes, to note things on the drawing, and past another, the sequences, what moves the valves as a run goes and what ends
 // it: dropped on a part, or clicked with one selected, it's connected there.
 
@@ -26,12 +27,14 @@ export function Library({
     onNote,
     onSequence,
     steady,
+    onSuper,
 }: {
     readOnly: boolean;
     onAdd: (block: Block) => void;
     onNote: (kind: NoteKind) => void;
     onSequence: (kind: SequenceKind) => void;
     steady: boolean; // it runs steady, so none of them act
+    onSuper: () => void;
 }) {
     const [shapes, setShapes] = useState(false);
     const pop = useRef<HTMLDivElement>(null);
@@ -112,7 +115,25 @@ export function Library({
                     </div>
                 ))}
             </div>
-            <div className="ff-notes" role="group" aria-label="Notes">
+            <div className="ff-notes" role="group" aria-label="Supernode and notes">
+                <div className="ff-notes-one">
+                    <span className="ff-library-head">Supernode</span>
+                    <button
+                        type="button"
+                        className="ff-block"
+                        draggable={!readOnly}
+                        disabled={readOnly}
+                        aria-label="Supernode"
+                        title="Supernode, to keep parts in, out of the way: drag it onto the network, or onto parts selected there to put them in it, or click"
+                        onDragStart={(event) => {
+                            event.dataTransfer.setData(SUPER_DRAG, "supernode");
+                            event.dataTransfer.effectAllowed = "copy";
+                        }}
+                        onClick={() => onSuper()}
+                    >
+                        <GemIcon />
+                    </button>
+                </div>
                 <div className="ff-notes-one">
                     <span className="ff-library-head">Text</span>
                     {note("text", "ff-block")}

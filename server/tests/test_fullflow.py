@@ -2669,3 +2669,29 @@ def test_a_run_says_if_friction_it_left_out_would_have_mattered(team):
     assert started["warnings"]
     notes = finished(team, chief, started["id"])["notes"]
     assert any(note.startswith("COPV ran as lossless between its segments, but at the flow it had") for note in notes)
+
+
+def test_a_supernode_changes_nothing_that_runs(team):
+    """Parts put in a supernode are the network's as they were: it's kept as sent, and it runs, and is written, the same."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+    plain = drain()
+    gathered = {
+        **plain,
+        "nodes": [{**one, "within": "g1"} for one in plain["nodes"][:1]] + plain["nodes"][1:],
+        "edges": [{**one, "within": "g1"} for one in plain["edges"]],
+        "supers": [
+            {
+                "id": "g1",
+                "name": "Tank side",
+                "x": 0,
+                "y": 0,
+                "joins": [{"item": plain["nodes"][1]["id"], "port": "w", "at": "e", "end": None, "x": 160, "y": 0}],
+            }
+        ],
+    }
+    assert script_text(team, chief, gathered) == script_text(team, chief, plain)
+    made = make(team, chief)
+    saved(team, chief, made, gathered, made["version"])
+    assert opened(team, chief, made)["network"] == gathered
+    before, after = (ran(team, chief, one, {}) for one in (plain, gathered))
+    assert (before["times"], before["series"]) == (after["times"], after["series"])

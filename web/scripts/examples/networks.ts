@@ -350,7 +350,7 @@ function waterHammer(): Example {
     const water = { "liquid:Water": 1 };
     const cool = d.si("temperature", 20);
     const bore = { roughness: d.si("length", 0.000002) };
-    d.fluid("p1", "Supply", [-520, 0], "boundary", water, { pressure: d.si("pressure", 5), temperature: cool });
+    d.fluid("p1", "Supply", [-700, 0], "boundary", water, { pressure: d.si("pressure", 5), temperature: cool });
     d.fluid(
         "p2",
         "Pipe",
@@ -367,7 +367,7 @@ function waterHammer(): Example {
         { segments: 10 },
     );
     d.fluid("p3", "Drain", [900, 0], "boundary", water, { pressure: d.si("pressure", 0.1), temperature: cool });
-    d.edge("p4", "line", "Inlet line", [-420, 0], ["p1", "e"], ["p2", "w"], {
+    d.edge("p4", "line", "Inlet line", [-580, 0], ["p1", "e"], ["p2", "w"], {
         length: 1,
         diameter: d.si("length", 0.02),
         ...bore,

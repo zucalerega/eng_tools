@@ -14,11 +14,13 @@ from ..errors import Forbidden
 from ..models import User
 from ..simulation import catalog
 from ..simulation.runs import Runs
-from . import folders, history, library, networks, runs, sweeps
+from . import examples, folders, history, library, networks, runs, sweeps
 from .assumptions import assumptions_of, phase_warnings, warnings_of
 from .models import Network
 from .schemas import (
     DuplicateIn,
+    ExampleIn,
+    ExampleOut,
     FolderChangeIn,
     FolderIn,
     FolderOut,
@@ -102,6 +104,34 @@ def post_network(body: NetworkIn, user: ActiveUser, db: DB) -> NetworkDetailOut:
         db, user, name=body.name, folder_id=body.folder_id, description=body.description, network=body.network
     )
     return _detail(db, new, user)
+
+
+@router.get("/examples")
+def get_examples(user: ActiveUser) -> list[ExampleOut]:
+    """The examples a new network can start as, the simplest first, and the files each needs in Yorg."""
+    return [ExampleOut(**one) for one in examples.listed()]
+
+
+@router.get("/examples/{key}/files/{file}")
+def get_example_file(key: str, file: str, user: ActiveUser) -> Response:
+    """One of an example's files for Yorg (its run's results, or its made-up test), as a CSV file."""
+    return Response(examples.file(key, file), media_type="text/csv; charset=utf-8")
+
+
+@router.post("/examples/{key}", status_code=201)
+def post_example(key: str, body: ExampleIn, user: ActiveUser, db: DB) -> NetworkDetailOut:
+    """A new network as an example is: drawn, described, with its run in the history and its sweep. tests: the tests in
+    Yorg its files are, which whoever makes it adds first (a run whose test isn't said is left out)."""
+    made = examples.make(
+        db,
+        user,
+        key,
+        name=body.name,
+        folder_id=body.folder_id,
+        yorg_folder_id=body.yorg_folder_id,
+        tests=body.tests,
+    )
+    return _detail(db, made, user)
 
 
 @router.post("/networks/move")

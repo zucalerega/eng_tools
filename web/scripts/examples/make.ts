@@ -10,6 +10,7 @@ import { spread } from "../../src/fullflow/segments";
 import { withSolids } from "../../src/fullflow/solids";
 import { gather } from "../../src/fullflow/supers";
 import { axisOf, changesOf, partsNamed, settingsOf, stepped, sweepPoints } from "../../src/fullflow/sweeps";
+import { unitLabel } from "../../src/fullflow/units";
 import { unitOf } from "../../src/diagram/units";
 import type { PartKind } from "../../src/systemModels";
 import { EXAMPLES, type Example } from "./networks";
@@ -141,28 +142,28 @@ async function run(network: Network, kinds: Kinds) {
 /** A made-up test: the network run with what the test had in place of what the network guesses, and what one of its
  * sensors would have read of it, with noise (the same each time it's made). */
 async function madeUpTest(network: Network, test: NonNullable<Example["test"]>, kinds: Kinds): Promise<string> {
-    const changed = (part: string, settings: Record<string, unknown>) =>
+    const changed = (part: string) =>
         Object.fromEntries(test.changes.filter(([of]) => of === part).map(([, key, value]) => [key, value]));
     const had = readNetwork({
         ...network,
         nodes: network.nodes.map((one) => ({
             ...one,
-            settings: { ...one.settings, ...changed(one.id, one.settings) },
+            settings: { ...one.settings, ...changed(one.id) },
         })),
         edges: network.edges.map((one) => ({
             ...one,
-            settings: { ...one.settings, ...changed(one.id, one.settings) },
+            settings: { ...one.settings, ...changed(one.id) },
         })),
     });
     const { result } = await run(had, kinds);
     const unit = unitOf("pressure", network.units.setup);
-    const noise = normal(2026);
+    const noise = normal(380); // one that starts near 0: a run compared with a test starts from its first reading
     const read = result.series[test.measures] ?? [];
-    const rows = result.t.map((t, at) => {
+    const rows = result.times.map((t, at) => {
         const value = (read[at] ?? 0) + test.noise * noise();
-        return `${rounded(t)},${unit.fromSI(value).toFixed(2)}`;
+        return `${rounded(t)},${unit.fromSI(value).toFixed(1)}`;
     });
-    return [`Time (s),${test.channel} (${unit.label})`, ...rows, ""].join("\n");
+    return [`Time (s),${test.channel} (${unitLabel("pressure", network.units)})`, ...rows, ""].join("\n");
 }
 
 /** Normally spread numbers, one standard deviation at 1, always the same ones for a seed. */

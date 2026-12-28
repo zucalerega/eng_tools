@@ -123,7 +123,7 @@ function simpleBlowdown(): Example {
             channel: "PT-1",
             measures: "p1.pressure",
             changes: [["p3", "cda", d.si("area", 2)]],
-            noise: d.si("pressure", 1),
+            noise: d.si("pressure", 0.5),
         },
         sweep: { name: "Orifice CdA", where: "p3", key: "cda", from: d.si("area", 1), to: d.si("area", 3), count: 11 },
     };

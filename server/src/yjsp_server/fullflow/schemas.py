@@ -180,6 +180,33 @@ class NetworkIn(BaseModel):
     network: dict[str, Any] | None = None  # None: an empty one
 
 
+class ExampleFileOut(BaseModel):
+    """One of an example's files for Yorg: a CSV file (its name in the example), and what its test is called there."""
+
+    file: str
+    name: str
+
+
+class ExampleOut(BaseModel):
+    """An example a new network can start as: what the web app lists it as, what its network is called until it's named,
+    and the tests in Yorg it needs, for whoever makes one to add if they aren't there."""
+
+    key: str
+    label: str
+    name: str
+    files: list[ExampleFileOut]
+
+
+class ExampleIn(BaseModel):
+    """A new network as an example is, in a folder (folder_id) or at the top; the Yorg folder its runs go to, and which
+    test in Yorg each of its files is (by the file's name)."""
+
+    name: Name
+    folder_id: int | None = None
+    yorg_folder_id: int | None = None
+    tests: dict[Annotated[str, StringConstraints(max_length=200)], int] = Field(default_factory=dict, max_length=20)
+
+
 class NetworkChangeIn(BaseModel):
     """A new name, folder (null: the top), description, or Yorg folder for its runs' results (null: none). Leave out
     what doesn't change."""

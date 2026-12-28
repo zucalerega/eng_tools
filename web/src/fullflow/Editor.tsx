@@ -121,6 +121,7 @@ import {
     wire,
     yorgUnsetOf,
     type Copied,
+    type Hook,
     type Network,
     type NetworkUnits,
     type RunSettings,
@@ -163,12 +164,31 @@ import {
     type SequenceKind,
 } from "./sequences";
 import { boxOf, noteBox } from "./shapes";
+import { gemBox, GemIcon, nearestGemPort } from "./SuperLayer";
+import {
+    addSuper,
+    domainsAcross,
+    endWanted,
+    enter,
+    expel,
+    flattened,
+    guestsOf,
+    joinOf,
+    joinTo,
+    leave,
+    levelOf,
+    saidOfSupers,
+    seen,
+    superById,
+    unjoined,
+} from "./supers";
 
 // A network's editor: the canvas, the library and the inspector beside it, and the header with the network's name,
 // whether it's saved, undo and redo, the zoom, and finding a part, as Piper's are. While it's open it holds the network for you (only you change
 // it, as the server sees to; it says you're still at it every minute), and saves each change a moment after it's made,
 // as the next version: if someone else saved it since you opened it, or took it over, nothing of yours is saved over
-// theirs, and the editor says so. Someone else editing it: it's shown, and an admin can take it over.
+// theirs, and the editor says so. A supernode opened (supers.ts) is drawn in the canvas's place, with a way back over it:
+// what's changed is changed as it's drawn there (here, and back). Someone else editing it: it's shown, and an admin can take it over.
 
 const SAVE_AFTER = 800; // ms after the last change
 const ASK_EVERY = 400; // ms between asking how a run's going
@@ -356,6 +376,8 @@ export function EditorPage({ id }: { id: number }) {
     const [selection, setSelection] = useState<Set<string>>(new Set());
     const [view, setView] = useState<View>({ x: -400, y: -250, zoom: 1 });
     const [menu, setMenu] = useState<CanvasMenu | null>(null);
+    const [inside, setInside] = useState(""); // the supernode that's open, by its id ("": the main diagram)
+    const mainView = useRef<View | null>(null); // the main diagram's, to come back to
     const [undo, setUndo] = useState<Network[]>([]);
     const [redo, setRedo] = useState<Network[]>([]);
     const [scriptOpen, setScriptOpen] = useState(false);
@@ -408,6 +430,18 @@ export function EditorPage({ id }: { id: number }) {
     const fluids = useMemo(() => fluidsOf(library), [library]);
     const materials = useMemo(() => materialsOf(library), [library]);
     const test = network ? activeTest(network) : undefined;
+    const level = network && superById(network, inside) ? inside : "";
+    const here = useMemo(() => network && enter(network, level), [network, level]); // to change, as it's drawn
+    const drawn = useMemo(() => network && seen(network, level), [network, level]); // and what of it is
+    // The one that's open gone (undone): the main diagram, as it was.
+    useEffect(() => {
+        if (network && inside !== level) {
+            setInside("");
+            if (mainView.current) {
+                setView(mainView.current);
+            }
+        }
+    }, [network, inside, level]);
     const problems = useMemo(
         () =>
             network
@@ -514,13 +548,19 @@ export function EditorPage({ id }: { id: number }) {
         });
     }, [beside, network, selection, besideRuns, channels]);
     // A click on a channel in Yorg selects the part it's of (on nothing: none).
+    const showPart = useRef<(id: string) => void>(() => undefined);
+    showPart.current = show;
     const channelsNow = useRef(channels);
     channelsNow.current = channels;
     useEffect(
         () =>
             split.onPick((channel) => {
                 const part = channel === null ? undefined : channelsNow.current.all.get(channel);
-                setSelection(new Set(part ? [part] : []));
+                if (part) {
+                    showPart.current(part);
+                } else {
+                    setSelection(new Set());
+                }
             }),
         [],
     );
@@ -576,13 +616,13 @@ export function EditorPage({ id }: { id: number }) {
 
     // Leaving the network closes Yorg (or Piper) beside it. Once it's really left: React's strict mode, in development,
     // unmounts an effect and mounts it again as the page opens, which mustn't close the diagram it was opened with.
-    const here = useRef(false);
+    const mounted = useRef(false);
     useEffect(() => {
-        here.current = true;
+        mounted.current = true;
         return () => {
-            here.current = false;
+            mounted.current = false;
             queueMicrotask(() => {
-                if (here.current) {
+                if (mounted.current) {
                     return;
                 }
                 if (split.get()?.key === splitKey) {
@@ -966,18 +1006,18 @@ export function EditorPage({ id }: { id: number }) {
     /** A sequence from the library, at a point: connected to the part it's dropped on, if there's one (a timer or a link to a
      * valve it moves; a link from anything else, or a stop, to what it reads), and drawn over it. */
     function putSequence(kind: SequenceKind, at: Point, on: string | null) {
-        if (!network) {
+        if (!here || !drawn) {
             return;
         }
-        const part = on === null ? undefined : partById(spread(network), on);
-        const whole = on === null ? undefined : partById(network, wholeOf(on).whole);
-        const made = addSequence(network, kind, part ? { x: part.x, y: part.y - 60 } : at);
+        const part = on === null ? undefined : partById(spread(drawn), on);
+        const whole = on === null ? undefined : partById(here, wholeOf(on).whole);
+        const made = addSequence(here, kind, part ? { x: part.x, y: part.y - 60 } : at);
         const next = !whole
             ? made.network
             : kind !== "stop" && isValve(whole)
               ? setTarget(made.network, made.id, whole.id)
               : setSource(made.network, made.id, on);
-        commit(next, [made.id]);
+        commit(back(next), [made.id]);
     }
 
     /** An LQR controller's gains, worked out on the server and put in it, if it's still what it was. */
@@ -992,7 +1032,7 @@ export function EditorPage({ id }: { id: number }) {
             let status = await runsApi.status(started.id);
             while (status.state === "running") {
                 await new Promise((resolve) => setTimeout(resolve, ASK_EVERY));
-                if (!here.current) {
+                if (!mounted.current) {
                     void runsApi.stop(started.id).catch(() => undefined); // the network's closed
                     return;
                 }
@@ -1048,8 +1088,45 @@ export function EditorPage({ id }: { id: number }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps -- once
     }, [network]);
 
-    /** Where everything chosen is, names and all. */
-    const boxesOf = (of: Network, only?: ReadonlySet<string>) => [
+    /** A change made to the network as it's drawn (here), as the network's. */
+    function back(changed: Network): Network {
+        return !network || changed === here ? network! : leave(network, level, changed);
+    }
+
+    /** A supernode opened, all of what's in it in view; or, closed, the main diagram as it was. */
+    function open(id: string) {
+        if (!network || id === level) {
+            return;
+        }
+        if (level === "") {
+            mainView.current = view;
+        }
+        setMenu(null);
+        setInside(id);
+        setSelection(new Set(id === "" ? [level] : []));
+        if (id === "" && mainView.current) {
+            setView(mainView.current);
+        } else {
+            fit(network, id);
+        }
+    }
+
+    /** A part selected, wherever it's drawn: the supernode it's in opened, unless it's drawn here. */
+    function show(id: string) {
+        if (!network || !drawn) {
+            return;
+        }
+        const { whole } = wholeOf(id);
+        if (!itemsOf(drawn).some((one) => one.id === whole)) {
+            open(levelOf(network, id));
+        }
+        setSelection(new Set([id]));
+    }
+
+    /** Where everything chosen is, names and all: of what's drawn on the main diagram, or in a supernode. */
+    const boxesOf = (all: Network, only?: ReadonlySet<string>, on = level) => boxesIn(seen(all, on), only);
+    const boxesIn = (of: Network, only?: ReadonlySet<string>) => [
+        ...of.supers.filter((one) => !only || only.has(one.id)).map(gemBox),
         ...partsOf(spread(of))
             .filter((one) => !only || only.has(one.id) || (one.segment && only.has(one.segment.of)))
             .map(boxOf),
@@ -1060,12 +1137,27 @@ export function EditorPage({ id }: { id: number }) {
     const framedAround = (box: Box): View =>
         framing({ x0: box.x0 - 40, y0: box.y0 - 40, x1: box.x1 + 40, y1: box.y1 + 40 }, size.current, 1);
 
-    function fit(of: Network | null = network) {
-        const box = of ? union(boxesOf(of)) : null;
+    function fit(of: Network | null = network, on = level) {
+        const box = of ? union(boxesOf(of, undefined, on)) : null;
         if (box) {
             setView(framedAround(box));
         } else {
             setView({ x: -size.current.width / 2, y: -size.current.height / 2, zoom: 1 });
+        }
+    }
+
+    function putSuper(at: Point) {
+        if (network && level === "") {
+            const made = addSuper(network, at);
+            commit(made.network, [made.id]);
+        }
+    }
+
+    /** A line drawn to or from a supernode. */
+    function joinSuper(from: Hook, to: Hook) {
+        const made = network && joinTo(network, from, to);
+        if (made) {
+            commit(made.network, [made.id]);
         }
     }
 
@@ -1075,56 +1167,68 @@ export function EditorPage({ id }: { id: number }) {
     });
 
     function run(command: MenuCommand, at?: Point) {
-        if (!network) {
+        if (!network || !here || !drawn) {
             return;
         }
         const chosen = wholesOf(selection); // a segment's whole
-        const some = chosen.size > 0;
+        // What's drawn in a supernode from outside it is only taken out of it, by Delete.
+        const guests = guestsOf(network, level);
+        const own = new Set([...chosen].filter((one) => !guests.has(one)));
+        const some = own.size > 0;
+        const turns = [...own].some((one) => joinOf(one) === null && !superById(network, one)); // a supernode doesn't
         switch (command) {
+            case "open": {
+                const gem = drawn.supers.find((one) => chosen.has(one.id));
+                if (gem && chosen.size === 1) {
+                    open(gem.id);
+                }
+                return;
+            }
             case "copy":
             case "cut":
-                if (some) {
-                    clipboard = copyItems(network, chosen);
+                if ([...own].some((one) => joinOf(one) === null)) {
+                    clipboard = copyItems(network, own);
                     if (command === "cut") {
-                        commit(removeItems(network, chosen), []);
+                        commit(removeItems(network, own), []);
                     }
                 }
                 return;
             case "paste":
                 if (clipboard) {
-                    const pasted = pasteItems(network, clipboard, at ?? middle());
-                    commit(pasted.network, pasted.ids);
+                    const pasted = pasteItems(here, level === "" ? clipboard : flattened(clipboard), at ?? middle());
+                    commit(back(pasted.network), pasted.ids);
                 }
                 return;
             case "duplicate":
                 if (some) {
-                    const copied = duplicateItems(network, chosen, DUPLICATE_BY);
-                    commit(copied.network, copied.ids);
+                    const copied = duplicateItems(here, own, DUPLICATE_BY);
+                    commit(back(copied.network), copied.ids);
                 }
                 return;
             case "rotate":
-                if (some) {
-                    commit(rotateItems(network, chosen));
+                if (turns) {
+                    commit(rotateItems(network, own));
                 }
                 return;
             case "flip":
-                if (some) {
-                    commit(flipItems(network, chosen));
+                if (turns) {
+                    commit(flipItems(network, own));
                 }
                 return;
             case "front":
             case "back":
-                if (some) {
-                    commit(reorder(network, chosen, command === "front"));
+                if (turns) {
+                    commit(reorder(network, own, command === "front"));
                 }
                 return;
             case "delete":
-                if (some) {
-                    commit(removeItems(network, chosen), []);
+                if (chosen.size > 0) {
+                    const { network: cut, rest } = unjoined(network, level, chosen);
+                    commit(rest.size > 0 ? removeItems(cut, rest) : cut, []);
                 }
                 return;
             case "selectAll":
-                setSelection(new Set(itemsOf(network).map((one) => one.id)));
+                setSelection(new Set(itemsOf(drawn).map((one) => one.id)));
                 return;
             case "fit":
                 fit();
@@ -1139,10 +1243,12 @@ export function EditorPage({ id }: { id: number }) {
         }
     }
 
-    /** A part found: selected, and the view on it. */
+    /** A part found: selected, and the view on it, in the supernode it's in. */
     function goTo(id: string) {
-        const box = network && union(boxesOf(network, new Set([id])));
+        const at = network ? levelOf(network, id) : "";
+        const box = network && union(boxesOf(network, new Set([id]), at));
         if (box) {
+            open(at);
             setSelection(new Set([id]));
             setView(zoomToBox(box, size.current));
         }
@@ -1202,7 +1308,16 @@ export function EditorPage({ id }: { id: number }) {
                 handled();
                 run("back");
             } else if (event.key === "Escape") {
-                setSelection(new Set());
+                if (selection.size === 0 && level !== "") {
+                    open("");
+                } else {
+                    setSelection(new Set());
+                }
+            } else if (
+                event.key === "Enter" &&
+                !(event.target instanceof Element && event.target.closest("button, a"))
+            ) {
+                run("open");
             } else if (!mod && (event.key === "+" || event.key === "=")) {
                 setView((now) => zoomedAround(now, size.current, now.zoom * 1.25));
             } else if (!mod && event.key === "-") {
@@ -1541,7 +1656,7 @@ export function EditorPage({ id }: { id: number }) {
             </Notice>
         );
     }
-    if (!network || !info || !kinds) {
+    if (!network || !here || !drawn || !info || !kinds) {
         return <p className="muted ff-loading">Loading…</p>;
     }
 
@@ -1611,9 +1726,10 @@ export function EditorPage({ id }: { id: number }) {
             setPiperProblem(`The Piper diagram couldn't be read: ${found.problem}.`);
             return;
         }
-        const added = addFromPiper(network, found.made, found.model, null, null);
-        commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
-        showAdded(added.network, added.ids);
+        const added = addFromPiper(here, found.made, found.model, null, null, level);
+        const next = back(measuredFromPiper(added.network, byType, added.ids));
+        commit(next, added.ids);
+        showAdded(next, added.ids);
     };
     /** Parts sent from Piper beside it (dragged, or Add to FullFlow), with the lines between them, at a point. */
     const addSent = async (sent: PiperSent, at: Point) => {
@@ -1630,8 +1746,8 @@ export function EditorPage({ id }: { id: number }) {
             );
             return;
         }
-        const added = addFromPiper(network, found.made, found.model, picked, at);
-        commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
+        const added = addFromPiper(here, found.made, found.model, picked, at, level);
+        commit(back(measuredFromPiper(added.network, byType, added.ids)), added.ids);
     };
     fromPiper.current = readOnly
         ? null
@@ -1983,17 +2099,18 @@ export function EditorPage({ id }: { id: number }) {
                         if ("problem" in found) {
                             throw new Error(`It couldn't be read: ${found.problem}`);
                         }
-                        const connected = connectDiagram(network, {
+                        const connected = connectDiagram(here, {
                             diagram: diagram.id,
                             name: found.model.name,
                             version: found.model.version,
                         });
                         if (addAll) {
-                            const added = addFromPiper(connected, found.made, found.model, null, null);
-                            commit(measuredFromPiper(added.network, byType, added.ids), added.ids);
-                            showAdded(added.network, added.ids);
+                            const added = addFromPiper(connected, found.made, found.model, null, null, level);
+                            const next = back(measuredFromPiper(added.network, byType, added.ids));
+                            commit(next, added.ids);
+                            showAdded(next, added.ids);
                         } else {
-                            commit(connected);
+                            commit(back(connected));
                         }
                         setConnecting(false);
                         openBeside(diagram.id); // its parts to drag in
@@ -2135,34 +2252,45 @@ export function EditorPage({ id }: { id: number }) {
             )}
             <div className="ff-body">
                 <div className="ff-main">
-                    <div className="ff-stage">
+                    <div className={`ff-stage${level === "" ? "" : " ff-stage-inside"}`}>
                         <Canvas
-                            network={spread(network)}
+                            network={spread(drawn)}
+                            whole={network}
+                            guests={guestsOf(network, level)}
+                            onOpen={open}
+                            onDropSuper={(at) => putSuper(at)}
                             names={names}
                             kinds={byType}
-                            problems={problems}
-                            unset={unset}
+                            problems={new Map([...problems, ...saidOfSupers(network, problems)])}
+                            unset={new Map([...unset, ...saidOfSupers(network, unset)])}
                             selection={selection}
                             view={view}
                             readOnly={readOnly}
                             onSelect={(ids) => setSelection(new Set(ids))}
-                            onMove={(ids, dx, dy) => commit(moveItems(network, ids, dx, dy))}
-                            onWire={(from, to) => commitCut(wire(network, from, to))}
+                            onMove={(ids, dx, dy) => commit(back(moveItems(here, ids, dx, dy)))}
+                            onWire={(from, to) => {
+                                if ([from, to].some((one) => superById(network, one.part))) {
+                                    joinSuper(from, to);
+                                    return;
+                                }
+                                const [a, b] = [endWanted(network, level, from), endWanted(network, level, to)];
+                                commitCut(back(domainsAcross(wire(here, a, b))));
+                            }}
                             onWireNew={(from, at) => {
-                                const made = wireNew(network, from, at);
+                                const made = wireNew(here, from, at);
                                 if (made) {
-                                    commit(made.network, [made.id]);
+                                    commit(back(domainsAcross(made.network)), [made.id]);
                                 }
                             }}
                             onView={setView}
                             onSize={onSize}
                             onDropBlock={(block, at) => {
-                                const made = addPart(network, block, at);
-                                commit(made.network, [made.id]);
+                                const made = addPart(here, block, at);
+                                commit(back(made.network), [made.id]);
                             }}
                             onDropNote={(kind, at) => {
-                                const made = addNote(network, kind, at);
-                                commit(made.network, [made.id]);
+                                const made = addNote(here, kind, at);
+                                commit(back(made.network), [made.id]);
                             }}
                             onMenu={setMenu}
                             results={labels}
@@ -2170,10 +2298,20 @@ export function EditorPage({ id }: { id: number }) {
                             links={linkMarks}
                             onDropPiper={(sent, at) => void addSent(sent, at)}
                             sequencing={{
-                                sequences: network.sequences,
+                                sequences: drawn.sequences,
                                 idle,
-                                canJoin: (from, to) => joined(network, from, to) !== null,
+                                canJoin: (from, to) =>
+                                    superById(network, to) !== undefined || joined(network, from, to) !== null,
                                 onJoin: (from, to) => {
+                                    const gem = superById(network, to);
+                                    if (gem) {
+                                        const one = sequenceById(network, from.sequence)!;
+                                        joinSuper(
+                                            { part: one.id, end: null },
+                                            { part: gem.id, port: nearestGemPort(gem, one) },
+                                        );
+                                        return;
+                                    }
                                     const made = joined(network, from, to);
                                     if (made) {
                                         commit(made.network, [made.id]);
@@ -2182,6 +2320,17 @@ export function EditorPage({ id }: { id: number }) {
                             }}
                             onDropSequence={putSequence}
                         />
+                        {level !== "" && (
+                            <nav className="ff-level" aria-label="Supernode">
+                                <button type="button" title="Back to the main diagram (Esc)" onClick={() => open("")}>
+                                    ← Main diagram
+                                </button>
+                                <span className="ff-level-name">
+                                    <GemIcon />
+                                    {superById(network, level)?.name}
+                                </span>
+                            </nav>
+                        )}
                     </div>
                     {scriptOpen && (
                         <ScriptDock
@@ -2196,24 +2345,25 @@ export function EditorPage({ id }: { id: number }) {
                     <Library
                         readOnly={readOnly}
                         onAdd={(block) => {
-                            const made = addPart(network, block, middle());
-                            commit(made.network, [made.id]);
+                            const made = addPart(here, block, middle());
+                            commit(back(made.network), [made.id]);
                         }}
                         onNote={(kind) => {
-                            const made = addNote(network, kind, middle());
-                            commit(made.network, [made.id]);
+                            const made = addNote(here, kind, middle());
+                            commit(back(made.network), [made.id]);
                         }}
+                        onSuper={level === "" ? () => putSuper(middle()) : null}
                         steady={steadyMode}
                         onSequence={(kind) => {
                             // With a part selected, it's connected there; a link, with one and a valve, between the two.
-                            const chosen = [...selection].filter((one) => partById(spread(network), one));
+                            const chosen = [...selection].filter((one) => partById(spread(drawn), one));
                             const [first, second] = chosen;
                             const linked =
                                 kind === "link" && chosen.length === 2
-                                    ? (linkParts(network, first!, second!) ?? linkParts(network, second!, first!))
+                                    ? (linkParts(here, first!, second!) ?? linkParts(here, second!, first!))
                                     : null;
                             if (linked) {
-                                commit(linked.network, [linked.id]);
+                                commit(back(linked.network), [linked.id]);
                             } else {
                                 putSequence(kind, middle(), chosen.length === 1 ? first! : null);
                             }
@@ -2226,8 +2376,13 @@ export function EditorPage({ id }: { id: number }) {
                         materials={materials}
                         onMix={(part, mix) => commit(setMix(network, part, mix))}
                         onRole={(part, role) => commit(setRole(network, part, role))}
-                        onSegments={(part, count) => commitCut(setSegments(network, part, count))}
-                        onSelect={(part) => setSelection(new Set([part]))}
+                        onSegments={(part, count) => commitCut(back(setSegments(here, part, count)))}
+                        onSelect={show}
+                        onExpel={(gem) => {
+                            const out = expel(network, gem);
+                            commit(out.network, out.ids);
+                            showAdded(out.network, out.ids);
+                        }}
                         onNetworkChange={commit}
                         analyst={me?.is_analyst ?? false}
                         gains={gains}
@@ -2246,7 +2401,7 @@ export function EditorPage({ id }: { id: number }) {
                         onSize={(part, change) => commit(setCd(network, part, change))}
                         onApart={(part, apart) => commit(setApart(network, part, apart))}
                         onRevert={(part, key) => commit(revertFit(network, part, key))}
-                        onConnect={(edge, end, attach) => commitCut(connect(network, edge, end, attach))}
+                        onConnect={(edge, end, attach) => commitCut(back(connect(here, edge, end, attach)))}
                         onReverse={(edge) => commit(reverse(network, edge))}
                         onDescribe={(part, text) => commit(describe(network, part, text))}
                         onFields={(part, fields) => commit(setFields(network, part, fields))}

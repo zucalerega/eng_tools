@@ -24,6 +24,7 @@ import {
     type Sequence,
 } from "./sequences";
 import { settleSolids, solidProblem } from "./solids";
+import { nextSuperId, readSupers, settleSupers, withContents, type Supernode } from "./supers";
 import type { PiperModel, PiperSymbolOf } from "../piperLink";
 
 // A FullFlow network as it's saved (server: fullflow/schemas.py): its nodes, where what flows is (an interior node, a
@@ -219,6 +220,7 @@ interface PartBase {
     caliper: Record<string, FromCaliper>; // a setting's key: where its value was measured
     mix: Mix | null; // what a fluid node holds; null for every other part
     piper: PiperLinkOf | null; // the Piper part it came from, and stays linked to; null for one made here
+    within?: string; // the supernode it's drawn in (supers.ts), by its id; left out, on the main diagram
     segment?: SegmentOf; // on a network spread out (segments.ts): the whole it's a segment of, or an edge between two
 }
 
@@ -302,6 +304,7 @@ export interface Note {
     text: string;
     rotation: Rotation;
     flip: boolean;
+    within?: string; // as a part's
 }
 
 /** How a network's values are shown: in a unit setup, pressures always absolute. */
@@ -315,6 +318,7 @@ export interface Network {
     edges: NetworkEdge[];
     sequences: Sequence[]; // what moves its valves as it runs (sequences.ts), a valve's ranked as they come
     notes: Note[];
+    supers: Supernode[]; // what gathers parts out of the main diagram's way (supers.ts): only how it's drawn, never how it runs
     units: NetworkUnits;
     run: RunSettings;
     tests: TestConfig[];
@@ -333,6 +337,7 @@ export const emptyNetwork = (): Network => ({
     edges: [],
     sequences: [],
     notes: [],
+    supers: [],
     units: STANDARD_UNITS,
     run: DEFAULT_RUN,
     tests: [],
@@ -407,6 +412,9 @@ export function placeOf(part: Part): string {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, otherwise = ""): string => (typeof value === "string" ? value : otherwise);
+/** The supernode something's in, as saved: left out for what's on the main diagram. */
+export const withinOf = (value: Record<string, unknown>): { within?: string } =>
+    typeof value.within === "string" && value.within ? { within: value.within } : {};
 const finite = (value: unknown, otherwise = 0): number =>
     typeof value === "number" && Number.isFinite(value) ? value : otherwise;
 const rotation = (value: unknown): Rotation => ([90, 180, 270].includes(value as number) ? (value as Rotation) : 0);
@@ -676,6 +684,7 @@ function readPart(value: Record<string, unknown>): PartBase {
         ),
         mix: readMix(value.mix),
         piper: readPiperLink(value.piper),
+        ...withinOf(value),
     };
 }
 
@@ -748,7 +757,9 @@ export function readNetwork(raw: unknown): Network {
             text: text(one.text),
             rotation: rotation(one.rotation),
             flip: one.flip === true,
+            ...withinOf(one),
         })),
+        supers: readSupers(found.supers),
         units: { setup: readSetup(units.setup) ?? STANDARD_SETUP },
         run: readRun(
             found.run,
@@ -882,11 +893,12 @@ export const noteById = (network: Network, id: string): Note | undefined => netw
 
 export const isEdge = (part: Part): part is NetworkEdge => "source" in part;
 
-/** Everything selectable: parts, notes, and sequences, with where each is. */
-export const itemsOf = (network: Network): { id: string; x: number; y: number }[] => [
+/** Everything selectable: parts, notes, sequences, and supernodes, with where each is. */
+export const itemsOf = (network: Network): { id: string; x: number; y: number; within?: string }[] => [
     ...network.notes,
     ...partsOf(network),
     ...network.sequences,
+    ...network.supers,
 ];
 
 /** An id nothing has: p1, p2, ... */
@@ -1001,11 +1013,14 @@ function changeItems(
     };
 }
 
-/** Parts and notes moved by (dx, dy). */
+/** Parts, notes, and supernodes moved by (dx, dy). */
 export const moveItems = (network: Network, ids: ReadonlySet<string>, dx: number, dy: number): Network =>
     movedSequences(
         changeItems(
-            network,
+            {
+                ...network,
+                supers: network.supers.map((one) => (ids.has(one.id) ? { ...one, x: one.x + dx, y: one.y + dy } : one)),
+            },
             ids,
             (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
             (one) => ({ ...one, x: one.x + dx, y: one.y + dy }),
@@ -1322,8 +1337,8 @@ export function settle(
             fitted: keep(node.fitted, keys),
         };
     });
-    // And the solids' types (solids.ts), and the segments (segments.ts).
-    return settleSegments(settleSolids(changed ? { ...network, nodes } : network));
+    // And the solids' types (solids.ts), the segments (segments.ts), and what's connected across a supernode (supers.ts).
+    return settleSupers(settleSegments(settleSolids(changed ? { ...network, nodes } : network)));
 }
 
 /** What a fluid node holds, changed. */
@@ -1530,9 +1545,10 @@ export const changeNote = (network: Network, id: string, change: Partial<Pick<No
         (one) => ({ ...one, ...change }),
     );
 
-/** Parts, notes, and wires taken out: an edge that went to a node taken out, or whose wire was, isn't connected there
- * any more. */
-export function removeItems(network: Network, ids: ReadonlySet<string>): Network {
+/** Parts, notes, and wires taken out, and supernodes, with what's in them: an edge that went to a node taken out, or whose
+ * wire was, isn't connected there any more. */
+export function removeItems(network: Network, chosen: ReadonlySet<string>): Network {
+    const ids = withContents(network, chosen);
     const cut = new Set([...ids].filter((id) => wireOf(id) !== null));
     const gone = (end: Attach | null) => (end !== null && ids.has(end.node) ? null : end);
     const loose = (edge: NetworkEdge, end: End) => (cut.has(wireKey(edge.id, end)) ? null : gone(edge[end]));
@@ -1550,26 +1566,45 @@ export function removeItems(network: Network, ids: ReadonlySet<string>): Network
             .filter((one) => !ids.has(one.id) && !(one.target !== null && ids.has(one.target)))
             .map((one) => (one.source !== null && ids.has(wholeOf(one.source).whole) ? { ...one, source: null } : one)),
         notes: network.notes.filter((one) => !ids.has(one.id)),
+        supers: network.supers
+            .filter((one) => !ids.has(one.id))
+            .map((one) =>
+                one.joins.some((join) => ids.has(join.item))
+                    ? { ...one, joins: one.joins.filter((join) => !ids.has(join.item)) }
+                    : one,
+            ),
     };
 }
 
-/** Copies of parts and notes, `by` from them, each with an id (and a part, a name) of its own: an edge copied with the
+/** Copies of parts, notes, and supernodes with what's in them, `by` from them, each with an id (and a part, a name) of its own: an edge copied with the
  * nodes it goes to goes to their copies, and to the same node where only it was copied. A valve's sequences are copied with
  * it, and read the copy of what they read where that's copied too. The network with them, and their ids. */
 export function duplicateItems(
     network: Network,
-    ids: ReadonlySet<string>,
+    chosen: ReadonlySet<string>,
     by: Point,
     skip: ReadonlySet<string> = new Set(), // parts whose names the copies can take, by id: those pasteItems takes out
 ): { network: Network; ids: Set<string> } {
+    const ids = withContents(network, chosen);
     const newIds = new Map<string, string>();
     const takenIds = new Set<string>();
     const takenNames = new Set<string>();
-    const place = <T extends { id: string; x: number; y: number }>(one: T): T => {
+    const supers: Supernode[] = [];
+    for (const one of network.supers.filter((each) => ids.has(each.id))) {
+        const id = nextSuperId([...network.supers, ...supers]);
+        newIds.set(one.id, id);
+        supers.push({ ...one, id, x: one.x + by.x, y: one.y + by.y });
+    }
+    /** Where a copy goes: with its supernode, as it was in it, where that's copied; else `by` from the first. */
+    const beside = <T extends Point & { within?: string }>(one: T): T => {
+        const within = one.within === undefined ? undefined : newIds.get(one.within);
+        return within === undefined ? { ...one, x: one.x + by.x, y: one.y + by.y } : { ...one, within };
+    };
+    const place = <T extends { id: string; x: number; y: number; within?: string }>(one: T): T => {
         const id = nextId(network, takenIds);
         takenIds.add(id);
         newIds.set(one.id, id);
-        return { ...one, id, x: one.x + by.x, y: one.y + by.y };
+        return { ...beside(one), id };
     };
     const copy = <T extends Part>(part: T): T => {
         const name = freeName(network, part.name, takenNames, skip);
@@ -1599,16 +1634,22 @@ export function duplicateItems(
         newIds.set(one.id, id);
         const target = one.target === null ? null : (newIds.get(one.target) ?? null);
         sequences.push({
-            ...one,
+            ...beside(one),
             id,
             name: freeSequenceName([...kept, ...sequences], one.name),
-            x: one.x + by.x,
-            y: one.y + by.y,
             source: one.source === null ? null : reading(one.source),
             // A valve has one timer: a copy of a timer alone has none to move yet.
             target: target ?? (one.kind === "link" ? one.target : null),
         });
     }
+    const made = new Set(supers.map((one) => one.id));
+    const inCopied = (one: { within?: string }) => one.within !== undefined && made.has(one.within);
+    /** Whether something copied in a supernode is still connected to a part outside it that wasn't copied. */
+    const reached = (within: string, item: string) =>
+        edges.some((one) => one.within === within && (one.source?.node === item || one.target?.node === item)) ||
+        sequences.some(
+            (one) => one.within === within && (one.target === item || wholeOf(one.source ?? "").whole === item),
+        );
     return {
         network: {
             ...network,
@@ -1616,8 +1657,26 @@ export function duplicateItems(
             edges: [...network.edges, ...edges],
             sequences: [...network.sequences, ...sequences],
             notes: [...network.notes, ...notes],
+            // What was connected across a copied supernode is across its copy where the copy has it too (settleSupers), or
+            // where it was copied with it.
+            supers: [
+                ...network.supers,
+                ...supers.map((one) => ({
+                    ...one,
+                    joins: one.joins.flatMap((join) => {
+                        const item = newIds.get(join.item);
+                        const across = item !== undefined || reached(one.id, join.item);
+                        return across ? [{ ...join, item: item ?? join.item }] : [];
+                    }),
+                })),
+            ],
         },
-        ids: new Set(newIds.values()),
+        // What's selected then: the copies, but for what's in a supernode.
+        ids: new Set(
+            [...newIds.values()].filter(
+                (id) => ![...nodes, ...edges, ...notes, ...sequences].some((one) => one.id === id && inCopied(one)),
+            ),
+        ),
     };
 }
 
@@ -1627,24 +1686,34 @@ export interface Copied {
     edges: NetworkEdge[];
     sequences: Sequence[];
     notes: Note[];
+    supers: Supernode[];
 }
 
 /** The sequences copied with parts: those picked, and what moves the valves that are. */
 const sequencesWith = (network: Network, ids: ReadonlySet<string>): Sequence[] =>
     network.sequences.filter((one) => ids.has(one.id) || (one.target !== null && ids.has(one.target)));
 
-export const copyItems = (network: Network, ids: ReadonlySet<string>): Copied => ({
-    nodes: network.nodes.filter((one) => ids.has(one.id)),
-    edges: network.edges.filter((one) => ids.has(one.id)),
-    sequences: sequencesWith(network, ids),
-    notes: network.notes.filter((one) => ids.has(one.id)),
-});
+export function copyItems(network: Network, chosen: ReadonlySet<string>): Copied {
+    const ids = withContents(network, chosen);
+    return {
+        nodes: network.nodes.filter((one) => ids.has(one.id)),
+        edges: network.edges.filter((one) => ids.has(one.id)),
+        sequences: sequencesWith(network, ids),
+        notes: network.notes.filter((one) => ids.has(one.id)),
+        supers: network.supers.filter((one) => ids.has(one.id)),
+    };
+}
 
 /** What's copied put in a network, its middle at `at`, as duplicateItems puts copies: an edge goes to the copy of a
  * node pasted with it, or to the node itself if it's still in the network. */
 export function pasteItems(network: Network, copied: Copied, at: Point): { network: Network; ids: Set<string> } {
-    const parts = [...copied.nodes, ...copied.edges, ...copied.notes];
-    const all = parts.length > 0 ? parts : copied.sequences;
+    const parts = [...copied.nodes, ...copied.edges, ...copied.notes, ...copied.supers];
+    // Its middle is that of what's not in a supernode copied with it: what is stays as it was in there.
+    const copiedSupers = new Set(copied.supers.map((one) => one.id));
+    const outside = <T extends { within?: string }>(one: T) =>
+        one.within === undefined || !copiedSupers.has(one.within);
+    const placed: (Point & { within?: string })[] = parts;
+    const all = parts.length > 0 ? placed.filter(outside) : copied.sequences;
     if (all.length === 0) {
         return { network, ids: new Set() };
     }
@@ -1668,13 +1737,16 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
     const pastedPart = new Set([...copied.nodes, ...copied.edges].map((one) => one.id));
     const there = (id: string, whole: string): string | null =>
         pastedPart.has(whole) ? mark(id) : partById(network, whole) ? id : null;
+    const inside = (one: { within?: string }) =>
+        one.within !== undefined && copiedSupers.has(one.within) ? { within: mark(one.within) } : {};
     const withCopied: Network = {
         ...network,
-        nodes: [...network.nodes, ...copied.nodes.map((one) => ({ ...one, id: mark(one.id) }))],
+        nodes: [...network.nodes, ...copied.nodes.map((one) => ({ ...one, ...inside(one), id: mark(one.id) }))],
         edges: [
             ...network.edges,
             ...copied.edges.map((one) => ({
                 ...one,
+                ...inside(one),
                 id: mark(one.id),
                 source: end(one.source),
                 target: end(one.target),
@@ -1684,12 +1756,24 @@ export function pasteItems(network: Network, copied: Copied, at: Point): { netwo
             ...network.sequences,
             ...copied.sequences.map((one) => ({
                 ...one,
+                ...inside(one),
                 id: mark(one.id),
                 source: one.source === null ? null : there(one.source, wholeOf(one.source).whole),
                 target: one.target === null ? null : there(one.target, one.target),
             })),
         ],
-        notes: [...network.notes, ...copied.notes.map((one) => ({ ...one, id: mark(one.id) }))],
+        notes: [...network.notes, ...copied.notes.map((one) => ({ ...one, ...inside(one), id: mark(one.id) }))],
+        supers: [
+            ...network.supers,
+            ...copied.supers.map((one) => ({
+                ...one,
+                id: mark(one.id),
+                joins: one.joins.flatMap((join) => {
+                    const known = pastedPart.has(join.item) || copied.sequences.some((each) => each.id === join.item);
+                    return known ? [{ ...join, item: mark(join.item) }] : partById(network, join.item) ? [join] : [];
+                }),
+            })),
+        ],
     };
     const temporary = new Set([...parts, ...copied.sequences].map((one) => mark(one.id)));
     const pasted = duplicateItems(withCopied, temporary, { x: at.x - middle.x, y: at.y - middle.y }, temporary);
@@ -1885,6 +1969,7 @@ export function addFromPiper(
     model: Pick<PiperModel, "diagram" | "name" | "version">,
     picked: ReadonlySet<string> | null,
     at: Point | null,
+    level = "", // the supernode they're added in: laid out beside what's there
 ): { network: Network; ids: Set<string> } {
     const already = linkedTo(network, model.diagram);
     const chosen = new Set(picked ?? partsOf(made).map((one) => one.id));
@@ -1903,7 +1988,7 @@ export function addFromPiper(
     const xs = adding.map((one) => one.x);
     const ys = adding.map((one) => one.y);
     const box = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-    const there = itemsOf(network);
+    const there = itemsOf(network).filter((one) => (one.within ?? "") === level);
     const shift =
         at !== null && Number.isFinite(at.x) && Number.isFinite(at.y)
             ? { x: at.x - (box.x0 + box.x1) / 2, y: at.y - (box.y0 + box.y1) / 2 }

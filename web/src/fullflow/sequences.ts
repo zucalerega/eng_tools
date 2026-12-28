@@ -4,6 +4,7 @@ import {
     isEdge,
     partById,
     partsOf,
+    withinOf,
     type BoundaryInput,
     type Network,
     type NetworkEdge,
@@ -44,6 +45,7 @@ export interface Sequence {
     name: string;
     x: number; // its middle, on the drawing
     y: number;
+    within?: string; // the supernode it's drawn in (supers.ts)
     source: string | null; // the part it reads (a segmentized node's or edge's: one of its segments, "p3-s2")
     reads: Reads;
     target: string | null; // the valve it moves
@@ -246,6 +248,7 @@ export function readSequences(
                         : null,
                 rows: readRows(one.rows),
                 input: readInput(one.input),
+                ...withinOf(one),
             },
         ];
     });

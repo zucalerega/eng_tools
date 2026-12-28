@@ -579,6 +579,30 @@ proportional and an integral gain from how closely to hold the target and how fa
 opening time, are for around that position, and go when the link reads or moves something else; a change to the network doesn't
 work them out again.
 
+### Supernodes
+
+What keeps parts off the main diagram, to clear it up (Luke, 2026-12-28). A **supernode** is a gem on the main diagram, added by
+the library's button over Text and Shape; a double-click (Enter, or Open in its right-click menu) opens it, a diagram of its own
+where nodes, edges, sequences, and notes are added as anywhere, and **← Main diagram** (or Esc) goes back. It changes only
+how a network's drawn, never how it runs: every part stays in the network's own lists with the supernode it's in
+(`within`), an edge's ends are at the nodes it's really connected to, and a run, a script, a fit, and Yorg see no supernode.
+Names are still each part's own across the whole network. The rules are in `supers.ts`.
+
+- **Connecting across.** A line on the main diagram, from anything to a gem or from one of a gem's points to anything (a node,
+  an edge, a sequence, either way), brings that item into the supernode (a `join`), where it's drawn dashed in gold, can be moved without
+  moving outside, and is connected to what's in there. The line is dotted until something is, then plain with an arrowhead the
+  way flow goes, or dashed for a sequence's. An edge drawn from one of its ends has only that end to connect in there. A line between two gems makes an edge between them, to
+  connect in each; it turns into a heat edge if a solid's connected to it. A connection made across any other way (an
+  end picked in the inspector) gets a line of its own (`settleSupers`).
+- **Deleting.** A line deleted on the main diagram, or the dashed item in the supernode, takes out every connection between the two;
+  the item itself stays. A supernode deleted takes what's in it with it (Undo brings it back), and one duplicated or pasted
+  is copied with it.
+- **Expel contents**, in the inspector, puts what's in it on the main diagram as it was laid out, as near the gem as there's
+  room, connected as it was, and deletes the supernode.
+- A gem has a red (or orange) dot when a part in it has one, and says which. Finding a part, or clicking its trace in Yorg, opens the
+  supernode it's in.
+- One can't go in another.
+
 ### A network's JSON
 
 ```json
@@ -615,7 +639,9 @@ end is connected (`node`, at its point `port`), each part's values over time (`i
 `{"source": "table" | "csv", "rows": [[t, SI value], ...]}`, a CSV file's with its `file` name, or
 `{"source": "yorg", "dataset", "test", "channel", "start"}`), and how it runs (`run`, its
 Properties). Its `sequences` are above, in the order they rank, their
-readings in SI and their gains in shares of the valve's travel; a throttle valve has `throttle` (`{"curve": [[position, share of its CdA], ...]}`, or a null `curve`). A segmentized node has `segments`, how many, and an end wired to one of them its number, or to the area `"all"` (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
+readings in SI and their gains in shares of the valve's travel; a throttle valve has `throttle` (`{"curve": [[position, share of its CdA], ...]}`, or a null `curve`). Its supernodes are `supers` (`{"id": "g1", "name", "x", "y", "joins": [{"item": "p1", "port": "e", "at": "w", "end": null, "x", "y"}]}`:
+each join's item, the points its line runs between, the end of an edge to connect, and where it's drawn inside), and what's in one has its
+id as `within`. A segmentized node has `segments`, how many, and an end wired to one of them its number, or to the area `"all"` (`segment`). A run makes a system model of its fluid parts, each edge's end as its node's id
 (`fullflow/runs.py`). A part's `type` is ""
 until it's picked. A setting that isn't there is at its default. The server checks only that ids
 are unique, that names are unique (FullFlow refuses a network where two components share one),

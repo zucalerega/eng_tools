@@ -542,8 +542,8 @@
     flex-wrap: wrap;
     flex: 0 0 auto;
     align-items: flex-start;
-    gap: 0.6rem;
-    padding: 0.6rem 0.7rem;
+    gap: 0.45rem;
+    padding: 0.6rem 0.55rem;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-large);
@@ -552,8 +552,8 @@
 /* The blocks: a column for each domain, a row for each place. */
 .ff-blocks {
     display: grid;
-    grid-template-columns: auto repeat(2, 2.95rem);
-    gap: 0.25rem 0.2rem;
+    grid-template-columns: auto repeat(2, 2.4rem);
+    gap: 0.25rem 0.1rem;
     align-items: center;
 }
 
@@ -615,7 +615,7 @@
     flex-direction: column;
     align-self: stretch;
     gap: 0.4rem;
-    padding-left: 0.6rem;
+    padding-left: 0.4rem;
     border-left: 2px dotted var(--border-strong);
 }
 
@@ -898,7 +898,7 @@
     flex-direction: column;
     align-self: stretch;
     gap: 0.25rem;
-    padding-left: 0.6rem;
+    padding-left: 0.45rem;
     border-left: 2px dotted var(--border-strong);
 }
 
@@ -2516,4 +2516,77 @@ span.ff-link-broken {
 /* The units, FullFlow's own past Piper's, in five columns, so all fit. */
 .ff-properties-units .unit-sections {
     grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* The supernodes, as gems, in the site's gold. */
+.ff-gem-outline {
+    fill: color-mix(in srgb, var(--gold) 22%, var(--surface));
+    stroke: var(--gold);
+    stroke-width: 2.4;
+    stroke-linejoin: round;
+}
+
+.ff-gem-facets {
+    fill: none;
+    stroke: var(--gold);
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+}
+
+.ff-super.ff-selected .ff-gem-outline,
+.ff-super-target .ff-gem-outline {
+    stroke-width: 3.4;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--gold) 75%, transparent));
+}
+
+/* What's connected to one from outside: a sequence's line dashed, one with nothing connected in there yet dotted. */
+.ff-join-sequence .ff-line {
+    stroke: var(--accent);
+    stroke-dasharray: 6 4;
+}
+
+.ff-join-open .ff-line {
+    stroke: var(--muted);
+    stroke-dasharray: 1.5 4;
+    stroke-linecap: round;
+}
+
+/* And, in one, what's drawn there from outside it. */
+.ff-guest .ff-shape,
+.ff-guest .ff-sequence-box {
+    stroke: var(--gold);
+    stroke-dasharray: 4 3;
+}
+
+.ff-guest.ff-selected .ff-shape {
+    stroke: var(--primary);
+}
+
+.ff-stage-inside::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--gold);
+    pointer-events: none;
+}
+
+.ff-level {
+    position: absolute;
+    top: 0.7rem;
+    left: 0.7rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.3rem 0.7rem 0.3rem 0.3rem;
+    background: var(--surface);
+    border: 1px solid var(--gold);
+    border-radius: var(--radius-large);
+    font-size: 0.85rem;
+}
+
+.ff-level-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-weight: 600;
 }

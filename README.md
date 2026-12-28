@@ -844,6 +844,9 @@ waits for their fit to finish or be stopped, and a fit for their run.
   the arrow for its trash can, to take it out. A Yorg channel's unit comes from its name (PT-101
   (psig)): psig, and plain psi or bar, are read as gauge, so the atmosphere is added; a valve's position is 0 closed, 1 open, and its channel is its command, read with its
   closed and open values.
+- **Supernodes** clear up the main diagram: click the gem in the parts menu, double-click it on the network to open it, and
+  add parts in it. Drag a line from anything outside to the gem, then connect it in there. **Expel contents** puts everything back
+  on the main diagram. A network runs the same with or without them.
 - **Sequences** control the valves as a transient run goes, and are drawn on the network with its parts. **Timer**,
   **Control link**, and **Abort run** are in the last column of the parts menu. Drag from a sequence's points to
   the part it reads and the valve it controls, or select those first, then click **Control link**. A timer moves its valve at

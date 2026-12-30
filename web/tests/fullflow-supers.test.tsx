@@ -417,7 +417,7 @@ test("a supernode is added, connected, opened, filled, closed, and expelled in t
     const name = inspector.getByRole("textbox", { name: "Name" });
     await userEvent.clear(name);
     await userEvent.type(name, "Fill cart{Enter}");
-    expect(inspector.getAllByRole("button").map((one) => one.textContent)).toEqual(["Expel contents"]);
+    expect(inspector.getAllByRole("button").map((one) => one.textContent)).toEqual(["?", "Expel contents"]);
 
     // Moved clear of the rest, then a line from the ullage to it.
     const pointer = { pointerId: 1, button: 0 };

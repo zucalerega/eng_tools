@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { Dialog, Notice, usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { inBox, union, type Box, type Point } from "../diagram/geometry";
 import { framing, resized, zoomedAround, zoomToBox, type Size, type View } from "../diagram/view";
 import { Link } from "../router";
@@ -261,19 +262,32 @@ function ExportMenu({
             </button>
             {open && (
                 <div className="menu ff-export" role="menu" aria-label="Export">
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        disabled={onCsv === null}
-                        title={onCsv === null ? "Run the network first" : undefined}
-                        onClick={() => {
-                            setOpen(false);
-                            onCsv?.();
-                        }}
-                    >
-                        Export last run as .csv
-                    </button>
+                    <div className="menu-top-row">
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="menu-item"
+                            disabled={onCsv === null}
+                            title={onCsv === null ? "Run the network first" : undefined}
+                            onClick={() => {
+                                setOpen(false);
+                                onCsv?.();
+                            }}
+                        >
+                            Export last run as .csv
+                        </button>
+                        <MenuHelp
+                            label="Export"
+                            title="Export & Yorg"
+                            bullets={[
+                                "Export last run as .csv downloads the most recent run's outputs.",
+                                "Export FullFlow script as .py saves a standalone script (needs only FullFlow).",
+                                "Set Yorg path chooses the folder where Transient runs are saved.",
+                                "Open Yorg opens plots beside this network (shift-click runs to overlay).",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    </div>
                     <button
                         type="button"
                         role="menuitem"
@@ -2645,6 +2659,17 @@ export function EditorPage({ id }: { id: number }) {
                         setLosing(null);
                     }}
                     onCancel={() => setLosing(null)}
+                    help={
+                        <MenuHelp
+                            label="Segments with test channels"
+                            title="Changing segment counts"
+                            bullets={[
+                                "Removing or shrinking segments removes the test channels attached to them.",
+                                "Area-to-area wired nodes keep matching segment counts together.",
+                                "You can press Ctrl+Z right after to restore the old segments and links.",
+                            ]}
+                        />
+                    }
                 >
                     <p>
                         {losing.names.join(", ")} {losing.names.length === 1 ? "is" : "are"} measured by a test, and{" "}

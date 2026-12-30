@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import { anchorsOf, edgeKnob, measuredOf, measuredName } from "./measured";
 import { isEdge, partById, partsOf, type Network, type Part, settingsRun } from "./network";
@@ -138,7 +139,25 @@ export function FitDialog({
     if (fitting && fitting.result === null && fitting.failed === null) {
         const progress = fitting.progress;
         return (
-            <Dialog title="Fitting…" cancel="Close" confirm="Stop" danger onConfirm={onStop} onCancel={onClose}>
+            <Dialog
+                title="Fitting…"
+                cancel="Close"
+                confirm="Stop"
+                danger
+                onConfirm={onStop}
+                onCancel={onClose}
+                help={
+                    <MenuHelp
+                        label="Fit progress"
+                        title="Fitting in progress"
+                        bullets={[
+                            "Tests knob combinations one run at a time to lower RMS error vs. the test.",
+                            "Closing this dialog keeps the fit running in the background.",
+                            "Stop ends early and keeps the best solution found so far.",
+                        ]}
+                    />
+                }
+            >
                 <p>
                     {progress?.tries ? `${progress.tries} tries` : "Starting"} · {Math.round(progress?.elapsed ?? 0)} s
                     {progress?.cost_start && progress.cost !== undefined
@@ -189,6 +208,19 @@ export function FitDialog({
                 }
                 onCancel={onClose}
                 wide
+                help={
+                    <MenuHelp
+                        label="Fit results"
+                        title="Fit results"
+                        bullets={[
+                            "Compare each knob's starting and fitted value plus before/after RMS error.",
+                            "Apply updates all fitted knobs in one undoable step (Ctrl+Z reverts).",
+                            "Applied values show a Fitted badge with ↺ to restore the pre-fit value.",
+                            "The best run is saved in History as a separate 'fit' run.",
+                        ]}
+                        moreTo="/fullflow/help"
+                    />
+                }
             >
                 <p>
                     {found.tries} tries
@@ -251,6 +283,19 @@ export function FitDialog({
             onConfirm={() => onStart(picked)}
             onCancel={onClose}
             wide
+            help={
+                <MenuHelp
+                    label="Fit to Data"
+                    title="Fit to Data"
+                    bullets={[
+                        "Tunes up to 8 unanchored knobs (e.g., CdA, roughness, heat transfer) to match test data.",
+                        "Anchored channels stay pinned during every trial run.",
+                        "Requires an active test config with at least one measured, unanchored channel.",
+                        "Each trial runs once per knob, so fewer knobs and larger steps finish faster (30 min limit).",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             {fitting?.failed && <p className="notice notice-error">The fit didn&apos;t go: {fitting.failed}</p>}
             <p className="ff-small">

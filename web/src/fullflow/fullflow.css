@@ -708,6 +708,24 @@
     margin: 0 0 0.6rem;
 }
 
+.ff-inspector-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0 0 0.35rem;
+}
+
+.ff-inspector-head h2 {
+    margin: 0;
+    min-width: 0;
+}
+
+.ff-title-row {
+    flex: 1 1 100%;
+    margin: 0;
+}
+
 .ff-field {
     display: flex;
     flex-direction: column;
@@ -948,8 +966,17 @@
     border-left: 2px dotted var(--border-strong);
 }
 
+.ff-library-sequences-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem;
+}
+
 .ff-library-sequences .ff-library-head {
+    flex: 1 1 auto;
     align-self: center;
+    text-align: center;
 }
 
 .ff-sequence-add {
@@ -1165,13 +1192,18 @@
     flex: 0 1 auto;
     min-width: 0;
     margin-bottom: -1px;
-    padding: 0.3rem 0.5rem;
+    padding: 0.3rem 0.4rem;
     border: none;
     border-bottom: 2px solid transparent;
     border-radius: 0;
     background: none;
     color: var(--muted);
     font-size: 0.85rem;
+}
+
+.ff-tabs .menu-help-button {
+    align-self: center;
+    margin-left: 0.25rem;
 }
 
 .ff-tab[aria-selected="true"] {
@@ -1814,6 +1846,20 @@
 
 .ff-history-head > .muted {
     margin-left: auto;
+}
+
+.ff-history-empty,
+.ff-tests-empty {
+    margin: 0;
+}
+
+.ff-tests-top {
+    flex-wrap: nowrap;
+}
+
+.ff-tests-top > .ff-check {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .ff-history-where {

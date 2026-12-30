@@ -9,6 +9,7 @@ import {
     type PointerEvent,
 } from "react";
 import { placeMenuAt } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { GRID, grow, inBox, partTransform, snapPoint, snapToGrid, type Box, type Point } from "../diagram/geometry";
 import type { Size, View } from "../diagram/view";
 import { piperLink, type PiperSymbolOf } from "../piperLink";
@@ -1142,6 +1143,9 @@ export function CanvasContextMenu({
     }, [menu]);
     useEffect(() => {
         const away = (event: Event) => {
+            if (event.target instanceof Element && event.target.closest("[data-menu-help]")) {
+                return;
+            }
             if (!(event.target instanceof Node && element.current?.contains(event.target))) {
                 close();
             }
@@ -1192,6 +1196,25 @@ export function CanvasContextMenu({
             )}
         </button>
     );
+    const contextHelp = (
+        <MenuHelp
+            label="Canvas menu"
+            title="Canvas actions & shortcuts"
+            bullets={[
+                `Cut (${MOD}X), Copy (${MOD}C), Paste (${MOD}V), Duplicate (${MOD}D), Delete (${DELETE}).`,
+                "Transform: Rotate (R), Flip (F), Bring to front (]), Send to back ([).",
+                `View: Fit all (0), Select all (${MOD}A), Find (Ctrl+F), Undo (Ctrl+Z).`,
+                "Create supernode groups selected parts into a gem without changing physics.",
+            ]}
+            moreTo="/fullflow/help"
+        />
+    );
+    const withHelp = (first: ReturnType<typeof item>) => (
+        <div className="menu-top-row">
+            {first}
+            {contextHelp}
+        </div>
+    );
     return (
         <div
             className="menu ff-menu"
@@ -1201,11 +1224,17 @@ export function CanvasContextMenu({
             onContextMenu={(event) => event.preventDefault()}
         >
             {menu.wire ? (
-                item("Delete", "delete", !readOnly, DELETE, true)
+                withHelp(item("Delete", "delete", !readOnly, DELETE, true))
             ) : readOnly ? (
                 <>
-                    {menu.gem && item("Open", "open", true, "Enter")}
-                    {item("Copy", "copy", some, `${MOD}C`)}
+                    {menu.gem ? (
+                        <>
+                            {withHelp(item("Open", "open", true, "Enter"))}
+                            {item("Copy", "copy", some, `${MOD}C`)}
+                        </>
+                    ) : (
+                        withHelp(item("Copy", "copy", some, `${MOD}C`))
+                    )}
                     <hr />
                     {item("Zoom to", "zoomTo", some)}
                     {item("Fit all", "fit", true, "0")}
@@ -1213,13 +1242,15 @@ export function CanvasContextMenu({
                 </>
             ) : (
                 <>
-                    {menu.gem && (
+                    {menu.gem ? (
                         <>
-                            {item("Open", "open", true, "Enter")}
+                            {withHelp(item("Open", "open", true, "Enter"))}
                             <hr />
+                            {item("Cut", "cut", some, `${MOD}X`)}
                         </>
+                    ) : (
+                        withHelp(item("Cut", "cut", some, `${MOD}X`))
                     )}
-                    {item("Cut", "cut", some, `${MOD}X`)}
                     {item("Copy", "copy", some, `${MOD}C`)}
                     {item("Paste", "paste", canPaste, `${MOD}V`)}
                     {item("Duplicate", "duplicate", some, `${MOD}D`)}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import { formatDate } from "../format";
 import type { PartKind } from "../systemModels";
@@ -218,17 +219,30 @@ export function BoundaryField({
             </button>
             {open && (
                 <div className="menu" role="menu" aria-label={`${label} from`}>
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        onClick={() => {
-                            setOpen(false);
-                            file.current?.click();
-                        }}
-                    >
-                        Upload a .csv…
-                    </button>
+                    <div className="menu-top-row">
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="menu-item"
+                            onClick={() => {
+                                setOpen(false);
+                                file.current?.click();
+                            }}
+                        >
+                            Upload a .csv…
+                        </button>
+                        <MenuHelp
+                            label={`${label} source`}
+                            title="Values over time"
+                            bullets={[
+                                "Type a constant, or click + below the box to ramp linearly across rows.",
+                                "Upload a .csv with two columns: time (s) and value in this field's unit.",
+                                "Link a Yorg channel to follow recorded test data from its start time.",
+                                "Back to a constant clears the CSV or Yorg link.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    </div>
                     <button
                         type="button"
                         role="menuitem"
@@ -513,6 +527,19 @@ export function LinkChannel({
             onCancel={onCancel}
             onConfirm={() =>
                 detail && onLink({ source: "yorg", dataset: detail.id, test: detail.name, channel, start: startAt })
+            }
+            help={
+                <MenuHelp
+                    label={forTest ? "Pick Yorg test" : "Link Yorg channel"}
+                    title={forTest ? "Choose a test config's test" : "Link a Yorg channel"}
+                    bullets={[
+                        "Pick a Yorg test from its folder tree and choose a channel.",
+                        "Start time defaults to T0 (if set in Yorg) or the test's first sample.",
+                        "Select from file opens a plot: scroll zooms, drag pans, click sets the start.",
+                        "Gauge pressure channels (psig/barg/plain psi/bar) automatically add 1 atm.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
             }
         >
             {viewing && detail && chosen && (

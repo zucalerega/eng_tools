@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { UnitMenu } from "../diagram/UnitMenu";
+import { MenuHelp } from "../MenuHelp";
 import { applies, defaultsOf, type PartKind, type Setting } from "../systemModels";
 import {
     apartBlocked,
@@ -93,6 +94,223 @@ const SIZE_HELP: Record<(typeof SIZES)[number], string> = {
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+function InspectorHead({ title, help }: { title: string; help: ReactNode }) {
+    return (
+        <div className="ff-inspector-head">
+            <h2>{title}</h2>
+            {help}
+        </div>
+    );
+}
+
+/** Context-specific "?" help for whichever fluid, solid, or custom part is selected. */
+function partHelp(part: Part): ReactNode {
+    if (part.domain === "custom") {
+        return (
+            <MenuHelp
+                label="Custom part"
+                title="Custom part"
+                bullets={[
+                    "Store your own name/value/unit fields for documentation or future models.",
+                    "Custom parts are drawn on the network but skipped during simulation runs.",
+                    "Press Delete to remove it, or right-click for Cut/Copy/Duplicate.",
+                ]}
+                moreTo="/fullflow/help"
+            />
+        );
+    }
+    if (part.domain === "electrical") {
+        return (
+            <MenuHelp
+                label="Electrical part"
+                title="Electrical part"
+                bullets={[
+                    "Electrical parts are drawn for reference and not yet solved in runs.",
+                    "Press Delete to remove it, or Ctrl+Z to undo edits.",
+                ]}
+                moreTo="/fullflow/help"
+            />
+        );
+    }
+    if (part.domain === "thermal") {
+        if (isEdge(part)) {
+            const byType: Record<string, { title: string; bullets: string[] }> = {
+                conduction: {
+                    title: "Conduction edge",
+                    bullets: [
+                        "Connects two solid nodes using both materials' conductivities in series.",
+                        "Enter cross-sectional area and path length (half through each solid).",
+                        "Use Auto Segmentize on a node to split heat edges across segments.",
+                    ],
+                },
+                convection: {
+                    title: "Convection edge",
+                    bullets: [
+                        "Connects a solid node to a fluid node (gas or liquid).",
+                        "Pick a fixed coefficient, natural convection, or a flow correlation (e.g. Gnielinski, Boiling).",
+                        "Boiling requires Two-phase flow enabled in Properties > Models.",
+                    ],
+                },
+                radiation: {
+                    title: "Radiation edge",
+                    bullets: [
+                        "Models thermal radiation between a solid node and a fluid node.",
+                        "Set surface area, view factor (default 1), and both emissivities.",
+                        "Use a fluid boundary node with radiation to represent surroundings.",
+                    ],
+                },
+            };
+            const copy = byType[part.type] ?? {
+                title: "Heat edge",
+                bullets: [
+                    "Connects thermal nodes: pick Conduction (solid–solid), Convection, or Radiation (solid–fluid).",
+                    "Invalid types for the connected nodes are disabled automatically.",
+                    "Click a wire and press Delete to disconnect an end.",
+                ],
+            };
+            return <MenuHelp label={copy.title} title={copy.title} bullets={copy.bullets} moreTo="/fullflow/help" />;
+        }
+        return (
+            <MenuHelp
+                label={part.role === "boundary" ? "Solid boundary" : "Solid node"}
+                title={part.role === "boundary" ? "Solid boundary node" : "Solid interior node"}
+                bullets={
+                    part.role === "boundary"
+                        ? [
+                              "Holds a fixed or time-varying temperature at a solid boundary.",
+                              "Use the ▾ arrow beside Temperature for tables, CSV files, or Yorg channels.",
+                              "Connects only to interior solid nodes via conduction edges.",
+                          ]
+                        : [
+                              "Thermal mass holding a temperature, material, and mass or volume (the other auto-computes).",
+                              "Link a Vault CAD file to pull mass and alloy-matched material automatically.",
+                              "Add a heat source (constant, table, CSV, or Yorg) under Heat.",
+                              "Enable Auto Segmentize to discretize a wall along its length.",
+                          ]
+                }
+                moreTo="/fullflow/help"
+            />
+        );
+    }
+    if (!isEdge(part)) {
+        return (
+            <MenuHelp
+                label={part.role === "boundary" ? "Fluid boundary" : "Fluid node"}
+                title={part.role === "boundary" ? "Fluid boundary node" : "Fluid interior node"}
+                bullets={
+                    part.role === "boundary"
+                        ? [
+                              "All fluid nodes behave alike—flow goes both ways across boundaries.",
+                              "Set Pressure, Temperature (use ▾ for tables/CSV/Yorg), and Fluid concentration.",
+                              "Use Convert to interior node at the bottom to let pressure evolve (e.g. a blowdown tank).",
+                              "Pick available fluids in Properties > Fluids; red dots flag missing values.",
+                          ]
+                        : [
+                              "Set Volume, starting Pressure, Temperature, and Fluid concentration (Mass or Volume).",
+                              "Liquid + gas together acts as a tank (turn on Non-mixed tanks in Properties > Models to split temps).",
+                              "Enable Auto Segmentize to split a long tube or vessel into 2–100 segments.",
+                              "Draw a solid node + convection edge to model a tank or pipe wall.",
+                          ]
+                }
+                moreTo="/fullflow/help"
+            />
+        );
+    }
+    const edgeHelp: Record<string, { title: string; bullets: string[] }> = {
+        relief_valve: {
+            title: "Relief valve",
+            bullets: [
+                "Stays closed below cracking pressure, opens linearly to set pressure (both gauge).",
+                "Enter either cracking pressure or cracking margin; the other auto-computes grayed.",
+                "Optional Reseat pressure holds open while falling; Stay open after pop latches open.",
+                "History lists crack, peak open, and reseat times after each transient run.",
+            ],
+        },
+        pump: {
+            title: "Pump",
+            bullets: [
+                "Constant-density liquid pump using a parabolic head curve (shutoff to rated head/flow).",
+                "Speed scales head by (speed / rated speed)²; speed stays fixed during a run.",
+                "Efficiency sets shaft power (and liquid heating loss into the downstream node).",
+                "Use Measured by to compare or anchor head/flow against test data.",
+            ],
+        },
+        gas_line: {
+            title: "Gas line",
+            bullets: [
+                "FlowTube edge for gas: set length, inner diameter, and absolute roughness.",
+                "Friction uses Colebrook (laminar below Re 2300, blended to 4000).",
+                "Reports flow velocity and Reynolds number in run outputs.",
+                "Anchoring adjusts fittings K; right-click or use Reverse the flow to flip arrow direction.",
+            ],
+        },
+        turbine: {
+            title: "Gas turbine",
+            bullets: [
+                "Models a choked gas turbine (speed, flow parameter, efficiency).",
+                "Shaft work cools the gas leaving into the downstream node.",
+                "Flows forward only; a run warns if outlet pressure exceeds inlet.",
+                "Speed stays constant through the run (no mechanical rotor coupling yet).",
+            ],
+        },
+        nozzle: {
+            title: "Nozzle",
+            bullets: [
+                "Isentropic ideal-gas nozzle exhausting into the downstream node's pressure.",
+                "Set throat area and expansion ratio; reports Mach, velocity, thrust, and Isp.",
+                "Flows forward only; a run warns if downstream pressure rises above inlet.",
+            ],
+        },
+    };
+    if (part.type in edgeHelp) {
+        const copy = edgeHelp[part.type]!;
+        return <MenuHelp label={copy.title} title={copy.title} bullets={copy.bullets} moreTo="/fullflow/help" />;
+    }
+    if (part.type === "valve" || part.type === "gas_valve") {
+        return (
+            <MenuHelp
+                label="Valve"
+                title="Valve"
+                bullets={[
+                    "Pick size as CdA, Cv (Kv), or Cd + orifice diameter; stored internally as CdA.",
+                    "Fixed position sets 0 (closed) to 1 (open) for steady runs and uncommanded periods.",
+                    "Switch Simple | Throttle to enable a CdA curve plus PID, LQR, or fixed-schedule control.",
+                    "Connect a Timer or Control link to move it over time; Priority ranks multiple sequences.",
+                ]}
+                moreTo="/fullflow/help"
+            />
+        );
+    }
+    if (!part.type) {
+        return (
+            <MenuHelp
+                label="Fluid edge"
+                title="Fluid edge"
+                bullets={[
+                    "Pick a Type (valve, orifice, line, relief valve, pump, turbine, nozzle, etc.).",
+                    "Connect both From (inlet) and To (outlet) nodes—drag wires or choose from the dropdowns.",
+                    "Flow can reverse automatically across most edges (check valve stops backflow).",
+                    "Use Reverse the flow to swap inlet and outlet ends.",
+                ]}
+                moreTo="/fullflow/help"
+            />
+        );
+    }
+    return (
+        <MenuHelp
+            label="Fluid edge"
+            title="Fluid edge settings"
+            bullets={[
+                "Flow goes either way at the upstream end's density and temperature (unless check valve is yes).",
+                "Sizes start blank and red—choose CdA, Cv (Kv), or Cd + orifice diameter.",
+                "Lines compute friction from absolute roughness using Colebrook.",
+                "Use Measured by to compare or anchor flow/ΔP against a Yorg test.",
+            ]}
+            moreTo="/fullflow/help"
+        />
+    );
+}
 
 /** What's beside a value a fit (or an anchor) found: a tag, and, for a fitted one, the button back to what it was before. */
 function FitTag({
@@ -355,7 +573,20 @@ function NotePanel({
     const line = note.kind === "line" || note.kind === "arrow" || note.kind === "double";
     return (
         <section className="ff-inspector" aria-label="Inspector">
-            <h2>{SHAPE_LABELS[note.kind]}</h2>
+            <InspectorHead
+                title={SHAPE_LABELS[note.kind]}
+                help={
+                    <MenuHelp
+                        label="Note"
+                        title="Canvas note"
+                        bullets={[
+                            "Text and shapes annotate the diagram only—they do not affect simulation.",
+                            "Press R to rotate, F to flip, ] / [ to reorder, or Delete to remove.",
+                            "Use Ctrl+D to duplicate or drag on the canvas to reposition.",
+                        ]}
+                    />
+                }
+            />
             {note.kind === "text" ? (
                 <CommitField
                     label="Text"
@@ -467,9 +698,22 @@ export function Inspector({
     if (selection.size > 1) {
         return (
             <section className="ff-inspector" aria-label="Inspector">
-                <h2 title="Drag them to move them together, or right-click for what they can do">
-                    {selection.size} items selected
-                </h2>
+                <InspectorHead
+                    title={`${selection.size} items selected`}
+                    help={
+                        <MenuHelp
+                            label="Multi-selection"
+                            title="Multiple items selected"
+                            bullets={[
+                                "Drag any selected item to move the whole group together.",
+                                "Right-click > Create supernode to tuck selected parts into a gem.",
+                                "Shortcuts: Ctrl+C/X/D copy/cut/duplicate, R rotate, F flip, Delete remove.",
+                                "Select one node and one valve, then click Control link in the library to link them.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    }
+                />
             </section>
         );
     }
@@ -480,7 +724,20 @@ export function Inspector({
     if (wired && line && lineTo) {
         return (
             <section className="ff-inspector" aria-label="Inspector">
-                <h2>Connection</h2>
+                <InspectorHead
+                    title="Connection"
+                    help={
+                        <MenuHelp
+                            label="Sequence connection"
+                            title="Sequence connection"
+                            bullets={[
+                                "Links a sequence block to the part it reads or the valve it controls.",
+                                "Click Delete the connection (or press Delete) to detach this end only.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    }
+                />
                 <p>
                     {line.name} {wired.end === "source" ? "reads" : "controls"} {lineTo.name}
                 </p>
@@ -501,7 +758,21 @@ export function Inspector({
         const at = wiredEdge[wired.end]!;
         return (
             <section className="ff-inspector" aria-label="Inspector">
-                <h2>Connection</h2>
+                <InspectorHead
+                    title="Connection"
+                    help={
+                        <MenuHelp
+                            label="Connection"
+                            title="Wire connection"
+                            bullets={[
+                                "Connects a node's port to an edge's inlet or outlet.",
+                                "Click Delete the connection (or press Delete) to detach; the parts remain.",
+                                "Drag from a node's hover port to reconnect elsewhere.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    }
+                />
                 <p>
                     {wiredNode.name} ({PORT_LABELS[at.port]}) {wired.end === "source" ? "into" : "out of"}{" "}
                     {wiredEdge.name}
@@ -522,7 +793,22 @@ export function Inspector({
     if (gem) {
         return (
             <section className="ff-inspector" aria-label="Inspector" key={gem.id}>
-                <h2>Supernode</h2>
+                <InspectorHead
+                    title="Supernode"
+                    help={
+                        <MenuHelp
+                            label="Supernode"
+                            title="Supernode"
+                            bullets={[
+                                "Visual container only—simulations run identically with or without supernodes.",
+                                "Double-click (or press Enter) to open; ← Main diagram or Esc goes back.",
+                                "Drag parts onto the gem to put them inside; drag a wire across to join outside parts.",
+                                "Expel contents moves everything back out; Delete removes the gem and its contents (Ctrl+Z undoes).",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    }
+                />
                 <CommitField
                     label="Name"
                     value={gem.name}
@@ -553,7 +839,20 @@ export function Inspector({
         const item = partById(network, across.item) ?? sequenceById(network, across.item);
         return (
             <section className="ff-inspector" aria-label="Inspector">
-                <h2>Connection</h2>
+                <InspectorHead
+                    title="Connection"
+                    help={
+                        <MenuHelp
+                            label="Supernode connection"
+                            title="Cross-supernode connection"
+                            bullets={[
+                                "Represents connections between an outside item and parts inside the supernode.",
+                                "Dotted until wired inside; deleting removes those cross-boundary links only.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    }
+                />
                 <p>
                     {item?.name} and {superById(network, across.super)?.name}
                 </p>
@@ -631,7 +930,23 @@ export function Inspector({
     if (!only) {
         return (
             <section className="ff-inspector" aria-label="Inspector">
-                <h2>Network</h2>
+                <InspectorHead
+                    title="Network"
+                    help={
+                        <MenuHelp
+                            label="Network"
+                            title="Getting started"
+                            bullets={[
+                                "New to FullFlow? Create a network from one of the six built-in examples (New network > Start with).",
+                                "Drag parts from the library above, or click a part on the canvas to edit its settings here.",
+                                "Use Units here (or Properties > Units) to change display units—all pressures are absolute.",
+                                "Shortcuts: Ctrl+F find, Ctrl+Z undo, 0 fit all, Space/middle-drag pan, right-click for menu.",
+                                "Red dots mark missing required values; orange dots mark unset Yorg paths or channels.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    }
+                />
                 <CommitField
                     label="Name"
                     value={name}
@@ -663,6 +978,18 @@ export function Inspector({
                         setup={network.units.setup}
                         also={["heatTransfer"]}
                         disabled={readOnly}
+                        help={
+                            <MenuHelp
+                                label="Units"
+                                title="Network units"
+                                bullets={[
+                                    "Pick the display unit for each quantity across this network.",
+                                    "All pressures are absolute (psia, bara).",
+                                    "Values are stored and solved in SI regardless of display units.",
+                                ]}
+                                moreTo="/fullflow/help"
+                            />
+                        }
                         onChoose={(setup) => onUnits({ ...network.units, setup })}
                     />
                 </div>
@@ -941,7 +1268,10 @@ export function Inspector({
         <MeasurableContext value={measurableOf(only)}>
             <section className="ff-inspector" aria-label="Inspector">
                 <div className="ff-title">
-                    <h2>{placeOf(only)}</h2>
+                    <div className="ff-inspector-head ff-title-row">
+                        <h2>{placeOf(only)}</h2>
+                        {partHelp(only)}
+                    </div>
                     {linkOf?.(only)}
                 </div>
                 {wrong && <p className="ff-field-problem">{wrong}</p>}

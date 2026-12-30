@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Dialog, Notice } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { fullflow, type ExampleInfo, type NetworkDetail } from "./api";
 import { yorg } from "./inputs";
 
@@ -88,6 +89,19 @@ export function NewNetworkDialog({
             disabled={!name.trim()}
             onConfirm={() => void make()}
             onCancel={onCancel}
+            help={
+                <MenuHelp
+                    label="New network"
+                    title="Starting a network"
+                    bullets={[
+                        "New to FullFlow? Pick one of the six built-in example networks under Start with.",
+                        "Each example comes with its own units, description, and a finished run in History.",
+                        "Simple blowdown also includes a finished sweep and a test dataset for Fit to Data.",
+                        "Start empty to draw a fluid or thermal network from scratch (or import from Piper).",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <label className="field">
                 Name

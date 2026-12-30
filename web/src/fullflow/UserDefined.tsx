@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, Notice, usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { fullflow, type Curve, type Library, type LibraryEntry } from "./api";
 
 // User-defined (between Networks and Help): the team's own gases, liquids, and materials, beside FullFlow's, in
@@ -149,17 +150,28 @@ function CurveField({
                             </button>
                             {open && (
                                 <div className="menu" role="menu" aria-label={`${label} from`}>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="menu-item"
-                                        onClick={() => {
-                                            setOpen(false);
-                                            file.current?.click();
-                                        }}
-                                    >
-                                        Upload a .csv…
-                                    </button>
+                                    <div className="menu-top-row">
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            className="menu-item"
+                                            onClick={() => {
+                                                setOpen(false);
+                                                file.current?.click();
+                                            }}
+                                        >
+                                            Upload a .csv…
+                                        </button>
+                                        <MenuHelp
+                                            label={`${label} CSV`}
+                                            title="Property curve CSV"
+                                            bullets={[
+                                                "Two columns: temperature in K (strictly increasing), then value in SI.",
+                                                "A single header row is skipped automatically.",
+                                                "Or use + under the box to add temperature rows by hand.",
+                                            ]}
+                                        />
+                                    </div>
                                 </div>
                             )}
                         </div>
@@ -320,7 +332,23 @@ export function EntryDialog({
 
     if (!editing && entry) {
         return (
-            <Dialog title={entry.name} cancel="Close" onCancel={onClose}>
+            <Dialog
+                title={entry.name}
+                cancel="Close"
+                onCancel={onClose}
+                help={
+                    <MenuHelp
+                        label="Library entry"
+                        title="Custom library entry"
+                        bullets={[
+                            "Values are stored in SI and shared across the whole team.",
+                            "Click Edit to change properties (or admins can delete from the list).",
+                            "Select this entry under Properties > Fluids or Materials to use it.",
+                        ]}
+                        moreTo="/fullflow/help"
+                    />
+                }
+            >
                 <div className="ff-entry-head">
                     <span className="muted">
                         A user-defined {one}
@@ -366,6 +394,19 @@ export function EntryDialog({
             onConfirm={() => void save()}
             onCancel={onClose}
             tall
+            help={
+                <MenuHelp
+                    label={entry ? "Edit library entry" : "New library entry"}
+                    title="Define custom properties"
+                    bullets={[
+                        "All inputs are in SI units; names must be unique and not match FullFlow's built-ins.",
+                        "Custom gases are modeled as ideal gases (gamma and molecular weight).",
+                        "Liquid viscosity is needed for line friction; bulk modulus for compressible liquids.",
+                        "Material Cp and K can be constants or temperature tables (+ or CSV).",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <label className="field">
                 <span>Name</span>
@@ -426,7 +467,25 @@ function DatabaseDialog({ kind, library, onClose }: { kind: Kind; library: Libra
     }
     const label = COLUMNS.find((column) => column.kind === kind)!.label;
     return (
-        <Dialog title={`FullFlow's ${label.toLowerCase()}`} cancel="Close" onCancel={onClose} tall wide>
+        <Dialog
+            title={`FullFlow's ${label.toLowerCase()}`}
+            cancel="Close"
+            onCancel={onClose}
+            tall
+            wide
+            help={
+                <MenuHelp
+                    label="FullFlow database"
+                    title="Built-in database"
+                    bullets={[
+                        "Read-only reference properties from FullFlow and ThermoProp.",
+                        "Liquids use CoolProp at each node's pressure and temperature.",
+                        "Materials show 25 °C values here; corrected Cp notes appear above when used.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
+        >
             {kind === "liquid" && (
                 <p className="muted ff-small">
                     Their properties come from CoolProp, at each node&apos;s pressure and temperature.
@@ -583,6 +642,16 @@ export function LibraryPage() {
                     busy={busy}
                     onConfirm={() => void remove(deleting)}
                     onCancel={() => setDeleting(null)}
+                    help={
+                        <MenuHelp
+                            label="Delete library entry"
+                            title="Deleting a shared entry"
+                            bullets={[
+                                "Removes this custom fluid or material for the entire team.",
+                                "Networks still referencing it will flag the missing entry until replaced.",
+                            ]}
+                        />
+                    }
                 >
                     <p>It goes for the whole team. Networks that use it show it as missing, to pick another.</p>
                 </Dialog>

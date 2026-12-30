@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { UnitChoices } from "../diagram/UnitMenu";
 import { Link } from "../router";
 import { labelOf, type FluidInfo, type MaterialInfo } from "./fluids";
@@ -96,6 +97,55 @@ const TABS: [Tab, string][] = [
     ["materials", "Materials"],
     ["units", "Units"],
 ];
+
+const TAB_HELP: Record<Tab, { title: string; bullets: string[] }> = {
+    solver: {
+        title: "Solver",
+        bullets: [
+            "Steady solves one operating point; Transient simulates over time.",
+            "Length and Time step apply to Transient runs (down to 0.00001 s for water hammer).",
+            "Start from picks steady-settled or typed starting pressures when liquids compress.",
+            "Solver residual defaults to 1e-6: smaller is tighter and slower.",
+        ],
+    },
+    models: {
+        title: "Models",
+        bullets: [
+            "Real gas uses ThermoProp; Ideal gas uses pV = mRT (overstates mass at high pressure).",
+            "Compressible liquids enables liquid storage and pressure waves (water hammer).",
+            "Two-phase flow lets common fluids boil and condense (requires Compressible liquids).",
+            "Flow while boiling picks Dyer (short holes) or Homogeneous equilibrium (lowest flow).",
+            "Non-mixed tanks lets liquid and vapor keep separate temperatures in a tank.",
+        ],
+    },
+    fluids: {
+        title: "Fluids",
+        bullets: [
+            "Check every liquid and gas available to fluid nodes in this network.",
+            "A node's Fluid concentration dropdown lists only the fluids checked here.",
+            "Entries tagged [custom] come from the team's User-defined page.",
+            "Use Define your own to add custom gases or liquids in SI units.",
+        ],
+    },
+    materials: {
+        title: "Materials",
+        bullets: [
+            "Check the solid materials available to solid nodes in this network.",
+            "A solid's Material dropdown lists only the materials checked here.",
+            "Entries tagged [custom] come from the team's User-defined page.",
+            "Use Define your own to add custom materials with density, Cp, and K.",
+        ],
+    },
+    units: {
+        title: "Units",
+        bullets: [
+            "Pick the display unit for each quantity across this network.",
+            "All pressures are absolute (psia, bara); Yorg gauge channels add 1 atm.",
+            "Values are always saved and solved internally in SI units.",
+            "You can also switch units from the blank-canvas Inspector.",
+        ],
+    },
+};
 
 /** What the network uses, picked from FullFlow's and the team's (tagged [custom]), in groups: a node's lists offer
  * only these. */
@@ -230,6 +280,12 @@ export function PropertiesMenu({
                                 {label}
                             </button>
                         ))}
+                        <MenuHelp
+                            label={`Properties · ${TAB_HELP[tab].title}`}
+                            title={TAB_HELP[tab].title}
+                            bullets={TAB_HELP[tab].bullets}
+                            moreTo="/fullflow/help"
+                        />
                     </div>
                     {tab === "solver" && (
                         <div role="tabpanel" aria-label="Solver">

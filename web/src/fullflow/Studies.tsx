@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import type { SweepInfo } from "./api";
 import { ANALYSTS_ONLY } from "./RunMenus";
 
@@ -64,20 +65,33 @@ export function StudiesMenu({
             </button>
             {open && (
                 <div className="menu ff-studies" role="menu" aria-label="Tests/Studies">
-                    <button
-                        type="button"
-                        className="menu-item ff-studies-item"
-                        role="menuitem"
-                        disabled={!analyst}
-                        title={analyst ? undefined : ANALYSTS_ONLY}
-                        onMouseEnter={() => setSub(null)}
-                        onClick={() => {
-                            close();
-                            onFit();
-                        }}
-                    >
-                        <span>{fitting ?? "Fit to Data"}</span>
-                    </button>
+                    <div className="menu-top-row">
+                        <button
+                            type="button"
+                            className="menu-item ff-studies-item"
+                            role="menuitem"
+                            disabled={!analyst}
+                            title={analyst ? undefined : ANALYSTS_ONLY}
+                            onMouseEnter={() => setSub(null)}
+                            onClick={() => {
+                                close();
+                                onFit();
+                            }}
+                        >
+                            <span>{fitting ?? "Fit to Data"}</span>
+                        </button>
+                        <MenuHelp
+                            label="Tests/Studies"
+                            title="Tests/Studies"
+                            bullets={[
+                                "Fit to Data tunes up to 8 knobs to match unanchored test channels.",
+                                "Tests manages Yorg test configs so one network compares multiple runs.",
+                                "Sweeps steps 1–2 settings or ranks sensitivity across many runs.",
+                                "Monte Carlo is coming next.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    </div>
                     <button
                         type="button"
                         className="menu-item ff-studies-item"
@@ -158,7 +172,20 @@ function SweepList({
     );
     return (
         <div className="menu ff-sweep-list" role="menu" aria-label="Sweeps">
-            {start("New sweep…", onSweep)}
+            <div className="menu-top-row">
+                {start("New sweep…", onSweep)}
+                <MenuHelp
+                    label="Sweeps"
+                    title="Sweeps"
+                    bullets={[
+                        "New sweep steps one or two settings across a range of real runs.",
+                        "Sensitivity nudges each checked setting ±0.5% and ranks its effect.",
+                        "Runs use your current Properties mode (Steady or Transient).",
+                        "Click any finished sweep below to inspect plots beside the network.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            </div>
             {start("Sensitivity…", onSensitivity)}
             {sweeps !== null && sweeps.length > 0 && (
                 <div className="ff-sweep-made">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { ItemPicker, pathFolders } from "../FolderBrowser";
 import { vaultLink, type VaultConfiguration, type VaultFileInfo } from "../vaultLink";
 import { changedSince, useMeasurable, type MeasuredField, type Versions } from "./caliper";
@@ -124,6 +125,18 @@ export function MeasureDialog({
             disabled={file === null || found?.file !== file}
             onConfirm={() => file !== null && onMeasure({ file, configuration: wanted })}
             onCancel={onCancel}
+            help={
+                <MenuHelp
+                    label="Measure in Caliper"
+                    title="Measure from Caliper"
+                    bullets={[
+                        "Opens the chosen Vault file beside this network in Caliper.",
+                        "Click faces/features to measure length, diameter, area, or enclosed volume.",
+                        "Click a reading to fill the field (one-time copy; dot grays if the file updates).",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <p className="muted">For {field}: pick a file, then measure it beside the network.</p>
             <div className="field">

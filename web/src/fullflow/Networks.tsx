@@ -1,5 +1,6 @@
 import { useEffect, useState, type DragEvent } from "react";
 import { Dialog, Notice, Time } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { MoveDialog, NameDialog } from "../FolderDialogs";
 import { pathTo, within } from "../folders";
 import { formatTime } from "../format";
@@ -455,6 +456,16 @@ export function NetworksPage({ folder }: { folder: number | null }) {
                         void act(() => fullflow.removeFolder(gone.id));
                     }}
                     onCancel={() => setDialog(null)}
+                    help={
+                        <MenuHelp
+                            label="Delete folder"
+                            title="Deleting a folder"
+                            bullets={[
+                                "Only empty folders can be deleted—move networks and subfolders out first.",
+                                "Deleted networks inside it move up to the parent folder.",
+                            ]}
+                        />
+                    }
                 >
                     <p>
                         Only an empty folder can be deleted: move its networks and folders out first. Deleted networks
@@ -475,6 +486,16 @@ export function NetworksPage({ folder }: { folder: number | null }) {
                         void act(() => fullflow.removeAll(ids));
                     }}
                     onCancel={() => setDialog(null)}
+                    help={
+                        <MenuHelp
+                            label="Delete networks"
+                            title="Deleting networks"
+                            bullets={[
+                                "Moves the selected networks (with their history) to Deleted networks.",
+                                "The creator or an admin can restore them later from Deleted networks.",
+                            ]}
+                        />
+                    }
                 >
                     <p>
                         {chosen.length === 1 ? "It goes" : "They go"} to{" "}

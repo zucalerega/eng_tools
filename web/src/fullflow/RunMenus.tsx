@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "../router";
 import { Dialog, Notice, usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import type { Assumptions, RunRecord } from "./api";
 import { yorg, type YorgFolder, type YorgTest } from "./inputs";
@@ -100,16 +101,29 @@ export function RunMenu({
             </button>
             {open && (
                 <div className="menu ff-run-menu" role="menu" aria-label="Run">
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        disabled={blocked !== null || !hasLast}
-                        title={blocked ?? (hasLast ? undefined : `There's no ${mode} run to overwrite yet`)}
-                        onClick={() => pick("overwrite")}
-                    >
-                        Overwrite last run file
-                    </button>
+                    <div className="menu-top-row">
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="menu-item"
+                            disabled={blocked !== null || !hasLast}
+                            title={blocked ?? (hasLast ? undefined : `There's no ${mode} run to overwrite yet`)}
+                            onClick={() => pick("overwrite")}
+                        >
+                            Overwrite last run file
+                        </button>
+                        <MenuHelp
+                            label="Run"
+                            title="Run"
+                            bullets={[
+                                "Overwrite replaces the last run of the same mode (Steady or Transient).",
+                                "New file creates a new History entry (and Yorg test for Transient runs).",
+                                "Red dot: a part is incomplete or invalid; orange dot: Yorg path or channel unset.",
+                                "Transient runs plot live in Yorg beside the network.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    </div>
                     <button
                         type="button"
                         role="menuitem"
@@ -392,7 +406,24 @@ export function AssumptionsDialog({
     });
     const about = [...new Set(assumptions.model.map((one) => one.about))];
     return (
-        <Dialog title={`What ${of} assumed`} cancel="Close" onCancel={onClose} tall>
+        <Dialog
+            title={`What ${of} assumed`}
+            cancel="Close"
+            onCancel={onClose}
+            tall
+            help={
+                <MenuHelp
+                    label="Assumptions"
+                    title="Run assumptions"
+                    bullets={[
+                        "Lists every setting left at its default value for this run.",
+                        "Summarizes modeling simplifications, phase limits, and warnings.",
+                        "Always check this before comparing results against hardware tests.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
+        >
             <div className="ff-assumptions">
                 <section aria-label="Settings left at their defaults">
                     <h3>Settings left at their defaults</h3>
@@ -450,6 +481,20 @@ export function HistoryMenu({
     const [open, setOpen, within] = usePopover<HTMLDivElement>();
     const [listed, setListed] = useState<number | null>(null); // the steady run whose every value is listed
     const [assumed, setAssumed] = useState<RunRecord | null>(null); // the run whose assumptions are listed
+    const historyHelp = (
+        <MenuHelp
+            label="History"
+            title="Run history"
+            bullets={[
+                "Lists past runs newest first with mode, step, residual, and revision.",
+                "Steady runs show P, T, and mass flow on the canvas (All values opens the table).",
+                "Transient runs link to their Yorg test file.",
+                "Assumptions lists every default and simplification that run used.",
+                "Click × to delete a run (and its Yorg test, except shared example tests).",
+            ]}
+            moreTo="/fullflow/help"
+        />
+    );
     return (
         <div className="popover" ref={within}>
             {assumed?.details.assumptions && (
@@ -473,12 +518,18 @@ export function HistoryMenu({
             {open && (
                 <div className="menu ff-history" role="dialog" aria-label="Run history">
                     {history === null ? (
-                        <p className="muted ff-small">Loading…</p>
+                        <div className="menu-top-row">
+                            <p className="muted ff-small ff-history-empty">Loading…</p>
+                            {historyHelp}
+                        </div>
                     ) : history.length === 0 ? (
-                        <p className="muted ff-small">No runs yet</p>
+                        <div className="menu-top-row">
+                            <p className="muted ff-small ff-history-empty">No runs yet</p>
+                            {historyHelp}
+                        </div>
                     ) : (
                         <ol className="ff-history-list">
-                            {history.map((run) => (
+                            {history.map((run, index) => (
                                 <li key={run.number} className="ff-history-run">
                                     <div className="ff-history-head">
                                         <strong>
@@ -502,6 +553,7 @@ export function HistoryMenu({
                                         >
                                             ×
                                         </button>
+                                        {index === 0 && historyHelp}
                                     </div>
                                     <div className="muted ff-small">
                                         {runWords(run)} · revision {run.revision}
@@ -607,6 +659,17 @@ export function DeleteRunDialog({
                     setProblem(error instanceof Error ? error.message : String(error));
                 });
             }}
+            help={
+                <MenuHelp
+                    label="Delete run"
+                    title="Deleting a run"
+                    bullets={[
+                        "Removes the run record from this network's History.",
+                        "Regular transient runs also move their test to Yorg's trash (restorable there).",
+                        "Shared example run tests stay in Yorg for other copies.",
+                    ]}
+                />
+            }
         >
             <p>
                 {run.yorg_dataset_id !== null && run.details.example
@@ -689,6 +752,18 @@ export function YorgPathDialog({
             disabled={picked === null || folders === null}
             onCancel={onCancel}
             onConfirm={() => void save(Number(picked))}
+            help={
+                <MenuHelp
+                    label="Set Yorg path"
+                    title="Yorg output folder"
+                    bullets={[
+                        "Transient runs save each result here as a Yorg test file.",
+                        "Select or create a folder—runs cannot be saved at Yorg's top level.",
+                        "Steady runs stay in History and do not write to Yorg.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <p className="muted">
                 Each transient run is written to this Yorg folder as a test, named for the network and the run. Steady

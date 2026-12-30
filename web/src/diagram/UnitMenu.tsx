@@ -1,3 +1,4 @@
+import { type ReactNode } from "react";
 import { usePopover } from "../components";
 import {
     CHOSEN,
@@ -72,6 +73,7 @@ export function UnitMenu({
     canSave = false,
     disabled = false,
     also,
+    help,
     onChoose,
     onSave,
     onReset,
@@ -81,6 +83,7 @@ export function UnitMenu({
     canSave?: boolean; // it's being edited
     disabled?: boolean; // only to look at
     also?: readonly FullFlows[]; // FullFlow's own, after those
+    help?: ReactNode; // optional "?" button placed in the top-right corner
     onChoose: (setup: UnitSetup) => void;
     onSave?: (setup: UnitSetup) => void;
     onReset?: () => void;
@@ -101,7 +104,8 @@ export function UnitMenu({
                 {setupText(setup)}
             </button>
             {open && (
-                <div className="menu unit-menu" role="menu" aria-label="Units">
+                <div className={`menu unit-menu${help ? " unit-menu-has-help" : ""}`} role="menu" aria-label="Units">
+                    {help && <div className="unit-menu-help">{help}</div>}
                     <UnitChoices setup={setup} disabled={disabled} also={also} onChoose={onChoose} />
                     {differs && (
                         <div className="unit-actions">

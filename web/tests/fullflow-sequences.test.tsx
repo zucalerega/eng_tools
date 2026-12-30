@@ -229,12 +229,14 @@ test("sequences are always on the network: one is added, connected, set, ranked,
     expect(screen.queryByRole("button", { name: "Sequences" })).toBeNull();
     const library = within(screen.getByRole("group", { name: "Sequences" }));
     expect(library.getAllByRole("button").map((one) => one.textContent)).toEqual([
+        "?",
         "Timer",
         "Control link",
         "Abort run",
     ]);
 
     // Added, and connected from its points: to the ullage it reads, and to its valve, not to anything else.
+    await screen.findByText("Saved"); // wait for the editing lock so Control link is enabled
     await userEvent.click(library.getByRole("button", { name: "Control link" }));
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
     expect(await inspector.findByRole("heading", { name: "Control link" })).toBeTruthy();

@@ -504,32 +504,22 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
 
 ## Piper
 
-### Simulation
+### FullFlow
 
-- **There's no Simulation in Piper's bar.** Simulation mode is for admins while it's tried out.
-- **The Simulation box can't be changed, or Apply to the P&ID is off.** The diagram is only looked
-  at: press *Edit* (if someone else is editing it, it says who; wait until they're done). Runs,
-  fits, and anchoring don't change the drawing, so they work without it.
-- **The Simulation panel lists what keeps the model from running.** Each says which part and what to
-  change, with *Go to*: say what a part's lines carry (give one a fluid; *Carry along its run* gives
-  it to the rest), put a valve or an orifice between two tanks joined by a plain line, or make a part
-  in the wrong lines something else (a regulator in liquid lines, a cavitating venturi in gas ones).
-- **A valve doesn't move, or a transducer isn't compared.** A part reads the test's channel named in
-  its *Test channel*, or else its tag, whatever its case; the panel lists the parts whose channel the
-  test hasn't got. A valve with none stays where its settings have it (closed if it's normally
-  closed), and a sensor with none isn't compared. A channel unchecked in its part's *Simulation*
-  box is left out on purpose, so the part does what its settings say: check it to use the test's.
-- **A transducer still isn't compared.** It has to tap a line or a part the model has: a tank, or
-  the point between two parts. A thermocouple reads a temperature only where the model has one (a
-  tank's liquid or ullage, a gas line's tubing, a bottle), and a flow transmitter isn't compared: put
-  a flow meter in the line instead.
-- **The run's window is in the wrong place.** It's in seconds on the test's clock, as the timeline
-  reads it. Put the timeline where it should start or end, and click ◷ beside *From* or *To*.
-- **A run says other runs are using the server.** Two runs go at once, and a new run of yours
-  replaces your last. Try again in a minute; a run stops after 10 minutes, and a fit after 30, with
-  the best it found.
-- **A run's results are gone.** They're shown until you leave the diagram, and never saved: run it
-  again. What a fit found is the P&ID's only once you *Apply to the P&ID*.
+- **There's no Simulation in Piper's bar.** It's gone: **FullFlow**, in its place, opens a FullFlow
+  network of the diagram beside it, where it's set up, run, and fitted. What was set in Simulation
+  mode is still in the diagram, and goes with its parts.
+- **The diagram's last change isn't saved yet.** FullFlow takes the diagram as it's saved, so it
+  opens once it is. Beside the diagram's name, *Not saved* says why it isn't.
+- **It opened the network, but didn't ask to connect the diagram.** It's connected already (Import
+  lists it), or someone else is editing the network, which the bar at its top says: it asks once
+  they're done and you open it again, or once an admin takes it over.
+- **Parts came over red.** What nobody set in Piper is left blank: select a part and fill in what's
+  red. Blank isn't zero, or a default: the network doesn't run until it's filled in.
+- **Import lists what FullFlow can't take** (click the diagram's name). Each says which part and what to change in Piper: say
+  what a part's lines carry (give one a fluid; *Carry along its run* gives it to the rest), put a
+  valve or an orifice between two tanks joined by a plain line, or make a part in the wrong lines
+  something else (a regulator in liquid lines, a cavitating venturi in gas ones).
 
 ## Buildflow
 
@@ -927,8 +917,8 @@ a number. A few codes come up in more than one place.
   view, calculated channel, or script is its owner's to change, move, or delete; when several are
   moved or deleted together, none are if one isn't yours. *Save as a new view*, or *Save as…* a
   script, for a copy of your own.
-- **Simulations are for admins, while they're tried out** (`admins_only`): Piper's Simulation mode
-  runs Yorg's system models, which are admins' for now.
+- **Simulations are for admins, while they're tried out** (`admins_only`): Yorg's system
+  models, which its API runs, are admins'. FullFlow runs networks for its analysts.
 - **...'s ... is ..., which ... doesn't have** (`no_channel`): a simulation's part is linked to a
   channel the test hasn't got. Run it against a test that has it.
 - **Draw the system first**, **... isn't connected to a tank, so nothing says what liquid is there**,
@@ -1060,6 +1050,183 @@ a number. A few codes come up in more than one place.
   address, or a page of the site's own, like /vault/file/12** (`bad_link`): copy the page's whole
   address from the browser (`https://...`), or a page of the site's own from its path
   (`/vault/file/12`). A file on SharePoint: its *Copy link*, or its address from the browser.
+
+### FullFlow
+
+- **Only FullFlow's analysts run networks: ask an admin** (`fullflow_analysts_only`): anyone can open and
+  edit FullFlow networks, but only analysts run, fit, or sweep them, as runs take the server's time. An admin
+  makes you one, under Admin > Vault Access (FullFlow analysts). Being an admin doesn't make you one.
+- **Your fit is still going: stop it, or wait for it to finish** (or *Your run is still going*;
+  `one_at_a_time`): an analyst runs one thing at a time. A new run replaces your run still going, but not
+  your fit (nor a fit your run): stop the other one first, or wait. A sweep isn't replaced by anything, another
+  sweep included: stop it from its plots (Tests/Studies > Sweeps, in the network it's of).
+- **...'s sweep is still going: only they, or an admin, can stop it** (`sweep_going`): wait for it, or ask them.
+  Once it's done, anyone can delete it.
+- **... runs of ... parts is more than a sweep keeps** (`unrunnable`): take fewer points, as it says.
+- **A sweep that says it reached its 30-minute limit, or was stopped**, has the runs it made: sweep a narrower
+  range, take fewer points, or shorten the run in Properties. **The server restarted before it was done**: start it again. A **✕** in
+  its plot is a run that failed: click it for why (a value the part can't have, or the solver not settling there).
+- **Two parts are called ...: FullFlow needs each part's name to be its own**, **... goes to ..., which isn't
+  one of the network's nodes**, **Node ... has no name**, and the like (`invalid_network`): the network as
+  the web app sent it isn't one the server keeps, so nothing was saved. FullFlow names every part in the
+  script it writes, and refuses a network where two share a name, so rename one. **The network's format is
+  newer than this server knows of**: the page is newer than the server; reload it.
+- **... saved ... after you opened it** (`changed`), **... is editing ...** (`locked`), **... is deleted:
+  restore it first** (`deleted`): as for Piper's diagrams. Someone saved the network after you opened it,
+  is editing it now (it's let go 10 minutes after their editor last said so), or deleted it. Duplicate it
+  to keep your change, or reload theirs.
+- **Pick ...'s type**, **Connect ...'s outlet to a node**, **There's nothing to run**, and the like
+  (`unrunnable`): the network can't be run as it's drawn. Each fluid part needs a type, and each fluid
+  edge both ends connected to fluid nodes (thermal, electrical, and custom parts are drawn, not run).
+  A boundary value set over time needs times that go up, row by row. Fix what it names, then run it
+  again. What a run's model can't be (a liquid line between gas parts, a setting past its limits)
+  comes as `bad_model`.
+- **Set ...'s CdA**, **Set ...'s absolute roughness** (`unrunnable`), and a red field: a size is never filled in for you, as a run
+  would then be of a part nobody chose. Type a valve's or orifice's CdA (or its Cv, or its Cd and orifice diameter, by the switch
+  before it), and a line's absolute roughness (drawn stainless tube is about 1.5 µm, 60 µin). A line from before roughness
+  had a friction factor, which isn't used now.
+- **... has no viscosity, which ...'s friction is worked out from** (`unrunnable`): give the user-defined liquid its viscosity, on
+  the User-defined page.
+- **A solid linked to a Vault file has no mass, or no material**: hover over the file's name in the
+  inspector to see why. The part has no
+  material in Vault (SolidWorks would weigh it as water): pick one in FullFlow, or give it one in SolidWorks,
+  check it in, and Refresh. An assembly has a part like that, or one with no 3D shape in Vault: fix the part, check the
+  assembly in again, and Refresh. FullFlow doesn't have the material: add it to User-defined from there.
+  **It couldn't be read now: it's in a folder of Vault you can't see**: what it gave stays; someone who can see
+  the folder can refresh it.
+- **...'s pressure has more than 5000 rows: shorten the file** (`invalid_network`): a network keeps at
+  most 5000 rows of each value over time. Thin the CSV file (a row every few milliseconds is more than a
+  run needs), or link the test's channel in Yorg instead. A CSV file the editor won't take says which
+  row: each row is two numbers, a time in seconds and then the value, with times going up.
+- **The simulation didn't settle**, in a steady run: a steady run looks for the one point the network
+  holds at, and a tank with an ullage being filled or drained may have none. Run it transient, or make the
+  tank a boundary node (a tank at a fixed pressure) for a steady run.
+- **... starts at ... K, not its ... K**, a note on a run: the node's liquid would be a gas (or solid) at the temperature you
+  gave it, as a warm manifold ahead of a cryogenic liquid is. A node holds one phase, so it starts at its tank's
+  temperature, and chilling it down isn't modeled. With Two-phase flow (Properties > Models) it starts warm, and chills down.
+- **...'s outlet was above its inlet's pressure from ...**, a note on a run: the pressures would push flow back through a
+  turbine or a nozzle, which FullFlow only runs forward. Don't trust its flow from then on. **... flowed back through
+  ..., where ... is a gas**: a boundary in liquid lines flowed back at a temperature where its liquid boils; take what follows
+  as rough, or give the boundary a temperature it's liquid at.
+- **A run's results changed since an older run of the same network**: before History listed a run's assumptions, a network's tanks and
+  vessels had a wall nobody drew, gas valves and regulators stopped flow back, and gas came back from an outlet at 293 K.
+  None of that is so now. Add a solid and a convection edge for a wall, and set Check valve to yes where there is one.
+  History > Assumptions lists what a run takes for granted.
+- **FullFlow already has a ... called ...**, **There's already a user-defined ... called ...**
+  (`library_name_taken`): Properties > User-defined keeps one entry of each name for each kind (gas,
+  liquid, material), and none named as one of FullFlow's own. Pick FullFlow's in the Fluids or Materials
+  tab, or name yours another way. **Its gamma ...**, **Its specific heat: its temperatures have to go up,
+  row by row**, and the like (`invalid_library_entry`): a property can't be what was typed; it says which,
+  and why. **Only admins delete user-defined entries** (`library_admins_delete`): anyone who uses FullFlow
+  adds and changes them; ask an admin to delete one.
+- **Pick what ... holds**, **...'s concentration adds up to ...**, **... holds a mix of gases**, **...
+  holds two liquids**, **... holds a fluid that's gone**, **..., a user-defined gas: FullFlow doesn't run
+  those yet** (`unrunnable`): a fluid node runs as what it holds. Give it at least one fluid, with
+  fractions that add up to 1. For now a node runs with one liquid and one gas at most (a tank with an
+  ullage), and user-defined gases are kept but not run; a fluid someone deleted needs picking again.
+- **Pick ...'s material**, **...'s material isn't one of the network's**, **Set ...'s mass or its volume**,
+  **... is a solid boundary: it connects only to solids inside the network**, **...: convection is between
+  a solid and a fluid**, **...: conduction is between two solids** (`unrunnable`): a solid needs a
+  temperature, a material picked in Properties > Materials, and its mass or its volume; a heat edge needs
+  a solid at one end, and the type its nodes allow. A solid boundary holds a temperature for solids inside
+  the network: for heat to the surroundings, use a fluid boundary node and a convection or radiation edge.
+- **Set ...'s inner diameter**, **Set ...'s absolute roughness** (`unrunnable`), of a heat edge: a correlation that reads the flow
+  (Gnielinski, Petukhov, Sieder-Tate, Dittus-Boelter, Boiling) at a node in one piece needs the tube the flow goes through: type
+  it on the edge. A node in segments has its own.
+- **Connect ... to the node or edge it reads**, **Connect ... to the valve it moves**, **... is connected to ..., which isn't a
+  valve**, **Set when ... opens its valve, or closes it**, **Set the target ... holds**, **Set ...'s gains** (`unrunnable`): a
+  sequence isn't finished. Click the ones with a red dot: their settings say what's missing.
+  **... moves its valve part way, and ... only opens and closes**: switch the valve to Throttle, in its inspector.
+  **... has two timers**: only the first would ever move it, so delete one.
+- **A sequence never moves its valve**: something ranked above it always has something to say (a timer or a controller
+  does), so it's dotted and the ranking says **Never acts**. Move it up with the arrows, in **Priority**. In a steady run
+  none of them act: valves stay at their fixed positions.
+- **Moving ... doesn't move what the controller reads**, **The run used to work out the gains ... ended early**, and the like, from
+  Work out gains: it holds the valve a little to each side of its fixed position and watches the reading. Set the valve's
+  Fixed position near where it will work, with the network's pressures as they are then, or use a PID with gains of your own.
+- **A valve opens later than in older runs**: a row of a valve's times used to act over the time step before it, or ramp from
+  the row before; now a simple valve is told to move at the time you typed.
+- **...: FullFlow's ... correlation ...: give its coefficient, or use ...** (`unrunnable`):
+  Miropolskii and Bartz don't run: Boiling covers the first, and the second is for a chamber's gas.
+- **Set its length, to segmentize it**, **Set its roughness, to segmentize it**, **Its segments are too short, or too
+  long**, **Its volume and its length make a line 0.1 mm across at least, and 2 m at most**: a node with Auto Segmentize on
+  needs its length from end to end, and, for a fluid, its absolute roughness (0 is a smooth wall). Its diameter is worked out from its volume and length,
+  so a diameter that looks wrong means one of those is.
+- **... has no coefficient of its own to fit**, **...'s ... can't be fitted as one with ...'s** (`unrunnable`): a fit turns a
+  convection edge's coefficient only where you give it (User-specified), not where a correlation works it out.
+- **Segments with test channels**: fewer segments (or none) would leave a channel with no segment to measure. Cancel, or
+  change it anyway, and pick that channel on another segment.
+- **...'s correlation needs the properties of what ... holds**: a correlation reads the fluid's
+  properties from FullFlow's database, which a user-defined liquid isn't in; give its coefficient.
+- **This network has no ... run to overwrite yet** (`no_last_run`): Overwrite last run file runs over the
+  network's last run of the same mode (steady or transient), and it has none. Run it in a new file.
+- **It ran, but wasn't kept**: the run finished, but writing it to Yorg (or to the network's history)
+  failed: the Yorg folder may be gone (set the Yorg path again), or the server was unreachable. Export >
+  Export last run as .csv still saves its results.
+- **... has no channel ...**, when a run starts: a boundary value is linked to a channel its Yorg test
+  no longer has (or the test was deleted). Link it again, from the field's arrow. With a test config
+  picked, the channel is read from that config's test: pick one it has in the part's Measured by rows,
+  or link the boundary again (it then follows that channel in this test config).
+- **Anchor ...'s flow or its ΔP, not both**, **...'s ΔP is held by the pressures at both its ends**,
+  **Every flow through ... is anchored, but what flows in has to flow out**, **Anchor ...'s pressure
+  too: a gas's temperature can only be held with its pressure**, **...'s anchor ends before it starts,
+  or outside the run** (`unrunnable`): the anchors hold the model tighter than it can be, and the part
+  they'd hold has a red dot saying so. An edge's flow and its ΔP move the same CdA; a ΔP between two
+  nodes whose pressures are held (boundaries, or anchored) can't be moved by any CdA, so anchor its
+  flow; a junction can't have every flow through it anchored (anchor one fewer, or its pressure); and a
+  gas's temperature is held only with its pressure. Take an anchor off, or anchor what it says.
+- **Pick the channel ... is measured by in ...**, **... has no channel ...: pick another**, **Pick the
+  Yorg test ... is of** (orange dots): the picked test config is missing what a run needs from it. Pick
+  the channel in the part's Measured by rows, or the test in the header's Test menu.
+- **Nothing measured is left to fit to** (`unrunnable`), from Fit: a fit compares the model with what the
+  test config measured but isn't anchored. Measure a part by a channel and leave it unanchored. **... is
+  anchored, so it can't be fitted too**: an anchor already moves that knob in each run; take the anchor off
+  to fit it.
+- **Due to solver's minimum line loss constraints ..., the fluid nodes in ... are treated as lossless**, as a run starts: a wide gas vessel cut into segments loses so little to
+  friction from one to the next (less than 0.1% of its pressure, even with every opening choked) that the solver can't work with
+  it, and took minutes a step trying. Its segments share one pressure instead, each with its own temperature, and friction
+  and the gas's inertia between them aren't used. Steps shorter than sound takes to cross the vessel keep both, and so does a vessel
+  with a test's pressure on a segment past its first, one held to a pressure measured, and a fit of its roughness.
+- **... ran as lossless between its segments, but at the flow it had ...**, a note on a run: more flowed through than could at
+  the pressures it started at (a neighbor's pressure rose), so friction left out would have mattered. Use a time step shorter
+  than sound takes to cross the vessel (its length over about 350 m/s, for nitrogen), which keeps the friction.
+- **The run took its first time step in shorter ones**, a note on a run: a node started far from its
+  neighbors (a manifold at the atmosphere beside a pressed tank), so the run's first step couldn't be
+  solved in one, and was taken in 10 (or 100) shorter ones. The run is fine; a starting pressure or
+  temperature nearer its neighbors' lets it start in its own.
+- **The run stopped at ... s, where ... fell to its liquid's boiling pressure**, a note on a run with
+  Compressible liquids on: a pressure wave pulled that node down to where its liquid boils. Vapor in a line isn't
+  modeled, so the run ends there, with its results up to then kept. The real spike as that vapor collapses can be
+  higher than the first. Close the valve slower, or raise the pressure, to keep the line liquid, or turn on Two-phase flow
+  (Properties > Models), which goes on through it.
+- **...'s gas would be liquid as it starts**, or **... is hot enough to boil the ... in ...**, as a run starts: with Two-phase flow
+  off, a run keeps a gas a gas and a liquid a liquid, whatever they'd really do, so its pressures can come out far off, or it can
+  hardly move. Turn on Two-phase flow (Properties > Models), and for a wall that boils a liquid use the Boiling correlation; the
+  others (Gnielinski and the like) are for one phase. Or stop the run, and start the gas warmer or the wall colder.
+- **... holds ... under ...: a non-mixed tank is a liquid under its own gas**, **... is a non-mixed tank, which needs real gases**,
+  **...'s gas would be liquid at its start** (`unrunnable`): a Non-mixed tank holds one fluid that boils (nitrogen over liquid
+  nitrogen, say), with its gas starting warm enough to be a gas at the tank's pressure, and real gases in Properties > Models.
+  Turn its toggle off for any other tank.
+- **The run stopped at ... s, where ... ran out of liquid** (or gas), a note on a run: a non-mixed tank needs both. The results up to
+  there are kept. Turn its Non-mixed tank toggle off to go on past it.
+- **...'s liquid got as much as ... K warmer than it boils**, a note on a run: a non-mixed tank boils only at its surface, and its
+  pressure fell faster than that could cool the liquid. A real tank boils all through, which holds its pressure up more.
+- **Two-phase flow is gray** (Properties > Models): it needs Compressible liquids on, above it.
+- **...'s boiling correlation needs a fluid that can boil** (`unrunnable`): the convection edge's coefficient is from Boiling, and
+  Two-phase flow is off, or its node holds something that doesn't boil here (helium, RP-1, a user-defined fluid).
+- **... starts at ... psia, where ... boils at its ... K, not at the ... psia typed**, a note on a run with Two-phase flow: a
+  tank of a liquid under its own vapor is at its boiling pressure, whatever's typed. Change its temperature to change it.
+- **The run stopped at ... s, where ... got as cold as ... freezes**, a note on a run with Two-phase flow: carbon dioxide, below
+  about 75 psia, turns to dry ice, which isn't modeled. The results up to there are kept.
+- **... starts at ... K, where ... is frozen** (Two-phase flow): that fluid is solid at the temperature typed. Raise it.
+- **A pressure wave crosses this network's liquid lines in ... ms, and the time step is ...**, a note on a run with
+  Compressible liquids on: the time step is too long to follow the wave, so its spikes come out low. Set the one it
+  says (Properties > Solver).
+- **The run couldn't find the steady solution it starts from**, or **... starts at ... psia, and its liquid boils at
+  ... psia there**: a run with Compressible liquids on couldn't start. Check the valves' positions and boundary pressures
+  at the start, or set Properties > Solver > Start from to Typed pressures, and type each liquid node's.
+- **... has no bulk modulus, so it can't compress** (`unrunnable`): a user-defined liquid needs one with Compressible
+  liquids on. Add it (User-defined > the liquid > Edit), or turn Compressible liquids off (Properties > Models).
 
 ### Deals
 
@@ -1220,9 +1387,9 @@ The demo, at `/demo`, has made-up data that anyone can look at without signing i
   run in your browser.
 - **Notebook**: how a script is laid out: cells run one at a time, sharing their variables, as in
   Jupyter.
-- **Simulation**: a P&ID run as a model of its system, with FullFlow, against a test from Yorg, in
-  Piper's Simulation mode (admins', while it's tried out).
-- **Knob**: a setting of a simulation's part marked *tune*, which Tune… can fit or anchor to a test.
+- **Network**: a fluid system in FullFlow, its nodes and the edges between them, which FullFlow runs.
+- **Knob**: a setting of a network's part that a fit or an anchor turns until the network matches a
+  test.
 
 ## Getting more help
 

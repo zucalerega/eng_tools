@@ -3204,3 +3204,107 @@ input[type="checkbox"] {
     color: var(--muted);
     font-weight: 400;
 }
+
+/* The split screen (SplitFrame.tsx): two pages side by side, a divider between them to drag. */
+.split-frame {
+    display: grid;
+    min-width: 0;
+}
+
+/* Two apps side by side: the window's height under the top bar, each pane scrolling (or not) on its own. */
+.split-frame:has(.split-right) {
+    height: calc(100dvh - 3.5rem);
+}
+
+.split-frame:has(.split-right) > .split-pane {
+    min-height: 0;
+}
+
+.split-pane {
+    min-width: 0;
+    overflow: hidden;
+}
+
+.split-right {
+    position: relative;
+    border-left: 1px solid var(--border);
+}
+
+.split-divider {
+    cursor: col-resize;
+    background: var(--border);
+    touch-action: none;
+}
+
+.split-divider:hover,
+.split-divider:focus-visible {
+    background: var(--border-strong);
+}
+
+/* The other side on the left (Piper's, beside FullFlow): drawn first, the page after the divider. */
+.split-other-left > .split-right {
+    order: 0;
+    border-left: none;
+    border-right: 1px solid var(--border);
+}
+
+.split-other-left > .split-divider {
+    order: 1;
+}
+
+.split-other-left > .split-page {
+    order: 2;
+}
+
+.split-close {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.6rem;
+    z-index: 5;
+}
+
+/* The unit menu (diagram/UnitMenu.tsx), Piper's and FullFlow's: each dimension's units, a check beside the one in use. */
+.unit-menu {
+    left: auto;
+    right: 0;
+    min-width: 36rem;
+    max-height: min(36rem, calc(100vh - 6rem));
+    overflow-y: auto;
+}
+
+.unit-choice {
+    gap: 0.5rem;
+}
+
+.unit-check {
+    flex: none;
+    width: 1.1rem;
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.unit-sections {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(8.5rem, 1fr));
+    gap: 0.2rem 0.4rem;
+}
+
+.unit-sections .menu-item {
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+    font-size: 0.85rem;
+}
+
+.unit-button {
+    padding-inline: 0.5rem;
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.unit-actions {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.5rem 0.65rem 0.25rem;
+    border-top: 1px solid var(--border);
+    margin-top: 0.4rem;
+}

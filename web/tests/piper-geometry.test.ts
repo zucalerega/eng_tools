@@ -12,9 +12,9 @@ import {
     turnDir,
     worldBox,
     type Box,
-} from "../src/piper/geometry";
-import { pathsWithHops } from "../src/piper/hops";
-import { route, STUB } from "../src/piper/route";
+} from "../src/diagram/geometry";
+import { pathsWithHops } from "../src/diagram/hops";
+import { route, STUB } from "../src/diagram/route";
 
 // A drawing's geometry: parts' frames, the polylines lines are, routing them, and their hops.
 

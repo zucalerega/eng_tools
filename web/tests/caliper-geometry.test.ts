@@ -383,7 +383,7 @@ describe("measuring", () => {
     test("what one thing is", () => {
         const reading = measureOne(hole([0, 0, 0], 3.175), "mm");
         expect(reading.title).toBe("Cylinder");
-        expect(reading.readings[0]).toEqual({ label: "Diameter", value: "6.350 mm" });
+        expect(reading.readings[0]).toMatchObject({ label: "Diameter", value: "6.350 mm" });
         expect(measureOne(hole([0, 0, 0], 3.175), "in").readings[0]!.value).toBe("0.2500 in");
         expect(measureOne({ kind: "point", point: [1, 2, 3] }, "mm").readings.map((r) => r.value)).toEqual([
             "1.000 mm",
@@ -396,7 +396,7 @@ describe("measuring", () => {
         const top = plane([0, 0, 1], [3, 4, 5]);
         const bottom = plane([0, 0, -1], [10, 10, 0]);
         const thickness = measureTwo(top, bottom, "mm");
-        expect(thickness.readings[0]).toEqual({ label: "Distance", value: "5.000 mm" });
+        expect(thickness.readings[0]).toMatchObject({ label: "Distance", value: "5.000 mm" });
         expect(thickness.line).toEqual([
             [3, 4, 5],
             [3, 4, 0],
@@ -408,7 +408,7 @@ describe("measuring", () => {
     test("between holes, from center to center; from a hole to a face, to the axis and to the surface", () => {
         const a = hole([0, 0, 2.5], 3.175);
         const b = hole([30, 40, 0], 2);
-        expect(measureTwo(a, b, "mm").readings[0]).toEqual({ label: "Center distance", value: "50.000 mm" });
+        expect(measureTwo(a, b, "mm").readings[0]).toMatchObject({ label: "Center distance", value: "50.000 mm" });
         const wall = plane([1, 0, 0], [20, 0, 0]);
         expect(measureTwo(a, wall, "mm").readings.map((r) => r.value)).toEqual(["20.000 mm", "16.825 mm"]);
     });

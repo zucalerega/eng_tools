@@ -28,12 +28,13 @@ import {
     type LineEnd,
 } from "./fittings";
 import { kindOf } from "./library/index";
+import { MaterialSelect } from "./materials";
 import { partsById } from "./ports";
 import type { EditorStore } from "./store";
 import { useId } from "react";
 import { setupOf, UnitInput } from "./fields";
 import { MASS, type Field } from "./library/kinds";
-import type { UnitSetup } from "./units";
+import type { UnitSetup } from "../diagram/units";
 
 // The inspector's connections, folded away until they're wanted: what each of a part's ports is, and the fitting at each
 // of a line's ends, as worked out, with what can be chosen of it instead; or, for a line that's a joint with no tube,
@@ -138,12 +139,12 @@ function MaterialInput({
     return (
         <label className="piper-fitting-material">
             Material
-            <input
-                aria-label={name}
+            <MaterialSelect
+                name={name}
                 value={value}
-                maxLength={MAX_MATERIAL}
-                placeholder={standard ? `${standard}, the line's` : "316 SS"}
-                onChange={(event) => onChange(event.target.value)}
+                none={standard ? `${standard}, the line's` : "Not set"}
+                max={MAX_MATERIAL}
+                onChange={onChange}
             />
         </label>
     );

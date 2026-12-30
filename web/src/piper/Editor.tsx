@@ -3,6 +3,7 @@ import { ApiError } from "../api";
 import { Dialog, Notice } from "../components";
 import { FolderChooser, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import { formatTime } from "../format";
+import { fullflowLink } from "../fullflowLink";
 import { navigate, usePathname, useSearch } from "../router";
 import { useSession } from "../session";
 import { piper, type Diagram, type DiagramFolder, type RevisionDetail, type Scheme } from "./api";
@@ -12,7 +13,8 @@ import { usePalette, withStates } from "./colors";
 import { commandsOf, useEditorKeys } from "./commands";
 import { DiagramView } from "./DiagramView";
 import { useEditLock } from "./editing";
-import { pageOf, readDocument, STANDARD_SIM_UNITS, type Document, type Drawing, type Point } from "./drawing";
+import { useFullflowUses } from "./fullflowUses";
+import { pageOf, readDocument, type Document, type Drawing, type Point } from "./drawing";
 import { addPart, drawingBox, updatePart, withPicture } from "./edit";
 import { download, fileName, legendBeside, pngOf, printDrawing, svgOf } from "./exports";
 import { fittingsList, tubingList } from "./lists";
@@ -24,35 +26,39 @@ import { kindOf, presetOf } from "./library/index";
 import type { DiagramMeta } from "./library/kinds";
 import { useSaving } from "./saving";
 import { EditorStore, useEditor } from "./store";
-import { channelNames, findChannel, plotLink, type Samples } from "./testdata";
+import { channelNames, findChannel, plotLink } from "./testdata";
 import { legendSheet, PAPERS, pdfOfPages, type Sheet } from "./pdf";
 import { TestPanel } from "./TestPanel";
 import { Toolbar, type ExportKind, type Panel, type PictureKind } from "./Toolbar";
-import { UnitMenu } from "./UnitMenu";
+import { UnitMenu } from "../diagram/UnitMenu";
 import { upgradeUnits, unreadValues } from "./upgrade";
-import { isCustomary, STANDARD_SETUP } from "./units";
+import { STANDARD_SETUP } from "../diagram/units";
 import { useUnitView, withUnits } from "./unitView";
 import { findInDocument } from "./find";
 import { PageTabs } from "./PageTabs";
 import { readers, useTest } from "./useTest";
-import { simApi, type Catalog } from "./sim/api";
-import { simLive } from "./sim/live";
-import { buildModel } from "./sim/model";
-import { NO_SIM, SimPanel, type SimState } from "./sim/SimPanel";
-import type { LiveValue } from "./DiagramView";
 
 // A diagram's page: the editor, the whole window under the top bar. The drawing's in the middle, the inspector on the
 // right, and under them, when they're open, the test the drawing's read against and its history. A test and the time on
 // its timeline are in the address (?test=5&t=12.5), so a link opens the same moment, and this browser keeps them for the
 // diagram, so it opens to them again until the test's panel is closed. Its pages are tabs under the
 // drawing; the drawing is the page being worked on. It opens to be looked at: Edit makes it yours to change, with the
-// library on the left, until you're done (editing.ts). A diagram just made opens to edit (?edit=1). Simulation mode
-// (?sim=1, for admins while it's tried out) shows what the P&ID is as a model, run against the test: its settings on
-// each part in the inspector, and its panel in place of Test data's.
+// library on the left, until you're done (editing.ts). A diagram just made opens to edit (?edit=1). FullFlow, in
+// its bar, goes on to a network of it, the diagram beside it (fullflowLink.ts).
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function EditorPage({ id }: { id: number }) {
+/** The editor beside FullFlow's network (split.ts): its parts sent across, by a right-button drag (let go at a point in
+ * the window) or Add to FullFlow in the right-click menu; its saves said, so FullFlow reads it again; and closed. Beside
+ * it, the address is FullFlow's: a test isn't read from it, nor kept in it. */
+export interface Beside {
+    onSend: (ids: string[]) => void;
+    onDrop: (ids: string[], at: Point) => void;
+    onSaved: () => void;
+    onClose: () => void;
+}
+
+export function EditorPage({ id, beside }: { id: number; beside?: Beside }) {
     const [diagram, setDiagram] = useState<Diagram | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [panel, setPanel] = useState<Panel | null>(null);
@@ -64,6 +70,7 @@ export function EditorPage({ id }: { id: number }) {
     const [schemes, setSchemes] = useState<Scheme[] | null>(null);
     const [takingOver, setTakingOver] = useState(false);
     const { me } = useSession();
+    const used = useFullflowUses(id); // parts FullFlow networks were made of
     const store = useMemo(() => {
         const made = new EditorStore();
         made.setReadOnly(true); // until it's yours to edit
@@ -79,10 +86,22 @@ export function EditorPage({ id }: { id: number }) {
     const palette = withStates(usePalette(), drawing);
     const saving = useSaving(store, diagram, setDiagram);
     const lock = useEditLock(diagram, saving, setDiagram);
+    // Beside FullFlow: each save said, so FullFlow marks what changed (not the version it opened at).
+    const savedVersion = useRef<number | null>(null);
+    useEffect(() => {
+        if (!diagram) {
+            return;
+        }
+        if (savedVersion.current !== null && savedVersion.current !== diagram.version) {
+            beside?.onSaved();
+        }
+        savedVersion.current = diagram.version;
+    }, [diagram?.version]);
     const fitted = useRef(false);
     const opened = useRef(false); // asked to edit it as it opened (?edit), and did
     const pathname = usePathname();
-    const search = new URLSearchParams(useSearch());
+    const searched = useSearch();
+    const search = new URLSearchParams(beside ? "" : searched);
     const testParam = Number(search.get("test"));
     const testId = Number.isInteger(testParam) && testParam > 0 ? testParam : null;
     const finding = search.get("find");
@@ -90,25 +109,10 @@ export function EditorPage({ id }: { id: number }) {
     const toEdit = search.has("edit");
     const [time, setTime] = useState(() => Number(search.get("t")) || 0);
     const { reading, problem: testProblem } = useTest(drawing, testId, time);
-    const canSimulate = me?.is_admin === true;
-    const simulating = canSimulate && search.get("sim") === "1";
-    const pages = useEditor(store, (state) => state.document); // all its pages: the model is all of them
     // The units this viewer sees it in: the diagram's, or ones they've set for themselves; exports follow them.
     const savedUnits = useEditor(store, (state) => state.document.units);
     const unitView = useUnitView(id, savedUnits);
     useEffect(() => store.setViewUnits(unitView.own), [store, unitView.own]);
-    const [catalog, setCatalog] = useState<Catalog | null>(null);
-    const [catalogProblem, setCatalogProblem] = useState<string | null>(null);
-    // What Simulation mode's panel has (its settings, a run going, what it found), kept while the diagram's open.
-    const [sim, setSim] = useState<SimState>(NO_SIM);
-    const built = useMemo(
-        () =>
-            simulating && catalog
-                ? buildModel(withUnits(pages, unitView.setup), catalog, reading?.detail ?? null)
-                : null,
-        [simulating, catalog, pages, reading?.detail, unitView.setup],
-    );
-
     useEffect(() => {
         let current = true;
         piper.diagram(id).then(
@@ -149,13 +153,6 @@ export function EditorPage({ id }: { id: number }) {
         piper.schemes().then(setSchemes, () => setSchemes([]));
     }, []);
 
-    // The parts a model can have (Yorg's), once Simulation mode first wants them.
-    useEffect(() => {
-        if (simulating && !catalog) {
-            simApi.catalog().then(setCatalog, (error: unknown) => setCatalogProblem(message(error)));
-        }
-    }, [simulating, catalog]);
-
     // Opened at the whole drawing, once the canvas has its size.
     useEffect(() => {
         if (diagram && !fitted.current) {
@@ -178,7 +175,7 @@ export function EditorPage({ id }: { id: number }) {
 
     // Made just now (or a copy of yours): opened to edit, and the address left as a link to look at it.
     useEffect(() => {
-        if (diagram && toEdit && !opened.current) {
+        if (diagram && toEdit && !opened.current && !beside) {
             opened.current = true;
             void lock.start();
             const query = new URLSearchParams(window.location.search);
@@ -207,6 +204,9 @@ export function EditorPage({ id }: { id: number }) {
     // Opened again without a test in its address (from the diagrams' list, say): the test it was last read against
     // here, at the time it was at. One in its address, a link's, is kept for next time instead.
     useEffect(() => {
+        if (beside) {
+            return;
+        }
         if (testId !== null) {
             keepTest(id, testId, time);
         } else if (!new URLSearchParams(window.location.search).has("test")) {
@@ -231,7 +231,8 @@ export function EditorPage({ id }: { id: number }) {
     // The drawing takes changes exactly while the page says it's being edited: set as the page shows it, not after,
     // so there's no moment of Done editing on a drawing that won't take a part, a line, or a picture.
     useLayoutEffect(() => store.setReadOnly(!editing), [store, editing]);
-    useEditorKeys(store, commands, live && !renaming && !takingOver);
+    const root = useRef<HTMLDivElement>(null);
+    useEditorKeys(store, commands, live && !renaming && !takingOver, root);
 
     if (problem) {
         return <Notice tone="error">{problem}</Notice>;
@@ -251,21 +252,23 @@ export function EditorPage({ id }: { id: number }) {
     const shownPage = lookedAt ? Math.min(lookPage, lookedAt.pages.length - 1) : page;
     const whole = (): Document => withUnits(lookedAt ?? store.getState().document, unitView.setup);
 
-    /** Simulation mode on, or off: kept in the address, as the test is. */
-    function simulate(on: boolean) {
-        const query = new URLSearchParams(window.location.search);
-        if (on) {
-            query.set("sim", "1");
-            setPanel((now) => (now === "test" ? null : now)); // its panel has the test
-        } else {
-            query.delete("sim");
+    /** Off to a FullFlow network, this diagram beside it: what isn't saved is saved, and it's let go, so it can be
+     * edited there. */
+    async function leave(): Promise<boolean> {
+        if (!(await saving.saveNow())) {
+            return false;
         }
-        const text = query.toString();
-        navigate(`${pathname}${text ? `?${text}` : ""}`, { replace: true });
+        if (lock.mine) {
+            await lock.stop();
+        }
+        return true;
     }
 
     /** The test and the time in the address, and kept by this browser for the next time it's opened (null: neither). */
     function address(test: number | null, at: number | null) {
+        if (beside) {
+            return; // the address is FullFlow's
+        }
         keepTest(id, test, at === null ? null : Math.round(at * 1000) / 1000);
         const query = new URLSearchParams(window.location.search);
         if (test === null) {
@@ -389,19 +392,6 @@ export function EditorPage({ id }: { id: number }) {
         setNotice(`Revision ${number} is the drawing again, as revision ${restored.revision}.`);
     }
 
-    // What the drawing shows of the test at the time shown, and in Simulation mode, of the model's run beside it: an
-    // instrument's measured value then in the model's units too, to compare.
-    const modeled = simulating && sim.shown ? simLive(sim.shown, time, reading) : null;
-    const values: Map<string, LiveValue> | null = modeled
-        ? new Map(
-              [...new Set([...(reading?.live.keys() ?? []), ...modeled.keys()])].map((id) => {
-                  const tested = reading?.live.get(id) ?? { text: "", state: null, missing: false };
-                  const run = modeled.get(id);
-                  return [id, run ? { ...tested, text: run.measured ?? tested.text, model: run.model } : tested];
-              }),
-          )
-        : (reading?.live ?? null);
-
     const linked = reading
         ? [
               ...new Set(
@@ -413,7 +403,7 @@ export function EditorPage({ id }: { id: number }) {
         : [];
 
     return (
-        <div className="piper-editor">
+        <div className={`piper-editor${beside ? " piper-beside" : ""}`} ref={root}>
             <Toolbar
                 diagram={diagram}
                 store={store}
@@ -432,8 +422,16 @@ export function EditorPage({ id }: { id: number }) {
                 onRename={() => setRenaming(true)}
                 onTakeOver={() => setTakingOver(true)}
                 onExport={(as) => void exportAs(as)}
-                simulating={simulating}
-                onSimulate={canSimulate ? simulate : null}
+                fullflow={
+                    beside
+                        ? null
+                        : fullflowLink.button({
+                              diagram: { id: diagram.id, name: diagram.name },
+                              leave,
+                              readOnly: me?.demo === true || diagram.deleted_at !== null,
+                          })
+                }
+                onClose={beside?.onClose}
                 units={
                     <UnitMenu
                         setup={unitView.setup}
@@ -442,12 +440,7 @@ export function EditorPage({ id }: { id: number }) {
                         onChoose={unitView.choose}
                         onSave={(setup) => {
                             const now = store.getState().document;
-                            store.commitDocument({
-                                ...now,
-                                units: setup,
-                                // What a simulation's server is told it's shown in follows: US customary, or SI.
-                                sim: { ...(now.sim ?? STANDARD_SIM_UNITS), units: isCustomary(setup) ? "us" : "si" },
-                            });
+                            store.commitDocument({ ...now, units: setup });
                         }}
                         onReset={unitView.reset}
                     />
@@ -565,9 +558,11 @@ export function EditorPage({ id }: { id: number }) {
                             commands={commands}
                             palette={palette}
                             meta={meta}
-                            live={values}
+                            live={reading?.live ?? null}
+                            used={used}
                             onEdit={edit}
                             onPicture={(file, at) => void dropPicture(file, at)}
+                            beside={beside}
                         />
                     ) : (
                         <StillDrawing
@@ -606,7 +601,6 @@ export function EditorPage({ id }: { id: number }) {
                         test={reading}
                         onPlot={(channels) => void plot(channels)}
                         schemes={schemes}
-                        sim={simulating && catalog && built ? { catalog, built, test: reading?.detail ?? null } : null}
                     />
                 )}
                 {panel === "history" && (
@@ -631,34 +625,7 @@ export function EditorPage({ id }: { id: number }) {
                     />
                 )}
             </div>
-            {simulating && (
-                <SimPanel
-                    store={store}
-                    commands={commands}
-                    catalog={catalog}
-                    catalogProblem={catalogProblem}
-                    built={built}
-                    testId={testId}
-                    test={reading?.detail ?? null}
-                    testSamples={reading?.samples ?? NO_SAMPLES}
-                    testProblem={testProblem}
-                    time={time}
-                    state={sim}
-                    onState={setSim}
-                    onTest={(test) => {
-                        setTime(0);
-                        address(test, null);
-                    }}
-                    onTime={(at, settled) => {
-                        setTime(at);
-                        if (settled && testId !== null) {
-                            address(testId, at);
-                        }
-                    }}
-                    onClose={() => simulate(false)}
-                />
-            )}
-            {panel === "test" && !simulating && (
+            {panel === "test" && (
                 <TestPanel
                     testId={testId}
                     time={time}
@@ -762,8 +729,6 @@ export function EditorPage({ id }: { id: number }) {
         </div>
     );
 }
-
-const NO_SAMPLES: ReadonlyMap<string, Samples> = new Map<string, Samples>();
 
 const PAPER = "piper.paper"; // the paper last chosen for a PDF, in this browser
 const SHEET = "piper.sheet"; // and whether it was on a sheet ("no": it wasn't)

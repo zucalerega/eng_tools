@@ -4,7 +4,7 @@ import { MoveDialog, NameDialog } from "../FolderDialogs";
 import { pathTo, within } from "../folders";
 import { formatSize, formatTime } from "../format";
 import { Link, navigate } from "../router";
-import { useDemo, useSession } from "../session";
+import { useDemo } from "../session";
 import { piper, type Diagram, type DiagramFolder } from "./api";
 import { documentOf, emptyDrawing, pageOf, withPage, type Document, type Drawing } from "./drawing";
 import { example } from "./example";
@@ -777,29 +777,25 @@ async function inTeamColors(document: Document): Promise<Document> {
     }
 }
 
-/** What a new diagram can start as: empty, the example, or (for admins) a P&ID to simulate. */
+/** What a new diagram can start as: empty, or one of the examples. */
 type Start = "blank" | "example" | "cold-flow" | "pressurized" | "vespula";
 
-const STARTS: Record<Exclude<Start, "blank">, { drawing: () => Drawing; label: string; simulated: boolean }> = {
+const STARTS: Record<Exclude<Start, "blank">, { drawing: () => Drawing; label: string }> = {
     example: {
         drawing: example,
         label: "An example: a pressure-fed engine's feed system, to change or to learn from",
-        simulated: false,
     },
     "cold-flow": {
         drawing: coldFlow,
-        label: "A cold flow to simulate: a tank at a measured pressure, a feed line, a valve, and an injector",
-        simulated: true,
+        label: "A cold flow: a tank at a measured pressure, a feed line, a valve, and an injector",
     },
     pressurized: {
         drawing: pressurizedFlow,
-        label: "A pressurized flow to simulate: a bottle, a regulator, and a tank under a gas ullage",
-        simulated: true,
+        label: "A pressurized flow: a bottle, a regulator, and a tank under a gas ullage",
     },
     vespula: {
         drawing: vespula,
-        label: "Vespula's prop system, simulated, with its run's data as a test in Yorg (added once)",
-        simulated: true,
+        label: "Vespula's prop system, with a FullFlow run's data as a test in Yorg (added once)",
     },
 };
 
@@ -813,16 +809,14 @@ async function vespulaTest(): Promise<number> {
     return (await addTest(new File([csv], VESPULA_RUN.file, { type: "text/csv" }), VESPULA_RUN.test)).id;
 }
 
-/** A new diagram, in the folder it's made in (null: the top): empty, the example to change or learn from, or (for
- * admins) a P&ID to simulate. */
+/** A new diagram, in the folder it's made in (null: the top): empty, or an example to change or learn from. */
 function NewDialog({
     folder,
     onDone,
 }: {
     folder: DiagramFolder | null;
-    onDone: (made: Diagram | null, also?: string) => void; // also: what else it opens with (sim=1&test=5)
+    onDone: (made: Diagram | null, also?: string) => void; // also: what else it opens with (test=5)
 }) {
-    const { me } = useSession();
     const [name, setName] = useState("");
     const [start, setStart] = useState<Start>("blank");
     const [busy, setBusy] = useState(false);
@@ -840,8 +834,7 @@ function NewDialog({
                     upgradeUnits({ ...documentOf(chosen ? chosen.drawing() : emptyDrawing()), format: 8 }),
                 ),
             });
-            // A P&ID to simulate opens in Simulation mode, with its test if it has one.
-            onDone(made, chosen?.simulated ? `sim=1${test === null ? "" : `&test=${test}`}` : "");
+            onDone(made, test === null ? "" : `test=${test}`);
         } catch (error) {
             setProblem(message(error));
             setBusy(false);
@@ -872,14 +865,12 @@ function NewDialog({
                     <input type="radio" name="start" checked={start === "blank"} onChange={() => setStart("blank")} />
                     An empty drawing
                 </label>
-                {(Object.keys(STARTS) as (keyof typeof STARTS)[])
-                    .filter((key) => !STARTS[key].simulated || me?.is_admin)
-                    .map((key) => (
-                        <label key={key} className="check">
-                            <input type="radio" name="start" checked={start === key} onChange={() => setStart(key)} />
-                            {STARTS[key].label}
-                        </label>
-                    ))}
+                {(Object.keys(STARTS) as (keyof typeof STARTS)[]).map((key) => (
+                    <label key={key} className="check">
+                        <input type="radio" name="start" checked={start === key} onChange={() => setStart(key)} />
+                        {STARTS[key].label}
+                    </label>
+                ))}
             </fieldset>
             {problem && <Notice tone="error">{problem}</Notice>}
         </Dialog>

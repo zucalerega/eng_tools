@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { usePopover } from "./components";
 import { tidyFolder } from "./pathTree";
 
@@ -296,6 +296,7 @@ export function ItemPicker({
     empty = "Nothing here",
     problem = null,
     disabled = false,
+    openAtFirst = false,
     onOpen,
     onPick,
 }: {
@@ -312,6 +313,7 @@ export function ItemPicker({
     empty?: string; // what an empty folder says
     problem?: string | null; // why the folders or things couldn't be listed
     disabled?: boolean;
+    openAtFirst?: boolean; // opened as it's first shown: in a dialog whose first step is picking
     onOpen?: () => void; // the first time it opens, say: to list what's in it
     onPick: (key: string) => void;
 }) {
@@ -329,6 +331,12 @@ export function ItemPicker({
         setOpen(false);
         within.current?.querySelector<HTMLElement>(".folder-browser-button")?.focus();
     };
+    useEffect(() => {
+        if (openAtFirst) {
+            show(true);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as it's first shown
+    }, []);
     return (
         <div className="popover folder-browser" ref={within}>
             <button

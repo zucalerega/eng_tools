@@ -1,5 +1,5 @@
 import { isPortEnd, type Drawing, type Point } from "./drawing";
-import { snapToGrid } from "./geometry";
+import { snapToGrid } from "../diagram/geometry";
 import { partsById, placeEnd, portsOf } from "./ports";
 
 // Snapping a drag: parts move on the grid, and, near enough, line their ports up with the ports their lines go to and

@@ -84,7 +84,7 @@ export const engine: Kind = {
         { key: "of", label: "O/F", type: "text", placeholder: "2.1", prefix: "O/F " },
         { key: "propellants", label: "Propellants", type: "text", placeholder: "LOX/RP-1" },
         MAWP,
-        // Its injector's: what it's made of and how, and how stiff it is (which Simulation mode uses).
+        // Its injector's: what it's made of and how, and how stiff it is (which FullFlow takes).
         { key: "injector", label: "Element type", type: "text", placeholder: "Unlike doublet" },
         { key: "elements", label: "Elements", type: "text", placeholder: "12 pairs" },
         {

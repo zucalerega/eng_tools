@@ -3,7 +3,7 @@ import { packJson } from "../packed";
 import type { Part } from "./drawing";
 
 // A test from Yorg, read as any client of Yorg's API reads one: its list of tests and their folders, a test's channels,
-// and their samples (and, for an example simulation, a test of its own added). Piper imports none of Yorg's code; what
+// and their samples (and, for an example, a test of its own added). Piper imports none of Yorg's code; what
 // it knows of Yorg is its API (docs/yorg.md), and the address of its plots, which links carry their layout in (?plots=,
 // as packed.ts packs it).
 

@@ -1,0 +1,3157 @@
+/* FullFlow: its first page and its Help. */
+
+/* The mark's gold node, ringed in its card's color on the site's own page. */
+.fullflow-node {
+    fill: var(--gold);
+    stroke: var(--surface);
+    stroke-width: 2.5;
+    paint-order: stroke;
+}
+
+.ff-lead {
+    max-width: 52rem;
+    margin: -0.5rem 0 1.25rem;
+}
+
+.ff-coming {
+    max-width: 52rem;
+}
+
+.ff-help section {
+    max-width: 52rem;
+}
+
+/* --- the networks' list ------------------------------------------------------------------------------------------- */
+
+.ff-networks .search {
+    margin-bottom: 1rem;
+}
+
+.ff-networks .folder-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.ff-list tr[draggable="true"] {
+    cursor: grab;
+}
+
+.ff-list tr.ff-drop-folder td {
+    background: var(--accent-soft);
+}
+
+.ff-list tr.ff-drop-folder td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.breadcrumbs a.ff-drop-folder {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+    border-radius: var(--radius);
+}
+
+.ff-description {
+    display: block;
+    margin: 0;
+    font-size: 0.82rem;
+    max-width: 32rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-badge-editing {
+    margin-left: 0.5rem;
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.ff-foot {
+    margin-top: 1.5rem;
+    font-size: 0.9rem;
+}
+
+/* New network: what it starts with. */
+.ff-start {
+    margin: 0.85rem 0;
+    padding: 0;
+    border: none;
+}
+
+.ff-start legend {
+    margin-bottom: 0.4rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.ff-start .check {
+    display: flex;
+    margin: 0.35rem 0;
+    align-items: flex-start;
+}
+
+.ff-start input {
+    margin-top: 0.15rem;
+}
+
+/* --- the editor --------------------------------------------------------------------------------------------------- */
+
+/* Everything on the canvas is drawn in one ink, black (near-white in the dark): a part's look says its domain and
+   place, never what flows in it. */
+.ff-editor {
+    --ff-ink: #111;
+    --ff-unset: #e8780c; /* orange: Yorg not set */
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 3.5rem);
+    min-height: 26rem;
+    background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .ff-editor {
+        --ff-ink: var(--text);
+    }
+}
+
+:root[data-theme="dark"] .ff-editor {
+    --ff-ink: var(--text);
+}
+
+.ff-loading {
+    padding: 1.5rem;
+}
+
+.ff-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    flex-wrap: wrap;
+    padding: 0.45rem 0.9rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-where {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    font-size: 0.9rem;
+}
+
+.ff-where .separator {
+    color: var(--muted);
+}
+
+.ff-back {
+    color: var(--muted);
+}
+
+.ff-name {
+    font-weight: 700;
+    max-width: 22rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-status {
+    flex: 1 1 0;
+    contain: inline-size;
+    min-width: 0;
+    margin-left: 0.5rem;
+    overflow: hidden;
+    font-size: 0.8rem;
+    color: var(--muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ff-status-failed,
+.ff-status-stopped {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+.ff-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+}
+
+.ff-tools > button {
+    height: 2rem;
+    min-width: 2rem;
+    padding: 0 0.55rem;
+    font-size: 0.85rem;
+}
+
+.ff-tools svg {
+    display: block;
+}
+
+/* As Piper's header is: − 100% +, between separators, the level fitting all when it's clicked. */
+.ff-separator {
+    width: 1px;
+    height: 1.4rem;
+    margin: 0 0.3rem;
+    background: var(--border);
+}
+
+.ff-zoom {
+    min-width: 3.6rem !important;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Finding a part, as Piper's find box is: a box in the header, with what it finds under it. */
+.ff-find {
+    position: relative;
+}
+
+.ff-find input {
+    width: 11rem;
+    height: 1.9rem;
+    font-size: 0.82rem;
+}
+
+.ff-find-pop {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    right: 0;
+    z-index: 45;
+    min-width: 16rem;
+    max-height: 18rem;
+    overflow-y: auto;
+    padding: 0.3rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
+    box-shadow: var(--shadow-pop);
+}
+
+.ff-find-pop p {
+    margin: 0.3rem 0.5rem;
+}
+
+.ff-find-pop ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ff-find-pop li {
+    display: flex;
+    gap: 0.6rem;
+    align-items: baseline;
+    padding: 0.35rem 0.55rem;
+    border-radius: var(--radius);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.ff-find-pop li[aria-selected="true"] {
+    background: var(--row-hover);
+}
+
+.ff-banner {
+    padding: 0.5rem 0.9rem 0;
+}
+
+.ff-banner .notice {
+    margin: 0;
+}
+
+.ff-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.ff-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ff-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    user-select: none;
+}
+
+.ff-canvas.ff-panning {
+    cursor: grab;
+}
+
+.ff-grid-dot {
+    fill: var(--border-strong);
+}
+
+.ff-arrow {
+    fill: var(--ff-ink);
+}
+
+.ff-line {
+    fill: none;
+    stroke: var(--ff-ink);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+}
+
+.ff-line-live {
+    stroke-dasharray: 5 4;
+}
+
+/* A wire: a wider, unseen line over it to click; selected, it's drawn in the selection's color. */
+.ff-wire {
+    cursor: pointer;
+}
+
+.ff-wire-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 10;
+}
+
+.ff-wire.ff-selected .ff-line,
+.ff-wire:hover .ff-line {
+    stroke: var(--accent);
+}
+
+.ff-wire.ff-selected .ff-line {
+    stroke-width: 2.5;
+}
+
+.ff-part {
+    cursor: pointer;
+    color: var(--ff-ink);
+}
+
+/* A part's outline, by its domain: fluid plain, thermal three times as thick, electrical with shaded corners, and a
+   custom boundary node one thick box. */
+.ff-shape {
+    fill: var(--surface);
+    stroke: var(--ff-ink);
+    stroke-width: 1.5;
+}
+
+.ff-stroke-thermal {
+    stroke-width: 4.5;
+}
+
+.ff-stroke-custom-boundary {
+    stroke-width: 3;
+}
+
+.ff-corners {
+    fill: var(--ff-ink);
+}
+
+.ff-selected .ff-shape {
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 70%, transparent));
+}
+
+.ff-selected .ff-label {
+    font-weight: 700;
+}
+
+.ff-glyph {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ff-glyph .ff-glyph-fill {
+    fill: currentColor;
+}
+
+/* A heat edge's letters (CD, CV, R). */
+.ff-glyph .ff-glyph-text {
+    fill: currentColor;
+    stroke: none;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* Names read over the lines they sit on: haloed in the canvas's color. */
+.ff-label {
+    fill: var(--text);
+    paint-order: stroke;
+    stroke: var(--bg);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    font-size: 11px;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+/* A part's 8 points: shown on hover, on what's selected, and on everything while a wire's drawn. */
+.ff-port-hit {
+    opacity: 0;
+    cursor: crosshair;
+}
+
+.ff-part:hover .ff-port-hit,
+.ff-selected .ff-port-hit,
+.ff-wiring .ff-port-hit {
+    opacity: 1;
+}
+
+.ff-port-catch {
+    fill: transparent;
+}
+
+.ff-port {
+    fill: var(--surface);
+    stroke: var(--ff-ink);
+    stroke-width: 1;
+}
+
+.ff-port-on {
+    fill: var(--ff-ink);
+}
+
+.ff-port-target {
+    fill: var(--accent);
+    stroke: var(--accent);
+}
+
+/* The points at the sides of the box around a node's segments, once it's selected: from all of them. */
+.ff-area-port {
+    cursor: crosshair;
+}
+
+.ff-area-port .ff-port {
+    stroke: var(--accent);
+    opacity: 0.75;
+}
+
+.ff-area-port:hover .ff-port {
+    opacity: 1;
+}
+
+/* The new node, and its edge, that a wire let go on nothing makes. */
+.ff-fresh {
+    fill: none;
+    stroke: var(--muted);
+    stroke-dasharray: 3 3;
+    pointer-events: none;
+}
+
+/* What keeps a part from running: a red dot at its top right. */
+.ff-problem {
+    fill: var(--danger);
+    stroke: var(--surface);
+    stroke-width: 1.5;
+}
+
+/* Orange: what keeps a part (or the run) from reading Yorg. */
+.ff-unset {
+    fill: var(--ff-unset);
+    stroke: var(--surface);
+    stroke-width: 1.5;
+}
+
+.ff-unset-text {
+    color: var(--ff-unset);
+}
+
+/* Notes: text and shapes, drawn in the same ink, not part of the network. */
+.ff-note {
+    cursor: pointer;
+}
+
+.ff-note-shape {
+    fill: none;
+    stroke: var(--ff-ink);
+    stroke-width: 1.5;
+}
+
+.ff-note-text {
+    fill: var(--ff-ink);
+    font-size: 14px;
+    text-anchor: middle;
+}
+
+.ff-note-hit {
+    fill: transparent;
+}
+
+.ff-note-box {
+    fill: transparent;
+    stroke: var(--accent);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+}
+
+.ff-marquee {
+    fill: color-mix(in srgb, var(--accent) 8%, transparent);
+    stroke: var(--accent);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+}
+
+/* The right-click menu, as Piper's is: each item's key on its right, lighter and smaller, and Delete in red. */
+.ff-menu {
+    position: fixed;
+    z-index: 30;
+    min-width: 13rem;
+}
+
+.ff-menu .menu-item {
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1.5rem;
+    padding: 0.35rem 0.65rem;
+    font-size: 0.88rem;
+}
+
+.ff-menu .menu-item:disabled {
+    color: var(--muted);
+    opacity: 0.55;
+    cursor: default;
+}
+
+.ff-menu-hint {
+    font: inherit;
+    font-size: 0.75rem;
+    color: var(--muted);
+    opacity: 0.8;
+}
+
+.ff-menu .ff-menu-danger:not(:disabled) {
+    color: var(--danger);
+}
+
+.ff-menu .ff-menu-danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+}
+
+/* Beside the canvas: the library above, the inspector below it, each a panel of its own with a space between. */
+.ff-side {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    flex: 0 0 25.5rem;
+    width: 25.5rem;
+    min-width: 0;
+    min-height: 0;
+    padding: 0.6rem;
+    background: var(--bg);
+    border-left: 1px solid var(--border);
+}
+
+.ff-side h2 {
+    margin: 0 0 0.35rem;
+    font-size: 1rem;
+}
+
+.ff-side h3 {
+    margin: 0.6rem 0 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.ff-small {
+    font-size: 0.82rem;
+}
+
+.ff-library {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 0 0 auto;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.6rem 0.55rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
+}
+
+/* The blocks: a column for each domain, a row for each place. */
+.ff-blocks {
+    display: grid;
+    grid-template-columns: auto repeat(2, 2.4rem);
+    gap: 0.25rem 0.1rem;
+    align-items: center;
+}
+
+.ff-blocks-row {
+    display: contents;
+}
+
+.ff-library-head {
+    align-self: end;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.15;
+    text-align: center;
+    color: var(--muted);
+    hyphens: manual;
+}
+
+.ff-library-row {
+    padding-right: 0.3rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+.ff-block {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1rem;
+    height: 2.4rem;
+    min-width: 2.4rem;
+    padding: 0 0.2rem;
+    border: 1px solid transparent;
+    background: none;
+    color: var(--ff-ink);
+    cursor: grab;
+}
+
+.ff-block:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    background: var(--row-hover);
+}
+
+.ff-block-icon,
+.ff-shape-icon {
+    display: block;
+}
+
+.ff-shape-icon {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Text and shapes, past a dotted line. */
+.ff-notes {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    justify-content: space-between;
+    padding-left: 0.4rem;
+    border-left: 2px dotted var(--border-strong);
+}
+
+.ff-notes-one {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.05rem;
+}
+
+.ff-notes-one .ff-library-head {
+    align-self: center;
+}
+
+/* Each under its own name, and as high together as the parts' rows beside them. */
+.ff-notes-one > .ff-block {
+    height: 1.85rem;
+}
+
+.ff-shapes {
+    position: relative;
+}
+
+.ff-shape-button {
+    border-color: var(--border);
+    cursor: pointer;
+}
+
+.ff-shape-pop {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    right: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 0.2rem;
+    padding: 0.35rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
+    box-shadow: var(--shadow-pop);
+}
+
+.ff-inspector {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.8rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-large);
+}
+
+.ff-inspector p {
+    margin: 0 0 0.6rem;
+}
+
+.ff-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin: 0 0 0.55rem;
+    font-size: 0.82rem;
+}
+
+.ff-input {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.ff-input input,
+.ff-input textarea {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* A long text's box: as tall as its rows, its text from the top, where the cursor starts. */
+.ff-input textarea {
+    height: auto;
+    min-height: 4.6rem;
+    padding: 0.4rem 0.6rem;
+    line-height: 1.4;
+    resize: vertical;
+}
+
+/* A value that's missing, or wrong. */
+.ff-field [aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+/* Vault's mark, to measure a field in Caliper: only while the field's in use. */
+.ff-measure {
+    display: none;
+    flex: none;
+    height: auto;
+    padding: 0.15rem;
+    border: none;
+    background: none;
+    color: var(--muted);
+}
+
+.ff-input:focus-within > .ff-measure {
+    display: inline-flex;
+}
+
+.ff-measure:hover:not(:disabled) {
+    background: var(--row-hover);
+    color: var(--accent);
+}
+
+.ff-unit {
+    flex: 0 0 auto;
+    min-width: 3rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.ff-field-problem {
+    color: var(--danger);
+    font-size: 0.78rem;
+}
+
+.ff-ends {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 0.5rem;
+    align-items: end;
+}
+
+.ff-ends button {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-bottom: 0.5rem;
+}
+
+.ff-settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.ff-setting {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.3rem;
+}
+
+.ff-setting .ff-field {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* A setting that's not at its default: a bar at its left, and the button that puts it back. */
+.ff-setting-set .ff-field > span:first-child {
+    font-weight: 700;
+}
+
+.ff-reset {
+    height: 1.9rem;
+    min-width: 1.9rem;
+    margin-bottom: 0.55rem;
+    padding: 0;
+    font-size: 0.95rem;
+}
+
+.ff-custom-row {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr 0.8fr auto;
+    gap: 0.3rem;
+    align-items: center;
+    margin-bottom: 0.35rem;
+}
+
+.ff-custom-row input {
+    min-width: 0;
+}
+
+.ff-custom-row .ff-reset {
+    margin-bottom: 0;
+}
+
+.ff-custom {
+    margin-bottom: 0.6rem;
+}
+
+/* An edge a wire would connect to, if it were let go there. */
+.ff-wire-target .ff-shape {
+    stroke: var(--accent);
+}
+
+/* The sequences, over the network. */
+.ff-sequence {
+    cursor: pointer;
+}
+
+.ff-sequence-box {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 1.3;
+}
+
+.ff-sequence.ff-selected .ff-sequence-box {
+    stroke-width: 2.4;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 60%, transparent));
+}
+
+.ff-sequence-icon {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ff-sequence .ff-sequence-icon {
+    color: var(--accent);
+}
+
+.ff-sequence-name,
+.ff-sequence-said {
+    fill: var(--text);
+    font-size: 11px;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+.ff-sequence-said {
+    font-size: 10.5px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-sequence-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    stroke-dasharray: 6 4;
+}
+
+.ff-sequence-wire {
+    cursor: pointer;
+}
+
+.ff-sequence-wire:hover .ff-sequence-line {
+    stroke: var(--primary);
+}
+
+.ff-sequence-wire.ff-selected .ff-sequence-line {
+    stroke-width: 2.4;
+}
+
+.ff-sequence-arrow {
+    fill: var(--accent);
+}
+
+/* One that never moves its valve, under one that always has something to say. */
+.ff-sequence-idle:is(g) .ff-sequence-box,
+.ff-sequence-line.ff-sequence-idle {
+    stroke: var(--muted);
+    stroke-dasharray: 2 4;
+}
+
+.ff-sequence-handle {
+    cursor: crosshair;
+}
+
+.ff-sequence-handle .ff-port {
+    stroke: var(--accent);
+}
+
+.ff-sequence-handle:hover .ff-port {
+    fill: var(--accent);
+}
+
+.ff-rank circle {
+    fill: var(--accent);
+}
+
+.ff-rank text {
+    fill: var(--surface);
+    font-size: 10px;
+    font-weight: 700;
+    text-anchor: middle;
+}
+
+/* The library's sequences, past another dotted line. */
+.ff-library-sequences {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-self: stretch;
+    gap: 0.25rem;
+    padding-left: 0.45rem;
+    border-left: 2px dotted var(--border-strong);
+}
+
+.ff-library-sequences .ff-library-head {
+    align-self: center;
+}
+
+.ff-sequence-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.3rem;
+    height: 2.4rem;
+    padding: 0 0.35rem;
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.75rem;
+    white-space: nowrap;
+    cursor: grab;
+}
+
+/* A sequence's settings: a line each, its name and then its boxes. */
+.ff-rule {
+    display: grid;
+    grid-template-columns: 6.4rem minmax(0, 1fr);
+    gap: 0.4rem;
+    align-items: center;
+    margin-bottom: 0.4rem;
+    font-size: 0.85rem;
+}
+
+.ff-rule-tight {
+    grid-template-columns: 2.7rem minmax(0, 1fr);
+}
+
+.ff-rule-tight .ff-rule-fields {
+    gap: 0.3rem;
+}
+
+.ff-rule-tight .ff-number > span {
+    min-width: 0;
+}
+
+.ff-rule-tight .ff-number input {
+    width: 3.9rem;
+    padding-right: 0.3rem;
+    padding-left: 0.45rem;
+}
+
+.ff-rule-tight .muted + .ff-number:last-child input {
+    width: 3.1rem;
+}
+
+.ff-rule-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.4rem;
+    align-items: center;
+    min-width: 0;
+}
+
+.ff-rule select {
+    width: auto;
+    max-width: 100%;
+}
+
+.ff-number {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.ff-number input {
+    width: 5.2rem;
+    min-width: 0;
+}
+
+.ff-number input[aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+.ff-pairs {
+    margin: 0.4rem 0 0.5rem;
+}
+
+.ff-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.9rem;
+    gap: 0.3rem;
+    align-items: center;
+    margin-bottom: 0.25rem;
+}
+
+.ff-pair-head {
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+.ff-pair .ff-number input {
+    width: 100%;
+}
+
+.ff-gains {
+    margin: 0.2rem 0 0.5rem;
+}
+
+.ff-ranks {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0 0 0.4rem;
+    padding-left: 1.3rem;
+    font-size: 0.85rem;
+}
+
+.ff-ranks li {
+    padding-left: 0.2rem;
+}
+
+.ff-ranks li > .ff-rank-name {
+    display: inline-grid;
+    justify-content: start;
+    justify-items: start;
+    width: calc(100% - 4.4rem);
+    height: auto;
+    padding: 0.2rem 0.4rem;
+    border-color: var(--border);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.ff-ranks li.ff-rank-selected > .ff-rank-name {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.ff-ranks .ff-rank-name span {
+    overflow: hidden;
+    font-size: 0.78rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-ranks .ff-reset {
+    margin: 0 0 0 0.2rem;
+}
+
+/* A steady run's values, under each part's name. */
+.ff-result {
+    fill: var(--accent);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The header's menus: Run (blue, as Piper's Edit), Properties, and Script, after the network's name; Export at its right. */
+.ff-menus {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.ff-menu-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 2rem;
+    padding: 0 0.65rem;
+    font-size: 0.85rem;
+}
+
+.ff-menu-button svg {
+    display: block;
+}
+
+.ff-menus .ff-menu-button[aria-pressed="true"],
+.ff-menus .ff-menu-button[aria-pressed="true"]:hover {
+    background: var(--ff-ink);
+    border-color: var(--ff-ink);
+    color: var(--surface);
+}
+
+.ff-run-said {
+    margin-left: 0.35rem;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ff-export .menu-item:disabled,
+.ff-bound-menu .menu-item:disabled {
+    color: var(--muted);
+    opacity: 0.6;
+    cursor: default;
+}
+
+/* Properties: a switch between steady and transient, then the run's length, time step, and solver. */
+.ff-properties {
+    left: 0;
+    right: auto;
+    width: 24rem;
+    max-width: calc(100vw - 1rem);
+    padding: 0.7rem 0.8rem;
+}
+
+/* Properties' tabs. */
+.ff-properties-units {
+    width: 47rem;
+}
+
+.ff-tabs {
+    display: flex;
+    justify-content: space-between;
+    margin: -0.2rem 0 0.7rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-tab {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-bottom: -1px;
+    padding: 0.3rem 0.5rem;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+.ff-tab[aria-selected="true"] {
+    border-bottom-color: var(--gold);
+    color: var(--text);
+    font-weight: 700;
+}
+
+.ff-models section {
+    margin-bottom: 0.6rem;
+}
+
+.ff-models p {
+    margin: 0.4rem 0 0;
+}
+
+.ff-models h3,
+.ff-start h3 {
+    margin: 0 0 0.3rem;
+    font-size: 0.85rem;
+}
+
+.ff-models .ff-check,
+.ff-start .ff-check {
+    display: flex;
+    margin: 0.15rem 0;
+    font-size: 0.85rem;
+    color: var(--muted);
+}
+
+.ff-models .ff-check:has(input:disabled) {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.ff-models .ff-start {
+    margin: 0.4rem 0 0 1.4rem;
+}
+
+/* Steady | Transient: a gold pill, the chosen half under a white knob. */
+.ff-mode-row {
+    margin-bottom: 0.7rem;
+}
+
+/* A Cd and its orifice's diameter, on one line. */
+.ff-size-line {
+    display: flex;
+    align-items: end;
+    gap: 0.5rem;
+}
+
+.ff-size-line .ff-setting:first-child {
+    flex: 0 0 auto;
+}
+
+.ff-size-line .ff-setting:first-child input {
+    width: 3.6rem;
+}
+
+.ff-size-line .ff-setting:last-child {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.ff-size-line .ff-unit {
+    min-width: 0;
+}
+
+/* Simple | Throttle, beside its heading. */
+.ff-toggle-setting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.7rem;
+    font-size: 0.85rem;
+}
+
+.ff-toggle-setting h3 {
+    margin: 0;
+}
+
+.ff-toggle-setting .ff-mode {
+    width: 11rem;
+    height: 1.7rem;
+    padding: 0.15rem;
+}
+
+.ff-toggle-setting .ff-mode-knob {
+    top: 0.15rem;
+    bottom: 0.15rem;
+    left: 0.15rem;
+    width: calc(50% - 0.15rem);
+}
+
+.ff-toggle-setting .ff-mode-label {
+    font-size: 0.8rem;
+}
+
+/* A valve's closed and open commands, and its fixed position, on one line. */
+.ff-commands-line {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: end;
+    gap: 0.5rem;
+}
+
+.ff-commands-line > * {
+    min-width: 0;
+}
+
+/* What a size is given as (CdA | Cv | Cd): a small gold switch at the start of its line. */
+.ff-size-by {
+    display: inline-flex;
+    flex: none;
+    gap: 0;
+    padding: 0.12rem;
+    border-radius: 999px;
+    background: var(--gold);
+}
+
+.ff-size-by button {
+    padding: 0.16rem 0.36rem;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.1;
+    cursor: pointer;
+}
+
+.ff-size-by button[aria-checked="true"] {
+    background: #fff;
+    color: #1f2328;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+}
+
+.ff-size-by button:disabled {
+    cursor: default;
+    opacity: 0.8;
+}
+
+.ff-setting-check {
+    display: flex;
+    margin: 0.1rem 0 0.65rem;
+    font-size: 0.82rem;
+}
+
+.ff-mode {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    height: 2.1rem;
+    padding: 0.2rem;
+    border: none;
+    border-radius: 999px;
+    background: var(--gold);
+}
+
+/* Still gold under the pointer, where other buttons go pale: its labels are white. */
+.ff-mode:hover:not(:disabled) {
+    background: var(--gold);
+}
+
+.ff-mode:disabled {
+    opacity: 0.6;
+}
+
+.ff-mode-knob {
+    position: absolute;
+    top: 0.2rem;
+    bottom: 0.2rem;
+    left: 0.2rem;
+    width: calc(50% - 0.2rem);
+    border-radius: 999px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+    transition: transform 0.15s;
+}
+
+.ff-mode[aria-checked="true"] .ff-mode-knob {
+    transform: translateX(100%);
+}
+
+.ff-mode-label {
+    position: relative;
+    align-self: center;
+    color: #fff;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.ff-mode-label.ff-mode-chosen {
+    color: #1f2328;
+}
+
+/* The canvas, with the script docked under it. */
+.ff-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.ff-dock {
+    display: flex;
+    flex: 0 0 38%;
+    flex-direction: column;
+    min-height: 8rem;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+}
+
+.ff-dock-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.35rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-dock-head h2 {
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.ff-dock-head > .muted {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-dock-tools {
+    display: flex;
+    gap: 0.3rem;
+    margin-left: auto;
+}
+
+.ff-dock-problem {
+    margin: 0;
+    padding: 0.35rem 0.75rem;
+    color: var(--danger);
+    font-size: 0.82rem;
+}
+
+.ff-dock-wait {
+    padding: 0.5rem 0.75rem;
+}
+
+.ff-code {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0.6rem 0.9rem;
+    overflow: auto;
+    font:
+        0.8rem/1.45 ui-monospace,
+        "Cascadia Code",
+        Consolas,
+        monospace;
+    background: var(--bg);
+    color: var(--text);
+    tab-size: 4;
+    --code-keyword: #1d4d94;
+    --code-string: #0f7b3f;
+    --code-number: #b45309;
+    --code-comment: #6b778a;
+    --code-function: #7a3ec8;
+    --code-definition: #0b1b33;
+    --code-builtin: #0e7490;
+    --code-property: #24364f;
+    --code-punctuation: #5b677a;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .ff-code {
+        --code-keyword: #e0a500;
+        --code-string: #7ee2a8;
+        --code-number: #f6b26b;
+        --code-comment: #7b8799;
+        --code-function: #b9a2ff;
+        --code-definition: #8fb6f2;
+        --code-builtin: #56d4dd;
+        --code-property: #c9d4e4;
+        --code-punctuation: #95a1b5;
+    }
+}
+
+:root[data-theme="dark"] .ff-code {
+    --code-keyword: #e0a500;
+    --code-string: #7ee2a8;
+    --code-number: #f6b26b;
+    --code-comment: #7b8799;
+    --code-function: #b9a2ff;
+    --code-definition: #8fb6f2;
+    --code-builtin: #56d4dd;
+    --code-property: #c9d4e4;
+    --code-punctuation: #95a1b5;
+}
+
+/* Python's parts, as @lezer/highlight's classHighlighter names them, colored as Yorg's editor colors them. */
+.ff-code .tok-keyword {
+    color: var(--code-keyword);
+    font-weight: 600;
+}
+
+.ff-code .tok-string,
+.ff-code .tok-string2 {
+    color: var(--code-string);
+}
+
+.ff-code .tok-number,
+.ff-code .tok-bool,
+.ff-code .tok-null,
+.ff-code .tok-atom {
+    color: var(--code-number);
+}
+
+.ff-code .tok-comment {
+    color: var(--code-comment);
+    font-style: italic;
+}
+
+.ff-code .tok-variableName.tok-definition,
+.ff-code .tok-className {
+    color: var(--code-definition);
+    font-weight: 600;
+}
+
+.ff-code .tok-propertyName {
+    color: var(--code-property);
+}
+
+.ff-code .tok-operator,
+.ff-code .tok-punctuation {
+    color: var(--code-punctuation);
+}
+
+.ff-code .tok-variableName2,
+.ff-code .tok-self {
+    color: var(--code-builtin);
+}
+
+/* A boundary value: its constant box with a dropdown arrow at its right, + under it; with rows, a time column. */
+.ff-bound {
+    margin-bottom: 0.6rem;
+}
+
+.ff-bound-label {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-bottom: 0.2rem;
+    font-size: 0.85rem;
+}
+
+.ff-bound-reset {
+    height: 1.3rem;
+    min-width: 1.3rem;
+    padding: 0;
+    font-size: 0.8rem;
+}
+
+.ff-bound-head {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 1.9rem;
+    gap: 0.3rem;
+    margin-bottom: 0.15rem;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+.ff-bound-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1.9rem;
+    gap: 0.3rem;
+    align-items: center;
+    margin-bottom: 0.25rem;
+}
+
+.ff-bound-row.ff-bound-table {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 1.9rem;
+}
+
+.ff-bound-row input {
+    width: 100%;
+    min-width: 0;
+}
+
+.ff-bound-menu .menu {
+    min-width: 13rem;
+}
+
+.ff-bound-arrow,
+.ff-bound-trash {
+    width: 1.9rem;
+    min-width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+}
+
+/* A row's cell under the arrow: its trash can shows as it's hovered. */
+.ff-bound-trash {
+    opacity: 0;
+    color: var(--danger);
+}
+
+.ff-bound-row:hover .ff-bound-trash,
+.ff-bound-trash:focus-visible {
+    opacity: 1;
+}
+
+.ff-bound-add {
+    height: 1.6rem;
+    min-width: 1.9rem;
+    padding: 0 0.5rem;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.ff-bound-linked {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    height: 1.9rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 0.85rem;
+}
+
+.ff-bound-source {
+    padding: 0 0.3rem;
+    border-radius: 3px;
+    background: var(--ff-ink);
+    color: var(--surface);
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.ff-bound-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-bound-start {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+}
+
+.ff-bound-start input {
+    width: 5rem;
+}
+
+/* Linking a Yorg channel: the test, its channel, and where the run starts in it. */
+.ff-link {
+    display: grid;
+    gap: 0.6rem;
+    min-width: 24rem;
+}
+
+.ff-code .tok-function {
+    color: var(--code-function);
+}
+
+.ff-bound-hint {
+    font-size: 0.75rem;
+}
+
+.ff-link-start {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.ff-link-start input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The mini viewer of a Yorg channel, to pick where a run starts in it. */
+.ff-viewer {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.ff-viewer-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    font-size: 0.88rem;
+}
+
+.ff-viewer-read {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-viewer-plot {
+    width: 100%;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+}
+
+.ff-viewer-frame {
+    fill: var(--bg);
+    stroke: var(--border);
+}
+
+.ff-viewer-grid {
+    stroke: var(--border);
+    stroke-width: 0.5;
+}
+
+.ff-viewer-window {
+    fill: var(--accent);
+    opacity: 0.12;
+}
+
+.ff-viewer-line {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1.2;
+    stroke-linejoin: round;
+}
+
+.ff-viewer-start {
+    stroke: var(--accent);
+    stroke-width: 1.5;
+}
+
+.ff-viewer-tick {
+    fill: var(--muted);
+    font-size: 10px;
+    dominant-baseline: middle;
+}
+
+.ff-viewer-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
+
+/* Run's dropdown, and its dots: red, a part underdefined; orange, Yorg not set. */
+.ff-run {
+    position: relative;
+}
+
+/* Run, grayed for anyone who isn't an analyst: its wrapper holds the tooltip saying why. */
+.ff-run-locked {
+    display: inline-flex;
+    cursor: not-allowed;
+}
+
+.ff-run-dots {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    display: flex;
+    gap: 2px;
+}
+
+.ff-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1.5px solid var(--surface);
+    box-sizing: content-box;
+}
+
+.ff-dot-red {
+    background: var(--danger);
+}
+
+.ff-dot-orange {
+    background: var(--ff-unset);
+}
+
+.ff-run-menu {
+    min-width: 16rem;
+    max-width: 22rem;
+}
+
+.ff-run-why {
+    margin: 0.35rem 0.6rem 0.2rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+/* History: the network's runs, the last first. */
+.ff-history {
+    width: 24rem;
+    max-height: 26rem;
+    overflow-y: auto;
+    padding: 0.5rem 0.6rem;
+}
+
+.ff-history-delete {
+    margin-left: 0.3rem;
+    padding: 0 0.4rem;
+    border: none;
+    background: none;
+    color: var(--danger);
+    font-size: 1rem;
+    line-height: 1.2;
+}
+
+.ff-history-delete:hover:not(:disabled) {
+    background: var(--danger-soft);
+}
+
+.ff-history-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.6rem;
+}
+
+.ff-history-run + .ff-history-run {
+    border-top: 1px solid var(--border);
+    padding-top: 0.6rem;
+}
+
+.ff-history-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+}
+
+.ff-history-head > .muted {
+    margin-left: auto;
+}
+
+.ff-history-where {
+    margin-top: 0.3rem;
+    font-size: 0.85rem;
+}
+
+/* A steady run's every value, part by part. */
+.ff-values {
+    width: 100%;
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+
+.ff-values th {
+    padding: 0.4rem 0 0.1rem;
+    text-align: left;
+    font-weight: 600;
+}
+
+.ff-values td {
+    padding: 0.1rem 0;
+    color: var(--muted);
+}
+
+.ff-values .ff-values-value {
+    text-align: right;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* --- a test: what each part's measured by, its anchors, and fits ---------------------------------------------------- */
+
+/* A gauge at a measured part's top left, quiet: outlined where it's only compared, filled where it's anchored. */
+.ff-gauge path {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.1;
+}
+
+.ff-gauge line {
+    stroke: var(--muted);
+    stroke-width: 1.1;
+    stroke-linecap: round;
+}
+
+.ff-gauge-anchored path {
+    fill: var(--muted);
+}
+
+.ff-gauge-anchored line {
+    stroke: var(--surface);
+}
+
+.ff-measured-row {
+    margin-bottom: 0.45rem;
+}
+
+.ff-measured-row .ff-field {
+    margin-bottom: 0.25rem;
+}
+
+.ff-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    cursor: pointer;
+}
+
+.ff-measured-anchor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.7rem;
+    margin: 0.15rem 0 0.2rem;
+    font-size: 0.85rem;
+}
+
+.ff-measured-span {
+    display: inline-flex;
+    gap: 0.5rem;
+}
+
+.ff-measured-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.ff-measured-time input {
+    width: 4rem;
+    padding: 0.15rem 0.3rem;
+}
+
+/* A setting a fit found (or an anchor moves): a small tag beside it, explained on hover. */
+.ff-tag {
+    align-self: flex-end;
+    margin-bottom: 0.75rem;
+    padding: 0.05rem 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.7rem;
+    color: var(--muted);
+    white-space: nowrap;
+    cursor: help;
+}
+
+.ff-tag-anchored {
+    border-style: dashed;
+}
+
+/* The Test menu: the network's test configs. */
+/* Studies: its items, and the Tests submenu beside it. */
+.ff-studies {
+    left: 0;
+    right: auto;
+    min-width: 12rem;
+    overflow: visible;
+}
+
+.ff-studies-item {
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.ff-studies-sub {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 0.25rem);
+}
+
+.ff-studies-sub > .menu {
+    position: static;
+}
+
+.ff-tests {
+    width: 27rem;
+    padding: 0.6rem 0.7rem;
+}
+
+.ff-tests-list {
+    list-style: none;
+    margin: 0 0 0.6rem;
+    padding: 0;
+    display: grid;
+    gap: 0.45rem;
+}
+
+.ff-tests-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+}
+
+.ff-tests-actions {
+    display: inline-flex;
+    gap: 0.25rem;
+}
+
+.ff-history-notes {
+    margin: 0.3rem 0 0;
+    padding-left: 1.1rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.ff-history-found {
+    margin-top: 0.3rem;
+}
+
+/* Each liquid node's highest and lowest pressure: a long line has many, which scroll. */
+.ff-peaks {
+    max-height: 14rem;
+    overflow-y: auto;
+}
+
+.ff-peaks th:not(:first-child) {
+    text-align: right;
+}
+
+.ff-peaks :is(th, td) + :is(th, td) {
+    padding-left: 0.8rem;
+}
+
+.ff-fit-knobs {
+    list-style: none;
+    margin: 0.5rem 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.3rem 1rem;
+    max-height: 18rem;
+    overflow-y: auto;
+    font-size: 0.9rem;
+}
+
+.ff-fit-table {
+    width: 100%;
+    margin: 0.5rem 0;
+    border-collapse: collapse;
+    font-size: 0.88rem;
+}
+
+.ff-fit-table th {
+    text-align: left;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+    padding: 0.2rem 0.4rem 0.2rem 0;
+}
+
+.ff-fit-table td {
+    padding: 0.2rem 0.4rem 0.2rem 0;
+}
+
+/* A fluid node: what it runs as, and what it holds (its concentration). */
+.ff-runs-as {
+    margin: -0.2rem 0 0.5rem;
+}
+
+.ff-mix-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.4rem;
+}
+
+.ff-mix-head h3 {
+    margin: 0;
+}
+
+.ff-mix-basis {
+    width: 9.5rem;
+}
+
+.ff-mix-basis .ff-mode {
+    height: 1.7rem;
+}
+
+.ff-mix-basis .ff-mode-label {
+    font-size: 0.8rem;
+}
+
+.ff-mix-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 4.2rem 1.6rem;
+    gap: 0.3rem;
+    align-items: center;
+    margin-bottom: 0.25rem;
+}
+
+.ff-mix-row select,
+.ff-mix-x {
+    width: 100%;
+    min-width: 0;
+}
+
+.ff-mix-row [aria-invalid="true"] {
+    border-color: var(--danger);
+}
+
+.ff-mix-row .ff-reset {
+    margin: 0;
+}
+
+.ff-mix-add {
+    width: 100%;
+    height: 1.6rem;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+/* Properties > Fluids, Materials: what the network uses. */
+.ff-picker {
+    max-height: 22rem;
+    overflow-y: auto;
+}
+
+.ff-picker section {
+    margin-bottom: 0.6rem;
+}
+
+.ff-picker h3 {
+    margin: 0 0 0.3rem;
+    font-size: 0.85rem;
+}
+
+.ff-picker .ff-check {
+    display: flex;
+    margin: 0.15rem 0;
+    font-size: 0.88rem;
+}
+
+/* User-defined: the team's gases, liquids, (edges,) and materials, in columns. */
+.ff-userdef {
+    max-width: 72rem;
+}
+
+.ff-userdef-columns {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.ff-userdef-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+}
+
+.ff-userdef-column h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.ff-userdef-column ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ff-userdef-column li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.15rem 0;
+}
+
+.ff-userdef-off {
+    opacity: 0.55;
+}
+
+.ff-userdef-delete {
+    flex: none;
+    width: auto;
+    padding: 0 0.35rem;
+    border: none;
+    background: none;
+    color: var(--danger);
+    font-size: 1.05rem;
+    line-height: 1;
+}
+
+.ff-link {
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    text-align: left;
+    cursor: pointer;
+}
+
+.ff-link:hover {
+    text-decoration: underline;
+}
+
+.ff-entry-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.6rem;
+}
+
+.ff-entry {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0 0 0.6rem;
+}
+
+.ff-entry div {
+    display: grid;
+    grid-template-columns: 12rem minmax(0, 1fr);
+}
+
+.ff-entry dd {
+    margin: 0;
+}
+
+.ff-database {
+    max-height: 60vh;
+    overflow: auto;
+}
+
+.ff-curve {
+    margin-bottom: 0.7rem;
+}
+
+/* A value worked out from another field (a solid's volume from its mass): grayed, not typed. */
+.ff-input input:disabled {
+    background: var(--bg);
+    color: var(--muted);
+}
+
+/* Parts taken from Piper (PiperLinks.tsx): a subtle dot just off the top right corner, blue as in Piper, gray once
+   changed here, ringed when Piper's changed since (to refresh), hollow when its Piper part is gone; and the Piper
+   part's symbol, in its middle. */
+.ff-editor {
+    --ff-link-gray: color-mix(in srgb, var(--muted) 60%, var(--surface));
+}
+
+.ff-link-dot {
+    stroke-width: 1.2;
+}
+
+/* A linked part's value's: smaller, after its name; a fluid's row's, just left of it. */
+span.ff-value-dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    margin-left: 0.35rem;
+    vertical-align: middle;
+}
+
+.ff-mix-row > .ff-value-dot {
+    position: absolute;
+    left: -0.6rem;
+    margin: 0;
+}
+
+.ff-link-linked {
+    fill: var(--accent);
+    stroke: var(--accent);
+}
+
+.ff-link-edited {
+    fill: var(--ff-link-gray);
+    stroke: var(--ff-link-gray);
+}
+
+.ff-link-changed {
+    fill: var(--surface);
+    stroke: var(--accent);
+    stroke-width: 2;
+}
+
+.ff-link-broken {
+    fill: var(--surface);
+    stroke: var(--muted);
+}
+
+span.ff-link-dot {
+    display: inline-block;
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    border: 1.5px solid;
+    background: currentColor;
+}
+
+span.ff-link-linked {
+    color: var(--accent);
+}
+
+span.ff-link-edited {
+    color: var(--ff-link-gray);
+}
+
+span.ff-link-changed {
+    border-color: var(--accent);
+    background: var(--surface);
+}
+
+span.ff-link-broken {
+    border-color: var(--muted);
+    background: var(--surface);
+}
+
+.ff-piper-symbol {
+    pointer-events: none;
+}
+
+/* Its lines as thick as an edge's own icon's, whatever size its part is in Piper. */
+.ff-piper-symbol svg * {
+    stroke-width: var(--symbol-stroke);
+}
+
+.ff-piper-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.6rem;
+}
+
+/* What's selected, and beside it what it's linked to, or the button to link it. */
+.ff-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem 0.5rem;
+    margin-bottom: 0.6rem;
+}
+
+.ff-title h2 {
+    margin: 0;
+}
+
+.ff-title .ff-piper-link {
+    margin: 0;
+}
+
+.ff-title .ff-vault {
+    flex: 1 1 100%;
+    margin: 0;
+}
+
+.ff-title .ff-vault .ff-piper-link {
+    margin-bottom: 0.4rem;
+}
+
+.ff-piper-link .button-small {
+    margin-left: auto;
+}
+
+/* The diagram a network was opened from, in the dialog that connects it: not to be picked. */
+.ff-locked:disabled {
+    color: var(--muted);
+    background: var(--row-hover);
+    cursor: not-allowed;
+}
+
+/* FullFlow in Piper's bar: the networks connected to the diagram, each on a line, what's out of date at its end. */
+.ff-piper-uses {
+    max-height: 14rem;
+    margin-top: 0.35rem;
+    border-top: 1px solid var(--border);
+    overflow-y: auto;
+}
+
+.ff-piper-menu .ff-piper-use {
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.ff-piper-use-name {
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-piper-stale {
+    color: var(--muted);
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.ff-piper-problem {
+    margin: 0;
+    padding: 0.35rem 0.65rem;
+}
+
+/* A solid's Vault file: its dot beside the first line of what's said, and what it can do under it all. */
+.ff-vault {
+    margin: 0 0 0.6rem;
+}
+
+.ff-vault .ff-piper-link {
+    flex-wrap: nowrap;
+    align-items: baseline;
+}
+
+.ff-vault .ff-piper-link .ff-link-dot {
+    flex: none;
+}
+
+.ff-vault-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+/* Import: the Piper diagrams and Vault files a network's linked to, at the header's top left. */
+.ff-import .menu-item:disabled,
+.ff-import-beside .menu-item:disabled {
+    color: var(--muted);
+    opacity: 0.6;
+    cursor: default;
+}
+
+.ff-import-name {
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.ff-import-name > span:last-child {
+    max-width: 20rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-import-name[aria-expanded="true"] {
+    background: var(--row-hover);
+}
+
+.ff-import-line {
+    margin: 0.35rem 0.65rem;
+    border: none;
+    border-top: 1px solid var(--border);
+}
+
+/* What can be done with one of them, beside its name. */
+.menu.ff-import-beside {
+    min-width: 8rem;
+    padding: 0.25rem;
+    font-size: 0.85rem;
+}
+
+.ff-import-beside .menu-item {
+    padding: 0.3rem 0.6rem;
+    font-size: inherit;
+}
+
+.ff-import-changed {
+    display: inline-block;
+    width: 0.45rem;
+    height: 0.45rem;
+    margin-left: 0.35rem;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    vertical-align: middle;
+}
+
+/* A node's settings past its state, folded away. */
+.ff-more {
+    margin-bottom: 0.6rem;
+}
+
+.ff-more summary {
+    margin-bottom: 0.4rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+/* With nothing selected, what to do first, under the network's own fields. */
+.ff-welcome {
+    margin-top: 1.4rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--border);
+}
+
+.ff-inspector .ff-welcome h3 {
+    color: var(--text);
+    letter-spacing: normal;
+    text-transform: none;
+    margin: 0 0 0.6rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.ff-welcome p {
+    font-size: 0.92rem;
+    line-height: 1.45;
+}
+
+.ff-welcome .ff-welcome-by {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+/* What a run took for granted: its defaults in a table, and the model's, by what they're about. */
+.ff-assumptions h3 {
+    margin: 0 0 0.35rem;
+    font-size: 0.92rem;
+}
+
+.ff-assumptions section {
+    margin-bottom: 1rem;
+}
+
+.ff-assumptions ul {
+    margin: 0;
+    padding-left: 1.1rem;
+}
+
+.ff-assumptions li {
+    margin-bottom: 0.3rem;
+    line-height: 1.4;
+}
+
+/* Under a connected diagram: what of it FullFlow can't take as it's drawn. */
+.ff-import-said {
+    padding: 0.3rem 0.65rem;
+}
+
+.ff-import-said summary {
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.ff-import-said ul {
+    max-width: 26rem;
+    margin: 0.3rem 0 0;
+    padding-left: 1.1rem;
+}
+
+/* Auto Segmentize: a segmentized node's segments, or the edges to them, in a dotted box, dragged as one. */
+.ff-clump {
+    cursor: pointer;
+}
+
+.ff-clump-box {
+    fill: transparent;
+    stroke: var(--muted);
+    stroke-width: 1.2;
+    stroke-dasharray: 1.5 4;
+    stroke-linecap: round;
+}
+
+.ff-clump:hover .ff-clump-box,
+.ff-clump.ff-selected .ff-clump-box,
+.ff-clump.ff-clump-target .ff-clump-box {
+    stroke: var(--accent);
+}
+
+.ff-clump.ff-selected .ff-clump-box {
+    stroke-width: 2;
+}
+
+.ff-clump-name .ff-label {
+    text-anchor: start;
+}
+
+.ff-segment-number {
+    fill: var(--ff-ink);
+    font-size: 11px;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
+/* Its checkbox and how many, in a line. */
+.ff-segments-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0.5rem 0 0.6rem;
+    font-size: 0.85rem;
+}
+
+.ff-segments-count {
+    width: 4rem;
+}
+
+.ff-segments-count:disabled {
+    opacity: 0.5;
+}
+
+.ff-convert {
+    width: 100%;
+    margin-top: 0.8rem;
+}
+
+/* A tank's liquid and gas kept apart: its checkbox, then what it needs. */
+.ff-apart {
+    margin-top: 0.6rem;
+}
+
+.ff-apart .ff-check {
+    font-size: 0.88rem;
+}
+
+/* The units, FullFlow's own past Piper's, in five columns, so all fit. */
+.ff-properties-units .unit-sections {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* --- Sweeps -------------------------------------------------------------------------------------------------------- */
+
+/* The scale a sweep's lines and map are colored by, from a setting's (or a result's) least to its most: one hue, light to
+   dark on a light page and dark to light on a dark one, so the most always stands out from the page. */
+.ff-sweep {
+    --ff-scale-low: #a9cff8;
+    --ff-scale-high: #0e3d7e;
+    --ff-up: #257de0;
+    --ff-down: #f47230;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--surface);
+}
+
+:root[data-theme="dark"] .ff-sweep {
+    --ff-scale-low: #1b4f8c;
+    --ff-scale-high: #cce3fd;
+    --ff-up: #338ced;
+    --ff-down: #e76624;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .ff-sweep {
+        --ff-scale-low: #1b4f8c;
+        --ff-scale-high: #cce3fd;
+        --ff-up: #338ced;
+        --ff-down: #e76624;
+    }
+}
+
+.ff-sweep-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.ff-sweep-head h2 {
+    margin: 0;
+    font-family: inherit;
+    font-size: 0.95rem;
+    letter-spacing: normal;
+    text-transform: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ff-sweep-status {
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-sweep-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-left: auto;
+}
+
+.ff-sweep-progress {
+    display: block;
+    flex: none;
+    width: 100%;
+    height: 3px;
+    border: none;
+    appearance: none;
+    background: var(--border);
+}
+
+.ff-sweep-progress[hidden] {
+    display: none;
+}
+
+.ff-sweep-progress::-webkit-progress-bar {
+    background: var(--border);
+}
+
+.ff-sweep-progress::-webkit-progress-value {
+    background: var(--ff-up);
+}
+
+.ff-sweep-progress::-moz-progress-bar {
+    background: var(--ff-up);
+}
+
+.ff-sweep > .notice {
+    flex: none;
+    margin: 0.5rem 0.75rem 0;
+}
+
+.ff-sweep-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem 0.2rem;
+}
+
+.ff-sweep-body .ff-sweep-controls {
+    padding: 0 0 0.4rem;
+}
+
+.ff-sweep-controls select {
+    width: auto;
+    max-width: 20rem;
+}
+
+.ff-choice {
+    display: inline-flex;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.ff-choice button {
+    border: none;
+    border-radius: 0;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.82rem;
+    background: transparent;
+}
+
+.ff-choice button[aria-checked="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.ff-sweep-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.4rem 0.75rem 1rem;
+}
+
+.ff-sweep-time h3,
+.ff-sweep-run h3 {
+    margin: 0;
+    font-size: 0.88rem;
+}
+
+.ff-sweep-time {
+    margin-top: 1rem;
+}
+
+.ff-map-title {
+    margin: 0 0 0.3rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.ff-map-title .muted {
+    font-weight: 400;
+}
+
+.ff-plot {
+    position: relative;
+    height: clamp(15rem, 42vh, 26rem);
+}
+
+/* Over time below it: both in view. */
+.ff-sweep-body:has(.ff-sweep-time) .ff-plot {
+    height: clamp(14rem, 34vh, 26rem);
+}
+
+.ff-plot svg {
+    position: absolute;
+    inset: 0;
+    display: block;
+    touch-action: pan-y;
+}
+
+.ff-plot svg:focus:not(:focus-visible) {
+    outline: none;
+}
+
+.ff-plot svg g:focus,
+.ff-plot svg circle:focus {
+    outline: none;
+}
+
+.ff-plot svg:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.ff-plot-axes line {
+    stroke: var(--border);
+}
+
+.ff-plot-axes .ff-plot-base {
+    stroke: var(--border-strong);
+}
+
+.ff-plot-axes text {
+    fill: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-plot-axes .ff-plot-name {
+    fill: var(--text);
+    font-size: 12px;
+}
+
+.ff-plot-now line {
+    stroke: var(--muted);
+    stroke-dasharray: 2 4;
+}
+
+.ff-plot-now text {
+    fill: var(--muted);
+    font-size: 11px;
+}
+
+.ff-plot-line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+.ff-plot-over {
+    stroke: var(--text);
+    stroke-width: 3;
+}
+
+.ff-plot-straight {
+    stroke: var(--muted);
+    stroke-width: 1.5;
+    stroke-dasharray: 6 5;
+}
+
+.ff-plot-dot,
+.ff-map-dot {
+    stroke: var(--surface);
+    stroke-width: 1.5;
+    cursor: pointer;
+}
+
+.ff-plot-dot.ff-plot-lit,
+.ff-map-dot.ff-plot-lit {
+    stroke: var(--text);
+    stroke-width: 2;
+}
+
+circle.ff-plot-dot:not([style]) {
+    fill: var(--text);
+}
+
+.ff-map-bands path {
+    stroke-width: 1.5;
+}
+
+.ff-map-hit,
+.ff-plot-failed circle {
+    fill: transparent;
+    cursor: pointer;
+}
+
+.ff-plot-failed path {
+    fill: none;
+    stroke: var(--danger);
+    stroke-width: 2;
+    pointer-events: none;
+}
+
+.ff-plot-failed.ff-plot-lit circle {
+    stroke: var(--text);
+    stroke-width: 1.5;
+}
+
+.ff-plot-tip {
+    position: absolute;
+    z-index: 2;
+    max-width: 20rem;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+    font-size: 0.78rem;
+    pointer-events: none;
+    transform: translateY(-50%);
+}
+
+.ff-plot-key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.6rem;
+    margin: 0.35rem 0 0 4rem;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+
+.ff-plot-key > span[title] {
+    cursor: help;
+}
+
+.ff-key-line {
+    display: inline-block;
+    width: 1.4rem;
+    border-top: 2px solid var(--ff-up);
+    vertical-align: middle;
+}
+
+.ff-key-dashed {
+    margin-right: 0.4rem;
+    border-top: 2px dashed var(--muted);
+}
+
+.ff-key-scale {
+    width: 7rem;
+    height: 0.55rem;
+    border-radius: 3px;
+    background: linear-gradient(to right in oklab, var(--ff-scale-low), var(--ff-scale-high));
+}
+
+/* A sensitivity's bars, either side of nothing. */
+.ff-bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.ff-bar {
+    display: grid;
+    grid-template-columns: minmax(8rem, 14rem) 1fr 7.5rem;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    height: auto;
+    padding: 0.28rem 0.4rem;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    font-size: 0.82rem;
+    font-weight: 400;
+    text-align: left;
+}
+
+.ff-bar:hover {
+    background: var(--row-hover);
+}
+
+.ff-bar-lit {
+    background: var(--accent-soft);
+}
+
+.ff-bar-name {
+    overflow-wrap: anywhere;
+}
+
+.ff-bar-track {
+    position: relative;
+    height: 1rem;
+    background: linear-gradient(var(--border-strong), var(--border-strong)) center / 1px 100% no-repeat;
+}
+
+.ff-bar-up,
+.ff-bar-down {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    min-width: 2px;
+}
+
+.ff-bar-up {
+    border-radius: 0 4px 4px 0;
+    background: var(--ff-up);
+}
+
+.ff-bar-down {
+    border-radius: 4px 0 0 4px;
+    background: var(--ff-down);
+}
+
+.ff-bar-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.ff-curved {
+    color: var(--muted);
+    cursor: help;
+    text-decoration: underline dotted;
+}
+
+.ff-sweep-none {
+    margin: 0.8rem 0 0;
+    font-size: 0.82rem;
+}
+
+.ff-sweep-run {
+    margin-top: 1rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.ff-sweep-run header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.ff-sweep-run h3 {
+    flex: 1;
+}
+
+.ff-sweep-table {
+    overflow-x: auto;
+}
+
+.ff-sweep-body tr[aria-selected="true"] {
+    background: var(--accent-soft);
+}
+
+.ff-row-pick {
+    height: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+}
+
+.ff-row-pick:hover {
+    background: none;
+    text-decoration: underline;
+}
+
+.ff-sweep-axis {
+    display: grid;
+    grid-template-columns: 2.4fr 1fr 1fr 0.7fr;
+    align-items: end;
+    gap: 0.6rem;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    border: none;
+}
+
+.ff-sweep-axis > * {
+    min-width: 0;
+}
+
+.ff-sweep-summary {
+    margin: 0.75rem 0 0;
+    font-size: 0.85rem;
+}
+
+.ff-sweep-all {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.6rem;
+}
+
+.ff-sweep-list {
+    min-width: 17rem;
+}
+
+.ff-sweep-made {
+    max-height: 18rem;
+    margin-top: 0.3rem;
+    padding-top: 0.3rem;
+    border-top: 1px solid var(--border);
+    overflow-y: auto;
+}
+
+.ff-sweep-made .menu-item {
+    display: grid;
+    gap: 0.1rem;
+    text-align: left;
+}
+
+.ff-sweep-made .muted {
+    font-size: 0.75rem;
+}
+
+/* The supernodes, as gems, in the site's gold. */
+.ff-gem-outline {
+    fill: color-mix(in srgb, var(--gold) 22%, var(--surface));
+    stroke: var(--gold);
+    stroke-width: 2.4;
+    stroke-linejoin: round;
+}
+
+.ff-super.ff-selected .ff-gem-outline,
+.ff-super-target .ff-gem-outline {
+    stroke-width: 3.4;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--gold) 75%, transparent));
+}
+
+/* What's dragged over one, seen through, so the one it would go in shows. */
+.ff-into .ff-selected:not(.ff-super-target) {
+    opacity: 0.45;
+}
+
+/* What's connected to one from outside: a sequence's line dashed, one with nothing connected in there yet dotted. */
+.ff-join-sequence .ff-line {
+    stroke: var(--accent);
+    stroke-dasharray: 6 4;
+}
+
+.ff-join-open .ff-line {
+    stroke: var(--muted);
+    stroke-dasharray: 1.5 4;
+    stroke-linecap: round;
+}
+
+/* And, in one, what's drawn there from outside it. */
+.ff-guest .ff-shape,
+.ff-guest .ff-sequence-box {
+    stroke: var(--gold);
+    stroke-dasharray: 4 3;
+}
+
+.ff-guest.ff-selected .ff-shape {
+    stroke: var(--accent);
+}
+
+.ff-stage-inside::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--gold);
+    pointer-events: none;
+}
+
+.ff-level {
+    position: absolute;
+    top: 0.7rem;
+    left: 0.7rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.3rem 0.7rem 0.3rem 0.3rem;
+    background: var(--surface);
+    border: 1px solid var(--gold);
+    border-radius: var(--radius-large);
+    font-size: 0.85rem;
+}
+
+.ff-level-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-weight: 600;
+}

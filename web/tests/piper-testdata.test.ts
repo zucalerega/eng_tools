@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { emptyDrawing, newPart } from "../src/piper/drawing";
 import { badgePlacer } from "../src/piper/labels";
-import { inBox } from "../src/piper/geometry";
+import { inBox } from "../src/diagram/geometry";
 import { boxOf } from "../src/piper/library/index";
 import { unpackJson } from "../src/packed";
 import {

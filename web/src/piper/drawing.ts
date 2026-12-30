@@ -11,15 +11,10 @@
 // The editor works on a page at a time: a Drawing, its parts and lines with the fluids and style (pageOf), which is
 // what every change (edit.ts) and what's drawn (DiagramView) takes; withPage puts it back in its document.
 
-import { readSetup, type UnitSetup } from "./units";
+import type { Point, Rotation } from "../diagram/geometry";
+import { readSetup, type UnitSetup } from "../diagram/units";
 
-export interface Point {
-    x: number;
-    y: number;
-}
-
-/** A quarter turn at a time, clockwise, as SVG turns. */
-export type Rotation = 0 | 90 | 180 | 270;
+export type { Point, Rotation } from "../diagram/geometry";
 
 export interface Part {
     id: string;
@@ -161,13 +156,15 @@ export function linkName(url: string): string {
     }
 }
 
-/** Settings in the simulation, in SI units, by the keys of Yorg's system models' catalog (sim/api.ts). */
+/** Settings in the model FullFlow takes the P&ID as (sim/model.ts), in SI units, by the keys of the site's catalog of
+ * a model's parts (systemModels.ts). */
 export type SimValues = Record<string, number | string>;
 
 /**
- * What a part is in the diagram's simulation (Simulation mode, sim/model.ts): its settings there, and, where its kind
- * could be more than one thing in the model (a bottle: a gas supply, or a vessel that blows down), which. What's left
- * out is as its kind and the P&ID make it, at the catalog's defaults.
+ * What a part is in the model FullFlow takes the P&ID as (sim/model.ts): its settings there, and, where its kind could
+ * be more than one thing in it (a bottle: a gas supply, or a vessel that blows down), which. Set by Simulation mode,
+ * which Piper had; nothing here sets it now, and it's kept, and goes with the part. What's left out is as its kind and
+ * the P&ID make it, or for FullFlow to ask.
  */
 export interface PartSim {
     as: string; // "": what its kind makes it; else one of sim/model.ts's ROLES

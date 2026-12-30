@@ -12,8 +12,8 @@ goes between them.
 > **Status:** early development. The server, the web app, and Vault's `vault` command-line
 > tool work and are tested. Vault's SolidWorks add-in had its first run in SolidWorks
 > in September 2026, and is for SolidWorks 2026 since October 2026. See [docs/design.md](docs/design.md) for how the site works, and
-> [docs/vault.md](docs/vault.md), [docs/yorg.md](docs/yorg.md), [docs/piper.md](docs/piper.md), and
-> [docs/buildflow.md](docs/buildflow.md) for each app and its roadmap.
+> [docs/vault.md](docs/vault.md), [docs/yorg.md](docs/yorg.md), [docs/piper.md](docs/piper.md),
+> [docs/buildflow.md](docs/buildflow.md), and [docs/fullflow.md](docs/fullflow.md) for each app and its roadmap.
 
 ## About
 
@@ -296,7 +296,9 @@ the keys.
   datasets, at the foot of the list: Restore one, or check several and Restore them
   together, back in their folders.
 - **Plot:** click a channel to add it to the selected plot (click it again to take it
-  off), shift-click for a plot of its own, or drag it onto one. Each unit gets an axis
+  off), shift-click for a plot of its own, or drag it onto one. **Group by**, under the search
+  box, groups the channel list by part (or what they start with: PT, TC), value, or unit, and
+  the arrow beside it sorts A to Z or Z to A. Each unit gets an axis
   of its own, so thrust, pressures, and valves share a plot, each on its scale (psi on
   the left, lbf on the right, the valves further out); drag a channel in a legend onto
   another axis, a new one, or another plot. Plots share the window's height, the time
@@ -425,7 +427,7 @@ the keys.
 - **Diagrams**: in folders, as Yorg's datasets are. **New folder** makes one where you are;
   open one to see what's in it, with the way back up above its name, and rename it, or delete
   it once it's empty. **New diagram** makes one, empty or from an example (a pressure-fed
-  engine's feed system; for admins, three P&IDs to simulate too), in the folder you're in. Drag
+  engine's feed system, a cold flow, a pressurized flow, or Vespula's prop system), in the folder you're in. Drag
   diagrams or folders onto a folder (or a folder in the way back up) to move them, or check
   diagrams and **Move to…**. Everyone can open, edit, and move every diagram, and make and
   change folders; whoever made a diagram (or an admin) can delete it, checked ones together
@@ -477,7 +479,7 @@ the keys.
 - **Units**: **Units**, in the toolbar, says the diagram's units, "(in, lbm, lbf, psi, K, V, mA)", and picks
   each one on its own: length, area, volume, mass, force, pressure, temperature, flow, mass flow, power, voltage,
   current, flow coefficient, density, specific heat, and thermal conductance. A field takes just the number, with
-  its unit beside it, and everything (the panel, the parts list, the drawing, the exports, Simulation mode)
+  its unit beside it, and everything (the panel, the parts list, the drawing, the exports)
   converts at once. A valve's **Flow coefficient (Cv)** reads in gpm (as Kv, in m³/h). A sensor's output is a signal (volts, 4-20 mA, or mV/V) and its range. What you pick is yours;
   **Make the diagram's** saves it with the diagram.
 - **Fittings and tubing**: **Ports**, in a part's panel, says what each port is (NPT, AN,
@@ -492,7 +494,9 @@ the keys.
   **Fitting** (a block at its middle), a **Screw-in** (no fitting), a **Flange** (two flanges,
   a gasket, and a bolt set), or a **Weld** (a wavy line, nothing listed), and it's left off the tubing. A tube on a
   **Weld** port is welded straight in, with no fitting; any weld has a **Filler** to set. Each fitting has a **Material**, the
-  line's until it's set, and **Totals** counts materials apart.
+  line's until it's set, and **Totals** counts materials apart. Materials are picked from FullFlow's and the
+  team's (FullFlow > User-defined); one typed before
+  stays as it was.
 - **Parts**: drag one from the library on the left (search it: valve, PT, COPV, cav, 3x2...), or
   click it and click where it goes. Valves (ball, solenoid, pneumatic, motorized, needle,
   check, relief, regulators, burst discs, quick disconnects, 3/2 and 5/2 solenoid valves...),
@@ -510,7 +514,7 @@ the keys.
   on a stem above it: a handle, or a box with S (solenoid), P (pneumatic), or M (motor). A
   pneumatic valve's P box has a port on its top for the air that works it: a line drawn to it is
   a pneumatic signal, follows the valve when it moves, and carries none of what flows through the
-  valve (Simulation leaves it out). The 3/2
+  valve (FullFlow leaves it out). The 3/2
   and 5/2 solenoid valves are drawn as pneumatic schematics draw them (ISO 1219): a box for each
   position, the solenoid at one end and the return spring at the other, their ports numbered as
   ISO 5599 numbers them, and the position they're in tinted in their state's color. An
@@ -536,7 +540,7 @@ the keys.
   sets its angle; **R** turns it upright), a **Color**, a **Style**, a **Weight**, and a
   **Transparency**. Black and white are the page's ink and paper, so they read on a dark page too.
   Shapes aren't part of the system: lines route straight through them and labels sit on them, and
-  the parts list, the legend, Find, and the simulation leave them out. The exports have them, see-through
+  the parts list, the legend, Find, and FullFlow leave them out. The exports have them, see-through
   as they're drawn.
 - **Lines**: drag from a part's port (the dots on it) to another's, to a line (a tee), or
   anywhere. Lines route themselves around parts, leaving each port the way it faces, and stay
@@ -562,6 +566,9 @@ the keys.
   and an address. Anyone looking at the diagram selects the part and clicks a link to open it in
   a tab of its own; a part with links has a small chain mark. Only web pages (https://,
   http://) and email (mailto:) can be linked.
+- **Used in FullFlow**: a part a FullFlow network was made of has
+  FullFlow's mark at its top left (hover for which networks). Changing it changes nothing there, but
+  marks the network's part to refresh.
 - **Fluids**: each line carries one, in its color (LOX blue, RP-1 red, GN2 green, combustion
   gas rose...); a line drawn from a run takes its fluid, and **Carry along its run** sets it
   on the lines beyond. A line's fluid and a valve's state aren't written beside them unless you
@@ -593,45 +600,24 @@ the keys.
   channel named as its tag (or its **Test channel**). **Plot in Yorg** opens the test with
   those channels plotted, and the page's address keeps the test and the time. The diagram
   opens to them again in the same browser until you close **Test data**.
-- **Simulation (admins, while it's tried out)**: **Simulation**, in the editor's bar, makes the
-  P&ID a model of the system, simulated with FullFlow (Saaketh's network solver) and
-  ThermoProp's properties against a test from Yorg, to tune it until it matches what was
-  measured. What it adds shows only while it's on. The P&ID is the model, drawn as any diagram
-  is: tanks, bottles, the engine, and vents hold the pressures; valves, regulators, orifices,
-  and venturis carry the flow between them; lines and tees join into one point; and whether a
-  part carries liquid or gas comes from its lines' fluids. Select a part and, while you're
-  editing the diagram, the inspector's **Simulation** box sets it up: what it is (a bottle as a
-  supply at a pressure, or a vessel that blows down), its CdA, opening time, a tank's volume and
-  fill and whether its gas is real or ideal; a liquid line can be modeled as a line (friction
-  and inertia), and a gas line's box sets the tubing it's part of. Its channels come from the
-  P&ID: a valve's command is its Test channel or tag, a pressure transducer reads the pressure
-  where it taps, a thermocouple above a tank's liquid reads its ullage, and a flow meter the
-  flow through what it's in line with; a tank's, a supply's, or the engine's chamber's transducer
-  drives it, and the rest are compared. A transducer on a port of the engine's injector reads
-  that manifold's pressure: where its propellant's flow reaches the engine, its **Injector
-  stiffness** (20 %, or 0.2: the injector's drop over the chamber's pressure, absolute) above
-  the chamber's (leave it empty when the injector's drawn as orifices of its own, or its drop
-  counts twice). Uncheck a channel in its part's **Simulation** box to leave it
-  out and set the conditions yourself: the part then does what its settings say (a valve stays
-  where they have it, a tank holds the pressure set on it). In its panel, pick the test, the
-  run's window (◷ takes the time on the timeline), the time step, and the solver, and **Run**
-  (FullFlow runs on the server): each compared channel is plotted with the model, with how far
-  apart they are (RMS and bias). At the time on the timeline, each instrument's badge on the
-  drawing shows what the test measured, then the model's value in gold, in the diagram's units;
-  a tank shows its pressure, and a valve or an orifice what flows through it, while anything
-  does, in gold alone. **Tune…** matches the knobs (settings marked tune) to the test, one of
-  two ways it puts side by side: **Fit** runs the model again and again, turning the knobs you
-  pick until it matches best; **Anchor** pairs a knob with a sensor, and in one run FullFlow
-  moves the knob in every time step until the sensor reads what was measured (give an anchor a
-  span where its knob counts, such as a valve's CdA while it's open), fitting what anchoring
-  can't settle. **Apply to the P&ID** puts what it found on the parts, once you're editing it;
-  runs and fits don't change the drawing, so they go while it's only looked at. The **Steady**
-  solver settles everything at once in each time step, with tanks at the pressure measured: much
-  faster, without inertia. The panel lists what keeps the model from running, each with **Go
-  to**; **Script** shows the FullFlow code that runs, and **How it's modeled** how each part is
-  built of FullFlow's components. **New diagram** has a cold flow, a pressurized flow, and
-  Vespula's prop system (Saaketh's FullFlow model) with its run's data, which it adds to Yorg
-  the first time: a run of it is Saaketh's run again.
+- **FullFlow**: **FullFlow**, in the editor's bar, simulates the P&ID as a network in FullFlow
+  (below), beside it. **New FullFlow network…** makes one, in a folder of FullFlow's you pick or
+  make; **Connect to existing network…** picks one there is. Your changes here are saved, and
+  FullFlow opens with the diagram on its left, asking to connect it (**Add all parts now** brings
+  the whole P&ID). **Connected networks** lists the ones this diagram is connected to, to open the
+  same way, with how many of each one's parts are outdated: changed here since the network took
+  them. What a part is comes from the drawing: tanks, bottles, the engine, and vents hold the
+  pressures; valves, regulators, orifices, venturis, and pumps carry the flow between them; lines
+  and tees join into one point; and whether it's liquid or gas comes from its lines' fluids, so
+  give each run of lines its fluid. An engine's **Injector stiffness** (20 %, or 0.2: the
+  injector's drop over the chamber's pressure, absolute) goes with it (leave it empty when the
+  injector's drawn as orifices of its own, or its drop counts twice). A relief valve goes with its **Set**
+  pressure, and opens by it; one with a Test data channel of its own goes as a valve that follows the
+  channel. Everything else a run needs
+  (a CdA, a tank's volume and fill) is set in FullFlow. A bottle comes over as a supply at a given
+  pressure: for one that blows down, click **Convert to interior node** there. **New diagram** has a cold flow, a
+  pressurized flow, and Vespula's prop system (Saaketh's FullFlow model), with its run's data,
+  which it adds to Yorg the first time.
 - **Visio**: **Import Visio…** asks for a Visio drawing (or drop a .vsdx on the diagrams), shows
   it, and makes a diagram of it in the folder you're in, with its pages. Its valves (3/2 and 5/2
   ones too), regulators, relief valves, orifices, diffusers, quick disconnects, and sensors become
@@ -641,7 +627,7 @@ the keys.
   block) is drawn as Visio drew it, as figures. Its connectors become lines along their routes,
   on the parts they were glued to, carrying what the drawing's key (or their words, or their
   color) says they carry, and sized as the key says. The import lists the symbols Piper has no
-  part for. Figures aren't simulated: to simulate a drawing whose tanks are drawn, put Piper's
+  part for. FullFlow doesn't take figures: to simulate a drawing whose tanks are drawn, put Piper's
   tanks in their place. Save an old .vsd as a .vsdx first.
 - **Export**: **PDF**, a page for each of the diagram's, on its printed sheet or else on
   Tabloid, Letter, ANSI D, A3, or A4, on a drawing sheet as Visio's P&IDs are (a border with its
@@ -743,6 +729,302 @@ Buildflow's top bar, has all of this on one page.
   machine takes no new parts, and a retired place isn't offered, keeping who was trained there.
   **Export CSV** saves the queue and who's trained as a spreadsheet.
 
+## FullFlow: fluid networks
+
+FullFlow (`/fullflow`) draws the team's fluid systems as networks of FullFlow's components, for
+the systems a P&ID can't say enough about, and simulates them. It's everyone's: anyone signed in
+opens it from the switcher or the site's own page, and makes and edits networks. Only FullFlow's
+**analysts** run, fit, and sweep networks, as runs take the server's time; for anyone else **Run**,
+**Fit to Data**, and starting a sweep are grayed ("Only analysts can run networks. Ask an admin."). An admin makes
+analysts under **FullFlow analysts** on Admin > Vault Access (being an admin doesn't make you one),
+and Admin > People marks each with an "analyst" badge. An analyst runs one thing at a time: a run
+waits for their fit to finish or be stopped, and a fit for their run, and all of them for their sweep.
+
+- **Networks** are in folders, as Piper's diagrams are: **New folder**, **New network**, drag
+  networks and folders onto a folder (or choose some and **Move to**), and **Delete** (they go to
+  **Deleted networks**, where whoever made one, or an admin, restores it). **Duplicate** makes a
+  copy that keeps its links to Piper but not the Yorg folder its runs' results go to.
+- **Examples:** a new network starts empty, or with an example (**Start with**), to learn from or change. Its
+  description says what it shows, and a finished run of it is in **History**, so there's something to look at
+  before anyone runs anything (making one doesn't take an analyst; running it again does):
+  - **Simple blowdown:** a nitrogen bottle, an orifice, and the atmosphere. Its orifice's CdA is a wrong guess, and a
+    made-up test (with noise) says so: **Tests/Studies > Fit to Data** finds the right one, 2 mm². **Tests/Studies >
+    Sweeps** has a finished sweep of the same CdA.
+  - **COPV blowdown:** a composite tank with its liner and overwrap, emptied through a control valve. Sequences run
+    the valve: a PID holding a pressure, a guard that closes it when the gas gets cold, and an abort.
+  - **Self-pressurized nitrous:** a tank under its own vapor, through a main valve (on a timer) and an injector.
+  - **Water hammer:** a valve shut fast on a long line of water, cut into segments.
+  - **LOX chilldown:** liquid oxygen boiling its way down a warm tube, the tube and its wall in segments.
+  - **Pump and turbine:** solved steady, the turbine's side in a supernode. Nothing links the two: their powers were
+    matched by hand.
+
+  Each is in different units, and every number in them is a round one, made up. The results over time are
+  tests in Yorg, in a **FullFlow examples** folder: the first time anyone makes an example, they're added there, and
+  every network made from it uses the same ones. So deleting an example's run from History leaves its test in Yorg.
+  Runs you make of an example go in that folder too, until **Export > Set Yorg path** puts them elsewhere.
+- **The editor:** everything is drawn in black. Nodes are boxes (a boundary node, a box in a box)
+  and edges are circles; a solid part's outline is thick, and an electrical one's box has
+  shaded corners. Node boxes are empty; an edge's circle shows its type. Drag a block from the library
+  on the right (a column for each domain, Fluid and Solid, with Electric and Custom to come; a row for interior node,
+  boundary node, and edge) onto the canvas,
+  or click it. An edge's **type** (a valve, an orifice, ...) is picked in the inspector below, and
+  decides its settings. A fluid node has no type: give it a **volume** (inside the network), a
+  **pressure** (absolute), and a **temperature**, which a new node starts without, and what it
+  holds, its **Fluid concentration**: **+** adds a row, a fluid (from those the network uses,
+  Properties > Fluids; a new node has its first row ready) and its fraction, from 0 to 1, adding up to 1; the switch beside the title
+  says whether they're by mass or by volume. Every fluid node has the same
+  fields, whatever it holds and wherever it came from. What it holds decides how it's worked out: a gas
+  stores its mass and energy, a liquid with a gas over it is a tank (the liquid at the bottom, the gas its
+  ullage), and a liquid alone doesn't compress, so what flows in flows out, mixed with what its volume
+  holds (unless **Compressible liquids** is on: Water hammer, below). **Flow goes either way** through every edge, at the temperature and density of the end it comes
+  from, so an outlet whose pressure rises above what's upstream flows back in, at the outlet's own
+  temperature. To stop it, set a gas valve's or a regulator's **Check valve** to yes. (A turbine and a nozzle only run
+  forward in FullFlow; a run says when one was pushed backwards.) No node has a wall: draw a solid
+  and a convection edge for one. For now a node runs with one liquid and one gas at
+  most, and user-defined gases are kept but not run. A network from before nodes held fluids is read
+  with what each node held filled in (a junction's from upstream); give each the values it's missing.
+  A custom part has fields of your own (a name, a value, and a unit each) instead.
+  **Solids** (the Solid column) hold and move heat. A solid node inside the network has a
+  **temperature** (at the start), a **material** (from those the network uses, Properties >
+  Materials), and its **mass** or its **volume**: type one, and the other's worked out from the
+  material's density and grayed (empty it to type the other instead); its **Heat source** is a
+  boundary value (watts put into it: a constant, rows, a CSV file, or a Yorg channel). A solid
+  boundary node holds a temperature. A heat edge's type is **Conduction** (between two solids,
+  picked for you: its area and the distance through), **Convection** (between a solid and a fluid:
+  its area, and a coefficient you give, or one of FullFlow's correlations: Natural
+  convection or Churchill-Chu, with the surface's characteristic length, or Gnielinski,
+  Petukhov, Sieder-Tate, or Dittus-Boelter, from the flow past it: a segment's own (below), or, for a node in one piece, the
+  average of what flows in and out, through the **Inner diameter** you type, with its **Absolute roughness** for the first two), or **Radiation** (between
+  a solid and a fluid: its area, the view factor, 1 until you type one, and each side's
+  emissivity); the types its nodes rule out are grayed, and its circle shows CD, CV, or R. A solid
+  boundary connects only to solids inside the network; heat to the surroundings is a fluid boundary
+  node and a convection or radiation edge to it. Heat into a gas junction's gas, or a tank's ullage,
+  warms it; a liquid, a boundary, and a held node stay at their temperature. A solid's
+  specific heat and conductivity are its material's at its starting temperature.
+  **Auto Segmentize**, under the settings of a node inside the network, cuts it into segments: a long tube, or its wall. Tick
+  it, say how many, and give its **Length** (and a fluid's **Absolute roughness**). A fluid node's segments share its volume and are
+  joined by lines, as wide as a round tube of its volume and length; a solid's share its mass and heat source, joined by
+  conduction. They're drawn in a dotted box that moves as one, numbered; click one for its name (*Tube-segment-1*,
+  *Tube-edge-1*), its share, and what a test measures it by. Runs, Yorg, and the script use those names. What flows in goes to
+  the first and leaves the last; drag a wire to another segment for a tee. Click the dotted box for a point on each of its 4
+  sides. A wire from a node to a segment is one edge; from a node to one of those points, an edge to every segment; and from one
+  dotted box to another, segment to segment, which gives both the same number (the one the wire's drawn from decides), and
+  FullFlow asks before a change that would lose a segment's test channels. It's the same for fluids and solids. Edges drawn
+  together are set up as one: heat edges share the **Total area** you type, and fluid edges each have the settings you type.
+  More segments are closer and slower: 5 to 10 is a good start. In a
+  wide gas vessel (a COPV), friction from one segment to the next can be too little for the solver to work with. A run over time
+  then treats the vessel as lossless between its segments: they share one pressure, and friction and the gas's inertia between them
+  are left out. It says so as it starts, and in its Assumptions. A node with a liquid and a gas can't be segmentized yet.
+  Besides Yorg's edges, a fluid edge can be one of FullFlow's: a **Pump** (liquid: its speed, its
+  rated speed, its head at no flow, **Shutoff head**, and at its **Rated flow**, **Rated head**, and
+  its efficiency; it reports its head and power), a **Gas line** (length, diameter, and absolute
+  roughness; it reports the gas's velocity), a **Gas turbine** (its speed, its flow parameter, the flow
+  it passes per unit of upstream pressure over √(R·T), and its efficiency; what its shaft takes cools
+  the gas past it, and it reports its power), or a **Nozzle** (its throat area and expansion ratio,
+  out to its downstream node's pressure; it reports its exit Mach number, pressure, and velocity, its
+  thrust, and its specific impulse). Speeds stay as set through a run. Anchoring one to a measured
+  flow fits a pump's shutoff head, a gas line's fittings' loss coefficient, a turbine's flow parameter, or a
+  nozzle's throat area.
+  **Sizes** start blank, and red until you type them. The switch at the start of a valve's, orifice's, or injector's size picks
+  how: a **CdA**, a **Cv** (a Kv, where the units have that), or a **Cd** and an **orifice diameter**. It's kept as a CdA; a Cv
+  is the CdA that passes the same water, so for a gas it's approximate. A **line's** friction is worked out as it runs, from its
+  **Absolute roughness** and its Reynolds number (Colebrook's equation; laminar below 2300, and a blend up to 4000). A network
+  from before had a friction factor there: type each line's roughness.
+  A **Relief valve**, in gas or liquid lines, is shut until its cracking pressure, opens in proportion
+  to the pressure past that, and is fully open at its **Set pressure** (both gauge pressures, as on its
+  nameplate). Type its **Cracking pressure** or its **Cracking margin**, how far below the set pressure it
+  cracks, as a percentage: the other is worked out and grayed (clear one to type the other). It carries what's at its ends; straight from a tank with an ullage to an outlet
+  that's the gas, so for the liquid put a node that holds it between them. It closes the way it opened, or, with a **Reseat pressure**, holds its opening
+  as the pressure falls and shuts at that. With **Stay open after pop** ticked, it goes fully open as it cracks
+  and stays open for the rest of the run. Each run says when it cracked, when it was fully open or how
+  far it got, and when it shut (over the canvas as the run ends, and under the run in **History**).
+  **Text** and **Shape** put notes on the drawing. Hover over a node for its 8 points: drag from one
+  onto an edge to connect them, or from an edge's free end onto a node (an edge's first connection
+  is its inlet, and the arrow shows the flow); drag from one onto another node to put a new edge,
+  with no type yet, between them, or let go over nothing for a new edge and a new node there. Click a wire to select it, then Delete (or right-click > Delete)
+  disconnects it; the edge stays. A wire between two solids, or a solid and a fluid node, is a heat
+  edge. A red dot marks a part with no type yet, or an edge that isn't connected at both ends.
+  Click a part to set its name (no two can share one, as FullFlow needs), its settings, in the
+  network's units, and its description (hover over a field's name for what it is); with nothing
+  selected, set the network's name, description, and units (Piper's unit menu: a unit for each
+  quantity). Pressures are always absolute (psia, bara). Drag to select several; Space or the middle button drags the view, the wheel scrolls,
+  and Ctrl or ⌘ with the wheel zooms, as does − 100% + in the header (click the level to fit all).
+  Find a part by its name in the header's box (Ctrl+F). Right-click for Cut, Copy, Paste, Duplicate,
+  Rotate, Flip, Bring to front, Send to back, Zoom to, Fit all, Select all, and Delete.
+- **Boundary values:** a boundary node's pressure and temperature, and a valve's timer's position, are in
+  the inspector: type a constant, or click the arrow at its
+  right to **Upload a .csv** (two columns: time in seconds, then the value in the field's unit; a
+  header row is fine; at most 5000 rows) or **Link a Yorg channel** (pick a test, then a channel,
+  and where in the test the run starts: the test's T0 if you've set one in Yorg, else its first
+  sample. **Select from file** beside it shows the channel: scroll to zoom, drag to pan, click
+  where the run starts (the run's length is shaded), then **Use this start**; Escape goes back). **+** under the
+  box adds a row, with a time column: the value ramps between rows. Hover over a row's cell under
+  the arrow for its trash can, to take it out. A Yorg channel's unit comes from its name (PT-101
+  (psig)): psig, and plain psi or bar, are read as gauge, so the atmosphere is added; a valve's position is 0 closed, 1 open, and its channel is its command, read with the
+  valve's **Closed command** and **Open command**: what the channel reads there.
+- **Supernodes** clear up the main diagram: click the gem in the parts menu, double-click it on the network to open it, and
+  add parts in it, or another supernode. Parts already on the network go in one by dragging them onto it, by right-clicking
+  them selected and picking **Create supernode**, or by dropping the gem on them. Drag a line from anything outside to the gem, then connect it in there. **Expel contents** puts everything back
+  on the main diagram. A network runs the same with or without them.
+- **Sequences** control the valves as a transient run goes, and are drawn on the network with its parts. **Timer**,
+  **Control link**, and **Abort run** are in the last column of the parts menu. Drag from a sequence's points to
+  the part it reads and the valve it controls, or select those first, then click **Control link**. A timer moves its valve at
+  set times. A link's **Function** is **Bang bang control** (the valve opens and closes as the reading crosses your
+  values), or **Bounded control** (kept at a position while the reading is past a value), each after a delay if you
+  set one. A valve switched to **Throttle**, in its inspector, has its **CdA by position** in a table, and can also have a **PID** or
+  an **LQR control loop**, which holds a target (**Work out gains** finds the LQR's from two short runs), or a **Fixed
+  schedule**, its position by the reading, from a table. **Abort run** ends the run once a reading passes a value, and keeps
+  what ran. When a valve has several, **Priority** ranks them: the highest with something to say at the moment controls it.
+  With none, and in a steady run, a valve is at its **Fixed position** (0 closed, 1 open). Click a sequence's line, then press
+  Delete (or right-click > Delete), to disconnect it.
+- **Running it:** **Properties**, beside Run, has tabs: **Solver** switches between steady (one
+  operating point) and transient, and sets the run's length and time step (grayed for a steady run)
+  and solver residual (the most residual the solver accepts at each step: 1e-6 by default; smaller is
+  closer and slower); **Models** picks real gases (the default) or ideal ones, and whether liquids compress; **Fluids**
+  and **Materials** pick the ones the network uses, from FullFlow's and the team's (tagged
+  [custom]): a node's lists offer only these; **Units** is the unit menu, laid out. **Run**, the blue button first in the header, opens a dropdown: **Overwrite last run file** or **Run in new Yorg
+  file** (**New file** for a steady run). A transient run's results go to the network's Yorg folder
+  (**Export > Set Yorg path**) as a test, "Feed system run 3"; overwriting replaces that test (the
+  old one goes to Yorg's deleted datasets). A steady run stays in the network: its values are shown
+  beside each part (pressure, and temperature where there is one, at nodes; mass flow at edges).
+  **History** lists every run, with its Yorg test or **Show its values**, and **Assumptions**: every
+  setting the run took at its default, and what its model leaves out or simplifies; its red × deletes a run,
+  once you say so, and its Yorg test with it (in Yorg's deleted datasets, where it can be restored). A red dot on a part means
+  it keeps the network from running (no type, an end not connected, a setting past its limits); an
+  orange one means Yorg isn't set (a channel not picked, or its test gone); Run shows them too, with
+  its options grayed and the reason in its dropdown (no Yorg path is orange for a transient run).
+  **Export > Export last run as .csv** saves the last run's results, steady or transient.
+  **Export > Export FullFlow script as .py** saves the script it runs, once nothing keeps the network from running.
+  **Export > Open Yorg** opens Yorg beside the network, at its last run (grayed until one's kept):
+  drag the divider to resize. The row above Yorg's buttons lists the network's runs, with **Close** at
+  its end: click one to plot it (the plots stay), shift-click another to draw it beside, dashed;
+  right-click one to **Delete** it, as History does. Selecting a part draws its traces bold, clicking a trace selects its part, and deleting a
+  part takes its traces off the plots (the test keeps them). Script's dock stays under FullFlow.
+  Beside FullFlow, Yorg's channels are listed under its plots. A transient run opens Yorg as it
+  starts and plots it as it goes, over the last run (dashed), then its test once it's kept.
+  Each run writes every part's outputs and more, as channels named "Part · Quantity": pressures,
+  temperatures, densities, enthalpies, vapor pressure margins, a tank's liquid and gas masses and
+  mass fractions, fill, flows by mass and volume, pressure drops, effective CdAs, a line's velocity
+  and Reynolds number. A steady run's every value is under **History > All values**.
+  **Script** shows, under the canvas, the FullFlow code a run runs, with **Copy** and **Download**;
+  it changes as the network does. What Download gives runs on its own, with its data in it: install Python and the packages it
+  names, run it, and its results are in a CSV file beside it. Yorg beside a network starts with a plot of its pressures and one
+  of its flows (and of ΔPs and temperatures, where they're measured); what's measured is dashed, in
+  the color of what it's compared with.
+- **Water hammer:** tick **Compressible liquids** in **Properties > Models** (off by default) for a transient
+  run in which each liquid node stores compressed liquid, so a valve that closes fast sends a pressure wave up its
+  line. Make a long line a node with **Auto Segmentize** on (5 to 10 segments), its volume and length the line's,
+  and shorten the time step (down to 0.00001 s): a run warns when it's too long to follow the wave.
+  With it off, a fast valve's spike can come out far too high. **Properties > Solver** then has **Start from**:
+  **Steady solution** starts the liquid nodes from the settled flow and pressures, with the boundary values and valves
+  as they are at the start (a node's own pressure is then only a first guess, unless it's closed off on all sides);
+  **Typed pressures** starts each at its own. Boundary nodes, gas nodes, and tanks with an ullage start at their own
+  values either way. **History** lists each liquid node's highest and lowest pressure, at any time step. The run stops
+  where a node's liquid falls to its boiling pressure, and keeps its results up to there: vapor in a line isn't
+  modeled, nor the spike as it collapses, which can be higher than the first. Pipe walls don't stretch, so in flex
+  hose a real spike is lower. A user-defined liquid needs a bulk modulus here, and a viscosity in any line. RP-1 runs
+  slower than the rest.
+- **Two-phase flow:** tick **Two-phase flow** in **Properties > Models** (grayed until **Compressible liquids** is on)
+  for fluids that boil and condense: nitrous oxide, oxygen, nitrogen, methane, carbon dioxide, water, methanol, and
+  ethanol. A bubble in a line no longer stops a run, warm nitrogen can cool until it's liquid, and each node has a **Gas mass
+  fraction** and **Gas volume fraction**, in Yorg too. A tank of a liquid and its own gas (saturated nitrous, or liquid
+  nitrogen pushed by warm nitrogen) stays at its boiling pressure, up and down with its temperature. **Flow while boiling** picks
+  how much gets through a valve, orifice, or injector: **Dyer** (for short holes, the default) or **Homogeneous
+  equilibrium** (the least). For a warm line chilling down, turn on Auto Segmentize for the line and its wall, wire one dotted
+  box to the other, and set the edge between them to **Boiling**; expect its time within about 25%. A run stops where carbon dioxide would
+  turn to dry ice.
+- **Non-mixed tanks:** tick it in **Properties > Models** and each tank of a liquid and its own gas (liquid nitrogen under
+  warm nitrogen) has a **Non-mixed tank** toggle under its concentration. On, the gas has its own temperature and the two only
+  trade heat and boil or condense at the surface between them, by the **Liquid's surface area**
+  and **Surface heat transfer coefficient** you type. Off, they're mixed: one temperature, at the boiling pressure. A liquid drained fast can get warmer than it boils
+  here, as nothing boils inside it (a run says so), and the run stops when the liquid or the gas runs out.
+- **Tests/Studies**, in the header: **Fit to Data**, **Tests**, **Sweeps**, and (to come, grayed) Monte
+  Carlo.
+- **User-defined** (beside Networks): the team's own gases (assumed ideal: gamma and molecular weight), liquids
+  (density and vapor pressure, a viscosity if it's to run in a line, and a bulk modulus if it's to compress), and materials (density, ultimate and yield strengths, and Cp and K,
+  each a value or, with **+**, rows of temperature and value, or a CSV file's from the arrow), every
+  value in SI. **Add +** under a column adds one, saved once each value is typed; click a name for its
+  properties, and **Edit** changes it for the whole team. Admins delete one with its red ×. **View
+  database** shows FullFlow's own. Edges take none yet.
+- **Against a test:** **Tests/Studies > Tests** keeps a test config for each test of the system, to
+  compare several in one network: **Add a test config** (a copy of the picked one's channels), pick its
+  Yorg test and where in it the run starts (**Pick test…**, **Change test…**), **Rename**, **Delete**, or
+  None. The one picked is what runs and fits read. In the inspector, a part's **Measured by** rows pick
+  the channel each of its sensors read in that test: a junction's pressure (and temperature), a tank's
+  pressure and temperatures, a solid's thermocouple (compared, not anchored), an edge's flow meter or ΔP (a ΔP transducer's channel, or tick **From two
+  pressure transducers** for its inlet's less its outlet's). A measured part has a small gauge at its top
+  left. **Anchor** holds the model to what was measured, **From** and **To** seconds in the run (blank:
+  all of it): an edge's CdA (a line's fittings' K) moves in each time step until its flow or ΔP matches;
+  a node's pressure (and a gas's temperature, with its pressure) is held to it. An anchored part's gauge is
+  filled, and its CdA says Anchored. Anchors that hold the model too tight are a red dot (a junction with
+  every flow anchored, a ΔP held at both ends, a gas's temperature without its pressure). Each run writes
+  what was measured beside its own channels ("Injector · Mass flow (measured)") and each anchored knob
+  ("Injector · CdA (anchored)"), and **History** shows the test config, what each anchor found (**Apply**
+  sets it), and how far the run was from each channel (RMS). **Tests/Studies > Fit to Data** turns up to 8 knobs
+  you tick until the model best matches what's measured and not anchored, run after run, as Properties
+  say (up to 30 minutes; you can keep editing, and **Stop** keeps the best so far): it shows each knob's
+  start and what it found, and how far the model was from each channel before and after. **Apply** sets
+  them all at once (one undo), and its best run is kept as a run of its own ("Run 4 · fit"). A setting a
+  fit or an anchor found is marked **Fitted** (hover for which test config, and when) until you change it;
+  ↺ beside it puts back what it was before.
+- **Sweeps** (Tests/Studies > Sweeps) run the network many times, steady or over time as Properties say, and plot the
+  results beside it as they come. **New sweep** steps a setting (a CdA, a pressure, a controller's gain or delay) from one
+  value to another in so many points, and **+ Second setting** another with it. **Sensitivity** moves each setting you tick
+  0.5% down and up, and ranks how far 1% more of each moves a result. Pick the result to plot (or click its part on the
+  network), and, over time, its final, highest, lowest, or average value; under that is every run over time. Two settings
+  make a map, or lines, and **Swap axes** turns it. The dashed line on a steady plot is what a linear model of the network as it is now
+  would say. Click a run for everything it came to, and **Use these settings** puts them in the network (one undo). ✕ is a run
+  that failed; click it for why. **Table** and **Export .csv** have the numbers, and **Assumptions** what the runs took for
+  granted. Up to 400 runs and 30 minutes, keeping what it's made; it goes on if you close the page, and anyone can open
+  it later from the menu.
+- **Piper diagrams:** **From Piper diagram**, beside New network, makes a network of a whole P&ID,
+  laid out as it's drawn. In the editor, **Import** (at the top left) lists the Piper diagrams the
+  network uses by name, each with its parts' dot (below); click one for **Show**, **Add all parts**, **Refresh**,
+  and **Disconnect** (its parts stay, no longer linked); **Connect Piper diagram** picks another from Piper's folders.
+  **Show** puts Piper on the network's left, to edit as in Piper (its header, with **Close**; its inspector over
+  its library). Drag a part (or several, selected) with the right mouse button from Piper into the network, or
+  right-click it > **Add to FullFlow**; dropped on Piper, nothing happens. The keyboard goes to the side you
+  last clicked. Under those is what FullFlow can't take as it's drawn, if anything. In
+  Piper, the **FullFlow** button opens a network the same way, from the diagram. FullFlow sees what
+  each part is (a pump in liquid lines is a pump here), with what's set in Piper. What isn't is left
+  blank on a node, red until you fill it in; an edge's is at FullFlow's default, which **History**'s
+  assumptions list for each run. What you fill in is the network's own: it's kept when Piper's
+  changes are taken. Lines meeting are one node, a liquid line with a length is a line
+  edge, and an edge brings the nodes it goes between, joining those already there. An instrument's
+  channel is what its node is measured by in the picked test config (a new test config takes them
+  too). Each part taken stays linked to its Piper part, at the diagram's latest save, with Piper's
+  symbol in its middle (in place of an edge's own) and a small dot at its top right: blue while it's as Piper has it, gray once it's changed
+  here (the inspector's **Revert to link** puts it back, and each of its values has a dot of its own),
+  ringed when Piper's changed since
+  (**Refresh** takes the change into the parts not changed here), and hollow when its Piper part is
+  gone. A change here never changes Piper; in Piper, a part a network uses has FullFlow's mark at its
+  top left (hover for which networks).
+- **Vault files:** with a solid node inside the network selected, **Link Vault file** takes its mass and
+  material from a part, an assembly, or a STEP, IGES, or STL file, in the configuration you pick (at first,
+  the one it was saved in). It follows the file's latest version, with a dot as Piper's parts have: blue while it's as
+  Vault has it, gray once it's changed here (**Revert to link** puts it back), ringed when Vault has a newer
+  version (**Refresh**, in the inspector, or in Import: click the file's name), and hollow when the file is in the trash. Hover
+  over the file in the inspector for more: why something wasn't filled in, or that the mass is an estimate. A solid has one
+  file: **Unlink** it to link another. Linking one clears the mass and material typed before. The mass is
+  SolidWorks' own, or, where Vault has none, Vault's estimate from the 3D shape, which History's assumptions
+  list too (a mass typed over in SolidWorks isn't in an estimate). A part with no material gives only its volume, and its mass is
+  worked out once you pick a material. An assembly's material is yours to pick, and its mass is left blank if
+  any of its parts' materials isn't known; a part changed since counts once the assembly is checked in again. Materials match by alloy, whatever the temper
+  (`6061-T6 (SS)` is Aluminum 6061); one that FullFlow doesn't have (316L, say) is left blank, with a button
+  that adds it to User-defined. Anyone who opens the network sees the file's name and mass, even if they
+  can't see its folder in Vault. On the file's page in Vault, **Used in FullFlow** lists the networks that use it.
+- **Measure it in Caliper:** click into a length, diameter, area, or volume, then Vault's mark at its right (gone when
+  you leave the field). Pick a file (at first, the last one you measured for this network), and it opens in Caliper on the
+  right: click what to measure, then the reading to use; those the field can't take are grayed out. An area adds up every
+  face you click. A solid node's volume is the whole file's, or the part's you click. A fluid node's volume is the space
+  inside the faces you click: cut the part open with **Section** to reach them, and flat open ends are closed for you. A
+  blue dot by the field's name says it was measured (hover for the file and version), and turns gray once the file has
+  changed since. Nothing updates by itself: measure again for the new value, or type over it, which takes the dot away.
+- Every change is saved a moment later, and kept in the network's history. One person edits a
+  network at a time: anyone else sees it, and an admin can take it over.
+
+[docs/fullflow.md](docs/fullflow.md) has the plan.
+
 ## Deals
 
 Once a day the site searches eBay for what the team wants, and shows the listings that would do
@@ -780,7 +1062,7 @@ isn't shown. Admins see each search and check, and search at once, on Admin > De
 | `client/src/Vault.SolidWorks` | Vault's SolidWorks 2026 add-in ([install](client/src/Vault.SolidWorks/README.md))                                                                                                                                                                                          | working |
 | `client/src/Vault.Setup`      | `Vault-Setup.exe`, the add-in's installer                                                                                                                                                                                                                                  | working |
 | `deploy/`                     | The deploy script, the one-time move to YJSP, and the live server's service files; in `compose/`, a team's own site with Docker ([running it for your team](docs/self-hosting.md))                                                                                         | working |
-| `docs/`                       | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) |         |
+| `docs/`                       | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md), [fullflow.md](docs/fullflow.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) |         |
 
 ## Run the server locally
 

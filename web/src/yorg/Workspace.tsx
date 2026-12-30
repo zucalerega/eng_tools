@@ -8,6 +8,7 @@ import {
     type DragEvent,
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
+    type CSSProperties,
     type ReactNode,
 } from "react";
 import { MenuButton, Notice, placeMenuAt, usePopover } from "../components";
@@ -494,6 +495,20 @@ export function timeLabels(layout: Layout, primary: DatasetDetail | null): TimeL
     };
 }
 
+/**
+ * How a page that embeds the workspace marks its channels, by series id: picked out (the rest drawn faint), drawn
+ * dashed (another run's, beside it), and what a click on a channel does. Plain data: FullFlow's split screen sets it.
+ */
+export interface SeriesLook {
+    bold: ReadonlySet<string>;
+    dashed: ReadonlySet<string>;
+    onPick: (series: string | null) => void;
+}
+
+const BELOW_KEY = "yorg.below.height"; // the channel list's height, under the plots
+const BELOW_DEFAULT = 240;
+const BELOW_MIN = 96;
+
 export function Workspace({
     layout,
     dispatch,
@@ -503,6 +518,9 @@ export function Workspace({
     dock,
     extraPlots = [],
     onRemoveExtra,
+    look,
+    above,
+    channelsBelow = false,
 }: {
     layout: Layout;
     dispatch: (action: Action) => void;
@@ -512,8 +530,18 @@ export function Workspace({
     dock?: ReactNode; // beside the plots: the page's Python
     extraPlots?: ExtraPlot[]; // under them
     onRemoveExtra?: (id: string) => void;
+    look?: SeriesLook;
+    above?: ReactNode; // a row over the workspace's own buttons (FullFlow's runs)
+    channelsBelow?: boolean; // the channel list under the plots, not beside them (Yorg beside another app)
 }) {
     const demo = useDemo(); // the demo: plots to look at, not datasets to make
+    // Below the plots, the channel list is as tall as it was last dragged to.
+    const [below, setBelow] = useState(() => Number(localStorage.getItem(BELOW_KEY)) || BELOW_DEFAULT);
+    const resizeBelow = (height: number) => {
+        const kept = Math.round(Math.min(Math.max(height, BELOW_MIN), window.innerHeight * 0.7));
+        setBelow(kept);
+        localStorage.setItem(BELOW_KEY, String(kept));
+    };
     const version = useLoaded();
     const colors = usePlotColors();
     const root = useRef<HTMLDivElement>(null);
@@ -665,7 +693,9 @@ export function Workspace({
                     .map((one) => ({
                         id: one.spec.id,
                         color: one.spec.color,
-                        width: one.spec.width,
+                        width: one.spec.width + (look?.bold.has(one.spec.id) ? 1.5 : 0),
+                        dash: look?.dashed.has(one.spec.id) ?? false,
+                        faded: !!look && look.bold.size > 0 && !look.bold.has(one.spec.id),
                         step: one.step,
                         axis: one.spec.axis,
                         samples: one.samples,
@@ -679,7 +709,7 @@ export function Workspace({
             );
         }
         return byPanel;
-    }, [resolved]);
+    }, [resolved, look]);
 
     const readouts = useMemo(() => {
         const found = new Map<string, { x: number; y: number } | null>();
@@ -931,19 +961,29 @@ export function Workspace({
     const everyResolved = [...resolved.values()].flat();
     const nothingPlotted = everyResolved.length === 0;
 
+    const sidebar = (
+        <Sidebar
+            layout={layout}
+            dispatch={dispatch}
+            activePanel={activePanel}
+            plotted={everyResolved}
+            view={view}
+            time={time}
+            placeFor={placeFor}
+            onEditMask={(mask) => setMaskEditing({ mask })}
+        />
+    );
+
     return (
-        <div className={`yorg-workspace ${dock ? "yorg-docked" : ""}`} ref={root}>
-            <Sidebar
-                layout={layout}
-                dispatch={dispatch}
-                activePanel={activePanel}
-                plotted={everyResolved}
-                view={view}
-                time={time}
-                placeFor={placeFor}
-                onEditMask={(mask) => setMaskEditing({ mask })}
-            />
+        <div
+            className={`yorg-workspace ${dock ? "yorg-docked" : ""} ${channelsBelow ? "yorg-below" : ""}`}
+            ref={root}
+            style={channelsBelow ? ({ "--yorg-below": `${below}px` } as CSSProperties) : undefined}
+        >
+            {!channelsBelow && sidebar}
+            {channelsBelow && above}
             <section className="yorg-main" aria-label="Plots" ref={main}>
+                {!channelsBelow && above}
                 <div className="yorg-toolbar">
                     <div className="yorg-title">{title}</div>
                     <WindowInputs view={view} time={time} onChange={(next) => setWindow(next, true)} />
@@ -1081,6 +1121,7 @@ export function Workspace({
                                 onMenu: (x, left, top, target) => setMenu({ x, left, top, target, panel: panel.id }),
                                 placing: placing !== null,
                                 onPlace: (anchor, left, top, series) => place(panel.id, anchor, left, top, series),
+                                onPick: look?.onPick,
                                 onEditNote: (note, left, top) => setEditing({ panel: panel.id, note, left, top }),
                                 onEditSetpoint: (setpoint, left, top) =>
                                     setEditingSetpoint({ panel: panel.id, setpoint, left, top }),
@@ -1126,6 +1167,36 @@ export function Workspace({
                     </p>
                 )}
             </section>
+            {channelsBelow && (
+                <>
+                    <div
+                        className="yorg-below-divider"
+                        role="separator"
+                        aria-orientation="horizontal"
+                        aria-label="Drag to resize the channels"
+                        aria-valuenow={below}
+                        tabIndex={0}
+                        onPointerDown={(event) => {
+                            event.currentTarget.setPointerCapture?.(event.pointerId);
+                            const from = { y: event.clientY, height: below };
+                            const move = (moved: PointerEvent) => resizeBelow(from.height + from.y - moved.clientY);
+                            const up = () => {
+                                window.removeEventListener("pointermove", move);
+                                window.removeEventListener("pointerup", up);
+                            };
+                            window.addEventListener("pointermove", move);
+                            window.addEventListener("pointerup", up);
+                        }}
+                        onKeyDown={(event) => {
+                            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                                event.preventDefault();
+                                resizeBelow(below + (event.key === "ArrowUp" ? 24 : -24));
+                            }
+                        }}
+                    />
+                    {sidebar}
+                </>
+            )}
             {dock}
             {menu && (
                 <PlotMenu
@@ -1876,6 +1947,7 @@ interface PlotBits {
     onEditNote: (note: string, left: number, top: number) => void;
     onEditSetpoint: (setpoint: string, left: number, top: number) => void;
     onMoveMark: (marker: string, x: number) => void;
+    onPick?: (series: string | null) => void;
 }
 
 type Place = (panel: string | null, quantity: string) => AxisTarget | undefined;
@@ -2191,6 +2263,7 @@ function PanelView({
                         onEditSetpoint={plot.onEditSetpoint}
                         onMoveMark={plot.onMoveMark}
                         measure={measure}
+                        onPick={plot.onPick}
                     />
                     {dropTarget === "auto" && (
                         <div className="yorg-drop" aria-hidden="true">

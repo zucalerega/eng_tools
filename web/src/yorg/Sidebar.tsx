@@ -27,23 +27,84 @@ const dragPick = (event: DragEvent, pick: Pick) => {
     event.dataTransfer.effectAllowed = "copy";
 };
 
-/** Channels in groups by what they start with (PT, TC, LC...), when there are enough to need it. */
-function groups(channels: Channel[]): [string, Channel[]][] {
-    if (channels.length <= 12) {
-        return [["", channels]];
+/** What a channel named "Part · Quantity" is of (a FullFlow run's channels are): its part, or null. */
+const partOf = (name: string): string | null => {
+    const at = name.indexOf(" · ");
+    return at > 0 ? name.slice(0, at) : null;
+};
+
+/** How the channel list is grouped: by part ("LOX tank · Pressure", or what a channel starts with: PT, TC, LC...), by
+ * value (what it measures: "Pressure", or PT), or by unit. */
+export type GroupBy = "part" | "value" | "unit";
+const GROUP_KEY = "yorg.channels.group";
+const REVERSE_KEY = "yorg.channels.reverse";
+
+function stored<T extends string>(key: string, choices: readonly T[], otherwise: T): T {
+    try {
+        const found = window.localStorage.getItem(key);
+        return choices.includes(found as T) ? (found as T) : otherwise;
+    } catch {
+        return otherwise;
+    }
+}
+
+function store(key: string, value: string) {
+    try {
+        window.localStorage.setItem(key, value);
+    } catch {
+        // storage blocked: it lasts as long as the page
+    }
+}
+
+/** What a channel starts with, as a group: PT of PT-101, if it's short enough to be a kind of sensor. */
+const prefixOf = (name: string): string | null => {
+    const prefix = /^[A-Za-z]+/.exec(name)?.[0].toUpperCase() ?? "";
+    return prefix.length > 0 && prefix.length <= 6 ? prefix : null;
+};
+
+/** What a channel measures: a FullFlow run's "Pressure" of "LOX tank · Pressure (psia)", or what it starts with. */
+const valueOf = (name: string): string | null => {
+    const part = partOf(name);
+    return part === null ? prefixOf(name) : name.slice(part.length + 3).replace(/\s*\([^)]*\)$/, "") || null;
+};
+
+const unitGroup = (channel: Channel): string => (channel.kind === "state" ? "state" : channel.unit || "No unit");
+
+const NAMES = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/** Channels in groups (by part only when there are enough to need it), the groups and the channels in each in order,
+ * A to Z or, reversed, Z to A; "Other" last. */
+function groups(channels: Channel[], by: GroupBy, reverse: boolean): [string, Channel[]][] {
+    const order = (a: string, b: string) => (reverse ? -1 : 1) * NAMES.compare(a, b);
+    const sorted = [...channels].sort((a, b) => order(a.name, b.name));
+    if (by === "part" && channels.length <= 12) {
+        return [["", sorted]];
     }
     const found = new Map<string, Channel[]>();
-    for (const channel of channels) {
-        const prefix = /^[A-Za-z]+/.exec(channel.name)?.[0].toUpperCase() ?? "";
-        const group = prefix.length > 0 && prefix.length <= 6 ? prefix : "Other";
+    const parts = new Set<string>();
+    for (const channel of sorted) {
+        let group: string;
+        if (by === "unit") {
+            group = unitGroup(channel);
+        } else if (by === "value") {
+            group = valueOf(channel.name) ?? "Other";
+        } else {
+            const part = partOf(channel.name);
+            group = part ?? prefixOf(channel.name) ?? "Other";
+            if (part !== null) {
+                parts.add(part);
+            }
+        }
         found.set(group, [...(found.get(group) ?? []), channel]);
     }
-    const singles = [...found].filter(([, list]) => list.length === 1);
-    if (singles.length > 0) {
-        found.set("Other", [...(found.get("Other") ?? []), ...singles.flatMap(([, list]) => list)]);
-        singles.forEach(([group]) => group !== "Other" && found.delete(group));
+    if (by === "part") {
+        const singles = [...found].filter(([group, list]) => list.length === 1 && !parts.has(group));
+        if (singles.length > 0) {
+            found.set("Other", [...(found.get("Other") ?? []), ...singles.flatMap(([, list]) => list)]);
+            singles.forEach(([group]) => group !== "Other" && found.delete(group));
+        }
     }
-    return [...found].sort(([a], [b]) => (a === "Other" ? 1 : b === "Other" ? -1 : a.localeCompare(b)));
+    return [...found].sort(([a], [b]) => (a === "Other" ? 1 : b === "Other" ? -1 : order(a, b)));
 }
 
 function matches(channel: Channel, words: string[]): boolean {
@@ -71,6 +132,8 @@ export function Sidebar({
     onEditMask: (mask: Mask) => void;
 }) {
     const [filter, setFilter] = useState("");
+    const [groupBy, setGroupBy] = useState<GroupBy>(() => stored(GROUP_KEY, ["part", "value", "unit"], "part"));
+    const [reverse, setReverse] = useState(() => stored(REVERSE_KEY, ["yes", "no"], "no") === "yes");
     const [editing, setEditing] = useState<{ formula: Formula | null; own: DatasetDetail } | null>(null);
     const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
     const several = layout.datasets.length > 1;
@@ -110,6 +173,35 @@ export function Sidebar({
                 value={filter}
                 onChange={(event) => setFilter(event.target.value)}
             />
+            <div className="yorg-grouping">
+                <label>
+                    Group by{" "}
+                    <select
+                        value={groupBy}
+                        onChange={(event) => {
+                            const by = event.target.value as GroupBy;
+                            setGroupBy(by);
+                            store(GROUP_KEY, by);
+                        }}
+                    >
+                        <option value="part">Part</option>
+                        <option value="value">Value</option>
+                        <option value="unit">Unit</option>
+                    </select>
+                </label>
+                <button
+                    type="button"
+                    className="button-small yorg-sort"
+                    aria-label={reverse ? "Sorted Z to A" : "Sorted A to Z"}
+                    title={reverse ? "Z to A: click for A to Z" : "A to Z: click for Z to A"}
+                    onClick={() => {
+                        setReverse(!reverse);
+                        store(REVERSE_KEY, reverse ? "no" : "yes");
+                    }}
+                >
+                    {reverse ? "↑" : "↓"}
+                </button>
+            </div>
             {layout.datasets.map((ref, index) => {
                 const loaded = loadDataset(ref.id);
                 return (
@@ -127,7 +219,14 @@ export function Sidebar({
                         {loaded.status === "failed" && <p className="field-problem">{loaded.error}</p>}
                         {loaded.status === "ready" && (
                             <>
-                                <ChannelList detail={loaded.value} words={words} colors={colors} onPick={pick} />
+                                <ChannelList
+                                    detail={loaded.value}
+                                    words={words}
+                                    colors={colors}
+                                    groupBy={groupBy}
+                                    reverse={reverse}
+                                    onPick={pick}
+                                />
                                 <Calculated
                                     title="Calculated"
                                     dataset={loaded.value.id}
@@ -333,11 +432,15 @@ function ChannelList({
     detail,
     words,
     colors,
+    groupBy,
+    reverse,
     onPick,
 }: {
     detail: DatasetDetail;
     words: string[];
     colors: ReadonlyMap<string, string>;
+    groupBy: GroupBy;
+    reverse: boolean;
     onPick: (what: Pick, newPanel: boolean) => void;
 }) {
     const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -350,7 +453,7 @@ function ChannelList({
     }
     return (
         <>
-            {groups(shown).map(([group, channels]) => {
+            {groups(shown, groupBy, reverse).map(([group, channels]) => {
                 const open = words.length > 0 || !closed.has(group);
                 const list = (
                     <ul className="yorg-channels">
@@ -382,7 +485,11 @@ function ChannelList({
                                             style={{ background: color ?? "transparent" }}
                                             aria-hidden="true"
                                         />
-                                        <span className="yorg-channel-name">{channel.name}</span>
+                                        <span className="yorg-channel-name">
+                                            {groupBy === "part" && group && partOf(channel.name) === group
+                                                ? channel.name.slice(group.length + 3) // its part's the group
+                                                : channel.name}
+                                        </span>
                                         <span className="yorg-channel-unit">
                                             {channel.kind === "state" ? "state" : channel.unit}
                                         </span>

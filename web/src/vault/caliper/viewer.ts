@@ -41,13 +41,17 @@ import {
 } from "three";
 import type { RGB } from "./format";
 import {
+    add,
     analyzeEdge,
     analyzeFace,
     bodyEdges,
+    cross,
     cutEdge,
+    dot,
     faceOf,
     faceTriangles,
     pointAt,
+    scale,
     sectionOf,
     transformDirection,
     transformPoint,
@@ -79,7 +83,19 @@ export interface Pick {
     node: string;
     entity: Entity;
     mark: Object3D;
+    face?: PickedFace; // a face of the part's own; none for a section's cut, or an edge or a corner
+    cut?: boolean; // a section's cut: it goes when the section moves
 }
+
+/** A face picked, to know it by and to work out what space it goes round (space.ts). */
+export interface PickedFace {
+    key: string;
+    corners: () => Vec3[]; // its triangles', in the model's coordinates (mm)
+    outward: () => number; // which way they're wound: 1 out of the material, -1 into it, 0 not a solid's
+}
+
+/** What can be picked to measure: anything; or faces alone, whatever edge is near, with a section's cuts or without. */
+export type Picking = "any" | "faces" | "own faces";
 
 export interface ViewerEvents {
     select(node: string | null): void; // a click on a part, when not measuring
@@ -201,6 +217,8 @@ export class Viewer {
     private picked: Pick[] = [];
     private annotation: { line: LineSegments; label: HTMLDivElement; at: Vector3 } | null = null;
     private measuring = false;
+    private picking: Picking = "any";
+    private caps: Object3D[] = [];
     private perspective = false;
     private edgesOn = true;
 
@@ -959,8 +977,11 @@ export class Viewer {
     /** What's under the mouse to measure: a point at a corner, an edge near it, or else the face (or the cut). */
     private under(event: PointerEvent | MouseEvent): { hit: Hit; edge: Near | null; corner: Vec3 | null } | null {
         const hit = this.hit(event);
-        if (!hit) {
+        if (!hit || (hit.cut && this.picking === "own faces")) {
             return null;
+        }
+        if (this.picking !== "any") {
+            return { hit, edge: null, corner: null };
         }
         const rect = this.canvas.getBoundingClientRect();
         const mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -1088,6 +1109,7 @@ export class Viewer {
                     points,
                 },
                 mark: this.cutMark(hit.cut, color),
+                cut: true,
             };
         }
         const face = prepared.body.faces[hit.face]!;
@@ -1097,6 +1119,14 @@ export class Viewer {
             node: instance.node.id,
             entity: { kind: "face", face: moveFace(geometry, m), points: points.map((p) => transformPoint(m, p)) },
             mark: this.faceMark(instance, prepared, hit.face, color),
+            face: {
+                key: `${instance.node.id}:${instance.bodies.indexOf(prepared)}:${hit.face}`,
+                corners: () =>
+                    Array.from({ length: 3 * face.count }, (_, i) =>
+                        transformPoint(m, pointAt(prepared.body.positions, prepared.body.indices[3 * face.first + i]!)),
+                    ),
+                outward: () => (prepared.body.solid ? windingOf(prepared.body, m) : 0),
+            },
         };
     }
 
@@ -1240,6 +1270,39 @@ export class Viewer {
             this.marks.add(this.hoverMark);
         }
         this.events.hover(pick?.entity ?? null);
+        this.invalidate();
+    }
+
+    setPicking(picking: Picking): void {
+        this.picking = picking;
+        this.setHover(null);
+    }
+
+    /** Openings closed flat (space.ts), drawn across them. */
+    setCaps(loops: Vec3[][]): void {
+        for (const cap of this.caps) {
+            this.marks.remove(cap);
+            disposeMark(cap);
+        }
+        this.caps = loops.map((loop) => {
+            const middle = scale(loop.reduce(add), 1 / loop.length);
+            const corners = loop.flatMap((point, i) => [...middle, ...point, ...loop[(i + 1) % loop.length]!]);
+            const geometry = new BufferGeometry();
+            geometry.setAttribute("position", new BufferAttribute(new Float32Array(corners), 3));
+            const mesh = new Mesh(
+                geometry,
+                new MeshBasicMaterial({
+                    color: HOVER_COLOR,
+                    transparent: true,
+                    opacity: 0.4,
+                    side: DoubleSide,
+                    depthWrite: false,
+                }),
+            );
+            mesh.renderOrder = 20;
+            this.marks.add(mesh);
+            return mesh;
+        });
         this.invalidate();
     }
 
@@ -1447,6 +1510,20 @@ function moveEdge(edge: EdgeGeometry, m: number[]): EdgeGeometry {
         default:
             return edge;
     }
+}
+
+/** Which way a solid body's triangles are wound, where its node puts it: 1 facing out of it, -1 into it. */
+function windingOf(body: Body, m: number[]): number {
+    let six = 0;
+    for (let i = 0; i < body.indices.length; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => transformPoint(m, pointAt(body.positions, body.indices[i + k]!))) as [
+            Vec3,
+            Vec3,
+            Vec3,
+        ];
+        six += dot(a, cross(b, c));
+    }
+    return Math.sign(six);
 }
 
 /** What curve an edge is, worked out once. */

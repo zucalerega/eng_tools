@@ -1,5 +1,5 @@
 import type { Part } from "../drawing";
-import { upright, type Dir } from "../geometry";
+import { upright, type Dir } from "../../diagram/geometry";
 import { FONT } from "./draw";
 import { NOTES, type DrawContext, type Kind, type Port } from "./kinds";
 

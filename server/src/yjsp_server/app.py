@@ -1,5 +1,5 @@
-"""The FastAPI application: the site (sign-in, accounts, the web app) and its four apps, Vault, Yorg, Piper, and
-Buildflow."""
+"""The FastAPI application: the site (sign-in, accounts, the web app) and its apps, Vault, Yorg, Piper, and Buildflow,
+and FullFlow."""
 
 from contextlib import asynccontextmanager
 
@@ -24,11 +24,13 @@ from .db import make_engine, migrate
 from .deals.finder import Deals
 from .errors import ApiError
 from .feedback import Requests
+from .fullflow import api as fullflow_api
 from .limits import BodyLimit
 from .piper import api as piper_api
 from .piper import wants as piper_wants
 from .piper.diagrams import stored as piper_stored
 from .security import SecurityHeaders, hide_sign_in_codes
+from .simulation.runs import Runs
 from .vault import api as vault_api
 from .vault import wants as vault_wants
 from .vault.reading import Reader
@@ -40,7 +42,6 @@ from .yorg.datasets import recover as recover_yorg
 from .yorg.files import DataFiles
 from .yorg.saved import Saved
 from .yorg.system import api as yorg_system_api
-from .yorg.system.runs import Runs
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -71,7 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.caliper_reader.stop()
         app.state.assistant.stop()
         app.state.server_load.stop()
-        app.state.yorg_runs.close()
+        app.state.runs.close()
         engine.dispose()
 
     # The API's own docs (/docs) are for development: in production they'd map the whole API for anyone.
@@ -85,7 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.caliper_reader = Reader(sessions, app.state.vault_store)
     app.state.yorg_files = DataFiles(settings.yorg_dir)
     app.state.yorg_scripts = Saved(settings.yorg_dir, "script", "code")
-    app.state.yorg_runs = Runs(settings.yorg_dir)
+    app.state.runs = Runs(settings.yorg_dir)
     app.state.piper_stored = piper_stored  # what Piper keeps in the database, for the storage the site shows (disk.py)
     app.state.oauth = signin.make_oauth(settings)
     app.state.assistant = Assistant(settings, sessions)  # Claude, answering from the help (Help in the web app)
@@ -140,6 +141,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(yorg_scripts.router)
     app.include_router(piper_api.router)
     app.include_router(buildflow_api.router)
+    app.include_router(fullflow_api.router)
     app.include_router(demo_api.router)
     web.mount_assets(app, settings)
     app.include_router(web.router)  # last: it takes every path nothing else did

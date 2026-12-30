@@ -1,5 +1,5 @@
 import { isPortEnd, type Drawing, type End, type Line, type Part, type Point } from "./drawing";
-import { GRID, orthogonal, snapPoint, toWorld, turnDir, VECTORS, type Dir } from "./geometry";
+import { GRID, orthogonal, snapPoint, toWorld, turnDir, VECTORS, type Dir } from "../diagram/geometry";
 import { kindOf } from "./library/index";
 
 // Where lines meet parts: each part's ports in the drawing, and the points a line runs through, from end to end.

@@ -1,18 +1,18 @@
 import type { Drawing, Line, Part, Point } from "./drawing";
 import { jointOf, NOT_ON_JOINTS } from "./fittings";
 import { fluidOf } from "./fluids";
-import { inBox, segmentsOf, toWorld, type Box } from "./geometry";
+import { inBox, segmentsOf, toWorld, type Box } from "../diagram/geometry";
 import { boxOf, fieldsOf, kindOf } from "./library/index";
 import { MASS, MAWP, type Field, TUBE_SIZE } from "./library/kinds";
 import { linesOn, portOf, portsOf, runLines } from "./ports";
-import { isKept, quantityText, shownNumber, STANDARD_SETUP, symbolOf, unitOf, type UnitSetup } from "./units";
+import { isKept, quantityText, shownNumber, STANDARD_SETUP, symbolOf, unitOf, type UnitSetup } from "../diagram/units";
 
 // What's written beside parts and on lines: a part's tag and the properties it shows, a line's tag, fluid, and size.
 
 export const LINE_FIELDS: Field[] = [
     TUBE_SIZE,
     { key: "wall", label: "Wall", type: "text", placeholder: "0.035 in", quantity: "length" },
-    { key: "material", label: "Material", type: "text", placeholder: "316 SS" },
+    { key: "material", label: "Material", type: "material" },
     { key: "length", label: "Length", type: "text", placeholder: "36 in", quantity: "length" },
     MAWP,
     MASS,
@@ -245,7 +245,7 @@ export function labelBox(drawing: Drawing, part: Part): Box | null {
 }
 
 /**
- * Where a part's live value is drawn (Test data's, a simulation's): its badge, by its middle and its left edge, or its
+ * Where a part's live value is drawn (Test data's): its badge, by its middle and its left edge, or its
  * right edge if it's on the part's left (end); and its leader, the line that ties it to the part, from about the part's
  * outline (toward the corner the badge is off) to the badge's corner nearest the part.
  */

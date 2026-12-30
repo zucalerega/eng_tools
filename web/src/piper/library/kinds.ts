@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { CONNECTION_SIZES, type Drawing, type Part } from "../drawing";
-import type { Dir } from "../geometry";
+import type { Dir } from "../../diagram/geometry";
 import type { ValveState } from "../testdata";
-import type { Dimension } from "../units";
+import type { Dimension } from "../../diagram/units";
 
 // What a kind of part is: how it's drawn (in its own frame, centered, unturned), where lines connect to it, what's
 // known about it, and how it behaves on a line. Kinds are drawn as the ISA (5.1) and ISO (10628, 1219) standards draw
@@ -30,7 +30,7 @@ export interface Port {
     inset: number; // how far in from the port the symbol's outline is: its lines are drawn on to it
     many?: boolean; // takes any number of lines, as a junction does
     // A line on it carries a signal, not what flows through the part: a pneumatic actuator's air. A run's fluid doesn't
-    // reach it, and Simulation mode leaves its lines out.
+    // reach it, and FullFlow leaves its lines out.
     signal?: boolean;
 }
 
@@ -44,7 +44,7 @@ export interface Option {
 export interface Field {
     key: string;
     label: string;
-    type: "text" | "select" | "fluid" | "channel" | "long" | "color";
+    type: "text" | "select" | "fluid" | "material" | "channel" | "long" | "color";
     options?: Option[];
     placeholder?: string; // an example, with its unit
     prefix?: string; // how it reads under the tag: "Cv " for "Cv 1.2"
@@ -193,7 +193,7 @@ export const MAWP: Field = {
     quantity: "pressure",
 };
 export const MODEL: Field = { key: "model", label: "Model", type: "text", placeholder: "Swagelok SS-45S8" };
-export const MATERIAL: Field = { key: "material", label: "Material", type: "text", placeholder: "316 SS" };
+export const MATERIAL: Field = { key: "material", label: "Material", type: "material" };
 export const NOTES: Field = { key: "notes", label: "Notes", type: "long" };
 export const CHANNEL: Field = { key: "channel", label: "Test channel", type: "channel" };
 export const DAQ: Field = { key: "daq", label: "DAQ channel", type: "text", placeholder: "AI3" };

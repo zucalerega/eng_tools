@@ -46,6 +46,7 @@ PARTS = (
     Part("yorg", "docs/yorg.md", False),
     Part("piper", "docs/piper.md", False),
     Part("buildflow", "docs/buildflow.md", False),
+    Part("fullflow", "docs/fullflow.md", False),
 )
 
 # CommonMark with tables, and never HTML from the docs: <name> in a sentence stays text.

@@ -6,7 +6,7 @@ import { LIGHT } from "../src/piper/colors";
 import { emptyDrawing, type Drawing } from "../src/piper/drawing";
 import { addPart, connect, readClip } from "../src/piper/edit";
 import { example } from "../src/piper/example";
-import { snapPoint } from "../src/piper/geometry";
+import { snapPoint } from "../src/diagram/geometry";
 import { boxOf, presetOf } from "../src/piper/library/index";
 import { drag } from "./drag";
 import { renderApp, Team } from "./team";

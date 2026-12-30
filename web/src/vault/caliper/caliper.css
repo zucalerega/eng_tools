@@ -522,6 +522,77 @@
     font-weight: 700;
 }
 
+/* Beside another app, to take a measurement for one of its fields (TakePanel.tsx): the frame's height, and the tree
+   narrow, as the view has only its half of the window. */
+.caliper-beside,
+.caliper-beside > .caliper {
+    height: 100%;
+}
+
+.caliper-beside .caliper-body {
+    grid-template-columns: minmax(8rem, 26%) minmax(0, 1fr);
+}
+
+.caliper-taking {
+    width: 17rem;
+}
+
+/* A reading that fills the field, or, grayed, isn't what it wants. */
+.caliper-take {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    height: auto;
+    min-height: 2rem;
+    margin-top: 0.3rem;
+    padding-block: 0.3rem;
+    text-align: left;
+}
+
+.caliper-take span {
+    min-width: 0;
+    white-space: normal;
+}
+
+.caliper-take strong {
+    flex: none;
+    font-family: var(--font-mono);
+    white-space: nowrap;
+}
+
+.caliper-faces {
+    max-height: 11rem;
+    margin: 0.3rem 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+}
+
+.caliper-faces li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.caliper-faces li span + span {
+    font-family: var(--font-mono);
+}
+
+.caliper-faces button {
+    height: auto;
+    padding: 0 0.35rem;
+    border: none;
+    background: none;
+    color: var(--muted);
+}
+
+.caliper-take-problem {
+    color: var(--danger);
+}
+
 /* A model's mass properties, where measurements go: wider, for its matrices of moments of inertia. */
 .caliper-mass {
     width: 24rem;

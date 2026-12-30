@@ -210,6 +210,15 @@ def test_only_admins_manage_accounts(team, client):
     assert (
         client.patch(f"/api/users/{me}", json={"status": "disabled"}, headers=chief).json()["error"] == "self_lockout"
     )
+    # FullFlow's analysts: an admin makes one (themselves too); nobody else does, and nobody is one at first.
+    assert client.get("/api/me", headers=chief).json()["is_analyst"] is False
+    path = f"/api/users/{team.ids['alice@x.test']}"
+    assert client.patch(path, json={"is_analyst": True}, headers=alice).status_code == 403
+    assert client.patch(path, json={"is_analyst": True}, headers=chief).json()["is_analyst"] is True
+    assert client.patch(f"/api/users/{me}", json={"is_analyst": True}, headers=chief).json()["is_analyst"] is True
+    listed = {person["email"]: person["is_analyst"] for person in client.get("/api/users", headers=alice).json()}
+    assert (listed["chief@x.test"], listed["alice@x.test"]) == (True, True)
+    assert client.patch(path, json={"is_analyst": False}, headers=chief).json()["is_analyst"] is False
 
     disabled = client.patch(f"/api/users/{team.ids['alice@x.test']}", json={"status": "disabled"}, headers=chief)
     assert disabled.json()["status"] == "disabled"

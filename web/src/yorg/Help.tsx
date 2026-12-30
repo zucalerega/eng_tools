@@ -94,6 +94,11 @@ export function HelpPage() {
                             plot of its own; or drag it onto a plot.
                         </li>
                         <li>
+                            <em>Group by</em>, under the search box, groups the channels by part (or what they start
+                            with: PT, TC), by value (Pressure, Temperature), or by unit; the arrow beside it sorts them
+                            A to Z or Z to A.
+                        </li>
+                        <li>
                             Each unit gets its own axis, so thrust, pressures, and valves share a plot, each on its
                             scale. Drag a legend row onto another axis, or <em>A new axis</em>.
                         </li>

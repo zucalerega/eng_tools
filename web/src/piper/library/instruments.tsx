@@ -128,7 +128,7 @@ export const PROBE: Field[] = [
         group: PROBE_GROUP,
     },
 ];
-export const SHEATH: Field = { key: "sheath", label: "Sheath", type: "text", placeholder: "316 SS" };
+export const SHEATH: Field = { key: "sheath", label: "Sheath", type: "material" };
 
 export const ELEMENT: Field = {
     key: "element",

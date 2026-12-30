@@ -23,7 +23,8 @@ import type {
 } from "../src/buildflow/api";
 import type { Diagram, DiagramDetail, DiagramFolder, Revision, Scheme } from "../src/piper/api";
 import { readDocument, readDrawing, type Document, type Drawing } from "../src/piper/drawing";
-import type { Catalog } from "../src/piper/sim/api";
+import type { Catalog } from "../src/systemModels";
+import type { Library, NetworkDetail, NetworkInfo, RunRecord, SweepInfo } from "../src/fullflow/api";
 import type { DataFolder, Dataset, DatasetDetail, Formula, SavedView, ViewFolder } from "../src/yorg/api";
 import { CHIEF } from "./server";
 
@@ -70,7 +71,13 @@ export class Team {
         const team = new Team(await signIn(CHIEF));
         await call("POST", "/api/folders", team.chief.token, { path: team.folder });
         await team.grant(team.folder, null, "editor");
+        await team.analyst(team.chief); // runs FullFlow networks (an admin isn't one by default)
         return team;
+    }
+
+    /** Make someone one of FullFlow's analysts, who alone run networks, as an admin does (Admin > Vault Access). */
+    async analyst(member: Member, is = true): Promise<void> {
+        await call("PATCH", `/api/users/${member.user.id}`, this.chief.token, { is_analyst: is });
     }
 
     /** Someone the chief invited, so they're approved from the start. */
@@ -169,6 +176,11 @@ export class Team {
         const body = { comment: options.comment ?? "", host: options.host ?? "TEST-PC", items };
         const result = await call<{ files: { file: VaultFile }[] }>("POST", "/api/checkin", who.token, body);
         return result.files.map((entry) => entry.file);
+    }
+
+    /** Put a file in the trash. */
+    async trash(who: Member, relative: string): Promise<void> {
+        await call("POST", "/api/delete", who.token, { files: [this.path(relative)] });
     }
 
     async checkout(who: Member, relative: string, host: string): Promise<void> {
@@ -353,6 +365,11 @@ export class Team {
         });
     }
 
+    /** Yorg's folders of datasets, as the server lists them. */
+    async yorgFolders(who: Member): Promise<DataFolder[]> {
+        return call<DataFolder[]>("GET", "/api/yorg/folders", who.token);
+    }
+
     /** A Piper diagram (named to be unique to this test), with a drawing, or an empty one. */
     async diagram(who: Member, name: string, drawing?: Drawing, folder = ""): Promise<DiagramDetail> {
         return call<DiagramDetail>("POST", "/api/piper/diagrams", who.token, {
@@ -368,6 +385,54 @@ export class Team {
             name: this.named(name),
             parent_id: parent,
         });
+    }
+
+    /** A FullFlow network (named to be unique to this test), as drawn (nothing, if not given). */
+    async network(who: Member, name: string, network?: unknown, folder: number | null = null): Promise<NetworkDetail> {
+        return call<NetworkDetail>("POST", "/api/fullflow/networks", who.token, {
+            name: this.named(name),
+            folder_id: folder,
+            network,
+        });
+    }
+
+    /** A FullFlow network as the server keeps it. */
+    async fullflowNetwork(who: Member, id: number): Promise<NetworkDetail> {
+        return call<NetworkDetail>("GET", `/api/fullflow/networks/${id}`, who.token);
+    }
+
+    /** What FullFlow's networks are made of: the parts there are, and the team's own fluids and materials. */
+    async fullflowParts(who: Member): Promise<{ catalog: Catalog; library: Library }> {
+        const [catalog, library] = await Promise.all([
+            call<Catalog>("GET", "/api/fullflow/catalog", who.token),
+            call<Library>("GET", "/api/fullflow/library", who.token),
+        ]);
+        return { catalog, library };
+    }
+
+    /** A FullFlow network's sweeps, the last first. */
+    async fullflowSweeps(who: Member, id: number): Promise<SweepInfo[]> {
+        return call<SweepInfo[]>("GET", `/api/fullflow/networks/${id}/sweeps`, who.token);
+    }
+
+    /** The Yorg folder a FullFlow network's runs go to. */
+    async fullflowYorgPath(who: Member, id: number, folder: number | null): Promise<NetworkInfo> {
+        return call<NetworkInfo>("PATCH", `/api/fullflow/networks/${id}`, who.token, { yorg_folder_id: folder });
+    }
+
+    /** A FullFlow network's run history, the last first. */
+    async fullflowHistory(who: Member, id: number): Promise<RunRecord[]> {
+        return call<RunRecord[]>("GET", `/api/fullflow/networks/${id}/history`, who.token);
+    }
+
+    /** Keep a run in a FullFlow network's history, as the editor does once it's done. */
+    async fullflowRecord(who: Member, id: number, run: Partial<RunRecord>): Promise<RunRecord> {
+        return call<RunRecord>("POST", `/api/fullflow/networks/${id}/history`, who.token, run);
+    }
+
+    /** Start editing a FullFlow network, as another window would. */
+    async editNetwork(who: Member, id: number): Promise<NetworkInfo> {
+        return call<NetworkInfo>("POST", `/api/fullflow/networks/${id}/lock`, who.token, { force: false });
     }
 
     /** A Piper diagram's name, as diagram() made it. */
@@ -403,9 +468,9 @@ export class Team {
         return call<Diagram>("DELETE", `/api/piper/diagrams/${id}`, who.token);
     }
 
-    /** The parts a simulation's model can have, as Yorg's system models have them (admins': the chief's). */
-    async simCatalog(): Promise<Catalog> {
-        return call<Catalog>("GET", "/api/yorg/models/catalog", this.chief.token);
+    /** The parts a FullFlow network can have. */
+    async networkCatalog(): Promise<Catalog> {
+        return call<Catalog>("GET", "/api/fullflow/catalog", this.chief.token);
     }
 
     /** A Piper color scheme of this test's own (named to be unique to it): not the team's default, which every

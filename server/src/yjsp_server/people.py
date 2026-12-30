@@ -99,9 +99,10 @@ def update_user(
     *,
     status: UserStatus | None = None,
     is_admin: bool | None = None,
+    is_analyst: bool | None = None,
     name: str | None = None,
 ) -> User:
-    """Approve or disable an account, make or unmake an admin, fix a name."""
+    """Approve or disable an account, make or unmake an admin or a FullFlow analyst (yourself too), fix a name."""
     _require_admin(admin)
     seq = vault.begin_write(db)
     user = db.get(User, user_id)
@@ -118,6 +119,9 @@ def update_user(
     if is_admin is not None and is_admin != user.is_admin:
         user.is_admin = is_admin
         changes["is_admin"] = is_admin
+    if is_analyst is not None and is_analyst != user.is_analyst:
+        user.is_analyst = is_analyst
+        changes["is_analyst"] = is_analyst
     if name is not None and name.strip() != user.name:
         user.name = name.strip()
         changes["name"] = user.name

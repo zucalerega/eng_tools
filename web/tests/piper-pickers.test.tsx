@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, test } from "vitest";
 import { formatDate } from "../src/format";
@@ -108,4 +108,31 @@ test("a diagram's folder is chosen from the diagrams' folders, opened where it i
     expect(moved.folder).toBe(`${stand.name}/${gse.name}/Valves`);
     const where = within(screen.getByRole("navigation", { name: "Where" }));
     expect(where.getByText(/Valves/)).toBeTruthy();
+});
+
+test("a part's material is picked from FullFlow's, and the team's; one typed before is kept", async () => {
+    const team = await Team.create();
+    const { addPart } = await import("../src/piper/edit");
+    const { emptyDrawing } = await import("../src/piper/drawing");
+    const { presetOf } = await import("../src/piper/library/index");
+    const added = addPart(emptyDrawing(), presetOf("tank")!, { x: 0, y: 0 });
+    const typed = {
+        ...added.drawing,
+        parts: added.drawing.parts.map((one) => ({ ...one, props: { ...one.props, material: "316 SS" } })),
+    };
+    const diagram = await team.diagram(team.chief, "Materials", typed);
+    renderApp(team.chief, `/piper/diagrams/${diagram.id}?edit=1`);
+    const drawing = await screen.findByRole("application", { name: "Drawing" });
+    await screen.findByRole("button", { name: "Done editing" });
+    const pointer = { pointerId: 1, button: 0, clientX: 0, clientY: 0 };
+    fireEvent.pointerDown(drawing.querySelector('[data-hit^="part:"]')!, pointer);
+    fireEvent.pointerUp(drawing, pointer);
+    const material = (await screen.findByRole("combobox", { name: "Material" })) as HTMLSelectElement;
+    expect(material.value).toBe("316 SS");
+    await waitFor(() => expect([...material.options].map((one) => one.value)).toContain("Inconel 718"));
+    await userEvent.selectOptions(material, "Stainless Steel 316");
+    await waitFor(async () => {
+        const { read } = await team.piperDiagram(team.chief, diagram.id);
+        expect(read.parts[0]!.props.material).toBe("Stainless Steel 316");
+    });
 });

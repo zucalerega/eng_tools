@@ -26,6 +26,14 @@ export type Entity =
 export interface Reading {
     label: string;
     value: string;
+    amount?: Amount; // left out for what isn't a size: an angle, a coordinate
+}
+
+/** What a reading comes to, for a field it's to fill (TakePanel.tsx). */
+export interface Amount {
+    of: "length" | "radius" | "area";
+    mm: number; // mm, or mm² for an area
+    about?: boolean; // added up over flat facets where the surface or the curve isn't flat, so a little under
 }
 
 export interface Measurement {
@@ -44,6 +52,12 @@ export const formatLength = (mm: number, units: Units): string =>
 export const formatArea = (mm2: number, units: Units): string =>
     `${(mm2 / MM_PER[units] ** 2).toFixed(DIGITS[units])} ${units}²`;
 
+const lengthOf = (label: string, mm: number, units: Units, more: Partial<Amount> = {}): Reading => ({
+    label,
+    value: formatLength(mm, units),
+    amount: { of: "length", mm, ...more },
+});
+
 export const formatAngle = (radians: number): string => `${((radians * 180) / Math.PI).toFixed(2)}°`;
 
 const coordinates = (p: Vec3, units: Units): Reading[] =>
@@ -56,7 +70,12 @@ export function measureOne(entity: Entity, units: Units): Measurement {
     }
     if (entity.kind === "face") {
         const face = entity.face;
-        const area = { label: "Area", value: formatArea(face.area, units) };
+        const about = face.type !== "plane" && face.type !== "cylinder";
+        const area: Reading = {
+            label: "Area",
+            value: formatArea(face.area, units),
+            amount: { of: "area", mm: face.area, ...(about ? { about } : {}) },
+        };
         switch (face.type) {
             case "plane":
                 return { title: "Plane", readings: [area] };
@@ -64,8 +83,8 @@ export function measureOne(entity: Entity, units: Units): Measurement {
                 return {
                     title: "Cylinder",
                     readings: [
-                        { label: "Diameter", value: formatLength(2 * face.radius, units) },
-                        { label: "Radius", value: formatLength(face.radius, units) },
+                        lengthOf("Diameter", 2 * face.radius, units),
+                        lengthOf("Radius", face.radius, units, { of: "radius" }),
                         area,
                     ],
                 };
@@ -78,8 +97,8 @@ export function measureOne(entity: Entity, units: Units): Measurement {
                 return {
                     title: "Sphere",
                     readings: [
-                        { label: "Diameter", value: formatLength(2 * face.radius, units) },
-                        { label: "Radius", value: formatLength(face.radius, units) },
+                        lengthOf("Diameter", 2 * face.radius, units),
+                        lengthOf("Radius", face.radius, units, { of: "radius" }),
                         area,
                     ],
                 };
@@ -88,7 +107,7 @@ export function measureOne(entity: Entity, units: Units): Measurement {
         }
     }
     const edge = entity.edge;
-    const length = { label: "Length", value: formatLength(edge.length, units) };
+    const length = lengthOf("Length", edge.length, units, edge.type === "curve" ? { about: true } : {});
     switch (edge.type) {
         case "line":
             return { title: "Line", readings: [length], line: [edge.start, edge.end] };
@@ -96,9 +115,9 @@ export function measureOne(entity: Entity, units: Units): Measurement {
             return {
                 title: edge.closed ? "Circle" : "Arc",
                 readings: [
-                    { label: "Diameter", value: formatLength(2 * edge.radius, units) },
-                    { label: "Radius", value: formatLength(edge.radius, units) },
-                    edge.closed ? { label: "Circumference", value: length.value } : length,
+                    lengthOf("Diameter", 2 * edge.radius, units),
+                    lengthOf("Radius", edge.radius, units, { of: "radius" }),
+                    edge.closed ? { ...length, label: "Circumference" } : length,
                     ...(edge.closed ? [] : [{ label: "Angle", value: formatAngle(edge.length / edge.radius) }]),
                 ],
             };
@@ -156,10 +175,10 @@ function between(a: Vec3, b: Vec3, units: Units, label: string): Measurement {
     return {
         title: label,
         readings: [
-            { label, value: formatLength(distance(a, b), units) },
-            { label: "ΔX", value: formatLength(Math.abs(b[0] - a[0]), units) },
-            { label: "ΔY", value: formatLength(Math.abs(b[1] - a[1]), units) },
-            { label: "ΔZ", value: formatLength(Math.abs(b[2] - a[2]), units) },
+            lengthOf(label, distance(a, b), units),
+            lengthOf("ΔX", Math.abs(b[0] - a[0]), units),
+            lengthOf("ΔY", Math.abs(b[1] - a[1]), units),
+            lengthOf("ΔZ", Math.abs(b[2] - a[2]), units),
         ],
         line: [a, b],
     };
@@ -187,7 +206,7 @@ export function measureTwo(first: Entity, second: Entity, units: Units): Measure
         const foot = ontoPlane(p.point, q.point, q.normal);
         return {
             title: "Distance to plane",
-            readings: [{ label: "Distance", value: formatLength(distance(p.point, foot), units) }],
+            readings: [lengthOf("Distance", distance(p.point, foot), units)],
             line: [p.point, foot],
         };
     }
@@ -198,7 +217,7 @@ export function measureTwo(first: Entity, second: Entity, units: Units): Measure
             const foot = ontoLine(q.point, p.point, p.direction);
             return {
                 title: label,
-                readings: [{ label, value: formatLength(distance(foot, q.point), units) }],
+                readings: [lengthOf(label, distance(foot, q.point), units)],
                 line: [foot, q.point],
             };
         }
@@ -209,7 +228,7 @@ export function measureTwo(first: Entity, second: Entity, units: Units): Measure
             title: "Angle",
             readings: [
                 { label: "Angle", value: formatAngle(Math.acos(Math.min(cos, 1))) },
-                { label: "Closest", value: formatLength(gap, units) },
+                lengthOf("Closest", gap, units),
             ],
         };
     }
@@ -221,10 +240,8 @@ export function measureTwo(first: Entity, second: Entity, units: Units): Measure
             return {
                 title: p.axis ? "Distance to axis" : "Distance",
                 readings: [
-                    { label: p.axis ? "To axis" : "Distance", value: formatLength(away, units) },
-                    ...(p.radius !== undefined
-                        ? [{ label: "To surface", value: formatLength(Math.abs(away - p.radius), units) }]
-                        : []),
+                    lengthOf(p.axis ? "To axis" : "Distance", away, units),
+                    ...(p.radius !== undefined ? [lengthOf("To surface", Math.abs(away - p.radius), units)] : []),
                 ],
                 line: [p.point, foot],
             };
@@ -237,7 +254,7 @@ export function measureTwo(first: Entity, second: Entity, units: Units): Measure
             const foot = ontoPlane(p.point, q.point, q.normal);
             return {
                 title: "Distance",
-                readings: [{ label: "Distance", value: formatLength(distance(p.point, foot), units) }],
+                readings: [lengthOf("Distance", distance(p.point, foot), units)],
                 line: [p.point, foot],
             };
         }
@@ -275,7 +292,7 @@ function closest(first: Entity, second: Entity, units: Units): Measurement {
     const exact = first.kind === "point" && second.kind === "point";
     return {
         title: "Distance",
-        readings: [{ label: exact ? "Distance" : "Closest, about", value: formatLength(best, units) }],
+        readings: [lengthOf(exact ? "Distance" : "Closest, about", best, units, exact ? {} : { about: true })],
         line: pair,
     };
 }

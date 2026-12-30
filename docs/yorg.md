@@ -61,7 +61,8 @@ in `web/src/yorg/index.tsx`).
   those, and so on) finds any run's extremes without looking at each sample, so zooming
   and panning stay smooth on millions of samples (`samples.ts`). Samples further apart
   than 20 times the usual step aren't joined (a pause in logging).
-- **The workspace**: channels on the left (grouped by prefix: PT, TC, LC...), each a
+- **The workspace**: channels on the left (grouped by part or prefix: PT, TC, LC...; **Group by** Value or Unit
+  instead, and the arrow beside it for A to Z or Z to A, kept in the browser), each a
   toggle: a click plots it on the selected panel, or takes it off every panel if it's
   plotted (shift-click: a panel of its own). Panels stack on one time axis, sharing the
   window's height (at least 220 px each; one dragged to a height keeps it), each with a
@@ -228,13 +229,15 @@ in `web/src/yorg/index.tsx`).
   (`fromPreview`), and to its Models, to Piper.
 - **System models** (admins', while they're tried out): a feed system's model, simulated
   with FullFlow (a network solver) and ThermoProp (fluid properties) against a test, to tune
-  it until it matches. Piper's Simulation mode builds each model from a P&ID and keeps it in
-  the diagram's drawing ([piper.md](piper.md#simulation)); Yorg runs it, through its API
-  (`/api/yorg/models`), as any client's. `yorg/system/catalog.py` lists the parts, their
-  settings (SI units; some only when others are set a way, as an ullage's wall only with wall
-  heat transfer), links (followed, starting the model, compared, or commanding a valve), and
-  outputs; Piper draws its settings from it, and `spec.py` checks a model with it (running
-  needs liquid parts between tanks, junctions, and outlets and gas parts between gas
+  it until it matches. Piper's Simulation mode was its client, until FullFlow's networks took its
+  place ([piper.md](piper.md#fullflow)): the web app no longer uses it. The API stays, as APIs do;
+  Yorg runs a model given to it (`/api/yorg/models`), as any client's, on the site's
+  simulation runner (`yjsp_server/simulation/`, which FullFlow's runs share).
+  `simulation/catalog.py` lists the parts, their settings (SI units; some only when others
+  are set a way, as an ullage's wall only with wall heat transfer), links (followed,
+  starting the model, compared, or commanding a valve), and outputs; `spec.py` checks a
+  model with it (running needs liquid parts between tanks, junctions, and outlets and gas
+  parts between gas
   supplies, gas junctions, tanks' ullages, and outlets; every connected set of liquid parts
   reaching a tank, whose liquid it carries, and every set of gas parts a supply or an ullage,
   of one gas). A run is a process of its own (`runner.py`, stopped after 10 minutes; two at a
@@ -260,7 +263,7 @@ in `web/src/yorg/index.tsx`).
   network is a script (`script.py` writes it from the checked model; see a model's script,
   below), written as FullFlow's own models are: FullFlow's components, each fluid's
   properties from ThermoProp through FullFlow's `Lookup`. Yorg adds only what joins a model
-  to a test (`library.py`, `components.py`: the channels in,
+  to a test (`library.py`, `components.py`, and `twophase.py`, for FullFlow: the channels in,
   anchors, the results out). A fixed tank, supply, or outlet is a pressure that follows its
   channel (a `Sequence`); an outlet with an injector stiffness (an engine's, from Piper) is
   reached at its injector manifold's pressure, a `State` derived as its own times one plus the
@@ -277,8 +280,8 @@ in `web/src/yorg/index.tsx`).
   it's a part in a million off at 0.25 MPa. A regulator opens as far as the pressure where
   it flows to puts it (fully open at its droop below set pressure), solved with the rest in
   each step: FullFlow's `Actuator` moves once a step, a step behind the little volume of
-  tubing after a regulator. A liquid junction is a `Volume` with no room: what flows in
-  flows out. A gas junction is a `Volume` of gas, whose mass and energy FullFlow keeps as
+  tubing after a regulator. A liquid junction is a `Volume` with no room: what flows in flows out. (This is a P&ID's model; a FullFlow network's differs where
+  [fullflow.md](fullflow.md), What a run models, says: no walls, flow back from any node, and a temperature of its own at each.) A gas junction is a `Volume` of gas, whose mass and energy FullFlow keeps as
   it iterates its pressure and temperature, gas flowing in bringing the enthalpy of where
   it came from. It holds its gas in tubing, or in a vessel (a COPV, a bottle) with a wall
   like an ullage's, below. A tank under an ullage is two `Volume`s, its liquid and its
@@ -302,15 +305,21 @@ in `web/src/yorg/index.tsx`).
   from a channel (an ullage's pressure and temperatures, a gas junction's, a junction's
   pressure transducer) takes its value at the run's start, and the result says what it
   took; a run reads every channel the model is linked to that the test has (a fit and an
-  anchored run need them all). All the outputs go to one `Recorder` component's exports,
-  and components are added in the order values flow, so FullFlow's settling needs one pass
-  per trial. Solved states have no bounds, as in FullFlow's own models: bounded, SciPy's
-  trust region took steps the size of the distance to a bound, a third slower in every
-  step. FullFlow's transient solver runs with two-point Jacobians and 1e-8 tolerances;
-  results come back at up to 2,000 points. Built this way, the Vespula example is its
-  FullFlow run again: every pressure, temperature, and flow to a few parts in a million
-  (checked when it was built; the server's tests don't run simulations, which take minutes
-  each). A **fit** (`fit.py`, the same kind of
+  anchored run need them all). All the outputs are one `Recorder` component's readings,
+  which the run tracks (`history="tracked"`), so FullFlow keeps only them at each step it
+  takes, not every component's; components are added in the order values flow. Solved
+  states have no bounds, as in FullFlow's own models: bounded, SciPy's trust region took
+  steps the size of the distance to a bound, a third slower in every step. FullFlow (5.0 and
+  later) chooses its solver's own settings; a run asks only that each time step's equations
+  be met to 1e-6. Results come back at up to 2,000 points: the first step FullFlow took on
+  or after each point of a grid of whole time steps, since it also takes shorter steps
+  (landing on a valve's command, retrying a hard step in halves). Built this way, the
+  Vespula example is its FullFlow run again, to within 0.3% after its first second and
+  1.7% in its first half second, as its tanks start to press (the run was made with
+  FullFlow 2.0.3, which matched it to a few parts in a million; FullFlow 5.0 changed how a
+  volume that changes size, an ullage, is stepped, and at 0.01 s steps the two FullFlows
+  agree to 0.2%). That was checked when FullFlow 5.0.1 came in; the server's tests don't
+  run simulations, which take seconds to minutes each. A **fit** (`fit.py`, the same kind of
   process, stopped after 30 minutes with the best it found) is SciPy's least squares over
   the knobs picked, each on a 0-to-1 scale (a positive one as its logarithm over 1/30 to 30
   times its start, within its limits), each try a run of the model; each compared channel
@@ -342,15 +351,13 @@ in `web/src/yorg/index.tsx`).
   the step it failed (anchored, each would fail as long again), so it holds the knob, and
   the result says for how much of the span. The result has each knob's history (`anchored`)
   and, from where it was anchored, its median and 10th and 90th percentiles (`anchors`),
-  which Piper applies only when asked. What anchoring can't settle is fitted, in the
+  for its client to apply. What anchoring can't settle is fitted, in the
   same process (`fit.tune`, with the fit's time limit): knobs picked to fit alongside the
   anchors, and, falling back (on unless asked not to), each knob whose anchor didn't work:
   it never matched, matched for under a quarter of its span, or settled past its limits.
   The fit is the one above, its runs anchoring the anchors that worked, compared with the
   sensors they don't use; the result is its best run, with its anchors, and the knobs it
-  took over and why (`fit.fallback`). Piper compares each sensor with its output in the
-  diagram's units (`web/src/piper/sim/units.ts`, like `channels.py`) and says the RMS and
-  bias. Yorg keeps no models: Piper's diagrams do. (The models saved while they were in
+  took over and why (`fit.fallback`). Yorg keeps no models. (The models saved while they were in
   Yorg's preview are still JSON files in `YJSP_YORG_DIR/models`, which nothing reads now.)
   The examples are Piper's (`web/src/piper/sim/examples.ts`). Vespula's prop system is Saaketh
   Ramoju's FullFlow model (github.com/saakethramoju/Vespula, `VESPULA_PROP_SYSTEM.py`) as a
@@ -359,7 +366,7 @@ in `web/src/yorg/index.tsx`).
   off), made again with FullFlow 2.0.3 for every channel, its curves matching to 1 part in
   10⁸. Making it adds the file to Yorg as a test, unless one has its name. Built of the same
   FullFlow components and ThermoProp properties (real nitrogen, LOX, RP-1), a transient run
-  of it is that run again, to a few parts in a million; the hi-flow switches and relief
+  of it is that run again, to within 1.7% (System models, above); the hi-flow switches and relief
   valves come from their channels, where Vespula works them out (a relief valve opens for
   single steps). FullFlow, ThermoProp, and
   FullPlot are GPL-3.0: fine for the team's own server, but if the site is ever given to
@@ -372,7 +379,7 @@ in `web/src/yorg/index.tsx`).
   Its variables are named for the parts. The script imports FullFlow and `yorg_models`:
   `library.py` (`Run`: the test's channels into the network, as `following`, `starting`,
   `command`, and `liquid`; the outputs recorded; knobs anchored; the network solved, and the
-  result Piper shows) and `components.py`, which import nothing of the server's. Piper asks
+  result Piper shows), `components.py`, and `twophase.py`, which import nothing of the server's. Piper asks
   for the script (`POST /api/yorg/models/script`, anchors checked as an anchored run's), and
   for `yorg_models` and the versions of FullFlow and ThermoProp the server has
   (`GET /api/yorg/models/library`), to show them.
@@ -501,10 +508,9 @@ in `web/src/yorg/index.tsx`).
 
 Yorg's endpoints, all under `/api/yorg`. Every one needs sign-in; how errors look, and the
 site's own endpoints, are in [design.md](design.md#api). Piper uses some of them as any client
-would: to show a test on a P&ID (the datasets, a dataset's channels, and their arrays), to
-simulate a P&ID against one (the system models', and adding its example's test), and to make
-links to plots as Copy link does (`?plots=`). They change only as the API's rules say
-([piper.md](piper.md#test-data-from-yorg)).
+would: to show a test on a P&ID (the datasets, a dataset's channels, and their arrays), to add
+its example's test, and to make links to plots as Copy link does (`?plots=`). They change
+only as the API's rules say ([piper.md](piper.md#test-data-from-yorg)).
 
 | Endpoint | Purpose |
 |---|---|

@@ -66,9 +66,13 @@ def post_user(body: InviteIn, user: ActiveUser, db: DB) -> UserOut:
 
 @router.patch("/users/{user_id}")
 def patch_user(user_id: int, body: UserPatch, user: ActiveUser, db: DB) -> UserOut:
-    """Approve (status=active) or disable an account, or change admin rights (admins)."""
+    """Approve (status=active) or disable an account, change admin rights, or make or unmake a FullFlow analyst
+    (admins)."""
     status = UserStatus(body.status) if body.status else None
-    return UserOut.of(people.update_user(db, user, user_id, status=status, is_admin=body.is_admin, name=body.name))
+    changed = people.update_user(
+        db, user, user_id, status=status, is_admin=body.is_admin, is_analyst=body.is_analyst, name=body.name
+    )
+    return UserOut.of(changed)
 
 
 @router.get("/settings")

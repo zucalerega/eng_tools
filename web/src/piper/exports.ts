@@ -4,7 +4,7 @@ import { LIGHT, withStates } from "./colors";
 import { DiagramView } from "./DiagramView";
 import type { Drawing, Point } from "./drawing";
 import { drawingBox } from "./edit";
-import { grow, union, type Box } from "./geometry";
+import { grow, union, type Box } from "../diagram/geometry";
 import { layoutLegend, legendBox, LegendBlock, legendOf } from "./legend";
 import type { DiagramMeta } from "./library/kinds";
 import { dataUri, type PictureSource } from "./pictures";

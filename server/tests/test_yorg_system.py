@@ -1,4 +1,4 @@
-"""System models (Piper's Simulation mode, for admins): a feed system's model, run with FullFlow against a test's data."""
+"""System models (for admins): a feed system's model, run with FullFlow against a test's data."""
 
 import ast
 
@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 from fullflow import FullFlowError
 
-from yjsp_server.yorg.system.catalog import PSI
+from yjsp_server.simulation.catalog import PSI
+from yjsp_server.simulation.library import Run
+from yjsp_server.simulation.spec import SystemModelIn, runnable
 from yjsp_server.yorg.system.channels import Reading, to_si
-from yjsp_server.yorg.system.library import Run
-from yjsp_server.yorg.system.spec import SystemModelIn, runnable
 
 ATMOSPHERE = 101325.0
 
@@ -420,7 +420,7 @@ def script_of(team, who, body: dict) -> str:
 def data_of(team, who, body: dict) -> dict:
     """A run's data as its process gets it (the arrays in its folder's inputs), by part.link: its runner does nothing
     here."""
-    runs = team.app.state.yorg_runs
+    runs = team.app.state.runs
     runs.runner = ["-c", "pass"]
     response = team.client.post("/api/yorg/models/runs", json=body, headers=who)
     assert response.status_code == 201, response.text
@@ -443,8 +443,11 @@ def test_an_anchored_runs_script_anchors_its_knobs(team):
     }
     text = script_of(team, chief, body)
     assert (
-        "run.anchor(\n    injector_cda,\n    injector.mass_flow,\n    key='inj.flow',\n    start=0.5,\n    end=1.0,"
+        "run.anchor(\n    injector_cda_scale,\n    injector.mass_flow,\n    key='inj.flow',\n    start=0.5,\n    end=1.0,"
     ) in text
+    # The anchor moves a scale of the CdA, which FullFlow settles as closely as it does pressures, and records the CdA.
+    assert "injector_cda = State(3e-05).derive_from(lambda: 3e-05 * injector_cda_scale.value)" in text
+    assert "    value=injector_cda,\n)" in text
     # Its anchors are checked as an anchored run's are, and a knob that's not in the model as it runs says so.
     twice = {**body, "anchors": body["anchors"] * 2}
     response = team.client.post("/api/yorg/models/script", json=twice, headers=chief)
@@ -533,3 +536,13 @@ def test_an_engines_injector_stiffness_puts_its_manifold_above_its_chamber(team)
     too_stiff["nodes"][4]["settings"] = {"stiffness": 11.0}
     response = team.client.post("/api/yorg/models/script", json={**body, "model": too_stiff}, headers=chief)
     assert response.status_code == 422, response.text
+
+
+def test_a_scripts_library_is_the_sites_simulation_code(team):
+    """What a script imports (yorg_models) is the site's simulation code, as it is on the server."""
+    chief = team.member("chief@x.test", admin=True)
+    response = team.client.get("/api/yorg/models/library", headers=chief)
+    assert response.status_code == 200, response.text
+    files = response.json()["files"]
+    assert sorted(files) == ["yorg_models/__init__.py", "yorg_models/components.py", "yorg_models/twophase.py"]
+    assert "class Run" in files["yorg_models/__init__.py"]

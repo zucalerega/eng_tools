@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ...errors import ApiError
-from .catalog import ATMOSPHERE, PSI
+from ...simulation.catalog import ATMOSPHERE, PSI
 
 _PRESSURE = {
     "pa": 1.0,

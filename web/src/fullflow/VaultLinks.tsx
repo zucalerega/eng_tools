@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, Notice } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { ItemPicker, pathFolders } from "../FolderBrowser";
 import { onSite } from "../root";
 import { vaultLink, type VaultConfiguration, type VaultFileInfo, type VaultSolid } from "../vaultLink";
@@ -189,6 +190,18 @@ export function VaultLinkDialog({
             disabled={!solid}
             onConfirm={() => solid && onLink(solid)}
             onCancel={onCancel}
+            help={
+                <MenuHelp
+                    label="Link Vault file"
+                    title="Linking a Vault file"
+                    bullets={[
+                        "Pulls mass (or volume) and matching material from a Vault CAD file.",
+                        "Pick a configuration when the file has more than one.",
+                        "New Vault versions ring the node's dot for Refresh; edits here never modify Vault.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <p className="muted">
                 Its mass and material come from the file, and stay linked to it: a new version in Vault marks it to

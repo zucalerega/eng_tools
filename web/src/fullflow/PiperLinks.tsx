@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, Notice, placeMenuAt, usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import { piperLink, type PiperModel } from "../piperLink";
 import type { PartKind } from "../systemModels";
@@ -131,22 +132,42 @@ function RowMenu({ row, done }: { row: ImportRow; done: () => void }) {
     }, [row.key]);
     return (
         <div ref={menu} className="menu ff-import-beside" role="menu" aria-label={row.name}>
-            {row.actions.map((one) => (
-                <button
-                    key={one.label}
-                    type="button"
-                    role="menuitem"
-                    className="menu-item"
-                    disabled={one.disabled}
-                    title={one.title}
-                    onClick={() => {
-                        done();
-                        one.act();
-                    }}
-                >
-                    {one.label}
-                </button>
-            ))}
+            {row.actions.map((one, index) => {
+                const button = (
+                    <button
+                        key={one.label}
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        disabled={one.disabled}
+                        title={one.title}
+                        onClick={() => {
+                            done();
+                            one.act();
+                        }}
+                    >
+                        {one.label}
+                    </button>
+                );
+                return index === 0 ? (
+                    <div key={one.label} className="menu-top-row">
+                        {button}
+                        <MenuHelp
+                            label={row.name}
+                            title="Linked source"
+                            bullets={[
+                                "Show opens the Piper diagram beside this network to drag parts across.",
+                                "Add all parts imports any unadded parts laid out as on the P&ID.",
+                                "Refresh pulls upstream updates into parts you haven't edited here.",
+                                "Disconnect/Unlink keeps your parts here without future sync marks.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    </div>
+                ) : (
+                    button
+                );
+            })}
             {row.more}
         </div>
     );
@@ -248,10 +269,32 @@ export function ImportMenu({
     const marked = [piper.some(isMarked) && "Piper", vault.some(isMarked) && "Vault"].filter(Boolean).join(" and ");
     const beside = [...piper, ...vault].find((one) => one.key === shown);
     const close = () => setOpen(false);
-    const names = (label: string, rows: readonly ImportRow[]) =>
+    const importHelp = (
+        <MenuHelp
+            label="Import"
+            title="Import & links"
+            bullets={[
+                "Lists Piper P&IDs and Vault files linked to this network.",
+                "Dots show sync status: blue linked, gray edited here, ringed updated upstream, hollow missing.",
+                "Click a name for Show, Add all parts, Refresh, or Disconnect/Unlink.",
+                "Editing values in FullFlow never modifies Piper or Vault.",
+            ]}
+            moreTo="/fullflow/help"
+        />
+    );
+    const hasLinked = piper.length + vault.length > 0;
+    const firstSection = piper.length > 0 ? "piper" : vault.length > 0 ? "vault" : "connect";
+    const names = (label: string, rows: readonly ImportRow[], withHelp = false) =>
         rows.length > 0 && (
             <>
-                <p className="menu-label">{label}</p>
+                {withHelp ? (
+                    <div className="menu-top-row">
+                        <p className="menu-label">{label}</p>
+                        {importHelp}
+                    </div>
+                ) : (
+                    <p className="menu-label">{label}</p>
+                )}
                 {rows.map((row) => (
                     <button
                         key={row.key}
@@ -292,22 +335,41 @@ export function ImportMenu({
             </button>
             {open && (
                 <div className="menu menu-left ff-import" role="menu" aria-label="Import">
-                    {names("Piper diagrams", piper)}
-                    {names("Vault files", vault)}
-                    {piper.length + vault.length > 0 && <hr className="ff-import-line" />}
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        disabled={readOnly}
-                        title={readOnly ? "Only while you're editing it" : undefined}
-                        onClick={() => {
-                            close();
-                            onConnect();
-                        }}
-                    >
-                        Connect Piper diagram…
-                    </button>
+                    {names("Piper diagrams", piper, firstSection === "piper")}
+                    {names("Vault files", vault, firstSection === "vault")}
+                    {hasLinked && <hr className="ff-import-line" />}
+                    {firstSection === "connect" ? (
+                        <div className="menu-top-row">
+                            <button
+                                type="button"
+                                role="menuitem"
+                                className="menu-item"
+                                disabled={readOnly}
+                                title={readOnly ? "Only while you're editing it" : undefined}
+                                onClick={() => {
+                                    close();
+                                    onConnect();
+                                }}
+                            >
+                                Connect Piper diagram…
+                            </button>
+                            {importHelp}
+                        </div>
+                    ) : (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="menu-item"
+                            disabled={readOnly}
+                            title={readOnly ? "Only while you're editing it" : undefined}
+                            onClick={() => {
+                                close();
+                                onConnect();
+                            }}
+                        >
+                            Connect Piper diagram…
+                        </button>
+                    )}
                     <button
                         type="button"
                         role="menuitem"
@@ -412,6 +474,19 @@ export function ConnectPiperDialog({
                     setBusy(false);
                 });
             }}
+            help={
+                <MenuHelp
+                    label="Connect Piper diagram"
+                    title="Linking a Piper P&ID"
+                    bullets={[
+                        "Converts connected Piper lines into fluid nodes and valves/orifices into edges.",
+                        "Unspecified node values arrive blank and red—never guessed.",
+                        "Parts stay linked so upstream P&ID edits ring their dots for Refresh.",
+                        "Changes made in FullFlow never write back to Piper.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <p className="muted">
                 FullFlow sees what each part of the P&amp;ID is, and keeps each part it takes linked to its Piper part.

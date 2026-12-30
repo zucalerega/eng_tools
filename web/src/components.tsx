@@ -176,6 +176,7 @@ export function Dialog({
     confirmHref,
     tall = false,
     wide = false,
+    help,
 }: {
     title: string;
     children: ReactNode;
@@ -190,6 +191,7 @@ export function Dialog({
     confirmHref?: string;
     tall?: boolean; // it can be taller than the window: its body scrolls, its buttons stay in view
     wide?: boolean; // for choices side by side, or a table
+    help?: ReactNode; // optional compact "?" button in the top-right corner of the title row
 }) {
     const heading = useId();
     const dialog = useRef<HTMLFormElement>(null);
@@ -231,7 +233,14 @@ export function Dialog({
                     }
                 }}
             >
-                <h2 id={heading}>{title}</h2>
+                {help ? (
+                    <div className="dialog-head">
+                        <h2 id={heading}>{title}</h2>
+                        {help}
+                    </div>
+                ) : (
+                    <h2 id={heading}>{title}</h2>
+                )}
                 <div className="dialog-body">{children}</div>
                 <div className="dialog-actions">
                     <button type="button" ref={cancelButton} onClick={onCancel} disabled={busy}>

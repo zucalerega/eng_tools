@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, Notice, usePopover } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import { FolderChooser, ItemPicker, type BrowseFolder, type BrowseItem } from "../FolderBrowser";
 import type { FullflowButtonProps } from "../fullflowLink";
 import { piperLink } from "../piperLink";
@@ -102,15 +103,27 @@ export function PiperButton({ diagram, leave, readOnly }: FullflowButtonProps) {
             </button>
             {open && (
                 <div className="menu ff-piper-menu" role="menu" aria-label="FullFlow">
-                    <button
-                        type="button"
-                        role="menuitem"
-                        className="menu-item"
-                        disabled={readOnly}
-                        onClick={ask("new")}
-                    >
-                        New FullFlow network…
-                    </button>
+                    <div className="menu-top-row">
+                        <button
+                            type="button"
+                            role="menuitem"
+                            className="menu-item"
+                            disabled={readOnly}
+                            onClick={ask("new")}
+                        >
+                            New FullFlow network…
+                        </button>
+                        <MenuHelp
+                            label="FullFlow in Piper"
+                            title="Open in FullFlow"
+                            bullets={[
+                                "Opens a fluid network beside this P&ID so you can drag parts over.",
+                                "Create a new network or connect this diagram to an existing one.",
+                                "Connected networks show how many linked parts changed since import.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
+                    </div>
                     <button
                         type="button"
                         role="menuitem"
@@ -248,6 +261,18 @@ function NewNetworkDialog({
             disabled={!name.trim() || folders === null}
             onConfirm={() => void make()}
             onCancel={onCancel}
+            help={
+                <MenuHelp
+                    label="New FullFlow network"
+                    title="New network from Piper"
+                    bullets={[
+                        "Creates an empty network and opens it beside this P&ID.",
+                        "Pick a folder (or create one) to keep it organized.",
+                        "Your diagram stays saved before navigating.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <label className="field">
                 Name
@@ -299,6 +324,18 @@ function ExistingNetworkDialog({ onPick, onCancel }: { onPick: (id: number) => P
                 });
             }}
             onCancel={onCancel}
+            help={
+                <MenuHelp
+                    label="Connect to existing network"
+                    title="Connect existing network"
+                    bullets={[
+                        "Opens the chosen network with this P&ID beside it.",
+                        "Drag parts from Piper with the right mouse button to link them.",
+                        "Existing links refresh without overwriting your edits.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <div className="field">
                 <span>Network</span>

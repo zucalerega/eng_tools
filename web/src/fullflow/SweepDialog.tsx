@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import type { NetworkUnits } from "./network";
 import {
     axisName,
@@ -169,6 +170,19 @@ export function SweepDialog({
                 onStart({ name: axes.map(axisName).join(" × ").slice(0, 200), kind: "sweep", swept, axes, points })
             }
             onCancel={onCancel}
+            help={
+                <MenuHelp
+                    label="New sweep"
+                    title="Parameter sweep"
+                    bullets={[
+                        "Steps one setting (11 points default) or two (9×9 grid) across real runs.",
+                        "Starts at ±20% around the current value (±5% for temperature).",
+                        "Runs use the current Properties mode (Steady or Transient); up to 400 runs, 30 min max.",
+                        "Click any point on the finished plot to inspect it or apply its settings.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             {typed.map((one, at) => {
                 const setting = byKey.get(one.key);
@@ -307,6 +321,19 @@ export function SensitivityDialog({
                 })
             }
             onCancel={onCancel}
+            help={
+                <MenuHelp
+                    label="Sensitivity"
+                    title="Sensitivity analysis"
+                    bullets={[
+                        "Runs each checked setting 0.5% down and 0.5% up from the baseline.",
+                        "Ranks inputs by how strongly a 1% change moves the selected output.",
+                        "Settings currently equal to 0 are skipped because they have no ±1%.",
+                        "Click a bar in the finished chart to select that part on the canvas.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            }
         >
             <p className="ff-sweep-all">
                 Moves each setting 0.5% up and down.

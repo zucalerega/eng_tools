@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, Notice } from "../components";
+import { MenuHelp } from "../MenuHelp";
 import type { PartKind } from "../systemModels";
 import { fullflow, type SweepDetail } from "./api";
 import { AssumptionsDialog } from "./RunMenus";
@@ -381,6 +382,17 @@ export function SweepViewer({
                         act(fullflow.removeSweep(networkId, number), onGone);
                     }}
                     onCancel={() => setDeleting(false)}
+                    help={
+                        <MenuHelp
+                            label="Delete sweep"
+                            title="Deleting a sweep"
+                            bullets={[
+                                "Permanently deletes this sweep and all of its stored run results.",
+                                "If it is still running, it is stopped first.",
+                                "This does not change your network's current settings.",
+                            ]}
+                        />
+                    }
                 >
                     <p>
                         {sweep.name}, with all its runs{running ? ", and it's still going" : ""}. This can&apos;t be

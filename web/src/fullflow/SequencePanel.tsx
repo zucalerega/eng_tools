@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { MenuHelp } from "../MenuHelp";
 import { formatNumber, parseNumber } from "../diagram/units";
 import type { PartKind } from "../systemModels";
 import { BoundaryField, type FollowedTest } from "./Boundary";
@@ -381,9 +382,45 @@ export function SequencePanel({
             }
         />
     );
+    const sequenceHelp: Record<Sequence["kind"], { title: string; bullets: string[] }> = {
+        timer: {
+            title: "Timer",
+            bullets: [
+                "Moves its valve on a time schedule (rows, CSV, or Yorg channel) with optional delay.",
+                "Simple valves step at each row; throttle valves ramp linearly between rows.",
+                "A timer always has something to say, so lower-priority links beneath it never run.",
+                "In Steady runs timers are ignored and valves stay at their Fixed position.",
+            ],
+        },
+        link: {
+            title: "Control link",
+            bullets: [
+                "Reads a node or edge value and controls the linked valve during Transient runs.",
+                "Simple valves support Bang bang control and Bounded control (with optional delays).",
+                "Switch a valve to Throttle for PID, LQR (Work out gains), or Fixed schedule control.",
+                "Priority ranks multiple sequences on one valve—the highest active sequence wins.",
+            ],
+        },
+        stop: {
+            title: "Abort run",
+            bullets: [
+                "Ends a Transient run early once the selected reading crosses your threshold (plus delay).",
+                "All data solved up to the abort time is kept in History and Yorg.",
+                "Ignored during Steady runs.",
+            ],
+        },
+    };
     return (
         <section className="ff-inspector" aria-label="Inspector">
-            <h2 title={KIND_HELP[one.kind]}>{KIND_LABELS[one.kind]}</h2>
+            <div className="ff-inspector-head">
+                <h2 title={KIND_HELP[one.kind]}>{KIND_LABELS[one.kind]}</h2>
+                <MenuHelp
+                    label={KIND_LABELS[one.kind]}
+                    title={sequenceHelp[one.kind].title}
+                    bullets={sequenceHelp[one.kind].bullets}
+                    moreTo="/fullflow/help"
+                />
+            </div>
             {problem && <p className="ff-field-problem">{problem}</p>}
             {unset && <p className="ff-field-problem ff-unset-text">{unset}</p>}
             {over && (

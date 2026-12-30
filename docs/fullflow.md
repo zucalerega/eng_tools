@@ -290,7 +290,10 @@ values, or an edge not connected at both ends, has a red dot (it's kept, but can
 part by its name or type, which the view goes to). Right-click is Piper's menu: Cut, Copy, Paste,
 Duplicate; Rotate (R), Flip (F), Bring to front (]), Send to back ([); Zoom to, Fit all, Select
 all; and Delete, in red. Every change is saved a moment later, as the next version; the editor
-holds the network while it's open (`locked`, as Piper's editing lock).
+holds the network while it's open (`locked`, as Piper's editing lock). Each menu, submenu, dialog,
+the parts library, and the inspector also has a circular `?` help button (`MenuHelp`, shared from
+`web/src/MenuHelp.tsx`) in its top-right corner with short bullets and, where FullFlow's Help covers
+more, a link to `/fullflow/help`.
 
 **Runs** (roadmap 3, first version): the header's **Properties**, beside Run, has tabs: Solver
 (a gold Steady | Transient switch, the run's length and time step, both grayed for a steady run,

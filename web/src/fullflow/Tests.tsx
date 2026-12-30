@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MenuHelp } from "../MenuHelp";
 import type { TestConfig } from "./network";
 
 // Tests/Studies > Tests: the network's test configs, one for each test of the system it models, to compare them in one file.
@@ -35,10 +36,23 @@ export function TestList({
             title="Compare the network with a Yorg test: which test, where the run starts in it, and which channel each part is measured by"
         >
             {tests.length === 0 ? (
-                <p className="muted ff-small">No test configs yet</p>
+                <div className="menu-top-row">
+                    <p className="muted ff-small ff-tests-empty">No test configs yet</p>
+                    <MenuHelp
+                        label="Tests"
+                        title="Test configs"
+                        bullets={[
+                            "A test config links this network to one Yorg test and its start time.",
+                            "The selected config sets which channels Measured by and Fit to Data read.",
+                            "Add creates a new config copying the active config's channel mappings.",
+                            "Pick None to run without comparing to any test.",
+                        ]}
+                        moreTo="/fullflow/help"
+                    />
+                </div>
             ) : (
                 <ul className="ff-tests-list">
-                    <li className="ff-tests-row">
+                    <li className="ff-tests-row ff-tests-top">
                         <label className="ff-check">
                             <input
                                 type="radio"
@@ -48,6 +62,17 @@ export function TestList({
                             />{" "}
                             None: run without a test
                         </label>
+                        <MenuHelp
+                            label="Tests"
+                            title="Test configs"
+                            bullets={[
+                                "A test config links this network to one Yorg test and its start time.",
+                                "The selected config sets which channels Measured by and Fit to Data read.",
+                                "Add creates a new config copying the active config's channel mappings.",
+                                "Pick None to run without comparing to any test.",
+                            ]}
+                            moreTo="/fullflow/help"
+                        />
                     </li>
                     {tests.map((test) => (
                         <li key={test.id} className="ff-tests-row">

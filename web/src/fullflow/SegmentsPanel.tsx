@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { MenuHelp } from "../MenuHelp";
 import type { MaterialInfo } from "./fluids";
 import { ValueBox } from "./FluidNode";
 import { isEdge, type Network, type NetworkNode, type NetworkUnits, type Part } from "./network";
@@ -235,7 +236,19 @@ export function SegmentPanel({
               : [];
     return (
         <section className="ff-inspector" aria-label="Inspector">
-            <h2>{part.name}</h2>
+            <div className="ff-inspector-head">
+                <h2>{part.name}</h2>
+                <MenuHelp
+                    label="Segment"
+                    title={inner ? "Segment edge" : "Segment"}
+                    bullets={[
+                        `Part of ${whole.name}, created by Auto Segmentize.`,
+                        `Values shown are read-only shares—click Edit ${whole.name} to change them.`,
+                        "Use Measured by below to attach a test channel to this specific segment.",
+                    ]}
+                    moreTo="/fullflow/help"
+                />
+            </div>
             {problem && <p className="ff-field-problem">{problem}</p>}
             <button type="button" className="button-small" onClick={onWhole}>
                 Edit {whole.name}

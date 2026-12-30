@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { MenuHelp } from "../MenuHelp";
 import { BLOCK_DRAG, blockData, NOTE_DRAG, SEQUENCE_DRAG, SUPER_DRAG } from "./Canvas";
 import { BlockIcon, ShapeIcon } from "./icons";
 import { DOMAIN_LABELS, SHAPE_LABELS, SHAPES, type Block, type Domain, type NoteKind, type Role } from "./network";
@@ -45,6 +46,9 @@ export function Library({
             return;
         }
         const away = (event: Event) => {
+            if (event.target instanceof Element && event.target.closest("[data-menu-help]")) {
+                return;
+            }
             if (!(event.target instanceof Node && pop.current?.contains(event.target))) {
                 setShapes(false);
             }
@@ -163,7 +167,22 @@ export function Library({
                 </div>
             </div>
             <div className="ff-library-sequences" role="group" aria-label="Sequences">
-                <span className="ff-library-head">Sequences</span>
+                <div className="ff-library-sequences-head">
+                    <span className="ff-library-head">Sequences</span>
+                    <MenuHelp
+                        label="Parts library"
+                        title="Parts & drawing items"
+                        bullets={[
+                            "Fluid nodes (Interior/Boundary): boxes holding gas, liquid, or a tank mix (no fixed type).",
+                            "Solid nodes (Interior/Boundary): thick-outlined thermal masses or fixed temperatures.",
+                            "Fluid & heat edges: circles between nodes—pick the edge type in the Inspector.",
+                            "Supernode, Text, Shape: group parts inside a gem (double-click to open) or add notes.",
+                            "Sequences: Timer, Control link, and Abort run control valves or end transient runs.",
+                            "Drag items onto the canvas or click to add; hover a node for its 8 connection points.",
+                        ]}
+                        moreTo="/fullflow/help"
+                    />
+                </div>
                 {SEQUENCES.map((kind) => (
                     <button
                         key={kind}

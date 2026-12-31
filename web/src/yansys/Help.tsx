@@ -1,0 +1,164 @@
+import type { ReactNode } from "react";
+import { Link } from "../router";
+import { FUNCTION_NAMES } from "./calc/formula";
+
+// How to use Yansys, and what its numbers can't say: one page, from the top bar's Help. Keep it in step with the app.
+
+const Part = ({ id, title, children }: { id: string; title: string; children: ReactNode }) => (
+    <section aria-labelledby={`yy-help-${id}`}>
+        <h2 id={`yy-help-${id}`}>{title}</h2>
+        {children}
+    </section>
+);
+
+export function HelpPage() {
+    return (
+        <section className="yy-help">
+            <div className="page-head">
+                <h1>Help</h1>
+            </div>
+            <p className="muted">
+                Yansys says how a part in Vault holds up: its stress, how far it moves, its frequencies, and when it
+                buckles. It keeps the requirements, the hand calculations, and the results together, and makes the
+                analysis review from them. It&apos;s for admins while it&apos;s being built.
+            </p>
+            <Part id="start" title="An analysis, start to finish">
+                <ol>
+                    <li>
+                        <strong>New analysis</strong>, on the <Link to="/yansys">Analyses</Link> page: find its part in
+                        Vault, by name. It has to be a part Vault has as solids (a SolidWorks part, or a STEP file).
+                    </li>
+                    <li>
+                        <strong>Material:</strong> pick one. Change a property here and it&apos;s changed for this
+                        analysis alone, until you save it to the team&apos;s card or as a new one.
+                    </li>
+                    <li>
+                        <strong>Supports</strong> and <strong>Loads:</strong> the + beside each adds one. Click the
+                        part&apos;s faces to put it on them, and click one again to take it off.
+                    </li>
+                    <li>
+                        <strong>Load cases:</strong> tick the loads that act together, and say what each is multiplied
+                        by (1.5 for proof, say). The supports are in every load case. Solve one, or Solve all.
+                    </li>
+                    <li>
+                        <strong>Check the mesh:</strong> solves a static load case again on a finer mesh, and says how
+                        much the answer changed. More than 5% is too much: use a smaller element size.
+                    </li>
+                    <li>
+                        <strong>Requirements:</strong> what has to be so, checked by a load case&apos;s result, by a
+                        sheet&apos;s value, or by someone. Each says whether it&apos;s met, and by how much.
+                    </li>
+                    <li>
+                        <strong>Report</strong> puts all of it on one page, to print or save as a PDF. Make slides makes
+                        the review.
+                    </li>
+                </ol>
+                <p>
+                    Everything saves by itself. When something a result depends on changes (a load, the material, a
+                    sheet&apos;s number, the mesh), the result is marked as old, and what it says isn&apos;t counted
+                    until it&apos;s solved again.
+                </p>
+            </Part>
+            <Part id="numbers" title="Typing numbers">
+                <p>
+                    Every number can have a unit (<code>5 kN</code>, <code>600 psi</code>, <code>0.25 in</code>), or
+                    none, and then it&apos;s in the unit beside the field. SI or US, at the top, is what&apos;s shown;
+                    it changes no value. It can also be a formula of the sheets&apos; names: <code>=1.5*MEOP</code>.
+                </p>
+            </Part>
+            <Part id="sheets" title="Sheets">
+                <p>
+                    A sheet is a spreadsheet whose numbers have units: <code>=F/A</code> of <code>4 kN</code> and{" "}
+                    <code>50 mm^2</code> is <code>80 MPa</code>, and adding a length to a force is an error, not a
+                    number. Give a cell a <strong>Name</strong>, and every sheet, load, factor, and requirement can use
+                    it. A name with an underscore is written with a subscript (<code>sigma_net</code>).
+                </p>
+                <ul>
+                    <li>
+                        <strong>Written out</strong>, beside the sheet, shows each named formula as you&apos;d write it
+                        by hand: the formula, the numbers in it, and what it comes to. The report and the slides have it
+                        too. A cell&apos;s note goes under its line, and a cell styled Heading starts a new calculation.
+                    </li>
+                    <li>
+                        <code>=result(&quot;Proof&quot;, &quot;max_von_mises&quot;)</code> is what a load case came to,
+                        so a hand calculation can be checked against it.
+                    </li>
+                    <li>
+                        <code>material.yield_strength</code> and the material&apos;s other properties are names too, so
+                        a margin follows the material picked.
+                    </li>
+                    <li>
+                        Paste cells from Excel or Google Sheets, as text: their formulas come as the numbers they came
+                        to.
+                    </li>
+                    <li>Functions: {FUNCTION_NAMES.join(", ")}.</li>
+                </ul>
+            </Part>
+            <Part id="materials" title="Materials">
+                <p>
+                    <Link to="/yansys/materials">Materials</Link> has the team&apos;s cards, and the ones Yansys comes
+                    with. Those are typical published values, not the minimums a design is held to, so make a card from
+                    your stock&apos;s certificate before trusting a margin. Changing a card changes every analysis of
+                    it, and marks their results as old. A card&apos;s History has what it was, and who changed it.
+                </p>
+            </Part>
+            <Part id="versions" title="The part's next version">
+                <p>
+                    An analysis stays on the version of the part it was made of. When Vault has a newer one, Part says
+                    so: <strong>Move to</strong> takes it, and finds each load&apos;s and support&apos;s faces again by
+                    where and how big they are. Ones it can&apos;t find are taken off, and it says which: look over
+                    every load and support before you solve.
+                </p>
+            </Part>
+            <Part id="slides" title="Slides">
+                <p>
+                    <strong>Make slides</strong>, on the report, makes a PowerPoint file: the requirements, the
+                    material, the boundary conditions, each load case with its picture and takeaways, the hand
+                    calculations as equations PowerPoint can edit, the margins, and the open points. It says what&apos;s
+                    not met, not solved, or not checked, so read it before you present it, and add what only you know:
+                    why the loads are what they are, and what you&apos;ll do next.
+                </p>
+                <p>
+                    An admin sets the team&apos;s template there, from any PowerPoint file in the team&apos;s style. Its
+                    layouts, colors, and fonts are kept, and its slides, notes, and comments never leave your computer.
+                    Only load cases solved since you opened the page have pictures: Solve all first.
+                </p>
+            </Part>
+            <Part id="limits" title="What it can't tell you">
+                <ul>
+                    <li>
+                        <strong>It&apos;s linear.</strong> The material never yields, and the part&apos;s stiffness
+                        never changes as it bends. A stress over yield is wrong, not just high: it says the part yields,
+                        not how far.
+                    </li>
+                    <li>
+                        <strong>One solid at a time.</strong> There&apos;s no contact, no bolts, and no assembly. What
+                        the part is bolted to is a support, which is stiffer than any real joint.
+                    </li>
+                    <li>
+                        <strong>Stress at a sharp inside corner, or at a fixed face&apos;s edge, never settles:</strong>{" "}
+                        it grows for as long as the mesh gets finer. &ldquo;Away from supports&rdquo; leaves out the
+                        elements touching a support; a sharp corner in the part needs its fillet, or your judgment.
+                    </li>
+                    <li>
+                        <strong>Buckling is an upper bound.</strong> Real parts, thin shells most of all, buckle well
+                        under it. Use a knockdown factor.
+                    </li>
+                    <li>There&apos;s no fatigue, fracture, creep, plasticity, impact, or random vibration.</li>
+                    <li>
+                        <strong>Check it by hand.</strong> A result nobody has checked against a hand calculation
+                        isn&apos;t an analysis yet. That&apos;s what the sheets are for.
+                    </li>
+                </ul>
+            </Part>
+            <Part id="how" title="How it works">
+                <p>
+                    It solves with CalculiX, an open finite element solver, in your browser: nothing&apos;s queued on
+                    the server, and a big model is limited by your computer&apos;s memory. It needs Chrome or Edge 133,
+                    or Firefox 134, or newer. Safari can&apos;t run it yet, but it opens analyses and shows their
+                    numbers. Pictures of the stress aren&apos;t kept, only the numbers, so solve again to see them.
+                </p>
+            </Part>
+        </section>
+    );
+}

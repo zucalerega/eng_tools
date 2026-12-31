@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 
-// Vault's files as FullFlow takes them: what a part, an assembly, or a 3D file weighs, and what it's made of, as plain
-// data. The apps don't import each other (CLAUDE.md), so Vault offers it here, and App.tsx, which puts the apps
-// together, hands it over (provide), as it does Piper's P&IDs (piperLink.ts). FullFlow asks for a file as it is now, to
-// link a solid to it, and to see whether it has changed since.
+// Vault's files as the other apps take them: what a part, an assembly, or a 3D file weighs, and what it's made of,
+// for FullFlow; and a part's shape, for Yansys; as plain data. The apps don't import each other (CLAUDE.md), so
+// Vault offers it here, and App.tsx, which puts the apps together, hands it over (provide), as it does Piper's
+// P&IDs (piperLink.ts). FullFlow asks for a file as it is now, to link a solid to it, and to see whether it has
+// changed since.
 
 /** A file that can be linked: a SolidWorks part or assembly, or a STEP, IGES, or STL file. */
 export interface VaultFileInfo {
@@ -38,6 +39,22 @@ export interface VaultSolid {
 /** A file read: a solid; or gone from Vault (in the trash, or without the configuration asked for), and why. */
 export type VaultRead = VaultSolid | { gone: string };
 
+/** A part's shape, at one version and configuration: its solid bodies, in millimeters. */
+export interface VaultShape {
+    file: number;
+    name: string;
+    path: string;
+    version: number;
+    latest: number; // the file's latest version
+    configuration: string; // "" for a STEP, IGES, or STL file
+    bodies: {
+        name: string;
+        positions: Float32Array;
+        indices: Uint32Array;
+        faces: { first: number; count: number }[]; // its triangles, in runs that are its CAD faces
+    }[];
+}
+
 /** What Vault offers. A file you can't see is refused, as one that isn't there. */
 export interface VaultLinker {
     files: () => Promise<{ folders: string[]; files: VaultFileInfo[] }>;
@@ -45,6 +62,8 @@ export interface VaultLinker {
     configurations: (file: number) => Promise<VaultConfiguration[]>;
     /** null: the configuration it was saved in. */
     read: (file: number, configuration: string | null) => Promise<VaultRead>;
+    /** null: the latest version, and the configuration it was saved in. */
+    shape: (file: number, version: number | null, configuration: string | null) => Promise<VaultShape>;
     /** Every file you can see, by its id: its latest version, or null in the trash. */
     versions: () => Promise<ReadonlyMap<number, number | null>>;
     /** Vault's mark, as small as said. */
@@ -66,6 +85,8 @@ export const vaultLink = {
     files: async () => here().files(),
     configurations: async (file: number) => here().configurations(file),
     read: async (file: number, configuration: string | null) => here().read(file, configuration),
+    shape: async (file: number, version: number | null, configuration: string | null) =>
+        here().shape(file, version, configuration),
     versions: async () => here().versions(),
     mark: (size: number): ReactNode => linker?.mark(size) ?? null,
 };

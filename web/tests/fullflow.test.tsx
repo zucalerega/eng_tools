@@ -22,7 +22,7 @@ test("FullFlow is a fifth app: on the site's own page and in the switcher", asyn
     const card = await home.findByRole("link", { name: /^FullFlow/ });
     expect(card.getAttribute("href")).toBe("/fullflow");
     const switcher = screen.getByRole("navigation", { name: "Apps" });
-    expect(switcher.textContent).toBe("Vault·Yorg·Piper·Buildflow·FullFlow");
+    expect(switcher.textContent).toBe("Vault·Yorg·Piper·Buildflow·FullFlow·Yansys"); // a chief, an admin, sees Yansys too
 
     await userEvent.click(card);
     expect(await screen.findByRole("heading", { name: "Networks" })).toBeTruthy();

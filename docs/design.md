@@ -13,7 +13,7 @@ year's team to keep running.
 This page is the site as a whole: how it's put together, sign-in and accounts, the web
 app's frame, the help and Claude, the API's conventions, the names from before YJSP, and
 deploying. Each app has its own: [vault.md](vault.md), [yorg.md](yorg.md),
-[piper.md](piper.md), and [buildflow.md](buildflow.md).
+[piper.md](piper.md), [buildflow.md](buildflow.md), [fullflow.md](fullflow.md), and [yansys.md](yansys.md).
 
 ## Context
 
@@ -39,6 +39,8 @@ Web app (React): the frame, and each app's pages ──────────�
                                │   system models' runs (FullFlow), by its API
                                ├── piper/: diagrams (P&IDs) and their revisions
                                ├── buildflow/: programs, their components and progress, and the shop
+                               ├── yansys/: analyses of parts (solved in the browser), their numbers,
+                               │   and material cards
                                ├── deals/: listings on eBay for what the apps want, found each day
                                ├── database: SQLite or Postgres, one for all of it
                                ├── files: Vault's (YJSP_VAULT_DIR) and Yorg's (YJSP_YORG_DIR)
@@ -541,7 +543,8 @@ anyone can reach without signing in can't reach the team's data, whatever a bug 
   lines of physics and noise (`demo/data.py`) and named after the P&IDs' tags, so Piper shows them
   on the drawings; calculated channels and a saved view; both bills of design in Buildflow, partway
   through, linked to all of those; and in Vault, SparkFun's model of a servo (`demo/files/`, CC
-  BY-SA 4.0, credited), its only CAD, with a part checked out. Each change is made at its time
+  BY-SA 4.0, credited), with a part checked out, and three made-up parts, each with an analysis in Yansys
+  (`demo/analyses/`), which the guest doesn't see while Yansys is for admins. Each change is made at its time
   (`db.clock`, which only the seed sets), counted back from the day it's made, and nothing in it is
   anyone's real hardware or test. It's made in a folder beside the demo's and then put in its place,
   so a seed that fails leaves the last demo as it was, and it replaces only a folder a seed made

@@ -60,13 +60,23 @@ import { vaultLinker } from "./vault/linking";
 import { useStore, useVault, type VaultState } from "./vault/store";
 import { vaultLink } from "./vaultLink";
 import { fromPreview, inYorg, isWorkspace, YORG, YORG_ICON, YorgBeside, YorgMark, YorgPage, yorgSection } from "./yorg";
+import {
+    inYansys,
+    mayUseYansys,
+    YANSYS,
+    YANSYS_ICON,
+    YansysMark,
+    YansysPage,
+    yansysSection,
+    yansysWholeWindow,
+} from "./yansys";
 import { hasLogo, siteName } from "./site";
 
 // FullFlow takes Piper's P&IDs as models (piperLink.ts), and has a button in Piper's bar (fullflowLink.ts): each offers
 // its own, and the apps never import each other.
 piperLink.provide(piperLinker);
 fullflowLink.provide(fullflowInPiper);
-// And a solid's mass and material from Vault's files (vaultLink.ts), the same way.
+// And a solid's mass and material from Vault's files (vaultLink.ts), the same way; Yansys, the shape of a part it analyzes.
 vaultLink.provide(vaultLinker);
 
 // The site's own icon, as on the sign-in pages (the server's signin.py): the gold orbit both marks take from the
@@ -111,12 +121,15 @@ export function App() {
     // Four apps share the site and its sign-in: Vault (the CAD files, under /vault), Yorg (test data, under /yorg), Piper
     // (P&IDs, under /piper), and Buildflow (each program's bill of design, under /buildflow). The site's own page, at /
     // (Home), goes to any of them. FullFlow (fluid networks, under /fullflow) is a fifth: everyone's, though only its
-    // analysts run networks.
+    // analysts run networks. Yansys (finite element analysis of Vault's parts, under /yansys) is a sixth, shown only to
+    // admins while it's built.
     const yorg = inYorg(pathname);
     const vaultApp = inVault(pathname);
     const piperApp = inPiper(pathname);
     const buildflowApp = inBuildflow(pathname);
     const fullflowApp = inFullflow(pathname);
+    const yansysApp = inYansys(pathname);
+    const withYansys = mayUseYansys(me);
     const splitState = useSplit();
     const piperSide = usePiperSplit();
     const caliperSide = useCaliperSplit();
@@ -148,7 +161,9 @@ export function App() {
                   ? BUILDFLOW
                   : fullflowApp
                     ? FULLFLOW
-                    : siteName();
+                    : yansysApp
+                      ? YANSYS
+                      : siteName();
         const icon = document.querySelector<HTMLLinkElement>("link[rel='icon']");
         if (icon) {
             vaultIcon ??= icon.getAttribute("href");
@@ -164,10 +179,12 @@ export function App() {
                           ? BUILDFLOW_ICON
                           : fullflowApp
                             ? FULLFLOW_ICON
-                            : SITE_ICON,
+                            : yansysApp
+                              ? YANSYS_ICON
+                              : SITE_ICON,
             );
         }
-    }, [yorg, vaultApp, piperApp, buildflowApp, fullflowApp]);
+    }, [yorg, vaultApp, piperApp, buildflowApp, fullflowApp, yansysApp]);
     if (moved !== null) {
         return null; // for the moment it takes to go on to the page's new address
     }
@@ -181,7 +198,9 @@ export function App() {
               ? buildflowSection(pathname)
               : fullflowApp
                 ? fullflowSection(pathname)
-                : "";
+                : yansysApp
+                  ? yansysSection(pathname)
+                  : "";
     const nav = (to: string, name: string, label: string) => (
         <Link to={to} aria-current={section === name ? "page" : undefined}>
             {label}
@@ -223,6 +242,14 @@ export function App() {
                     <Link to="/fullflow" className="wordmark" aria-current={fullflowApp ? "page" : undefined}>
                         {FULLFLOW}
                     </Link>
+                    {withYansys && (
+                        <>
+                            <Dot />
+                            <Link to="/yansys" className="wordmark" aria-current={yansysApp ? "page" : undefined}>
+                                {YANSYS}
+                            </Link>
+                        </>
+                    )}
                 </nav>
                 <nav className="nav" aria-label="Main">
                     {yorg ? (
@@ -252,12 +279,19 @@ export function App() {
                             {nav("/buildflow/shop", "shop", "Shop")}
                             {nav("/buildflow/help", "help", "Help")}
                         </>
+                    ) : fullflowApp ? (
+                        <>
+                            {nav("/fullflow", "networks", "Networks")}
+                            {nav("/fullflow/library", "library", "User-defined")}
+                            {nav("/fullflow/help", "help", "Help")}
+                        </>
                     ) : (
-                        fullflowApp && (
+                        yansysApp &&
+                        withYansys && (
                             <>
-                                {nav("/fullflow", "networks", "Networks")}
-                                {nav("/fullflow/library", "library", "User-defined")}
-                                {nav("/fullflow/help", "help", "Help")}
+                                {nav("/yansys", "analyses", "Analyses")}
+                                {nav("/yansys/materials", "materials", "Materials")}
+                                {nav("/yansys/help", "help", "Help")}
                             </>
                         )
                     )}
@@ -335,6 +369,10 @@ export function App() {
                         side={piperSide && !caliperSide ? "left" : "right"}
                     />
                 </main>
+            ) : yansysApp ? (
+                <main className={yansysWholeWindow(pathname) && withYansys ? "main-full" : undefined}>
+                    <YansysPage pathname={pathname} />
+                </main>
             ) : (
                 <main>
                     <Home pathname={pathname} />
@@ -352,7 +390,9 @@ export function App() {
                                 ? { to: "/buildflow/help", label: "Buildflow's help" }
                                 : fullflowApp
                                   ? { to: "/fullflow/help", label: "FullFlow's help" }
-                                  : undefined
+                                  : yansysApp && withYansys
+                                    ? { to: "/yansys/help", label: "Yansys's help" }
+                                    : undefined
                     }
                     onClose={() => setHelping(false)}
                 />
@@ -364,6 +404,7 @@ export function App() {
 /** The site's own page, at its address alone: the team's logo and the site's name, its apps, to go to any, how full the
  * server's disk is, and the deals found for what the team wants. */
 function Home({ pathname }: { pathname: string }) {
+    const { me } = useSession();
     return (
         <section className="home">
             {pathname !== "/" && <Notice tone="error">There's no page here.</Notice>}
@@ -400,6 +441,12 @@ function Home({ pathname }: { pathname: string }) {
                     <FullflowMark size={44} />
                     <span className="home-app-name">{FULLFLOW}</span>
                 </Link>
+                {mayUseYansys(me) && (
+                    <Link to="/yansys" className="home-app">
+                        <YansysMark size={44} />
+                        <span className="home-app-name">{YANSYS}</span>
+                    </Link>
+                )}
             </div>
             <HomeStorage />
             <HomeDeals />

@@ -1228,6 +1228,45 @@ a number. A few codes come up in more than one place.
 - **... has no bulk modulus, so it can't compress** (`unrunnable`): a user-defined liquid needs one with Compressible
   liquids on. Add it (User-defined > the liquid > Edit), or turn Compressible liquids off (Properties > Models).
 
+### Yansys
+
+- **Yansys is for admins while it's being built** (`yansys_admins_only`): it isn't open to everyone yet. Ask an admin
+  what you need from it.
+- **This browser can't solve**: the solver needs Chrome or Edge 133, or Firefox 134, or newer. Safari can't run it yet.
+  Analyses still open there, with the numbers they came to.
+- **Nothing stops the part moving ...: add a support**: a part that isn't held every way has no answer. A frictionless
+  face holds only in and out, so it takes three that face different ways, or a fixed one.
+- **... isn't on any face of the mesh: pick its faces again**: the part changed, or its body did, and the face is gone.
+- **Two supports move the same place differently**: they share an edge, and each says something else of it. Take the
+  shared face off one, or have them agree.
+- **... ran out of memory: ask for a coarser mesh**: raise the element size, and put the small elements only where the
+  stress is, with *Finer on some faces*. Closing other tabs helps too.
+- **The part's surface couldn't be remeshed**: the mesh is of its CAD triangles, whose elements are poorer. Try another
+  element size, or take out features much smaller than an element.
+- **A result says the model has changed since this was solved**: something it depends on did (a load, the material's
+  card, a sheet's number, the part's version). Solve it again. Undoing the change brings the result back.
+- **... saved ... after you opened it: copy yours to a new analysis, or load theirs**, or **... changed ...
+  after you opened it: reload it first** (`changed`): two people changed the analysis, or the material's card, at once.
+  Nothing of either is lost: *History* has theirs.
+- **The model isn't one Yansys can keep**, **Two things in the model share the id ...**, **... applies ..., which isn't
+  one of the model's loads**, and the like (`invalid_model`): the page sent something the server doesn't keep, so nothing
+  was saved. Reload the page; if it happens again, report it from Help. **The model is newer than this server knows of**:
+  the page is newer than the server; reload it.
+- **... is missing: a solve needs it**, **The yield strength is more than the ultimate strength**, and the like
+  (`invalid_material`): the card's property it names can't be what was typed. Check its unit first.
+- **... is one Yansys comes with, which doesn't change: name yours apart**, or **Someone just made a material with that
+  name** (`name_taken`): give the card another name, such as the stock's heat or its supplier.
+- **The team has ... materials, the most there can be** (`too_many`): an admin deletes ones no longer used.
+- **... is deleted: restore it first** (`deleted`): bring the analysis back from *Deleted analyses*. A deleted material
+  can't be changed: make a new card.
+- **Only whoever made ..., or an admin, can delete or restore it** (`not_yours`): ask one of them.
+- **Only an admin can delete a material**, or **change the slide template** (`admin_only`): ask an admin.
+- **That isn't a PowerPoint file**, or **A slide template can't have slides or macros in it** (`invalid_template`): set
+  the template from *Make slides*, which takes a file's slides out and keeps its style. A file it still can't read:
+  open it in PowerPoint, and save it again as a .pptx.
+- **Slides have no picture of a load case**: only load cases solved since you opened the page have one. Pick *Solve all*,
+  then make the slides.
+
 ### Deals
 
 - **Deals aren't set up on this server** (`deals_off`): the server has no eBay keyset. Whoever runs it

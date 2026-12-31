@@ -1,0 +1,257 @@
+{
+  "name": "LOX main valve bracket",
+  "part": "Kestrel/Structures/Valve bracket.step",
+  "model": {
+    "format": 1,
+    "part": null,
+    "material": {
+      "from": "library:al-6061-t6"
+    },
+    "units": "SI",
+    "note": "The LOX main valve's bracket, in the shock at engine start. In 6061-T6 it misses its margin: swap the material's card for 7075-T6 and solve again.",
+    "mesh": {
+      "size": "4",
+      "curvature": 8,
+      "faces": [
+        {
+          "faces": [
+            {
+              "face": 2,
+              "area": 471.0497,
+              "at": [
+                5.819,
+                30,
+                5.819
+              ]
+            }
+          ],
+          "size": "1.5"
+        }
+      ]
+    },
+    "supports": [
+      {
+        "id": "bolts",
+        "name": "Four M5 bolts",
+        "type": "fixed",
+        "faces": [
+          {
+            "face": 5,
+            "area": 67.8303,
+            "at": [
+              40,
+              50,
+              2
+            ]
+          },
+          {
+            "face": 6,
+            "area": 67.8303,
+            "at": [
+              20,
+              50,
+              2
+            ]
+          },
+          {
+            "face": 7,
+            "area": 67.8303,
+            "at": [
+              40,
+              10,
+              2
+            ]
+          },
+          {
+            "face": 8,
+            "area": 67.8303,
+            "at": [
+              20,
+              10,
+              2
+            ]
+          }
+        ],
+        "note": "The base's holes, held as if the bolts were rigid. The plate under the base isn't in it, so the base can bend between the bolts."
+      }
+    ],
+    "loads": [
+      {
+        "id": "shock",
+        "name": "Start shock",
+        "type": "force",
+        "direction": "vector",
+        "faces": [
+          {
+            "face": 13,
+            "area": 251.2233,
+            "at": [
+              2,
+              30,
+              35
+            ]
+          }
+        ],
+        "x": "=-F_shock",
+        "y": "",
+        "z": "",
+        "note": "The valve's mass times the start shock, taken as steady, at the port it clamps to. From the hand calcs."
+      }
+    ],
+    "cases": [
+      {
+        "id": "limit",
+        "name": "Limit",
+        "type": "static",
+        "loads": [
+          {
+            "load": "shock",
+            "factor": "1"
+          }
+        ],
+        "note": "The most the bracket should ever see."
+      },
+      {
+        "id": "modes",
+        "name": "Modes",
+        "type": "modal",
+        "loads": [],
+        "modes": 4,
+        "note": "Of the bracket alone. With the valve's mass on it, it rings much lower."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "r1",
+        "name": "STR-01",
+        "text": "The bracket shall have a safety factor of at least 2 to yield at limit load",
+        "source": "Structures design rules (made up)",
+        "check": {
+          "type": "result",
+          "case": "limit",
+          "measure": "yield_factor_away"
+        },
+        "op": ">=",
+        "limit": "2"
+      },
+      {
+        "id": "r2",
+        "name": "STR-02",
+        "text": "The bracket shall move the valve no more than 1.5 mm at limit load",
+        "source": "Feed line's fit-up (made up)",
+        "check": {
+          "type": "result",
+          "case": "limit",
+          "measure": "max_displacement"
+        },
+        "op": "<=",
+        "limit": "1.5 mm",
+        "note": "Most of it's the base bending between the bolts, as nothing's under it here."
+      },
+      {
+        "id": "r3",
+        "name": "STR-03",
+        "text": "The bracket with its valve shall ring above 150 Hz",
+        "source": "Vibration environment (made up)",
+        "check": {
+          "type": "manual",
+          "met": null
+        },
+        "op": ">=",
+        "limit": "",
+        "note": "A tap test, once the valve is on it: the Modes load case leaves out the valve's mass, so it can't show this."
+      }
+    ],
+    "sheets": [
+      {
+        "id": "calcs",
+        "name": "Hand calcs",
+        "cells": {
+          "A1": {
+            "text": "Load",
+            "style": "title"
+          },
+          "A2": {
+            "text": "Valve's mass"
+          },
+          "B2": {
+            "text": "1.8 kg",
+            "name": "m_valve",
+            "note": "Weighed, with its actuator (made up)"
+          },
+          "A3": {
+            "text": "Start shock"
+          },
+          "B3": {
+            "text": "30 g0",
+            "name": "a_shock",
+            "note": "The engine's start, as a steady acceleration (made up)"
+          },
+          "A4": {
+            "text": "Force on the bracket"
+          },
+          "B4": {
+            "text": "=m_valve*a_shock",
+            "name": "F_shock"
+          },
+          "A5": {
+            "text": "Upright, bending at its fillet",
+            "style": "title"
+          },
+          "A6": {
+            "text": "Port's height over the base"
+          },
+          "B6": {
+            "text": "31 mm",
+            "name": "h",
+            "note": "35 mm to the port, less the base's 4 mm"
+          },
+          "A7": {
+            "text": "Width"
+          },
+          "B7": {
+            "text": "60 mm",
+            "name": "b"
+          },
+          "A8": {
+            "text": "Thickness"
+          },
+          "B8": {
+            "text": "4 mm",
+            "name": "t"
+          },
+          "A9": {
+            "text": "Bending stress"
+          },
+          "B9": {
+            "text": "=6*F_shock*h/(b*t^2)",
+            "name": "sigma_b",
+            "note": "A cantilever's, with no stress concentration at the fillet"
+          },
+          "A10": {
+            "text": "Safety factor to yield"
+          },
+          "B10": {
+            "text": "=material.yield_strength/sigma_b",
+            "name": "n_y"
+          },
+          "A11": {
+            "text": "Against the analysis",
+            "style": "title"
+          },
+          "A12": {
+            "text": "Peak over the hand calculation"
+          },
+          "B12": {
+            "text": "=result(\"Limit\", \"max_von_mises_away\")/sigma_b",
+            "name": "k_peak",
+            "note": "More than 1: the fillet, and the base bending between its bolts"
+          }
+        },
+        "widths": {
+          "A": 250
+        }
+      }
+    ]
+  }
+}

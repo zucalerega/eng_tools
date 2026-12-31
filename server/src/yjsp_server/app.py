@@ -1,5 +1,5 @@
-"""The FastAPI application: the site (sign-in, accounts, the web app) and its apps, Vault, Yorg, Piper, and Buildflow,
-and FullFlow."""
+"""The FastAPI application: the site (sign-in, accounts, the web app) and its apps, Vault, Yorg, Piper, Buildflow,
+FullFlow, and Yansys."""
 
 from contextlib import asynccontextmanager
 
@@ -36,6 +36,7 @@ from .vault import wants as vault_wants
 from .vault.reading import Reader
 from .vault.storage import BlobStore
 from .vault.vault import init_vault
+from .yansys import api as yansys_api
 from .yorg import api as yorg_api
 from .yorg import scripts as yorg_scripts
 from .yorg.datasets import recover as recover_yorg
@@ -142,6 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(piper_api.router)
     app.include_router(buildflow_api.router)
     app.include_router(fullflow_api.router)
+    app.include_router(yansys_api.router)
     app.include_router(demo_api.router)
     web.mount_assets(app, settings)
     app.include_router(web.router)  # last: it takes every path nothing else did

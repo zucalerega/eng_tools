@@ -96,6 +96,31 @@ def test_the_seed_makes_a_demo_the_demo_serves(seeded):
     ]
 
 
+def test_the_seed_has_analyses_of_its_own_parts_which_the_guest_doesnt_see(seeded):
+    folder, client = seeded
+    assert client.get("/api/yansys/analyses").status_code == 403
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session
+
+    from yjsp_server.vault.models import File
+    from yjsp_server.yansys.models import Analysis, MaterialCard
+
+    engine = create_engine(f"sqlite:///{folder / 'yjsp.db'}")
+    with Session(engine) as session:
+        analyses = list(session.scalars(select(Analysis)))
+        assert {one.name for one in analyses} == {
+            "Airbrake pushrod buckling",
+            "LOX main valve bracket",
+            "Regulator housing, proof and burst",
+        }
+        for one in analyses:  # each of a part that's in Vault, where it says
+            part = one.summary["part"]
+            assert client.get(f"/api/files/{part['file']}").json()["file"]["path"] == part["path"]
+            assert session.get(File, part["file"]) is not None
+        assert session.scalar(select(MaterialCard.name)) == "7075-T6 plate, K-7075-02"
+    engine.dispose()
+
+
 def test_the_demos_color_scheme_is_its_teams(seeded):
     _, client = seeded
     default = client.get("/api/piper/schemes").json()[0]

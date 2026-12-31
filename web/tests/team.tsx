@@ -272,6 +272,11 @@ export class Team {
         await call("PUT", `/api/checkins/${latest!.checkin_id}/comment`, who.token, { comment });
     }
 
+    /** Ask Yansys's API: its analyses, and its materials. */
+    async yansys<T>(who: Member, method: string, path: string, body?: unknown): Promise<T> {
+        return call<T>(method, `/api/yansys${path}`, who.token, body);
+    }
+
     async file(id: number): Promise<VaultFile> {
         return (await call<{ file: VaultFile }>("GET", `/api/files/${id}`, this.chief.token)).file;
     }

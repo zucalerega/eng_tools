@@ -33,11 +33,25 @@ export function wasmFrom(load: () => Promise<ArrayBuffer>): void {
     loadWasm = load;
 }
 
+/** How closely its triangles follow its curves: as drawn, or finer, for a mesh to be made of them (Yansys). */
+export type Detail = "drawn" | "fine";
+const FINE = {
+    linearDeflectionType: "bounding_box_ratio" as const,
+    linearDeflection: 0.0005,
+    angularDeflection: 0.2, // radians
+};
+
 /** Read a file with OpenCascade, here (the worker does this too). */
-export async function parseCad(bytes: Uint8Array, format: CadFormat, wasm?: ArrayBuffer): Promise<CadFile> {
+export async function parseCad(
+    bytes: Uint8Array,
+    format: CadFormat,
+    wasm?: ArrayBuffer,
+    detail: Detail = "drawn",
+): Promise<CadFile> {
     const { default: occtimportjs } = await import("occt-import-js");
     const occt = await occtimportjs({ wasmBinary: wasm ?? (await loadWasm()) });
-    const result = format === "step" ? occt.ReadStepFile(bytes, null) : occt.ReadIgesFile(bytes, null);
+    const finely = detail === "fine" ? FINE : null;
+    const result = format === "step" ? occt.ReadStepFile(bytes, finely) : occt.ReadIgesFile(bytes, finely);
     if (!result.success) {
         throw new Error(`OpenCascade couldn't read this ${format === "step" ? "STEP" : "IGES"} file.`);
     }
@@ -58,9 +72,9 @@ export async function parseCad(bytes: Uint8Array, format: CadFormat, wasm?: Arra
 }
 
 /** Read a file with OpenCascade, in a worker where the browser has them. */
-export function readCadFile(bytes: Uint8Array, format: CadFormat): Promise<CadFile> {
+export function readCadFile(bytes: Uint8Array, format: CadFormat, detail: Detail = "drawn"): Promise<CadFile> {
     if (typeof Worker === "undefined") {
-        return parseCad(bytes, format);
+        return parseCad(bytes, format, undefined, detail);
     }
     return new Promise((resolve, reject) => {
         const worker = new Worker(new URL("./stepWorker.ts", import.meta.url), { type: "module" });
@@ -76,7 +90,7 @@ export function readCadFile(bytes: Uint8Array, format: CadFormat): Promise<CadFi
             worker.terminate();
             reject(new Error(event.message || "The file couldn't be read."));
         };
-        worker.postMessage({ bytes, format }, [bytes.buffer]);
+        worker.postMessage({ bytes, format, detail }, [bytes.buffer]);
     });
 }
 

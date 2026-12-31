@@ -6,8 +6,9 @@ A fictional team's liquid rocket, Kestrel, and its test stand: their people; the
 (diagrams/, which web/tests/demo-diagrams.test.ts keeps as they're drawn), revised and released; their tests in Yorg,
 cold flows, a proof test, and two hot fires (data.py), named after the P&IDs' tags, so Piper shows them on the
 drawings; their bills of design in Buildflow, through design and into build and test, and linked to all of those; and in
-Vault, SparkFun's model of a servo (files/), the only CAD, credited to SparkFun. Nothing in it is anyone's real hardware
-or data.
+Vault, SparkFun's model of a servo, credited to SparkFun, and three simple parts of the rocket's (files/), each with its
+analysis in Yansys (analyses/, which web/tests/yansys-examples.test.ts solves). Nothing in it is anyone's real hardware or
+data.
 
 Each change is made at its time in the semester (db.clock), counted back from the day the demo is made, so it's made
 again each night (deploy/yjsp-demo.service) to stay recent. Otherwise it's the same each time. The demo's data is all in
@@ -163,6 +164,7 @@ class Seed:
             tests = self._yorg()
             diagrams = self._piper()
             self._buildflow(vault, tests, diagrams)
+            self._yansys()
             self.at(0, hour=0)
             # Its guest, last: a seed that fails partway leaves a database the demo won't start on (demo.ready).
             with app.state.sessionmaker() as session:
@@ -230,8 +232,8 @@ class Seed:
     # --- Vault --------------------------------------------------------------------------------------------------------
 
     def _vault(self) -> dict[str, int]:
-        """The vault's folders, who can do what in them, and SparkFun's servo (its only CAD) as the airbrake's actuator,
-        one part of it checked out. Its files' ids, by name."""
+        """The vault's folders, who can do what in them, and SparkFun's servo as the airbrake's actuator, one part of it
+        checked out. Its files' ids, by name."""
         self.at(104)
         # Everyone sees it all (the demo's guest too): members change it, and leads manage their subsystems' folders.
         self.call("ada", "PUT", "/api/grants", json={"path": "", "user_id": None, "role": "viewer"})
@@ -281,6 +283,42 @@ class Seed:
             "size": len(contents),
             "references": [{"path": used} for used in references or []],
         }
+
+    # --- Yansys -------------------------------------------------------------------------------------------------------
+
+    def _yansys(self) -> None:
+        """Three of the rocket's parts, checked in to Vault, and an analysis of each, set up and not solved, as a browser
+        solves them; and a material's card, for swapping the bracket's to. They're the chief engineer's: Yansys is for
+        admins while it's built, so the demo's guest doesn't see it."""
+        self.at(30, hour=23)
+        examples = [json.loads(file.read_text(encoding="utf-8")) for file in sorted((HERE / "analyses").glob("*.json"))]
+        parts = [one["part"] for one in examples]
+        items = [self._item(path, (HERE / "files" / Path(path).name).read_bytes()) for path in parts]
+        checked_in = self.call(
+            "keiko",
+            "POST",
+            "/api/checkin",
+            json={"comment": "First cut, for analysis", "host": "KEIKO-LAPTOP", "items": items},
+        )
+        ids = {each["file"]["path"]: each["file"]["id"] for each in checked_in["files"]}
+
+        self.at(28)
+        plate = {
+            "youngs_modulus": 71.7e9,
+            "poissons_ratio": 0.33,
+            "density": 2810.0,
+            "yield_strength": 518e6,
+            "ultimate_strength": 579e6,
+            "thermal_expansion": 23.4e-6,
+            "conductivity": 130.0,
+        }
+        source = "Made up, as if from the certificate of a plate the team bought (heat K-7075-02)"
+        card = {"name": "7075-T6 plate, K-7075-02", "properties": plate, "source": source}
+        self.call("ada", "POST", "/api/yansys/materials", json=card)
+        for one in examples:
+            part = {"file": ids[one["part"]], "version": 1, "path": one["part"], "configuration": "", "body": 0}
+            made = {"name": one["name"], "model": {**one["model"], "part": part}}
+            self.call("ada", "POST", "/api/yansys/analyses", json=made)
 
     # --- Yorg ---------------------------------------------------------------------------------------------------------
 

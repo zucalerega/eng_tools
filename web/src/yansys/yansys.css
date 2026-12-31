@@ -1087,6 +1087,15 @@ button.yy-link:hover {
     margin: 1.75rem 0 0.6rem;
 }
 
+/* A card's name keeps room to be read: the properties' headings wrap instead, and the table scrolls when it's narrow. */
+.yy-materials td:first-child {
+    min-width: 13rem;
+}
+
+.yy-materials .yy-property-head {
+    white-space: normal;
+}
+
 .yy-property-head span {
     display: block;
     text-transform: none;

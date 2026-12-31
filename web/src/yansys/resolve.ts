@@ -7,16 +7,21 @@ import { Book } from "./calc/book";
 import { CalcError } from "./calc/formula";
 import { defaultUnit, formatQuantity, NONE, parseUnit, type Dims, type Quantity, type Unit } from "./calc/units";
 import { axisOf, CannotSolve, type Problem, type SolvedLoad, type SolvedSupport } from "./fea/deck";
-import { SOLVER } from "./fea/kernels";
-import type { MeshJob } from "./fea/mesh";
+import { MESHER, SOLVER } from "./fea/kernels";
+import type { FaceMesh, MeshJob } from "./fea/mesh";
 import { MEASURES } from "./fea/results";
-import { suggestedSize, type Shape, type Vec } from "./fea/shape";
+import { add, scale, suggestedSize, type Shape, type Vec } from "./fea/shape";
 import { materialNames, materialOf, type Resolved } from "./cards";
 import {
-    SUPPORT_TYPES,
+    acts,
+    GROWTH,
+    WHOLE,
+    type Axis,
     type Load,
     type LoadCase,
     type LoadType,
+    type Located,
+    type MeshControl,
     type Model,
     type Requirement,
     type Support,
@@ -24,15 +29,31 @@ import {
 
 export const LENGTH: Dims = [1, 0, 0, 0, 0];
 const FORCE: Dims = [1, 1, -2, 0, 0];
+const MASS: Dims = [0, 1, 0, 0, 0];
+export const DENSITY: Dims = [-3, 1, 0, 0, 0];
+const ACCELERATION: Dims = [1, 0, -2, 0, 0];
+/** Each an array of its own, as fieldUnit tells them from what else has their dimensions: an angle isn't any number,
+ * nor a rotation any frequency. */
+export const ANGLE: Dims = [0, 0, 0, 0, 0];
+const TURNING: Dims = [0, 0, -1, 0, 0];
+const SPINNING: Dims = [0, 0, -2, 0, 0];
+export const STIFFNESS: Dims = [-2, 1, -2, 0, 0]; // for each area and distance: N/mm³
 /** What a load's x, y, z, or magnitude is. */
 export const LOAD_DIMS: Record<LoadType, Dims> = {
     force: FORCE,
+    remote_force: FORCE,
     bearing: FORCE,
     pressure: [-1, 1, -2, 0, 0],
+    hydrostatic: ACCELERATION,
     moment: [2, 1, -2, 0, 0],
-    acceleration: [1, 0, -2, 0, 0],
+    gravity: ACCELERATION,
+    acceleration: ACCELERATION,
+    rotation: TURNING,
+    spin: SPINNING,
+    mass: MASS,
     temperature: [0, 0, 0, 1, 0],
 };
+export const STANDARD_GRAVITY = "1 g0";
 export const ROOM = "20 °C";
 
 /** Everything a model comes to, worked out together: made again whenever any of it changes. */
@@ -102,52 +123,78 @@ export const measuresOf = (one: LoadCase): string[] =>
     Object.keys(MEASURES).filter((key) => MEASURES[key]!.of === one.type);
 
 /** The unit a field takes a plain number in, and shows beside it. */
-export const fieldUnit = (dims: Dims, model: Model): Unit =>
-    dims === LOAD_DIMS.acceleration ? parseUnit("g0")! : defaultUnit(dims, model.units);
+export const fieldUnit = (dims: Dims, model: Model): Unit => {
+    if (dims === ACCELERATION) return parseUnit("g0")!;
+    if (dims === TURNING) return parseUnit("rpm")!;
+    if (dims === SPINNING) return parseUnit("rad/s^2")!;
+    if (dims === ANGLE) return parseUnit("deg")!;
+    if (dims === STIFFNESS) return parseUnit(model.units === "US" ? "lbf/in^3" : "N/mm^3")!;
+    return defaultUnit(dims, model.units);
+};
+
+const WAYS = ["x", "y", "z"] as const;
+type Read = (of: string, field: string, text: string | undefined, dims: Dims) => number;
+type Partial3 = [number | null, number | null, number | null];
+type Typed = Partial<Record<string, unknown>>;
+const typedAt = (one: Typed, key: string) => (one[key] as string | undefined)?.trim() || undefined;
+
+/** A point, in mm. NaN is one that wasn't said, for `centered` to put at its faces' middle once there's a shape. */
+const pointOf = (one: Located & { name: string }, read: Read, blank: number): Vec =>
+    WAYS.map((way) =>
+        typedAt(one as unknown as Typed, `p${way}`)
+            ? read(one.name, `${way.toUpperCase()} coordinate`, typedAt(one as unknown as Typed, `p${way}`), LENGTH) *
+              1e3
+            : blank,
+    ) as Vec;
+
+export function centroidOf(numbers: number[], shape: Shape): Vec {
+    const faces = numbers.map((face) => shape.faces[face]!);
+    const area = faces.reduce((sum, face) => sum + face.area, 0);
+    return faces.reduce<Vec>((sum, face) => add(sum, scale(face.at, face.area / area)), [0, 0, 0]);
+}
+
+function centered<T extends { faces: number[]; at?: Vec }>(one: T, shape: Shape): T {
+    if (!one.at?.some(Number.isNaN)) return one;
+    const middle = centroidOf(one.faces, shape);
+    return { ...one, at: one.at.map((x, k) => (Number.isNaN(x) ? middle[k]! : x)) as Vec };
+}
+
+export const unitVec = (axis: Axis): Vec =>
+    WAYS.map((way) => (axis[1] === way ? (axis[0] === "-" ? -1 : 1) : 0)) as Vec;
+export const gravityOf = (load: Load): Axis => load.axis ?? "-z";
 
 function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | null): Resolution {
     const problems: string[] = [];
-    const read = (of: string, field: string, text: string | undefined, dims: Dims): number => {
+    const read: Read = (of, field, text, dims) => {
         const found = book.field(text ?? "", dims, fieldUnit(dims, model));
-        if (found.error) problems.push(`${of}: ${field ? `${field}: ` : ""}${lower(found.error)}`);
+        const said = field ? `${field}: ` : "";
+        if (found.error) problems.push(`${of}: ${said}${lower(found.error)}`);
+        // 1 Hz and 1 rad/s are the same to the units, but a turn a second isn't.
+        else if (dims === TURNING && /hz/i.test(text ?? "")) problems.push(`${of}: ${said}use rpm or rad/s, not Hz`);
         return found.quantity?.value ?? 0;
     };
     if (!model.part) problems.push("Pick a part");
     if (!material) problems.push("Pick a material");
-    const supports = model.supports.map((support) => {
-        if (!support.faces.length) problems.push(`${support.name}: pick its faces`);
-        const by = (["x", "y", "z"] as const).map((way) =>
-            support.type === "displacement" && support[way]?.trim()
-                ? read(support.name, way, support[way], LENGTH) * 1e3
-                : null,
-        );
-        if (support.type === "displacement" && by.every((each) => each === null))
-            problems.push(`${support.name}: say how far it moves at least one way (0 holds it)`);
-        if (support.type === "cylindrical" && !(support.radial || support.axial || support.tangential))
-            problems.push(`${support.name}: pick at least one way it's held`);
-        return { support, by };
-    });
+    const supports = model.supports.map((support) => supportOf(support, one.type, read, problems));
     if (!model.supports.length && one.type !== "modal") problems.push("Add a support");
-    const loads =
-        one.type === "modal"
-            ? []
-            : one.loads.flatMap(({ load: id, factor }) => {
-                  const load = model.loads.find((each) => each.id === id);
-                  if (!load) return [];
-                  const times = read(`${load.name} in ${one.name}`, "its factor", factor, NONE);
-                  return [loadOf(load, times, read, problems)];
-              });
-    if (one.type !== "modal" && !one.loads.length && !supports.some(({ by }) => by.some((each) => each)))
-        problems.push("Give it a load");
-    const sized = (text: string, of: string) => (text.trim() ? read(of, "", text, LENGTH) * 1e3 : 0);
-    const size = sized(model.mesh.size, "The mesh's size");
-    if (size < 0) problems.push("The mesh's size has to be more than 0");
-    const finer = model.mesh.faces.map((each) => ({
-        faces: each.faces.map((ref) => ref.face),
-        size: sized(each.size, "A finer face's size"),
-    }));
+    const loads = one.loads.flatMap(({ load: id, factor }) => {
+        const load = model.loads.find((each) => each.id === id);
+        if (!load || !acts(load, one.type)) return [];
+        const times = read(`${load.name} in ${one.name}`, "scale factor", factor, NONE);
+        return [loadOf(load, times, read, problems)];
+    });
+    const moved = supports.some(
+        (each) =>
+            (each.type === "displacement" && each.by.some(Boolean)) ||
+            (each.type === "remote" && [...each.by, ...each.turn].some(Boolean)),
+    );
+    if (one.type !== "modal" && !loads.some((load) => load.type !== "mass") && !moved) problems.push("Add a load");
+    const mesh = meshAsked(model, read, (problem) => problems.push(problem));
+    for (const { name, faces } of [...supports, ...loads])
+        for (const face of faces)
+            if (mesh.faces.get(face)?.suppress) problems.push(`${name}: face ${face + 1} is suppressed in the mesh`);
     if (loads.some((load) => load.type === "temperature") && material && material.properties.thermal_expansion === null)
-        problems.push(`${material.name} has no thermal expansion, which a temperature needs: add it to its card`);
+        problems.push(`${material.name} has no thermal expansion, which a thermal condition needs: add it to its card`);
     const modes = Math.min(Math.max(Math.round(one.modes ?? (one.type === "modal" ? 6 : 3)), 1), 30);
     const key = hash(
         JSON.stringify([
@@ -161,14 +208,8 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
                 material.properties.ultimate_strength,
                 material.properties.thermal_expansion,
             ],
-            [size, model.mesh.curvature, finer],
-            supports.map(({ support, by }) => [
-                support.type,
-                support.faces.map((ref) => ref.face),
-                by,
-                support.type === "cylindrical" && [support.radial, support.axial, support.tangential],
-            ]),
-            loads.map(({ name: _, ...rest }) => rest),
+            keyOf(mesh),
+            [supports, loads].map((all) => all.map(({ name: _, ...rest }) => rest)),
             one.type,
             one.type === "static" ? 1 : modes,
         ]),
@@ -180,85 +221,154 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
         problem:
             problems.length || !properties
                 ? null
-                : (shape) => ({
-                      type: one.type,
-                      modes,
-                      loads,
-                      material: {
-                          modulus: properties.youngs_modulus / 1e6,
-                          poisson: properties.poissons_ratio,
-                          density: properties.density * 1e-12,
-                          expansion: properties.thermal_expansion,
-                      },
-                      supports: supports.map(({ support, by }) => supportOf(support, by, shape)),
-                  }),
+                : (shape) => {
+                      const placed = <T extends SolvedLoad | SolvedSupport>(each: T): T => {
+                          if (each.faces.some((face) => !shape.faces[face]))
+                              throw new CannotSolve(`${each.name}: pick its faces again`);
+                          return "at" in each ? (centered(each, shape) as T) : each;
+                      };
+                      return {
+                          type: one.type,
+                          modes,
+                          loads: loads.map(placed),
+                          material: {
+                              modulus: properties.youngs_modulus / 1e6,
+                              poisson: properties.poissons_ratio,
+                              density: properties.density * 1e-12,
+                              expansion: properties.thermal_expansion,
+                          },
+                          supports: supports.map(placed).map((each) =>
+                              each.type === "cylindrical"
+                                  ? {
+                                        ...each,
+                                        ...axisOf(
+                                            each.name,
+                                            each.faces.map((face) => shape.faces[face]!),
+                                        ),
+                                    }
+                                  : each,
+                          ),
+                      };
+                  },
     };
 }
 
-type Read = (of: string, field: string, text: string | undefined, dims: Dims) => number;
-
 function loadOf(load: Load, times: number, read: Read, problems: string[]): SolvedLoad {
-    const { name } = load;
-    const faces = load.faces.map((ref) => ref.face);
-    const dims = LOAD_DIMS[load.type];
-    if (!faces.length && load.type !== "acceleration" && load.type !== "temperature")
-        problems.push(`${name}: pick its faces`);
-    // In mm, N, and MPa.
-    const per = { force: 1, bearing: 1, pressure: 1e-6, moment: 1e3, acceleration: 1e3, temperature: 1 }[load.type];
-    const magnitude = () => read(name, "", load.magnitude, dims) * per * times;
-    const vector = (): Vec => {
-        const made = (["x", "y", "z"] as const).map((way) =>
-            load[way]?.trim() ? read(name, way, load[way], dims) * per * times : 0,
+    const { name, type } = load;
+    const faces = WHOLE.includes(type) ? [] : load.faces.map((ref) => ref.face);
+    const dims = LOAD_DIMS[type];
+    if (!faces.length && !WHOLE.includes(type)) problems.push(`${name}: pick its faces`);
+    const magnitude = () => read(name, "", load.magnitude, dims) * times;
+    const vector = (per: number): Vec => {
+        const made = WAYS.map((way) =>
+            load[way]?.trim() ? read(name, `${way.toUpperCase()} component`, load[way], dims) * per * times : 0,
         ) as Vec;
         if (!load.x?.trim() && !load.y?.trim() && !load.z?.trim())
-            problems.push(`${name}: say how much, in x, y, or z`);
-        else if (load.type === "bearing" && made.every((each) => each === 0))
+            problems.push(`${name}: say how much, in X, Y, or Z`);
+        else if (type === "bearing" && made.every((each) => each === 0))
             problems.push(`${name}: a bearing load needs a direction, so it can't be 0`);
         return made;
     };
-    switch (load.type) {
+    // In mm, N, MPa, t, and s.
+    switch (type) {
         case "force":
             return load.direction === "normal"
                 ? { name, faces, type: "push", force: magnitude() }
-                : { name, faces, type: "force", force: vector() };
+                : { name, faces, type, force: vector(1) };
+        case "remote_force":
+            return { name, faces, type, force: vector(1), at: pointOf(load, read, NaN) };
         case "bearing":
-            return { name, faces, type: "bearing", force: vector() };
+            return { name, faces, type, force: vector(1) };
         case "pressure":
-            return { name, faces, type: "pressure", pressure: magnitude() };
-        case "moment":
-            return { name, faces, type: "moment", moment: vector() };
-        case "acceleration":
-            return { name, faces: [], type: "acceleration", acceleration: vector() };
-        case "temperature": {
-            const [at, from] = [
-                read(name, "", load.magnitude, dims),
-                read(name, "stress-free at", load.reference || ROOM, dims),
-            ];
-            return { name, faces: [], type: "temperature", change: (at - from) * times };
-        }
-    }
-}
-
-function supportOf(support: Support, by: (number | null)[], shape: Shape): SolvedSupport {
-    const { name, type } = support;
-    const faces = support.faces.map((ref) => ref.face);
-    if (faces.some((face) => !shape.faces[face])) throw new CannotSolve(`${name}: pick its faces again`);
-    switch (type) {
-        case "displacement":
-            return { name, faces, type, by: by as [number | null, number | null, number | null] };
-        case "cylindrical":
+            return { name, faces, type, pressure: magnitude() * 1e-6 };
+        case "hydrostatic": {
+            const pull = read(name, "Acceleration", load.magnitude?.trim() || STANDARD_GRAVITY, ACCELERATION);
+            const density = read(name, "Fluid density", load.density, DENSITY);
+            const down = gravityOf(load);
+            const level = read(name, "Free surface", load.level, LENGTH) * 1e3;
             return {
                 name,
                 faces,
                 type,
-                ...axisOf(
-                    name,
-                    faces.map((face) => shape.faces[face]!),
-                ),
-                radial: Boolean(support.radial),
-                axial: Boolean(support.axial),
-                tangential: Boolean(support.tangential),
+                gradient: density * pull * 1e-9 * times,
+                up: unitVec(down).map((x) => 0 - x) as Vec,
+                level: down[0] === "-" ? level : 0 - level,
             };
+        }
+        case "moment":
+            return { name, faces, type, moment: vector(1e3) };
+        case "gravity": {
+            const pull = read(name, "Acceleration", load.magnitude?.trim() || STANDARD_GRAVITY, dims) * 1e3 * times;
+            // What rests on Earth resists its weight as if it sped up away from it.
+            const acceleration = unitVec(gravityOf(load)).map((x) => 0 - x * pull) as Vec;
+            return { name, faces, type: "acceleration", acceleration };
+        }
+        case "acceleration":
+            return { name, faces, type, acceleration: vector(1e3) };
+        case "rotation":
+            return { name, faces, type, velocity: vector(1), center: pointOf(load, read, 0) };
+        case "spin":
+            return { name, faces, type, acceleration: vector(1), center: pointOf(load, read, 0) };
+        case "mass": {
+            const mass = magnitude() * 1e-3;
+            if (mass < 0) problems.push(`${name}: a mass can't be negative`);
+            return { name, faces, type, mass };
+        }
+        case "temperature": {
+            const [at, from] = [
+                read(name, "", load.magnitude, dims),
+                read(name, "Reference temperature", load.reference || ROOM, dims),
+            ];
+            return { name, faces, type, change: (at - from) * times };
+        }
+    }
+}
+
+function supportOf(support: Support, of: LoadCase["type"], read: Read, problems: string[]): SolvedSupport {
+    const { name, type } = support;
+    const faces = support.faces.map((ref) => ref.face);
+    if (!faces.length) problems.push(`${name}: pick its faces`);
+    const each = (keys: readonly string[], dims: Dims, per: number, label: (key: string) => string) =>
+        keys.map((key) => {
+            const text = typedAt(support as unknown as Typed, key);
+            return text ? read(name, label(key), text, dims) * per : null;
+        }) as Partial3;
+    const by = () => each(WAYS, LENGTH, 1e3, (way) => `${way.toUpperCase()} component`);
+    switch (type) {
+        case "displacement": {
+            const ways = by();
+            if (ways.every((way) => way === null)) problems.push(`${name}: set at least one component (0 holds it)`);
+            return { name, faces, type, by: ways };
+        }
+        case "remote": {
+            const [ways, turn] = [
+                by(),
+                each(["rx", "ry", "rz"], ANGLE, 1, (key) => `Rotation ${key[1]!.toUpperCase()}`),
+            ];
+            if ([...ways, ...turn].every((way) => way === null))
+                problems.push(`${name}: set at least one component (0 holds it)`);
+            return { name, faces, type, by: ways, turn, at: pointOf(support, read, NaN) };
+        }
+        case "cylindrical": {
+            const [radial, axial, tangential] = [support.radial, support.axial, support.tangential].map(Boolean) as [
+                boolean,
+                boolean,
+                boolean,
+            ];
+            if (!(radial || axial || tangential)) problems.push(`${name}: fix at least one direction`);
+            // Its axis is its faces', found once there's a shape.
+            return { name, faces, type, radial, axial, tangential, axis: [0, 0, 1], center: [0, 0, 0] };
+        }
+        case "elastic": {
+            const stiffness = read(name, "Foundation stiffness", support.stiffness, STIFFNESS) * 1e-9;
+            if (stiffness <= 0 && support.stiffness?.trim())
+                problems.push(`${name}: its foundation stiffness has to be more than 0`);
+            return { name, faces, type, stiffness };
+        }
+        case "compression":
+            if (of !== "static")
+                problems.push(`${name}: a compression only support works in static structural load cases alone`);
+            return { name, faces, type };
         default:
             return { name, faces, type };
     }
@@ -266,31 +376,108 @@ function supportOf(support: Support, by: (number | null)[], shape: Shape): Solve
 
 export const lower = (text: string) => (/^[A-Z][a-z']/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text);
 
-/** How the part's meshed: its element size, and each face's own, in mm. */
-export function meshSizes(model: Model, book: Book, shape: Shape): { size: number; faceSizes: Float64Array } {
-    const length = (text: string) => (book.field(text, LENGTH, fieldUnit(LENGTH, model)).quantity?.value ?? 0) * 1e3;
-    const size = model.mesh.size.trim() ? length(model.mesh.size) : suggestedSize(shape);
-    if (!(size > 0)) throw new CannotSolve("The mesh's size has to be a length more than 0");
-    const faceSizes = new Float64Array(shape.faces.length);
-    for (const finer of model.mesh.faces)
-        for (const { face } of finer.faces) if (face < faceSizes.length) faceSizes[face] = length(finer.size);
-    return { size, faceSizes };
+// --- the mesh -----------------------------------------------------------------------------------------------------
+
+type Asked = Omit<Required<MeshJob>, "shape">;
+
+/** What's asked of the mesh, in mm; a size of 0 is the one Yansys picks. */
+function meshAsked(model: Model, read: Read, wrong: (problem: string) => void): Asked {
+    const { mesh, controls } = model;
+    const length = (of: string, field: string, text: string | undefined, needed = true) => {
+        if (!needed && !text?.trim()) return 0;
+        const found = read(of, field, text, LENGTH) * 1e3;
+        if (text?.trim() && !(found > 0)) wrong(`${of}: ${lower(field)} has to be more than 0`);
+        return found;
+    };
+    const faces = new Map<number, Partial<FaceMesh>>();
+    const spheres: Asked["spheres"] = [];
+    const ask = (control: MeshControl, what: Partial<FaceMesh>) => {
+        if (!control.faces.length) wrong(`${control.name}: pick its faces`);
+        control.faces.forEach(({ face }) => faces.set(face, { ...faces.get(face), ...what }));
+    };
+    for (const one of controls) {
+        if (one.type === "face") ask(one, { size: length(one.name, "Element size", one.size) });
+        else if (one.type === "edge")
+            ask(
+                one,
+                one.divisions
+                    ? { divisions: one.divisions, edgeSize: 0 }
+                    : { edgeSize: length(one.name, "Element size", one.size), divisions: 0 },
+            );
+        else if (one.type === "refinement") ask(one, { level: Math.min(3, Math.max(1, one.level ?? 1)) });
+        else if (one.type === "suppress") ask(one, { suppress: true });
+        else
+            spheres.push({
+                at: pointOf(one, read, 0),
+                radius: length(one.name, "Sphere radius", one.radius),
+                size: length(one.name, "Element size", one.size),
+            });
+    }
+    for (const one of controls)
+        if (one.type !== "suppress" && one.faces.some(({ face }) => faces.get(face)?.suppress))
+            wrong(`${one.name}: one of its faces is suppressed`);
+    const defeature = length("Mesh", "Defeature size", mesh.defeature, false);
+    if (defeature > 0)
+        for (const { faces: on } of [...model.supports, ...model.loads, ...controls])
+            on.forEach(({ face }) => faces.set(face, { ...faces.get(face), keep: true }));
+    return {
+        size: length("Mesh", "Element size", mesh.size, false),
+        smallest: length("Mesh", "Curvature min size", mesh.smallest, false),
+        curvature: mesh.curvature,
+        growth: mesh.growth ?? GROWTH,
+        gap: mesh.gap ?? 0,
+        defeature,
+        method: mesh.method ?? "automatic",
+        fan: mesh.fan ?? "quad_tri",
+        divisions: mesh.divisions ?? 0,
+        source: mesh.source?.face ?? -1,
+        linear: mesh.order === "linear",
+        faces,
+        spheres,
+    };
 }
+const keyOf = ({ faces, ...rest }: Asked) => [MESHER, rest, [...faces].sort(([a], [b]) => a - b)];
 
 /** What the mesher's asked for; finer: 0.7 is elements 0.7 as big, everywhere. */
-export function meshJob(model: Model, book: Book, shape: Shape, finer = 1): MeshJob {
-    const { size, faceSizes } = meshSizes(model, book, shape);
+export function meshJob(model: Model, book: Book, shape: Shape, finer = 1): Required<MeshJob> {
+    const asked = meshAsked(
+        model,
+        (of, field, text, dims) => {
+            const found = book.field(text ?? "", dims, fieldUnit(dims, model));
+            if (!found.quantity) throw new CannotSolve(`${of}: ${field}: ${lower(found.error ?? "it's empty")}`);
+            return found.quantity.value;
+        },
+        (problem) => {
+            throw new CannotSolve(problem);
+        },
+    );
+    const more = (count: number) => Math.ceil(count / finer);
     return {
-        shape: { positions: shape.positions, indices: shape.indices, faceOf: shape.faceOf },
-        size: size * finer,
-        faceSizes: faceSizes.map((each) => each * finer),
-        curvature: model.mesh.curvature / finer,
+        ...asked,
+        shape,
+        size: (asked.size || suggestedSize(shape)) * finer,
+        smallest: asked.smallest * finer,
+        curvature: asked.curvature / finer,
+        gap: more(asked.gap),
+        divisions: more(asked.divisions),
+        faces: new Map(
+            [...asked.faces].map(([face, one]) => [
+                face,
+                {
+                    ...one,
+                    size: (one.size ?? 0) * finer,
+                    edgeSize: (one.edgeSize ?? 0) * finer,
+                    divisions: more(one.divisions ?? 0),
+                },
+            ]),
+        ),
+        spheres: asked.spheres.map((one) => ({ ...one, size: one.size * finer })),
     };
 }
 
 /** What a mesh was made of, to know whether another load case can use it. */
-export const meshKey = (model: Model, sizes: { size: number; faceSizes: Float64Array }): string =>
-    JSON.stringify([model.part, model.mesh.curvature, sizes.size, [...sizes.faceSizes]]);
+export const meshKey = (model: Model, { shape: _, ...asked }: Required<MeshJob>): string =>
+    JSON.stringify([model.part, keyOf(asked)]);
 
 // --- requirements -------------------------------------------------------------------------------------------------
 
@@ -351,32 +538,89 @@ export function checksOf(requirement: Requirement, model: Model): string {
 export const said = (quantity: Quantity, model: Model, digits = 4): string =>
     formatQuantity(quantity, defaultUnit(quantity.dims, model.units), digits);
 
-/** What a load is, in words: "x: 4,000 N". */
+/** A field's quantity in words, in the unit the field shows. */
+export const amountSaid = (quantity: Quantity, dims: Dims, model: Model): string =>
+    [TURNING, SPINNING, ANGLE, STIFFNESS].includes(dims)
+        ? formatQuantity(quantity, fieldUnit(dims, model), 4)
+        : said(quantity, model);
+
+export const axisSaid = (axis: Axis) => `${axis[0] === "-" ? "−" : "+"}${axis[1]!.toUpperCase()}`;
+
+/** What a load is, in words: "X: 4,000 N". */
 export function loadSaid(load: Load, study: Study): string {
-    const dims = LOAD_DIMS[load.type];
-    const show = (text: string | undefined) => {
-        const found = study.book.field(text ?? "", dims, fieldUnit(dims, study.model)).quantity;
-        return found ? said(found, study.model) : "?";
+    const { model, book } = study;
+    const show = (text: string | undefined, dims = LOAD_DIMS[load.type]) => {
+        const found = book.field(text ?? "", dims, fieldUnit(dims, model)).quantity;
+        return found ? amountSaid(found, dims, model) : "?";
     };
-    if (load.type === "temperature") return `${show(load.magnitude)}, from ${show(load.reference || ROOM)}`;
-    if (load.type === "pressure") return show(load.magnitude);
-    if (load.type === "force" && load.direction === "normal") return `${show(load.magnitude)}, straight in`;
-    const ways = (["x", "y", "z"] as const).filter((way) => load[way]?.trim());
-    return ways.map((way) => `${way}: ${show(load[way])}`).join(", ") || "Nothing yet";
+    const ways = () =>
+        WAYS.filter((way) => load[way]?.trim())
+            .map((way) => `${way.toUpperCase()}: ${show(load[way])}`)
+            .join(", ") || "Nothing yet";
+    const at = (blank: string) =>
+        WAYS.some((way) => load[`p${way}`]?.trim())
+            ? `(${WAYS.map((way) => (load[`p${way}`]?.trim() ? show(load[`p${way}`], LENGTH) : blank)).join(", ")})`
+            : null;
+    switch (load.type) {
+        case "temperature":
+            return `${show(load.magnitude)}, reference ${show(load.reference || ROOM)}`;
+        case "pressure":
+        case "mass":
+            return show(load.magnitude);
+        case "force":
+            return load.direction === "normal" ? `${show(load.magnitude)}, normal to faces` : ways();
+        case "remote_force":
+            return `${ways()}, at ${at("centroid") ?? "the faces' centroid"}`;
+        case "gravity":
+            return `${show(load.magnitude?.trim() || STANDARD_GRAVITY)}, ${axisSaid(gravityOf(load))}`;
+        case "hydrostatic": {
+            const down = gravityOf(load);
+            return `Fluid density ${show(load.density, DENSITY)}, free surface at ${down[1]!.toUpperCase()} = ${show(load.level, LENGTH)}, gravity ${axisSaid(down)}`;
+        }
+        case "rotation":
+        case "spin":
+            return `${ways()}, about ${at("0") ?? "the origin"}`;
+        default:
+            return ways();
+    }
 }
 
-/** What a support holds, in words. */
+/** What a support holds, in words; "" where its type says it all. */
 export function supportSaid(support: Support, study: Study): string {
-    if (support.type === "cylindrical")
-        return (["radial", "axial", "tangential"] as const).filter((way) => support[way]).join(", ") || "Nothing yet";
-    if (support.type !== "displacement") return SUPPORT_TYPES[support.type].hint;
-    return (["x", "y", "z"] as const)
-        .map((way) => {
-            const text = support[way]?.trim();
-            const found = text ? study.book.field(text, LENGTH, fieldUnit(LENGTH, study.model)).quantity : null;
-            return `${way}: ${text ? (found ? said(found, study.model) : "?") : "free"}`;
-        })
-        .join(", ");
+    const { model, book } = study;
+    const show = (text: string | undefined, dims: Dims) => {
+        if (!text?.trim()) return "free";
+        const found = book.field(text, dims, fieldUnit(dims, model)).quantity;
+        return found ? amountSaid(found, dims, model) : "?";
+    };
+    const ways = () => WAYS.map((way) => `${way.toUpperCase()}: ${show(support[way], LENGTH)}`);
+    switch (support.type) {
+        case "cylindrical":
+            return (["radial", "axial", "tangential"] as const)
+                .map((way) => `${way[0]!.toUpperCase()}${way.slice(1)}: ${support[way] ? "fixed" : "free"}`)
+                .join(", ");
+        case "displacement":
+            return ways().join(", ");
+        case "remote":
+            return [
+                ...ways(),
+                ...WAYS.map((way) => `Rotation ${way.toUpperCase()}: ${show(support[`r${way}`], ANGLE)}`),
+            ].join(", ");
+        case "elastic":
+            return `Foundation stiffness ${show(support.stiffness, STIFFNESS)}`;
+        default:
+            return "";
+    }
+}
+
+/** How a result's mesh was made up, in words. */
+export function meshSaid({ nodes, elements, size, ...rest }: CaseResult["mesh"], model: Model): string {
+    const whole = (count: number | undefined) => count?.toLocaleString("en-US") ?? "?";
+    const kinds = Object.entries(rest)
+        .filter(([key]) => /^(Tet|Hex|Wedge)\d+$/.test(key))
+        .map(([key, count]) => `${whole(count)} ${key}`);
+    const about = size === undefined ? "" : `, element size ${said({ value: size, dims: LENGTH }, model, 3)}`;
+    return `${whole(nodes)} nodes, ${whole(elements)} elements${kinds.length ? ` (${kinds.join(", ")})` : ""}${about}`;
 }
 
 /** A short name for a long text (cyrb53): the same for the same text, and different, as good as always, for another. */

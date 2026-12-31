@@ -198,7 +198,7 @@ export function SlidesDialog({
                     <input value={title} onChange={(event) => setTitle(event.target.value)} />
                 </label>
                 <label className="yy-field">
-                    <span className="yy-label">Under it</span>
+                    <span className="yy-label">Subtitle</span>
                     <textarea rows={3} value={under} onChange={(event) => setUnder(event.target.value)} />
                 </label>
                 {template && titles.length > 1 && choice("Title slide", "title", titles)}

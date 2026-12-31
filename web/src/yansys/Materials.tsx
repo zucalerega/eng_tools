@@ -3,6 +3,7 @@ import { Dialog, Notice, Time } from "../components";
 import { useSession } from "../session";
 import { yansys, type LibraryMaterial, type MaterialCard, type MaterialRevision, type Materials } from "./api";
 import { formatNumber, type UnitSystem } from "./calc/units";
+import { MOST_CURVES, StressStrain } from "./Charts";
 import { TextField } from "./fields";
 import { propertyUnit, PROPERTIES, PROPERTY_KEYS } from "./cards";
 import type { MaterialProperties } from "./model";
@@ -18,6 +19,7 @@ const EMPTY: MaterialProperties = {
     density: 2700,
     yield_strength: null,
     ultimate_strength: null,
+    elongation: null,
     thermal_expansion: null,
     conductivity: null,
 };
@@ -30,6 +32,7 @@ export function MaterialsPage() {
     const [units, setUnits] = useState<UnitSystem>("SI");
     const [draft, setDraft] = useState<Draft | null>(null);
     const [history, setHistory] = useState<{ card: MaterialCard; revisions: MaterialRevision[] } | null>(null);
+    const [graphed, setGraphed] = useState<string[] | null>(null); // the rows ticked; null: the first there is
     const [problem, setProblem] = useState<string | null>(null);
     const load = () => yansys.materials().then(setAll, (error: unknown) => setProblem(message(error)));
     useEffect(() => void load(), []);
@@ -51,6 +54,13 @@ export function MaterialsPage() {
             note: "",
         });
     const cards = all?.cards.filter((one) => !one.deleted_at) ?? [];
+    const rows = [
+        ...cards.map((one) => ({ key: `card:${one.id}`, ...one })),
+        ...(all?.library ?? []).map((one) => ({ ...one, key: `library:${one.key}` })),
+    ];
+    const ticked = (graphed ?? rows.slice(0, 1).map((one) => one.key)).filter((key) =>
+        rows.some((one) => one.key === key),
+    );
     const table = <T extends { name: string; properties: MaterialProperties; source: string }>(
         items: T[],
         keyOf: (one: T) => string,
@@ -74,9 +84,26 @@ export function MaterialsPage() {
                 <tbody>
                     {items.map((one) => (
                         <tr key={keyOf(one)}>
-                            <td title={one.source}>{one.name}</td>
+                            <td title={one.source}>
+                                <label className="yy-pick">
+                                    <input
+                                        type="checkbox"
+                                        aria-label={`Graph ${one.name}`}
+                                        checked={ticked.includes(keyOf(one))}
+                                        disabled={!ticked.includes(keyOf(one)) && ticked.length >= MOST_CURVES}
+                                        onChange={(event) =>
+                                            setGraphed(
+                                                event.target.checked
+                                                    ? [...ticked, keyOf(one)]
+                                                    : ticked.filter((key) => key !== keyOf(one)),
+                                            )
+                                        }
+                                    />{" "}
+                                    {one.name}
+                                </label>
+                            </td>
                             {PROPERTY_KEYS.map((key) => {
-                                const value = one.properties[key];
+                                const value = one.properties[key] ?? null;
                                 return (
                                     <td key={key} className="numeric">
                                         {value === null
@@ -116,6 +143,14 @@ export function MaterialsPage() {
             {!all && !problem && <p className="muted">Loading…</p>}
             {all && (
                 <>
+                    {ticked.length > 0 && (
+                        <StressStrain
+                            materials={ticked.map((key) => rows.find((one) => one.key === key)!)}
+                            units={units}
+                            width={720}
+                            height={300}
+                        />
+                    )}
                     <h2>The team&apos;s cards</h2>
                     {cards.length === 0 ? (
                         <p className="empty">
@@ -125,7 +160,7 @@ export function MaterialsPage() {
                     ) : (
                         table(
                             cards,
-                            (one) => String(one.id),
+                            (one) => `card:${one.id}`,
                             (one) => (
                                 <>
                                     <button
@@ -177,7 +212,7 @@ export function MaterialsPage() {
                     </p>
                     {table(
                         all.library,
-                        (one) => one.key,
+                        (one) => `library:${one.key}`,
                         (one) => (
                             <button type="button" className="button-small" onClick={() => start(one)}>
                                 Copy to a card
@@ -216,6 +251,7 @@ export function MaterialsPage() {
                             onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                         />
                     </label>
+                    <StressStrain materials={[draft]} units={units} />
                     <PropertyFields
                         properties={draft.properties}
                         units={units}
@@ -227,14 +263,12 @@ export function MaterialsPage() {
                         label="Source"
                         multiline
                         value={draft.source}
-                        placeholder="The standard, certificate, or test the values are from"
                         onCommit={(source) => setDraft((now) => now && { ...now, source })}
                     />
                     {draft.card && (
                         <TextField
-                            label="What changed"
+                            label="Change note"
                             value={draft.note}
-                            placeholder="Why, for the card's history"
                             onCommit={(note) => setDraft((now) => now && { ...now, note })}
                         />
                     )}
@@ -256,7 +290,7 @@ export function MaterialsPage() {
                                 {one.author && ` by ${one.author.name}`}
                                 {one.note && <p>{one.note}</p>}
                                 <p className="muted">
-                                    {PROPERTY_KEYS.filter((key) => one.properties[key] !== null)
+                                    {PROPERTY_KEYS.filter((key) => (one.properties[key] ?? null) !== null)
                                         .map((key) => {
                                             const unit = propertyUnit(key, { units });
                                             return `${PROPERTIES[key].label} ${formatNumber(one.properties[key]! / unit.scale)} ${unit.symbol}`.trim();

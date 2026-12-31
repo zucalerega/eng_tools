@@ -2,7 +2,7 @@
 // stopped. A worker's gone once it's done, with all the memory it took.
 
 import type { MaterialProperties } from "../model";
-import { CannotSolve, deckOf, type Problem } from "./deck";
+import { CannotSolve, deckOf, liftedNext, type Problem } from "./deck";
 import { runCcx, runMesher } from "./kernels";
 import type { Mesh, MeshJob } from "./mesh";
 import { fieldsFrom, measure, type Fields, type Values } from "./results";
@@ -30,17 +30,34 @@ export async function answer(
         const mesh = await runMesher(ask.mesh);
         return {
             answer: mesh,
-            buffers: [mesh.nodes.buffer, mesh.elements.buffer, mesh.boundary.buffer] as ArrayBuffer[],
+            buffers: [mesh.nodes, mesh.elements, mesh.starts, mesh.boundary, mesh.became].map(
+                (array) => array.buffer as ArrayBuffer,
+            ),
         };
     }
     const started = performance.now();
     const { mesh, problem, material } = ask.solve;
     stage("Preparing");
-    const deck = deckOf(mesh, problem);
-    stage("Solving");
-    const solved = await runCcx(deck.text);
-    stage("Reading results");
-    const fields = fieldsFrom(problem.type, mesh, solved.frd, solved.dat, deck.applied);
+    let lifted: ReadonlySet<number> = new Set(); // where compression-only supports have let go
+    let deck = deckOf(mesh, problem);
+    let fields: Fields;
+    for (let turn = 1; ; turn++) {
+        stage(turn > 1 ? `Solving, contact iteration ${turn}` : "Solving");
+        const solved = await runCcx(deck.text);
+        stage("Reading results");
+        fields = fieldsFrom(problem.type, mesh, solved.frd, solved.dat, deck);
+        if (!deck.touching.length || !fields.stress) break;
+        const next = liftedNext(deck, lifted, { stress: fields.stress, moved: fields.modes[0]!.displacement });
+        const changed = deck.touching.filter((_, i) => next.has(i) !== lifted.has(i)).length;
+        // The last few, at its very edge, can go to and fro without it mattering.
+        if (changed <= (turn < 6 ? 0 : 0.005 * deck.touching.length)) break;
+        if (turn === MOST_TURNS)
+            throw new CannotSolve(
+                "The compression only support didn't settle: try a finer mesh, or a frictionless one",
+            );
+        lifted = next;
+        deck = deckOf(mesh, problem, lifted);
+    }
     if (!fields.modes.length) throw new CannotSolve("CalculiX finished without a result: try a finer mesh");
     const values = measure(problem.type, mesh, fields, deck.held, material);
     if (
@@ -55,6 +72,8 @@ export async function answer(
         buffers: arrays.flatMap((array) => (array ? [array.buffer as ArrayBuffer] : [])),
     };
 }
+
+const MOST_TURNS = 25;
 
 /** Something running: what comes of it, and stopping it (which it then ends with, as Stopped). */
 export interface Running<T> {

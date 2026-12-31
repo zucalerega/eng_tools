@@ -11,24 +11,28 @@
     "note": "The LOX main valve's bracket, in the shock at engine start. In 6061-T6 it misses its margin: swap the material's card for 7075-T6 and solve again.",
     "mesh": {
       "size": "4",
-      "curvature": 8,
-      "faces": [
-        {
-          "faces": [
-            {
-              "face": 2,
-              "area": 471.0497,
-              "at": [
-                5.819,
-                30,
-                5.819
-              ]
-            }
-          ],
-          "size": "1.5"
-        }
-      ]
+      "curvature": 16
     },
+    "controls": [
+      {
+        "id": "fillet",
+        "name": "Face sizing",
+        "type": "face",
+        "faces": [
+          {
+            "face": 2,
+            "area": 471.0497,
+            "at": [
+              5.819,
+              30,
+              5.819
+            ]
+          }
+        ],
+        "size": "1.5",
+        "note": "The fillet, where the stress peaks."
+      }
+    ],
     "supports": [
       {
         "id": "bolts",
@@ -96,6 +100,24 @@
         "y": "",
         "z": "",
         "note": "The valve's mass times the start shock, taken as steady, at the port it clamps to. From the hand calcs."
+      },
+      {
+        "id": "valve",
+        "name": "Valve mass",
+        "type": "mass",
+        "faces": [
+          {
+            "face": 13,
+            "area": 251.2233,
+            "at": [
+              2,
+              30,
+              35
+            ]
+          }
+        ],
+        "magnitude": "=m_valve",
+        "note": "Spread over the port it clamps to. Its center of mass is really off the face, which isn't in this."
       }
     ],
     "cases": [
@@ -113,11 +135,16 @@
       },
       {
         "id": "modes",
-        "name": "Modes",
+        "name": "Modal",
         "type": "modal",
-        "loads": [],
+        "loads": [
+          {
+            "load": "valve",
+            "factor": "1"
+          }
+        ],
         "modes": 4,
-        "note": "Of the bracket alone. With the valve's mass on it, it rings much lower."
+        "note": "With the valve's mass on its port."
       }
     ],
     "requirements": [
@@ -151,15 +178,16 @@
       {
         "id": "r3",
         "name": "STR-03",
-        "text": "The bracket with its valve shall ring above 150 Hz",
+        "text": "The bracket with its valve shall ring above 80 Hz",
         "source": "Vibration environment (made up)",
         "check": {
-          "type": "manual",
-          "met": null
+          "type": "result",
+          "case": "modes",
+          "measure": "first_frequency"
         },
         "op": ">=",
-        "limit": "",
-        "note": "A tap test, once the valve is on it: the Modes load case leaves out the valve's mass, so it can't show this."
+        "limit": "80 Hz",
+        "note": "A tap test should confirm it: the valve's offset from the port lowers it."
       }
     ],
     "sheets": [

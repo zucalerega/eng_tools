@@ -1239,8 +1239,17 @@ a number. A few codes come up in more than one place.
 - **... isn't on any face of the mesh: pick its faces again**: the part changed, or its body did, and the face is gone.
 - **Two supports move the same place differently**: they share an edge, and each says something else of it. Take the
   shared face off one, or have them agree.
+- **... shares an edge with another support: only one can hold it**: a remote displacement's faces move as one, so
+  nothing else can hold their edges. Take the other support off the faces beside it.
+- **The part lifts off its compression only supports**: the loads pull it away, so nothing holds it. Check the loads'
+  directions, or hold it another way. **The compression only support didn't settle**: where it touches kept changing;
+  try a smaller element size, or a frictionless support.
+- **The part can't be swept**: a sweep needs one section all the way between two flat faces. Set *Method* to Automatic
+  or Tetrahedrons.
+- **... is suppressed in the mesh**: a mesh control takes out a face that a load or a support is on. Take the face off
+  one of them.
 - **... ran out of memory: ask for a coarser mesh**: raise the element size, and put the small elements only where the
-  stress is, with *Finer on some faces*. Closing other tabs helps too.
+  stress is, with a *Face sizing* or a *Sphere of influence*. Closing other tabs helps too.
 - **The part's surface couldn't be remeshed**: the mesh is of its CAD triangles, whose elements are poorer. Try another
   element size, or take out features much smaller than an element.
 - **A result says the model has changed since this was solved**: something it depends on did (a load, the material's

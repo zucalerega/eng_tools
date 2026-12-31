@@ -1038,11 +1038,21 @@ requirements, the hand calculations, and the results together. It's for admins w
   analysis alone, until it's saved to the team's card or as a new one. **Materials** has all the cards, each with its
   source and its history. The ones Yansys comes with are typical published values, not design minimums: check yours
   against the stock's certificate.
-- **Supports** (fixed, frictionless, cylindrical, or moved by so much) and **loads** (a force, a pressure, a moment, a
-  bearing load, an acceleration, or a temperature) go on faces: click them on the part.
+  A graph shows each one's stress-strain curve, drawn from its card (an approximation past yield, and it says so), and
+  **Materials** compares up to four.
+- **Mesh:** tetrahedrons, or a sweep (Hex20 and Wedge15) where the part's section allows it, with quadratic or linear
+  elements. Set the element size, the growth rate, and how curves and thin walls are refined; leave out fillets and
+  holes too small to matter (**Defeaturing**); and add **mesh controls**: face and edge sizing, a sphere of influence,
+  refinement, or faces to suppress. Four quality metrics are graphed, and a bar picks out its elements on the part.
+- **Supports** (fixed, displacement, remote displacement, frictionless, cylindrical, elastic, compression only) and
+  **loads** (force, remote force, pressure, hydrostatic pressure, moment, bearing load, gravity, acceleration, rotational
+  velocity and acceleration, distributed mass, thermal condition) go on faces, or on the whole part: click the faces.
 - **Load cases** say which loads act together, and what each is multiplied by. A **static** one gives stress,
   displacement, and safety factors; a **modal** one, frequencies; a **buckling** one, how many times the loads the part
-  takes. **Check the mesh** solves a static one again on a finer mesh, and says how much the answer changed.
+  takes. **Check mesh convergence** solves a static one again on a finer mesh, and says how much the answer
+  changed.
+- **Results** are drawn on the mesh. Click a node or an element, or type its ID, to read its coordinates, stress, and
+  deformation; Ctrl+click selects more.
 - **Requirements** are checked by a load case's result, by a sheet's value, or by someone, and each says whether it's met
   and by how much.
 - **Sheets** are spreadsheets whose numbers have units, for hand calculations. A cell with a name can be used in any
@@ -1052,7 +1062,7 @@ requirements, the hand calculations, and the results together. It's for admins w
 - **Old results say so.** Change a load, a card, a sheet's number, or the part's version, and every result it affects is
   marked as old, and meets no requirement until it's solved again.
 - **When the part changes** in Vault, the analysis stays on its version until you press **Move to**, which finds each
-  load's and support's faces on the new one and says which it couldn't.
+  load's, support's, and mesh control's faces on the new one and says which it couldn't.
 - **Report** puts it all on a page, to print or save as a PDF. **Make slides** makes an analysis review in PowerPoint, on
   the team's template (an admin sets it there, from any PowerPoint file in the team's style), with tables and equations
   you can edit, and what's not met, not solved, or not checked under Open Points.

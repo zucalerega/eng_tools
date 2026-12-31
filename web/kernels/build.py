@@ -140,8 +140,9 @@ def mesher() -> None:
             ("-O2", "-std=c++20", f"-I{tetgen}", "-c", HERE / "mesher/mesher.cpp", "-o", out / "mesher.o"),
         ],
     )
-    functions = ["mesh", "message", "fallback", "nodes", "node_count", "elements", "element_count", "boundary"]
-    exported = ",".join([f"_yy_{f}" for f in [*functions, "boundary_count"]] + ["_malloc", "_free"])
+    functions = ["mesh", "message", "fallback", "swept", "became", "nodes", "node_count", "elements", "starts"]
+    functions += ["element_count", "boundary", "boundary_count"]
+    exported = ",".join([f"_yy_{f}" for f in functions] + ["_malloc", "_free"])
     run(
         *["em++", "-O2", "-fwasm-exceptions", *sorted(out.glob("*.o")), "-o", OUT / "mesher.mjs"],
         *["-sMODULARIZE", "-sEXPORT_ES6", "-sALLOW_MEMORY_GROWTH", "-sMAXIMUM_MEMORY=4GB", "-sSTACK_SIZE=4MB"],

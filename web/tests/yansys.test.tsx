@@ -67,7 +67,7 @@ test("a part is held, loaded, and solved, and a requirement checked; a change ma
     const file = await tab(team);
     const made = await analysis(team, team.chief, `Tab ${team.folder}`, {
         part: { file: file.id, version: 1, path: file.path, configuration: "", body: 0 },
-        mesh: { size: "4", curvature: 0, faces: [] },
+        mesh: { size: "4", curvature: 0 },
         cases: [{ id: "c1", name: "Proof", type: "static", loads: [] }],
         sheets: [{ id: "h1", name: "Loads", cells: { A1: { text: "2 kN", name: "F_limit" } } }],
     });
@@ -84,20 +84,20 @@ test("a part is held, loaded, and solved, and a requirement checked; a change ma
     choose("Add a face", flat[0]!.value);
     await userEvent.click(outline().getByRole("button", { name: "Add a load" }));
     choose("Add a face", flat[1]!.value);
-    fill("In x", "=F_limit");
+    fill("X component", "=F_limit");
     expect(details().getByText("= 2,000 N")).toBeTruthy();
 
     await userEvent.click(outline().getByRole("button", { name: /^Proof/ }));
     const ticks = details().getAllByRole("checkbox");
     if (!(ticks[0] as HTMLInputElement).checked) await userEvent.click(ticks[0]!);
-    fill("Load 1's factor", "1.5");
+    fill("Force scale factor", "1.5");
     await waitFor(() =>
         expect((details().getByRole("button", { name: "Solve" }) as HTMLButtonElement).disabled).toBe(false),
     );
     await userEvent.click(details().getByRole("button", { name: "Solve" }));
     await waitFor(() => expect(details().getByRole("region", { name: "Results" })).toBeTruthy(), { timeout: 60_000 });
     // The support pushes back as hard as the load pushes: 1.5 x 2 kN.
-    expect(details().getByText("Supports' force in x").nextSibling?.textContent).toMatch(/^−3,000 N/);
+    expect(details().getByText("Force reaction X").nextSibling?.textContent).toMatch(/^−3,000 N/);
 
     await userEvent.click(outline().getByRole("button", { name: "Add a requirement" }));
     fill("Requirement", "The tab shall not yield");
@@ -114,8 +114,8 @@ test("a part is held, loaded, and solved, and a requirement checked; a change ma
     });
 
     // Twice the load: the result's of the old one, so it says so, and meets nothing.
-    await userEvent.click(outline().getByRole("button", { name: /^Load 1/ }));
-    fill("In x", "4 kN");
+    await userEvent.click(outline().getByRole("button", { name: /^Force/ }));
+    fill("X component", "4 kN");
     await userEvent.click(outline().getByRole("button", { name: /^Proof/ }));
     expect(details().getByText(/The model has changed since this was solved/)).toBeTruthy();
     await userEvent.click(outline().getByRole("button", { name: /^REQ-1|^Requirement 1/ }));
@@ -125,6 +125,93 @@ test("a part is held, loaded, and solved, and a requirement checked; a change ma
     await userEvent.click(outline().getByRole("button", { name: /^REQ-1|^Requirement 1/ }));
     expect(details().getByText("Met")).toBeTruthy();
 }, 120_000);
+
+test("a mesh is controlled, made, and read: its quality, its nodes, and its elements, and a result's at them", async () => {
+    const team = await Team.create();
+    const file = await tab(team);
+    const made = await analysis(team, team.chief, `Mesh ${team.folder}`, {
+        part: { file: file.id, version: 1, path: file.path, configuration: "", body: 0 },
+        material: { from: "library:al-6061-t6" },
+        mesh: { size: "4", curvature: 0 },
+        cases: [{ id: "c1", name: "Proof", type: "static", loads: [] }],
+    });
+    renderApp(team.chief, `/yansys/analyses/${made.id}`);
+    await waitFor(() => expect(outline().getByRole("button", { name: "Mesh settings" })).toBeTruthy());
+    await userEvent.click(outline().getByRole("button", { name: "Mesh settings" }));
+    const generate = async () => {
+        const button = await waitFor(() => {
+            const found = details().getByRole("button", { name: "Generate mesh" }) as HTMLButtonElement;
+            expect(found.disabled).toBe(false);
+            return found;
+        });
+        await userEvent.click(button);
+        await waitFor(() => expect(details().getByText("Nodes")).toBeTruthy(), { timeout: 30_000 });
+        return Number(details().getByText("Elements", { selector: "dt" }).nextSibling!.textContent!.replace(",", ""));
+    };
+    choose("Method", "tetrahedra");
+    const coarse = await generate();
+    expect(details().getByText("Tet10").nextSibling?.textContent).toBe(coarse.toLocaleString("en-US"));
+
+    // Its worst elements, picked out of the histogram.
+    choose("Mesh metric", "skewness");
+    const bars = details().getAllByRole("button", { name: /elements$/ });
+    const counts = bars.map((bar) =>
+        Number(/: ([\d,]+) elements/.exec(bar.getAttribute("aria-label")!)![1]!.replace(",", "")),
+    );
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(coarse);
+    const some = counts.findIndex((count) => count > 1);
+    await userEvent.click(bars[some]!);
+    const picked = () => within(screen.getByRole("region", { name: "Selection" }));
+    expect(picked().getByText(`${counts[some]!.toLocaleString("en-US")} elements selected`)).toBeTruthy();
+
+    // A refinement on a face makes more of them, and the mesh there was isn't the model's any more.
+    await userEvent.click(outline().getByRole("button", { name: "Add a mesh control" }));
+    choose("Type", "refinement");
+    expect(outline().getByRole("button", { name: /^Refinement/ })).toBeTruthy(); // named for what it is
+    const flat = [...(details().getByLabelText("Add a face") as HTMLSelectElement).options].filter((one) =>
+        one.text.includes("flat"),
+    );
+    choose("Add a face", flat[0]!.value);
+    await userEvent.click(outline().getByRole("button", { name: "Mesh settings" }));
+    expect(await generate()).toBeGreaterThan(coarse);
+
+    // One node, by its number: where it is, and once it's solved, what it does.
+    await userEvent.click(outline().getByRole("button", { name: "Add a support" }));
+    choose("Add a face", flat[0]!.value);
+    await userEvent.click(outline().getByRole("button", { name: "Add a load" }));
+    choose("Type", "pressure");
+    choose("Add a face", flat[1]!.value);
+    fill("Magnitude", "2");
+    await userEvent.click(outline().getByRole("button", { name: /^Proof/ }));
+    const tick = details().getByRole("checkbox", { name: "Pressure" }) as HTMLInputElement;
+    if (!tick.checked) await userEvent.click(tick);
+    await userEvent.click(details().getByRole("button", { name: "Solve" }));
+    await waitFor(() => expect(details().getByRole("region", { name: "Results" })).toBeTruthy(), { timeout: 60_000 });
+    expect((screen.getByLabelText("Show mesh") as HTMLInputElement).checked).toBe(true);
+    choose("Selection filter", "node");
+    fill("Node ID", "12");
+    expect(picked().getByText("Node 12")).toBeTruthy();
+    expect(picked().getByText("X coordinate").nextSibling?.textContent).toMatch(/mm$/);
+    expect(picked().getByText("Equivalent (von Mises) stress").nextSibling?.textContent).toMatch(/Pa$/);
+    choose("Selection filter", "element");
+    fill("Element ID", "3");
+    expect(picked().getByText("Type").nextSibling?.textContent).toBe("Tet10");
+    expect(picked().getByText("Nodes").nextSibling?.textContent!.split(", ")).toHaveLength(10);
+    await userEvent.click(picked().getByRole("button", { name: "Clear" }));
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+}, 120_000);
+
+test("a change undone before it's saved leaves nothing to save", async () => {
+    const team = await Team.create();
+    const made = await analysis(team, team.chief, `Undone ${team.folder}`);
+    renderApp(team.chief, `/yansys/analyses/${made.id}`);
+    await waitFor(() => expect(outline().getByRole("button", { name: "Mesh settings" })).toBeTruthy());
+    await userEvent.click(outline().getByRole("button", { name: "Mesh settings" }));
+    fill("Element size", "3");
+    expect(screen.getByText("Saving…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Saved", {}, { timeout: 5000 })).toBeTruthy();
+});
 
 test("a sheet's cells are typed, named, and worked out with their units", async () => {
     const team = await Team.create();
@@ -174,6 +261,17 @@ test("someone else's save isn't written over: it says so, and keeps what you did
     expect((screen.getByLabelText("Element size") as HTMLInputElement).value).toBe("3");
 });
 
+test("materials' curves are drawn from their cards, together where they're ticked", async () => {
+    const team = await Team.create();
+    renderApp(team.chief, "/yansys/materials");
+    await userEvent.click(await screen.findByLabelText("Graph Aluminum 7075-T6"));
+    const drawn = () => screen.getByRole("img", { name: /yield/ }).getAttribute("aria-label");
+    expect(drawn()).toContain("Aluminum 7075-T6: yield 503 MPa, ultimate 572 MPa");
+    await userEvent.click(screen.getByLabelText("Graph Steel A36"));
+    expect(drawn()).toMatch(/7075.*; Steel A36: yield 250 MPa/);
+    expect(screen.getByText("Ramberg–Osgood approximation")).toBeTruthy(); // it isn't test data, and says so
+});
+
 test("a material's card is made from one Yansys comes with, changed, and used", async () => {
     const team = await Team.create();
     renderApp(team.chief, "/yansys/materials");
@@ -182,7 +280,7 @@ test("a material's card is made from one Yansys comes with, changed, and used", 
     const dialog = within(await screen.findByRole("dialog"));
     const name = `Heat ${team.folder}`;
     fireEvent.change(dialog.getByLabelText("Name"), { target: { value: name } });
-    fill("Yield strength", "290", dialog);
+    fill("Tensile yield strength", "290", dialog);
     await userEvent.click(dialog.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const card = (await screen.findByText(name)).closest("tr")!;

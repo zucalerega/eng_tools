@@ -1,133 +1,215 @@
-// A mesh: a part cut into second-order tetrahedra (CalculiX's C3D10), as the mesher makes them (web/kernels/mesher).
+// A mesh: a part cut into elements (elements.ts), as the mesher makes them (web/kernels/mesher), how good they are, and
+// what's on each of the part's faces.
 
-import { add, corner, cross, dot, norm, scale, sub, type Shape, type Vec } from "./shape";
+import { blend, KINDS, sideSamples, stretch, tableOf, type Kind, type Sample } from "./elements";
+import { corner, dot, norm, scale, sub, unit, type Shape, type Vec } from "./shape";
 
 export interface Mesh {
     nodes: Float64Array; // x, y, z of each, mm
-    elements: Int32Array; // 10 nodes of each, from 0: its corners, then the middles of its sides
-    /** Of each triangle on the outside: the CAD face it's on, its element, that element's side, and its 6 nodes. */
+    elements: Int32Array; // each one's nodes, from 0, one element after another: its corners, then its edges' middles
+    starts: Int32Array; // where each element's nodes begin in `elements`, and where the last one's end
+    /** Of each side that's on the outside, SIDE numbers: its CAD face, its element, and its nodes, corners first, with
+     * -1 after the last. */
     boundary: Int32Array;
+    became: Int32Array; // of each CAD face: 0 as it was, 1 taken off, 2 joined to another
     size: number; // mm: what was asked for
+    swept: boolean;
     fallback: boolean; // made of the part's own triangles, as its remeshed surface couldn't be filled
+}
+const SIDE = 10;
+
+/** What's asked of one of the part's faces. */
+export interface FaceMesh {
+    size: number; // mm; 0: none of its own
+    level: number; // refinement: its elements halved so many times
+    edgeSize: number; // mm, along its edges; 0: none of their own
+    divisions: number; // or how many elements each of its edges is cut into; 0: as the size makes it
+    suppress: boolean; // taken off, and the part closed over it
+    keep: boolean; // something's on it, so it's never taken for too small
+}
+export interface Sphere {
+    at: Vec;
+    radius: number;
+    size: number;
+}
+export type Method = "automatic" | "tetrahedra" | "sweep";
+export type FanMesh = "quad_tri" | "tri" | "quad";
+
+export interface MeshJob {
+    shape: Pick<Shape, "positions" | "indices" | "faceOf"> & { faces: { kind?: string; radius?: number }[] };
+    size: number; // mm
+    smallest?: number; // mm: the least a curve or a thin place makes it; a sixth of the size where it isn't said
+    curvature: number; // elements to a turn; 0: not refined
+    growth?: number; // how many times bigger the next element may be; 1.4 where it isn't said
+    gap?: number; // elements across a thin place; 0: not refined
+    defeature?: number; // mm: narrower faces go; 0: none does
+    method?: Method;
+    fan?: FanMesh; // a sweep's ends
+    divisions?: number; // a sweep's layers; 0: as the size makes it
+    source?: number; // the face a sweep starts from; -1: whichever suits
+    linear?: boolean;
+    faces?: Map<number, Partial<FaceMesh>>;
+    spheres?: Sphere[];
 }
 
 export const nodeCount = (mesh: Mesh): number => mesh.nodes.length / 3;
-export const elementCount = (mesh: Mesh): number => mesh.elements.length / 10;
+export const elementCount = (mesh: Mesh): number => mesh.starts.length - 1;
+export const elementNodes = (mesh: Mesh, element: number): Int32Array =>
+    mesh.elements.subarray(mesh.starts[element]!, mesh.starts[element + 1]!);
+export const kindOf = (mesh: Mesh, element: number): Kind => KINDS[mesh.starts[element + 1]! - mesh.starts[element]!]!;
+const pointsOf = (mesh: Mesh, nodes: ArrayLike<number>): Vec[] => Array.from(nodes, (node) => corner(mesh.nodes, node));
 
-export interface MeshJob {
-    shape: Pick<Shape, "positions" | "indices" | "faceOf">;
-    faceSizes: Float64Array; // mm, by face; 0: no size of its own
-    size: number; // mm
-    curvature: number; // elements to a turn; 0: not refined
-}
-
-export interface MeshQuality {
-    worst: number; // 1 is a perfect tetrahedron, 0 a flat one
-    poor: number; // how many are under 0.1
-    volume: number; // mm³
-}
-
-/** A tetrahedron's volume over its sides', to the power that makes a regular one 1. */
-export function qualityOf(mesh: Mesh): MeshQuality {
-    const found = { worst: 1, poor: 0, volume: 0 };
-    for (let e = 0; e < mesh.elements.length; e += 10) {
-        const p = [0, 1, 2, 3].map((k) => corner(mesh.nodes, mesh.elements[e + k]!)) as [Vec, Vec, Vec, Vec];
-        const volume = dot(cross(sub(p[1], p[0]), sub(p[2], p[0])), sub(p[3], p[0])) / 6; // as if its sides were straight
-        let sides = 0;
-        for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) sides += norm(sub(p[i]!, p[j]!)) ** 2;
-        const quality = volume > 0 ? (12 * Math.cbrt(9 * volume * volume)) / sides : 0;
-        found.volume += volumeOf(mesh, e);
-        found.worst = Math.min(found.worst, quality);
-        if (quality < 0.1) found.poor++;
+/** How many of each kind of element there are, by name. */
+export function kindsOf(mesh: Mesh): [string, number][] {
+    const found = new Map<string, number>();
+    for (let e = 0; e < elementCount(mesh); e++) {
+        const { name } = kindOf(mesh, e);
+        found.set(name, (found.get(name) ?? 0) + 1);
     }
-    return found;
+    return [...found];
 }
 
-const ENDS = [
-    [0, 1],
-    [1, 2],
-    [2, 0],
-    [0, 3],
-    [1, 3],
-    [2, 3],
-] as const; // the corners each of an element's middle nodes is between
-// Keast's 5 points, exact to the third power, which a curved element's volume is of.
-const INSIDE: [number, number[]][] = [
-    [-0.8, [1 / 4, 1 / 4, 1 / 4, 1 / 4]],
-    ...[0, 1, 2, 3].map((k): [number, number[]] => [0.45, [0, 1, 2, 3].map((i) => (i === k ? 1 / 2 : 1 / 6))]),
-];
+/** An element's points: where each is, how much of the volume it stands for, and each node's share of it. */
+export function insideOf(mesh: Mesh, element: number): { at: Vec; volume: number; share: number[] }[] {
+    const nodes = elementNodes(mesh, element);
+    const points = pointsOf(mesh, nodes);
+    return tableOf(nodes.length, "points").map(({ share, slope, weight }) => ({
+        at: blend(points, share),
+        volume: stretch(points, slope) * weight,
+        share,
+    }));
+}
+export const volumeOf = (mesh: Mesh, element: number): number =>
+    insideOf(mesh, element).reduce((sum, one) => sum + one.volume, 0);
 
-/** An element's volume, its sides curved as they are. */
-export function volumeOf(mesh: Mesh, element: number): number {
-    const p = Array.from(mesh.elements.subarray(element, element + 10), (node) => corner(mesh.nodes, node));
+// --- how good it is -----------------------------------------------------------------------------------------------
+
+/** What a mesh's elements are measured by, as Ansys Mechanical's mesh metrics are. */
+export type Metric = "quality" | "aspect" | "jacobian" | "skewness";
+export const METRICS: Record<Metric, { label: string; best: "high" | "low" }> = {
+    quality: { label: "Element quality", best: "high" },
+    aspect: { label: "Aspect ratio", best: "low" },
+    jacobian: { label: "Jacobian ratio", best: "low" },
+    skewness: { label: "Skewness", best: "low" },
+};
+// What makes the most even element of each shape's quality 1.
+const EVEN: Record<number, number> = { 4: 124.70765802, 6: 62.35382905, 8: 41.56921938 };
+const FOLDED = 1000; // a Jacobian ratio's worth no more said than this
+
+export function metricOf(mesh: Mesh, element: number, metric: Metric): number {
+    const nodes = elementNodes(mesh, element);
+    const kind = KINDS[nodes.length]!;
+    const points = pointsOf(mesh, nodes);
+    const lengths = () => kind.edges.map(([a, b]) => norm(sub(points[a]!, points[b]!)));
+    switch (metric) {
+        case "quality": {
+            const volume = volumeOf(mesh, element);
+            const sides = lengths().reduce((sum, one) => sum + one * one, 0);
+            // Curved sides can take it a little past 1.
+            return Math.min(1, Math.max(0, (EVEN[kind.corners]! * volume) / Math.sqrt(sides ** 3)));
+        }
+        case "aspect": {
+            const all = lengths();
+            return Math.max(...all) / Math.min(...all);
+        }
+        case "jacobian": {
+            const all = tableOf(nodes.length, "corners").map(({ slope }) => stretch(points, slope));
+            const [least, most] = [Math.min(...all), Math.max(...all)];
+            return least <= 0 ? FOLDED : Math.min(FOLDED, most / least);
+        }
+        case "skewness": {
+            // How far its sides' corners are from an even one's.
+            let worst = 0;
+            for (const side of kind.sides) {
+                const even = side.length === 3 ? 60 : 90;
+                side.forEach((at, k) => {
+                    const from = points[at]!;
+                    const next = unit(sub(points[side[(k + 1) % side.length]!]!, from));
+                    const last = unit(sub(points[side[(k + side.length - 1) % side.length]!]!, from));
+                    const angle = (Math.acos(Math.max(-1, Math.min(1, dot(next, last)))) * 180) / Math.PI;
+                    worst = Math.max(worst, (angle - even) / (180 - even), (even - angle) / even);
+                });
+            }
+            return worst;
+        }
+    }
+}
+
+export interface Quality {
+    metric: Metric;
+    of: Float32Array; // each element's
+    min: number;
+    max: number;
+    average: number;
+    deviation: number;
+}
+
+export function qualityOf(mesh: Mesh, metric: Metric = "quality"): Quality {
+    const count = elementCount(mesh);
+    const of = Float32Array.from({ length: count }, (_, e) => metricOf(mesh, e, metric));
+    let [min, max, sum, squares] = [Infinity, -Infinity, 0, 0];
+    for (const one of of) {
+        min = Math.min(min, one);
+        max = Math.max(max, one);
+        sum += one;
+        squares += one * one;
+    }
+    const average = sum / count;
+    return { metric, of, min, max, average, deviation: Math.sqrt(Math.max(0, squares / count - average ** 2)) };
+}
+export function wholeVolume(mesh: Mesh): number {
     let sum = 0;
-    for (const [weight, l] of INSIDE) {
-        const by = [0, 1, 2, 3].map((k) => scale(p[k]!, 4 * l[k]! - 1));
-        ENDS.forEach(([a, b], k) => {
-            by[a] = add(by[a]!, scale(p[4 + k]!, 4 * l[b]!));
-            by[b] = add(by[b]!, scale(p[4 + k]!, 4 * l[a]!));
-        });
-        const [x, y, z] = [1, 2, 3].map((k) => sub(by[k]!, by[0]!)) as [Vec, Vec, Vec];
-        sum += (weight * dot(cross(x, y), z)) / 6;
-    }
+    for (let e = 0; e < elementCount(mesh); e++) sum += volumeOf(mesh, e);
     return sum;
 }
 
-/** The outside triangles of some faces, as starts in `boundary`. */
-export function trianglesOf(mesh: Mesh, faces: ReadonlySet<number>): number[] {
+// --- the outside --------------------------------------------------------------------------------------------------
+
+/** How many outside sides there are; each is known by its number. */
+export const sideCount = (mesh: Mesh): number => mesh.boundary.length / SIDE;
+export const sideFace = (mesh: Mesh, side: number): number => mesh.boundary[SIDE * side]!;
+export const sideElement = (mesh: Mesh, side: number): number => mesh.boundary[SIDE * side + 1]!;
+export function sideNodes(mesh: Mesh, side: number): number[] {
     const found: number[] = [];
-    for (let i = 0; i < mesh.boundary.length; i += 9) if (faces.has(mesh.boundary[i]!)) found.push(i);
+    for (let k = SIDE * side + 2; k < SIDE * (side + 1) && mesh.boundary[k]! >= 0; k++) found.push(mesh.boundary[k]!);
+    return found;
+}
+/** How many corners a side with so many nodes has. */
+export const sideCorners = (nodes: number): number => (nodes % 3 === 0 ? 3 : 4);
+export const isMiddled = (nodes: number): boolean => nodes === 6 || nodes === 8;
+
+export function sidesOf(mesh: Mesh, faces: ReadonlySet<number>): number[] {
+    const found: number[] = [];
+    for (let i = 0; i < sideCount(mesh); i++) if (faces.has(sideFace(mesh, i))) found.push(i);
     return found;
 }
 
 /** Each face's nodes. */
 export function nodesOf(mesh: Mesh, faces: ReadonlySet<number>): Set<number> {
-    const found = new Set<number>();
-    for (const at of trianglesOf(mesh, faces)) for (let k = 3; k < 9; k++) found.add(mesh.boundary[at + k]!);
+    return new Set(sidesOf(mesh, faces).flatMap((side) => sideNodes(mesh, side)));
+}
+
+export function samplesOf(mesh: Mesh, side: number): { nodes: number[]; samples: Sample[] } {
+    const nodes = sideNodes(mesh, side);
+    return { nodes, samples: sideSamples(pointsOf(mesh, nodes)) };
+}
+
+/** The area each node of some faces stands for, all of it more than 0, and which way is out there: where a spring or a
+ * mass at nodes stands for one spread over the faces. */
+export function areasOf(mesh: Mesh, faces: ReadonlySet<number>): Map<number, { area: number; out: Vec }> {
+    const found = new Map<number, { area: number; out: Vec }>();
+    for (const side of sidesOf(mesh, faces)) {
+        const { nodes, samples } = samplesOf(mesh, side);
+        const whole = samples.reduce((sum, one) => sum + norm(one.area), 0);
+        // By the squares of the shares, as a second-order side's corners' own come to nothing, or less.
+        const squares = nodes.map((_, k) => samples.reduce((sum, one) => sum + one.share[k]! ** 2 * norm(one.area), 0));
+        const all = squares.reduce((a, b) => a + b, 0);
+        nodes.forEach((node, k) => {
+            const had = found.get(node) ?? { area: 0, out: [0, 0, 0] as Vec };
+            const out = samples.reduce<Vec>((sum, one) => sub(sum, scale(one.area, -(one.share[k]! ** 2))), had.out);
+            found.set(node, { area: had.area + (whole * squares[k]!) / all, out });
+        });
+    }
+    for (const one of found.values()) one.out = unit(one.out);
     return found;
-}
-
-/** A point of a 6-node triangle, by its corners' shares: where it is, the area it stands for, and which way is out. */
-export interface Sample {
-    at: Vec;
-    area: Vec; // out of the part, as long as the area it stands for
-    share: number[]; // each of its 6 nodes'
-}
-
-// Dunavant's 6 points, exact to the fourth power: a load that varies across a face (a moment's) stays right.
-const POINTS: [number, number, number, number][] = (
-    [
-        [0.44594849091596489, 0.22338158967801147],
-        [0.091576213509770743, 0.10995174365532187],
-    ] as const
-).flatMap(([a, weight]) => [
-    [a, a, 1 - 2 * a, weight],
-    [a, 1 - 2 * a, a, weight],
-    [1 - 2 * a, a, a, weight],
-]);
-
-/** Which way a 6-node triangle faces at a point of it, as long as twice its area if it were all like there. */
-export function facingOf(points: Vec[], [p, q, r]: readonly [number, number, number]): Vec {
-    const sum = (by: number[]) => by.reduce<Vec>((all, one, k) => add(all, scale(points[k]!, one)), [0, 0, 0]);
-    const last = sum([0, 0, 4 * r - 1, 0, 4 * q, 4 * p]);
-    return cross(
-        sub(sum([4 * p - 1, 0, 0, 4 * q, 0, 4 * r]), last),
-        sub(sum([0, 4 * q - 1, 0, 4 * p, 4 * r, 0]), last),
-    );
-}
-
-export function samplesOf(mesh: Mesh, at: number): { nodes: number[]; samples: Sample[] } {
-    const nodes = Array.from(mesh.boundary.subarray(at + 3, at + 9));
-    const points = nodes.map((node) => corner(mesh.nodes, node));
-    return {
-        nodes,
-        samples: POINTS.map(([p, q, r, weight]) => {
-            const share = [p * (2 * p - 1), q * (2 * q - 1), r * (2 * r - 1), 4 * p * q, 4 * q * r, 4 * r * p];
-            return {
-                at: share.reduce<Vec>((all, one, k) => add(all, scale(points[k]!, one)), [0, 0, 0]),
-                area: scale(facingOf(points, [p, q, r]), weight / 2),
-                share,
-            };
-        }),
-    };
 }

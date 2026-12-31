@@ -12,10 +12,29 @@ export const PROPERTIES: Record<PropertyKey, { label: string; dims: Dims; SI: st
     youngs_modulus: { label: "Young's modulus", dims: [-1, 1, -2, 0, 0], SI: "GPa", US: "Msi", needed: true },
     poissons_ratio: { label: "Poisson's ratio", dims: [0, 0, 0, 0, 0], SI: "", US: "", needed: true },
     density: { label: "Density", dims: [-3, 1, 0, 0, 0], SI: "g/cm³", US: "lbm/in³", needed: true },
-    yield_strength: { label: "Yield strength", dims: [-1, 1, -2, 0, 0], SI: "MPa", US: "ksi", needed: false },
-    ultimate_strength: { label: "Ultimate strength", dims: [-1, 1, -2, 0, 0], SI: "MPa", US: "ksi", needed: false },
-    thermal_expansion: { label: "Thermal expansion", dims: [0, 0, 0, -1, 0], SI: "1/K", US: "1/°R", needed: false },
-    conductivity: { label: "Conductivity", dims: [1, 1, -3, -1, 0], SI: "W/(m*K)", US: "W/(m*K)", needed: false },
+    yield_strength: { label: "Tensile yield strength", dims: [-1, 1, -2, 0, 0], SI: "MPa", US: "ksi", needed: false },
+    ultimate_strength: {
+        label: "Tensile ultimate strength",
+        dims: [-1, 1, -2, 0, 0],
+        SI: "MPa",
+        US: "ksi",
+        needed: false,
+    },
+    elongation: { label: "Elongation at break", dims: [0, 0, 0, 0, 0], SI: "%", US: "%", needed: false },
+    thermal_expansion: {
+        label: "Coefficient of thermal expansion",
+        dims: [0, 0, 0, -1, 0],
+        SI: "1/K",
+        US: "1/°R",
+        needed: false,
+    },
+    conductivity: {
+        label: "Thermal conductivity",
+        dims: [1, 1, -3, -1, 0],
+        SI: "W/(m*K)",
+        US: "W/(m*K)",
+        needed: false,
+    },
 };
 export const PROPERTY_KEYS = Object.keys(PROPERTIES) as PropertyKey[];
 
@@ -45,7 +64,7 @@ export function materialOf(ref: MaterialRef | null, all: Materials): Resolved | 
     const changed = PROPERTY_KEYS.filter((one) => own[one] !== undefined && own[one] !== from.properties[one]);
     return {
         name: from.name,
-        properties: { ...from.properties, ...own },
+        properties: { ...from.properties, elongation: from.properties.elongation ?? null, ...own },
         source: from.source,
         card,
         changed,

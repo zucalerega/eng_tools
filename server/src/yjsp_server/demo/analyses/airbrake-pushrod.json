@@ -11,8 +11,7 @@
     "note": "The rod that drives the airbrakes, pushed on: whether it buckles before it yields.",
     "mesh": {
       "size": "2",
-      "curvature": 8,
-      "faces": []
+      "curvature": 8
     },
     "supports": [
       {

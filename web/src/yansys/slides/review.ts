@@ -11,10 +11,10 @@ import { FIELDS, MEASURES } from "../fea/results";
 import type { Shape } from "../fea/shape";
 import { faceName } from "../fields";
 import { PROPERTIES, PROPERTY_KEYS, propertyUnit } from "../cards";
-import { CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type LoadCase } from "../model";
+import { acts, CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type LoadCase } from "../model";
 import type { Shown } from "../View";
 import { fieldSaid } from "../ViewPane";
-import { check, checksOf, LENGTH, loadSaid, measuresOf, said, supportSaid, type Study } from "../resolve";
+import { check, checksOf, loadSaid, measuresOf, meshSaid, said, supportSaid, type Study } from "../resolve";
 import {
     filled,
     type Block,
@@ -121,9 +121,7 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): S
         ...(model.supports.length ? [] : [{ text: "None" }]),
         ...model.supports.flatMap((one) => [
             { text: `${one.name}: ${SUPPORT_TYPES[one.type].label.toLowerCase()}, ${faces(shape, one.faces)}` },
-            ...(one.type === "fixed" || one.type === "frictionless"
-                ? []
-                : [{ text: supportSaid(one, study), under: true }]),
+            ...(supportSaid(one, study) ? [{ text: supportSaid(one, study), under: true }] : []),
             ...(one.note ? [{ text: one.note, under: true }] : []),
         ]),
         { text: "Loads (red)", bold: true },
@@ -138,18 +136,17 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): S
         add("Boundary Conditions", "How is it held, and what pushes on it?", shots.setup, bullets(held), 0.52);
     else add("Boundary Conditions", "How is it held, and what pushes on it?", bullets(held));
 
-    const loaded = model.cases.filter((one) => one.type !== "modal");
-    if (loaded.length && model.loads.length)
+    if (model.cases.length && model.loads.length)
         add("Load Cases", "Which loads act together, and how much of each?", {
             kind: "table",
-            head: ["Load case", "Type", ...model.loads.map((load) => load.name), "Why"],
+            head: ["Load case", "Type", ...model.loads.map((load) => load.name), "Comment"],
             widths: [2, 1.3, ...model.loads.map(() => 1.4), 3.5],
             right: model.loads.map((_, i) => i + 2),
             rows: model.cases.map((one) => [
                 one.name,
                 CASE_TYPES[one.type].label,
                 ...model.loads.map((load) => {
-                    const its = one.type === "modal" ? undefined : one.loads.find((each) => each.load === load.id);
+                    const its = acts(load, one.type) ? one.loads.find((each) => each.load === load.id) : undefined;
                     if (!its) return "–";
                     const factor = study.book.field(its.factor, [0, 0, 0, 0, 0], {
                         symbol: "",
@@ -182,8 +179,8 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): S
                 : [];
         });
         const table: Table = { kind: "table", head: ["Result", "Value"], widths: [3, 1.5], right: [1], rows: values };
-        const { nodes, elements, size, change_stress: change } = result.mesh;
-        const caption = `${nodes?.toLocaleString("en-US")} nodes, ${elements?.toLocaleString("en-US")} second-order tetrahedra${size === undefined ? "" : `, about ${said({ value: size, dims: LENGTH }, model, 3)} across`}. ${result.solver}.`;
+        const change = result.mesh.change_stress;
+        const caption = `${meshSaid(result.mesh, model)}. ${result.solver}.`;
         const takeaways = takeawaysOf(one, study);
         if (one.type === "static")
             takeaways.push(

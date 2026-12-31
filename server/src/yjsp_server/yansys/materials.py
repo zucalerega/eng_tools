@@ -3,8 +3,8 @@ which anyone who may use Yansys adds and changes; every version of a card is kep
 only hidden, as analyses may name it.
 
 A card's properties, in SI: its Young's modulus (Pa), Poisson's ratio, density (kg/m³), yield and ultimate strengths
-(Pa), coefficient of thermal expansion (1/K), and conductivity (W/m/K). What isn't known is null: Yansys says so where
-it's needed, rather than taking it as zero.
+(Pa), elongation at break (of its length: 0.12 is 12%), coefficient of thermal expansion (1/K), and conductivity
+(W/m/K). What isn't known is null: Yansys says so where it's needed, rather than taking it as zero.
 """
 
 from collections.abc import Sequence
@@ -36,6 +36,7 @@ class Properties(BaseModel):
     density: float = Field(gt=0, le=30000, allow_inf_nan=False)
     yield_strength: float | None = Field(None, gt=0, le=1e11, allow_inf_nan=False)
     ultimate_strength: float | None = Field(None, gt=0, le=1e11, allow_inf_nan=False)
+    elongation: float | None = Field(None, gt=0, le=10, allow_inf_nan=False)
     thermal_expansion: float | None = Field(None, ge=-1e-3, le=1e-3, allow_inf_nan=False)
     conductivity: float | None = Field(None, gt=0, le=1e4, allow_inf_nan=False)
 
@@ -46,6 +47,7 @@ WORDS = {
     "density": "The density",
     "yield_strength": "The yield strength",
     "ultimate_strength": "The ultimate strength",
+    "elongation": "The elongation at break",
     "thermal_expansion": "The thermal expansion",
     "conductivity": "The conductivity",
 }
@@ -76,26 +78,39 @@ _TYPICAL = (
 
 def _minimums(spec: str) -> str:
     return (
-        f"Strengths: {spec}'s minimums at room temperature. The rest: typical published values. Before flight, check "
-        "them against the material's certificate."
+        f"Strengths and elongation: {spec}'s minimums at room temperature. The rest: typical published values. "
+        "Before flight, check them against the material's certificate."
     )
 
 
-# Name, E (GPa), Poisson's ratio, density (kg/m³), yield and ultimate (MPa), expansion (µm/m/K), conductivity (W/m/K).
-_ROWS: tuple[tuple[str, str, float, float, float, float, float, float, float, str], ...] = (
-    ("al-6061-t6", "Aluminum 6061-T6", 68.9, 0.33, 2700, 276, 310, 23.6, 167, _TYPICAL),
-    ("al-7075-t6", "Aluminum 7075-T6", 71.7, 0.33, 2810, 503, 572, 23.4, 130, _TYPICAL),
-    ("al-2024-t3", "Aluminum 2024-T3", 73.1, 0.33, 2780, 345, 483, 23.2, 121, _TYPICAL),
-    ("al-5052-h32", "Aluminum 5052-H32", 70.3, 0.33, 2680, 193, 228, 23.8, 138, _TYPICAL),
-    ("ss-304", "Stainless steel 304, annealed", 193, 0.29, 8000, 205, 515, 17.3, 16.2, _minimums("ASTM A240")),
-    ("ss-316", "Stainless steel 316, annealed", 193, 0.29, 8000, 205, 515, 16.0, 16.3, _minimums("ASTM A240")),
-    ("ss-17-4-h900", "Stainless steel 17-4 PH, H900", 197, 0.272, 7800, 1170, 1310, 10.8, 17.8, _minimums("ASTM A564")),
-    ("steel-4130-n", "Steel 4130, normalized", 205, 0.29, 7850, 435, 670, 12.2, 42.7, _TYPICAL),
-    ("steel-a36", "Steel A36", 200, 0.29, 7850, 250, 400, 11.7, 51.9, _minimums("ASTM A36")),
-    ("in-718", "Inconel 718, aged", 200, 0.294, 8190, 1034, 1276, 13.0, 11.4, _minimums("AMS 5663")),
-    ("ti-6al-4v", "Titanium 6Al-4V, annealed", 113.8, 0.342, 4430, 880, 950, 8.6, 6.7, _TYPICAL),
-    ("cu-c110", "Copper C110, annealed", 115, 0.31, 8940, 69, 220, 17.0, 388, _TYPICAL),
-    ("brass-360", "Brass 360, half hard", 97, 0.31, 8490, 310, 385, 20.5, 115, _TYPICAL),
+# Name, E (GPa), Poisson's ratio, density (kg/m³), yield and ultimate (MPa), elongation (%), expansion (µm/m/K),
+# conductivity (W/m/K).
+_ROWS: tuple[tuple[str, str, float, float, float, float, float, float, float, float, str], ...] = (
+    ("al-6061-t6", "Aluminum 6061-T6", 68.9, 0.33, 2700, 276, 310, 12, 23.6, 167, _TYPICAL),
+    ("al-7075-t6", "Aluminum 7075-T6", 71.7, 0.33, 2810, 503, 572, 11, 23.4, 130, _TYPICAL),
+    ("al-2024-t3", "Aluminum 2024-T3", 73.1, 0.33, 2780, 345, 483, 18, 23.2, 121, _TYPICAL),
+    ("al-5052-h32", "Aluminum 5052-H32", 70.3, 0.33, 2680, 193, 228, 12, 23.8, 138, _TYPICAL),
+    ("ss-304", "Stainless steel 304, annealed", 193, 0.29, 8000, 205, 515, 40, 17.3, 16.2, _minimums("ASTM A240")),
+    ("ss-316", "Stainless steel 316, annealed", 193, 0.29, 8000, 205, 515, 40, 16.0, 16.3, _minimums("ASTM A240")),
+    (
+        "ss-17-4-h900",
+        "Stainless steel 17-4 PH, H900",
+        197,
+        0.272,
+        7800,
+        1170,
+        1310,
+        10,
+        10.8,
+        17.8,
+        _minimums("ASTM A564"),
+    ),
+    ("steel-4130-n", "Steel 4130, normalized", 205, 0.29, 7850, 435, 670, 25, 12.2, 42.7, _TYPICAL),
+    ("steel-a36", "Steel A36", 200, 0.29, 7850, 250, 400, 20, 11.7, 51.9, _minimums("ASTM A36")),
+    ("in-718", "Inconel 718, aged", 200, 0.294, 8190, 1034, 1276, 12, 13.0, 11.4, _minimums("AMS 5663")),
+    ("ti-6al-4v", "Titanium 6Al-4V, annealed", 113.8, 0.342, 4430, 880, 950, 14, 8.6, 6.7, _TYPICAL),
+    ("cu-c110", "Copper C110, annealed", 115, 0.31, 8940, 69, 220, 45, 17.0, 388, _TYPICAL),
+    ("brass-360", "Brass 360, half hard", 97, 0.31, 8490, 310, 385, 25, 20.5, 115, _TYPICAL),
 )
 LIBRARY: tuple[dict[str, Any], ...] = tuple(
     {
@@ -107,12 +122,13 @@ LIBRARY: tuple[dict[str, Any], ...] = tuple(
             "density": float(density),
             "yield_strength": strength * 1e6,
             "ultimate_strength": ultimate * 1e6,
+            "elongation": round(elongation / 100, 4),
             "thermal_expansion": round(expansion * 1e-6, 10),
             "conductivity": float(conductivity),
         },
         "source": source,
     }
-    for key, name, modulus, poisson, density, strength, ultimate, expansion, conductivity, source in _ROWS
+    for key, name, modulus, poisson, density, strength, ultimate, elongation, expansion, conductivity, source in _ROWS
 )
 
 

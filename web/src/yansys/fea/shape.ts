@@ -22,13 +22,15 @@ export const unit = (a: Vec): Vec => {
 export interface Face {
     area: number; // mm²
     at: Vec; // its middle
-    normal: Vec; // out of the part, on average; a hole's or a shaft's all but cancels
+    normal: Vec; // out of the part, on average: nothing to go by for a hole or a shaft
     kind: "flat" | "round" | "other";
     /** round: a cylinder's axis, a point on it, and its radius; inside says it's a hole. */
     axis?: Vec;
     center?: Vec;
     radius?: number;
     inside?: boolean;
+    /** round: all the way around, as a hole is and a fillet isn't. */
+    whole?: boolean;
 }
 
 export interface Shape {
@@ -92,7 +94,9 @@ function faceFrom(normals: Vec[], middles: Vec[], corners: Vec[]): Face {
     const normal = unit(total);
     if (norm(total) / 2 > area * 0.99999) return { area, at, normal, kind: "flat" };
     const round = cylinder(normals.map(unit), middles, areas, corners);
-    return round ? { area, at, normal, kind: "round", ...round } : { area, at, normal, kind: "other" };
+    return round
+        ? { area, at, normal, kind: "round", ...round, whole: norm(total) / 2 < area * 0.02 }
+        : { area, at, normal, kind: "other" };
 }
 
 /** The cylinder a face is part of, if it is: its normals all square to one line, and its points all as far from it. */

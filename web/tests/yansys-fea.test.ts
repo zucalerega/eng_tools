@@ -12,7 +12,21 @@ import {
     type SolvedSupport,
 } from "../src/yansys/fea/deck";
 import { canSolve, kernelsFrom, runCcx, runMesher } from "../src/yansys/fea/kernels";
-import { elementCount, nodeCount, nodesOf, qualityOf, type Mesh } from "../src/yansys/fea/mesh";
+import { answer, type Solution } from "../src/yansys/fea/run";
+import {
+    elementCount,
+    kindsOf,
+    nodeCount,
+    nodesOf,
+    qualityOf,
+    samplesOf,
+    sideCount,
+    sideFace,
+    sideNodes,
+    wholeVolume,
+    type Mesh,
+    type MeshJob,
+} from "../src/yansys/fea/mesh";
 import { fieldsFrom, measure, principals, vonMises } from "../src/yansys/fea/results";
 import { rematch, faceRef, shapeFrom, suggestedSize, type Shape, type Vec } from "../src/yansys/fea/shape";
 import type { MaterialProperties } from "../src/yansys/model";
@@ -72,25 +86,90 @@ function tube(inner: number, outer: number, length: number, around = 48): Shape 
     });
 }
 
+/** An outline in x and z, drawn out along y. Its faces are the outline's sides, in order, then its ends. Every corner has
+ * to be in sight of the first. */
+function extruded(outline: readonly (readonly [number, number])[], depth: number): Shape {
+    const n = outline.length;
+    const fan = Array.from({ length: n - 2 }, (_, i) => [0, i + 1, i + 2] as const);
+    const faces = [
+        ...outline.map((_, i) => {
+            const j = (i + 1) % n;
+            return [i, j + n, j, i, i + n, j + n];
+        }),
+        fan.flat(),
+        fan.flatMap(([a, b, c]) => [a + n, c + n, b + n]),
+    ];
+    let first = 0;
+    return shapeFrom({
+        positions: new Float32Array([0, depth].flatMap((y) => outline.flatMap(([x, z]) => [x, y, z]))),
+        indices: new Uint32Array(faces.flat()),
+        faces: faces.map((one) => {
+            const count = one.length / 3;
+            first += count;
+            return { first: first - count, count };
+        }),
+    });
+}
+
+/** A block on a wider one, 20 mm wide and high, drawn out 20 mm: its section along z changes on the way. */
+const stepped = (): Shape =>
+    extruded(
+        [
+            [0, 0],
+            [20, 0],
+            [20, 10],
+            [10, 10],
+            [10, 20],
+            [0, 20],
+        ],
+        20,
+    );
+
+/** A plate 40 x 40 x 6 mm with a 4 mm hole through its middle: its bore, its four sides as one face, bottom, and top. */
+function drilled(): Shape {
+    const around = 32;
+    const positions: number[] = [];
+    for (let i = 0; i < around; i++) {
+        const [x, y] = [Math.cos((2 * Math.PI * i) / around), Math.sin((2 * Math.PI * i) / around)];
+        const out = 20 / Math.max(Math.abs(x), Math.abs(y));
+        for (const r of [2, out]) positions.push(r * x, r * y, 0, r * x, r * y, 6);
+    }
+    const quad = (a: number, b: number, c: number, d: number) => [a, b, c, a, c, d];
+    const sides: number[][] = [[], [], [], []];
+    for (let i = 0; i < around; i++) {
+        const [p, q] = [4 * i, 4 * ((i + 1) % around)];
+        sides[0]!.push(...quad(p, p + 1, q + 1, q));
+        sides[1]!.push(...quad(p + 2, q + 2, q + 3, p + 3));
+        sides[2]!.push(...quad(p, q, q + 2, p + 2));
+        sides[3]!.push(...quad(p + 1, p + 3, q + 3, q + 1));
+    }
+    return shapeFrom({
+        positions: new Float32Array(positions),
+        indices: new Uint32Array(sides.flat()),
+        faces: sides.map((_, i) => ({ first: 2 * around * i, count: 2 * around })),
+    });
+}
+
 const STEEL: MaterialProperties = {
     youngs_modulus: 200e9,
     poissons_ratio: 0.3,
     density: 7850,
     yield_strength: 250e6,
     ultimate_strength: 400e6,
+    elongation: 0.2,
     thermal_expansion: 12e-6,
     conductivity: null,
 };
 const solved = { modulus: 200e3, poisson: 0.3, density: 7.85e-9, expansion: 12e-6 };
 
-const meshed = (shape: Shape, size: number, curvature = 0): Promise<Mesh> =>
-    runMesher({ shape, size, curvature, faceSizes: new Float64Array(shape.faces.length) });
+const meshed = (shape: Shape, size: number, curvature = 0, more: Partial<MeshJob> = {}): Promise<Mesh> =>
+    runMesher({ shape, size, curvature, method: "tetrahedra", ...more });
 
 async function solve(mesh: Mesh, problem: Partial<Problem>) {
     const deck = deckOf(mesh, { type: "static", material: solved, supports: [], loads: [], modes: 3, ...problem });
     const { frd, dat } = await runCcx(deck.text);
     const type = problem.type ?? "static";
-    const fields = fieldsFrom(type, mesh, frd, dat, deck.applied);
+    const fields = fieldsFrom(type, mesh, frd, dat, deck);
     return { fields, deck, values: measure(type, mesh, fields, deck.held, STEEL) };
 }
 
@@ -112,12 +191,12 @@ describe("a cantilever, 100 x 10 x 10 mm of steel", () => {
     });
 
     it("is meshed whole, with every face's triangles on it", () => {
-        expect(qualityOf(mesh).volume).toBeCloseTo(10_000, 3);
-        expect(qualityOf(mesh).worst).toBeGreaterThan(0.1);
-        for (let i = 0; i < mesh.boundary.length; i += 9) {
-            const x = mesh.nodes[3 * mesh.boundary[i + 3]!]!;
-            if (mesh.boundary[i] === 0) expect(x).toBeCloseTo(0, 6);
-            if (mesh.boundary[i] === 1) expect(x).toBeCloseTo(100, 6);
+        expect(wholeVolume(mesh)).toBeCloseTo(10_000, 3);
+        expect(qualityOf(mesh).min).toBeGreaterThan(0.03);
+        for (let i = 0; i < sideCount(mesh); i++) {
+            const x = mesh.nodes[3 * sideNodes(mesh, i)[0]!]!;
+            if (sideFace(mesh, i) === 0) expect(x).toBeCloseTo(0, 6);
+            if (sideFace(mesh, i) === 1) expect(x).toBeCloseTo(100, 6);
         }
     });
 
@@ -195,6 +274,105 @@ describe("a cantilever, 100 x 10 x 10 mm of steel", () => {
     });
 });
 
+describe("supports and loads, against what's known of each", () => {
+    const beam = box([100, 10, 10]);
+    const block = box([30, 20, 10]);
+    const rails = (...faces: number[]): SolvedSupport[] =>
+        faces.map((face) => ({ name: "", type: "frictionless", faces: [face] }));
+    const most = (all: Float32Array) => all.reduce((a, b) => Math.max(a, Math.abs(b)), 0);
+    let mesh: Mesh;
+    let solid: Mesh;
+    beforeAll(async () => {
+        [mesh, solid] = await Promise.all([meshed(beam, 4), meshed(block, 4)]);
+    });
+
+    it("a remote displacement turns a beam's end: Eθc/L, and θL/2 at its tip", async () => {
+        const { values, fields } = await solve(mesh, {
+            supports: [
+                fixed(0),
+                {
+                    name: "",
+                    type: "remote",
+                    faces: [1],
+                    at: [100, 5, 5],
+                    by: [null, null, null],
+                    turn: [null, 0.01, null],
+                },
+            ],
+        });
+        near(values.max_displacement, 0.5e-3, 0.02);
+        const top = [...nodesOf(mesh, new Set([5]))].filter((node) => Math.abs(mesh.nodes[3 * node]! - 50) < 25);
+        const worst = top.map((node) => Math.max(...principals(fields.stress!, node).map(Math.abs)));
+        near(worst.reduce((a, b) => a + b, 0) / worst.length, 100, 0.01);
+    });
+
+    it("an elastic support gives by p/k", async () => {
+        const { values, fields } = await solve(solid, {
+            supports: [...rails(0, 2), { name: "", type: "elastic", faces: [4], stiffness: 10 }],
+            loads: [{ name: "", type: "pressure", faces: [5], pressure: 1 }],
+        });
+        near(most(fields.modes[0]!.displacement), 0.1 + (1 * 10) / 200e3, 0.002);
+        near(values.reaction_z, 600, 0.005);
+    });
+
+    it("a block bounces on an elastic support at √(kA/m)", async () => {
+        const { values } = await solve(solid, {
+            type: "modal",
+            supports: [...rails(0, 2), { name: "", type: "elastic", faces: [4], stiffness: 10 }],
+        });
+        near(values.first_frequency, Math.sqrt((10 * 600) / (7.85e-9 * 6000)) / 2 / Math.PI, 0.005);
+    });
+
+    it("a compression only support pushes, and lets what's pulled lift off", async () => {
+        const run = async (loads: SolvedLoad[]) => {
+            const supports = [...rails(0, 2), { name: "Table", type: "compression" as const, faces: [4] }];
+            const problem: Problem = { type: "static", material: solved, supports, loads, modes: 1 };
+            const made = await answer({ solve: { mesh: solid, problem, material: STEEL } }, () => undefined);
+            return made.answer as Solution;
+        };
+        const press: SolvedLoad = { name: "", type: "force", faces: [5], force: [0, 0, -600] };
+        near((await run([press])).values.reaction_z, 600, 0.005);
+        // 600 N, moved 10 mm along x by the moment: past its middle third, so one end's off the table.
+        const tipped = await run([press, { name: "", type: "moment", faces: [5], moment: [0, 6000, 0] }]);
+        near(tipped.values.reaction_z, 600, 0.005);
+        const lifted = [...nodesOf(solid, new Set([4]))].filter(
+            (node) => tipped.fields.modes[0]!.displacement[3 * node + 2]! > 1e-7,
+        );
+        expect(lifted.length).toBeGreaterThan(5);
+        lifted.forEach((node) => expect(solid.nodes[3 * node]!).toBeLessThan(20));
+        await expect(run([{ ...press, force: [0, 0, 600] }])).rejects.toThrow();
+    });
+
+    it("a spinning bar's pulled by ρω²L²/2 at its axis", async () => {
+        const { values } = await solve(mesh, {
+            supports: rails(0, 2, 4),
+            loads: [{ name: "", type: "rotation", faces: [], velocity: [0, 0, 1000], center: [0, 0, 0] }],
+        });
+        near(values.max_principal, 39.25e6, 0.02);
+        near(values.reaction_x, -7.85e-9 * 1e4 * 1e6 * 50, 0.002); // mω²L/2
+    });
+
+    it("a mass on a beam's end lowers how fast it rings", async () => {
+        const { values } = await solve(mesh, {
+            type: "modal",
+            supports: [fixed(0)],
+            loads: [{ name: "", type: "mass", faces: [1], mass: 1e-3 }],
+        });
+        near(values.first_frequency, 111.5, 0.015); // √(3EI / L³(M + 0.236 m)) / 2π
+    });
+
+    it("a mass weighs, and drags as the part's sped up", async () => {
+        const { values } = await solve(mesh, {
+            supports: [fixed(0)],
+            loads: [
+                { name: "", type: "mass", faces: [1], mass: 1e-3 },
+                { name: "", type: "acceleration", faces: [], acceleration: [0, 0, 9806.65] },
+            ],
+        });
+        near(values.reaction_z, (1e-3 + 7.85e-5) * 9806.65, 1e-3);
+    });
+});
+
 describe("a load worked out at the nodes", () => {
     it("adds up to what was asked for, whatever kind it is", async () => {
         const mesh = await meshed(box([30, 20, 10]), 5);
@@ -221,6 +399,16 @@ describe("a load worked out at the nodes", () => {
             0,
             -weight,
         ]);
+        // A fluid 12 deep at the bottom of a 10 tall face: γ times the depth of its middle, times its area.
+        const fluid = { name: "", type: "hydrostatic" as const, faces: [0], gradient: 0.01, up: [0, 0, 1] as Vec };
+        close(total(force({ ...fluid, level: 12 })), [14, 0, 0]);
+        close(total(force({ ...fluid, level: -1 })), [0, 0, 0]);
+        const far = force({ name: "", type: "remote_force", faces: [1], force: [10, -20, 30], at: [80, 5, -40] });
+        close(total(far), [10, -20, 30]);
+        close(about(far, [80, 5, -40]), [0, 0, 0]);
+        // Turned faster and faster about z: each bit is dragged by how far it is from the axis.
+        const spun = force({ name: "", type: "spin", faces: [], acceleration: [0, 0, 1e6], center: [0, 0, 0] });
+        close(total(spun), [7.85e-9 * 6000 * 1e6 * 10, -7.85e-9 * 6000 * 1e6 * 15, 0]);
         const twist = force({ name: "", type: "moment", faces: [1], moment: [100, 20, -30] });
         close(total(twist), [0, 0, 0]);
         close(about(twist, [7, 8, 9]), [100, 20, -30]);
@@ -277,15 +465,10 @@ describe("a pressurized tube", () => {
 describe("a tube, its mesh as coarse as 12 elements around", () => {
     it("is as round as the part, not an octagon", async () => {
         const part = tube(5, 10, 80, 96);
-        const mesh = await runMesher({
-            shape: { positions: part.positions, indices: part.indices, faceOf: part.faceOf },
-            size: 8,
-            faceSizes: new Float64Array(4),
-            curvature: 12,
-        });
+        const mesh = await meshed(part, 8, 12);
         // With straight sides, a 12-sided one's: 4% under.
-        expect(qualityOf(mesh).volume / part.volume).toBeCloseTo(1, 2);
-        expect(qualityOf(mesh).worst).toBeGreaterThan(0.05);
+        expect(wholeVolume(mesh) / part.volume).toBeCloseTo(1, 2);
+        expect(qualityOf(mesh).min).toBeGreaterThan(0.02);
     });
 });
 
@@ -346,4 +529,137 @@ it("says a part whose surface isn't closed can't be meshed", async () => {
     const whole = box([10, 10, 10]);
     const open = { ...whole, indices: whole.indices.slice(0, 30), faceOf: whole.faceOf.slice(0, 30) };
     await expect(meshed(open, 3)).rejects.toThrow("isn't closed (4 open edges)");
+});
+
+/** What anyone can check of a mesh: it's closed, its elements fill what its outside bounds, and each face is as big as
+ * the part's. */
+function sound(mesh: Mesh, shape: Shape) {
+    const [flux, areas]: [Vec, number[]] = [[0, 0, 0], shape.faces.map(() => 0)];
+    let inside = 0;
+    for (let i = 0; i < sideCount(mesh); i++)
+        for (const { at, area } of samplesOf(mesh, i).samples) {
+            area.forEach((x, k) => (flux[k]! += x));
+            inside += (at[0] * area[0] + at[1] * area[1] + at[2] * area[2]) / 3;
+            areas[sideFace(mesh, i)]! += Math.hypot(...area);
+        }
+    expect(Math.hypot(...flux)).toBeLessThan(1e-6);
+    expect(inside / wholeVolume(mesh)).toBeCloseTo(1, 9);
+    expect(qualityOf(mesh, "jacobian").max).toBeLessThan(100);
+    return areas;
+}
+
+describe("meshing", () => {
+    const beam = box([100, 10, 10]);
+    const tip: SolvedLoad = { name: "Tip", type: "force", faces: [1], force: [0, 0, -1000] };
+
+    it.each([
+        ["quad_tri", false, "Hex20,Wedge15", 0.01],
+        ["tri", false, "Wedge15", 0.01],
+        ["quad", false, "Hex20", 0.01],
+        ["quad", true, "Hex8", 0.03],
+    ] as const)("sweeps a beam in %s (linear: %s), which bends as theory says", async (fan, linear, kinds, within) => {
+        const mesh = await meshed(beam, linear ? 2 : 4, 0, { method: "sweep", fan, linear, source: 0 });
+        expect(mesh.swept).toBe(true);
+        const names = kindsOf(mesh).map(([name]) => name);
+        expect(names.sort().join()).toBe(kinds);
+        sound(mesh, beam).forEach((area, face) => expect(area).toBeCloseTo(beam.faces[face]!.area, 3));
+        const { values } = await solve(mesh, { supports: [fixed(0)], loads: [tip] });
+        near(values.max_displacement, 2.012e-3, within);
+        near(values.reaction_z, 1000, 1e-3);
+        const { values: rung } = await solve(mesh, { type: "modal", supports: [fixed(0)], modes: 2 });
+        near(rung.first_frequency, 815.4, within);
+    });
+
+    it("sweeps what it can by itself, into as many layers as it's told, and says when it can't", async () => {
+        const part = tube(5, 10, 40, 96);
+        const mesh = await meshed(part, 3, 16, { method: "automatic", divisions: 7 });
+        expect(mesh.swept).toBe(true);
+        sound(mesh, part);
+        const levels = new Set([...nodesOf(mesh, new Set([1]))].map((n) => mesh.nodes[3 * n + 2]!.toFixed(3)));
+        expect(levels.size).toBe(15); // each layer's ends, and its middle
+        expect(wholeVolume(mesh) / (Math.PI * 75 * 40)).toBeCloseTo(1, 2);
+        const block = stepped();
+        expect((await meshed(block, 4, 0, { method: "automatic", source: 0 })).swept).toBe(false);
+        await expect(meshed(block, 4, 0, { method: "sweep", source: 0 })).rejects.toThrow(
+            "can't be swept from that face",
+        );
+    });
+
+    it("makes first-order tetrahedra of the same shape, with nodes at corners alone", async () => {
+        const mesh = await meshed(beam, 4, 0, { linear: true });
+        expect(kindsOf(mesh).map(([name]) => name)).toEqual(["Tet4"]);
+        sound(mesh, beam);
+        const { values } = await solve(mesh, { supports: [fixed(0)], loads: [tip] });
+        expect(values.max_displacement as number).toBeLessThan(1.8e-3); // too stiff, as they are
+        expect(values.max_displacement as number).toBeGreaterThan(1.0e-3);
+    });
+
+    it("is finer where it's asked to be: on a face, along its edges, in a sphere, and where the part's thin", async () => {
+        const plate = box([60, 60, 4]);
+        const edges = (mesh: Mesh, face: number) =>
+            [...Array(sideCount(mesh)).keys()].filter((i) => sideFace(mesh, i) === face).length;
+        const plain = await meshed(plate, 8);
+        const on = (more: Partial<MeshJob>) => meshed(plate, 8, 0, more);
+        const sized = await on({ faces: new Map([[5, { size: 2 }]]) });
+        // An equilateral triangle of 2 mm is 1.73 mm²: about 2,100 on 3,600 mm².
+        expect(edges(sized, 5)).toBeGreaterThan(1500);
+        expect(edges(sized, 5)).toBeLessThan(3500);
+        const refined = await on({ faces: new Map([[5, { level: 1 }]]) });
+        expect(edges(refined, 5) / edges(plain, 5)).toBeGreaterThan(2.5);
+        const cut = await on({ faces: new Map([[0, { divisions: 40 }]]) });
+        const along = [...nodesOf(cut, new Set([0]))].filter((n) => Math.abs(cut.nodes[3 * n + 2]! - 4) < 1e-6);
+        expect((along.length - 1) / 2).toBeGreaterThan(30); // each piece has a middle node too
+        expect((along.length - 1) / 2).toBeLessThan(54);
+        const ball = await on({ spheres: [{ at: [30, 30, 2], radius: 5, size: 1 }] });
+        const within = (mesh: Mesh, r: number) =>
+            [...Array(nodeCount(mesh)).keys()].filter(
+                (n) => Math.hypot(mesh.nodes[3 * n]! - 30, mesh.nodes[3 * n + 1]! - 30) < r,
+            ).length;
+        expect(within(ball, 5)).toBeGreaterThan(10 * Math.max(1, within(plain, 5)));
+        const thin = await on({ gap: 2 });
+        expect(elementCount(thin)).toBeGreaterThan(3 * elementCount(plain));
+        const slow = await on({ faces: new Map([[5, { size: 1 }]]), growth: 1.2 });
+        const fast = await on({ faces: new Map([[5, { size: 1 }]]), growth: 2 });
+        expect(elementCount(slow)).toBeGreaterThan(1.2 * elementCount(fast));
+        for (const mesh of [plain, sized, refined, cut, ball, thin, slow, fast]) sound(mesh, plate);
+    });
+
+    it("takes a hole off, and closes the part over it; a face too small to matter goes by itself", async () => {
+        const part = drilled();
+        const off = await meshed(part, 5, 16, { faces: new Map([[0, { suppress: true }]]) });
+        expect(wholeVolume(off)).toBeCloseTo(40 * 40 * 6, 2);
+        expect([...off.became]).toEqual([1, 0, 0, 0]);
+        const small = await meshed(part, 5, 16, { defeature: 5 });
+        expect(small.became[0]).toBe(1);
+        // Not where a load's on it, nor where it's bigger than the size to forget.
+        const kept = await meshed(part, 5, 16, { defeature: 5, faces: new Map([[0, { keep: true }]]) });
+        expect(kept.became[0]).toBe(0);
+        expect((await meshed(part, 5, 16, { defeature: 3 })).became[0]).toBe(0);
+        await expect(meshed(box([10, 10, 10]), 3, 0, { faces: new Map([[2, { suppress: true }]]) })).rejects.toThrow(
+            "The part can't be closed over face 3",
+        );
+    });
+
+    it("measures its elements as Ansys does", async () => {
+        const mesh = await meshed(box([10, 10, 10]), 5, 0, { method: "sweep", fan: "quad", divisions: 2 });
+        const by = (metric: "quality" | "aspect" | "jacobian" | "skewness") => qualityOf(mesh, metric);
+        expect(by("quality").max).toBeLessThanOrEqual(1.0001);
+        for (const one of ["quality", "aspect", "jacobian", "skewness"] as const) {
+            const { of, min, max, average } = by(one);
+            expect(of).toHaveLength(elementCount(mesh));
+            expect(min).toBeLessThanOrEqual(average);
+            expect(max).toBeGreaterThanOrEqual(average);
+        }
+        // One cube is as good as an element can be.
+        const cube: Mesh = {
+            ...mesh,
+            nodes: Float64Array.from([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1]),
+            elements: Int32Array.from([0, 1, 2, 3, 4, 5, 6, 7]),
+            starts: Int32Array.of(0, 8),
+        };
+        expect(qualityOf(cube).min).toBeCloseTo(1, 6);
+        expect(qualityOf(cube, "aspect").max).toBeCloseTo(1, 6);
+        expect(qualityOf(cube, "jacobian").max).toBeCloseTo(1, 6);
+        expect(qualityOf(cube, "skewness").max).toBeCloseTo(0, 6);
+    });
 });

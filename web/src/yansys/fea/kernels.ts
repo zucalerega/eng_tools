@@ -7,6 +7,8 @@ import { CannotSolve } from "./deck";
 import type { Mesh, MeshJob } from "./mesh";
 
 export const SOLVER = "CalculiX 2.21";
+/** Counts up when the mesher makes another mesh of the same part, so results of the old one say they're old. */
+export const MESHER = 2;
 
 type Kernel = "ccx" | "mesher";
 // Where the WebAssembly comes from: the app's own copy, unless the tests say otherwise (they read it from disk).
@@ -25,36 +27,78 @@ export function canSolve(): boolean {
     return WebAssembly.validate(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1));
 }
 
+/** The mesher's own arrays, in the order its structs have (web/kernels/mesher/sizing.h). */
+function mesherAsks(job: MeshJob): { wanted: Float64Array; spheres: Float64Array; options: Float64Array } {
+    const wanted = job.shape.faces.flatMap((face, i) => {
+        const one = job.faces?.get(i);
+        return [
+            one?.size ?? 0,
+            one?.level ?? 0,
+            one?.edgeSize ?? 0,
+            one?.divisions ?? 0,
+            one?.suppress ? 1 : 0,
+            one?.keep ? 1 : 0,
+            face.kind === "round" ? 2 * face.radius! : 0,
+        ];
+    });
+    const spheres = (job.spheres ?? []).flatMap((one) => [...one.at, one.radius, one.size]);
+    const options = [
+        job.size,
+        job.smallest || job.size / 6,
+        job.curvature,
+        (job.growth || 1.4) - 1,
+        job.gap ?? 0,
+        job.defeature ?? 0,
+        { automatic: 0, tetrahedra: 1, sweep: 2 }[job.method ?? "automatic"],
+        job.divisions ?? 0,
+        { quad_tri: 0, tri: 1, quad: 2 }[job.fan ?? "quad_tri"],
+        job.linear ? 1 : 0,
+        job.source ?? -1,
+    ];
+    return {
+        wanted: Float64Array.from(wanted),
+        spheres: Float64Array.from(spheres),
+        options: Float64Array.from(options),
+    };
+}
+
 export async function runMesher(job: MeshJob): Promise<Mesh> {
     const { default: load } = await import("../kernels/mesher.mjs");
     const kernel = await load({ wasmBinary: await loadWasm("mesher") });
-    const { positions, indices, faceOf } = job.shape;
-    const [p, t, f, s] = [positions, indices, faceOf, job.faceSizes].map((array) =>
-        kernel._malloc(array.byteLength),
-    ) as [number, number, number, number];
+    const { positions, indices, faceOf, faces } = job.shape;
+    const { wanted, spheres, options } = mesherAsks(job);
+    const room = (array: { byteLength: number }) => kernel._malloc(Math.max(array.byteLength, 8));
+    const put = (array: Float64Array) => {
+        const at = room(array);
+        kernel.HEAPF64.set(array, at / 8);
+        return at;
+    };
+    const [p, t, f] = [room(positions), room(indices), room(faceOf)];
     kernel.HEAPF32.set(positions, p / 4);
     kernel.HEAPU32.set(indices, t / 4);
     kernel.HEAP32.set(faceOf, f / 4);
-    kernel.HEAPF64.set(job.faceSizes, s / 8);
+    const [w, s, o] = [put(wanted), put(spheres), put(options)];
     let failed: number;
     try {
         failed = kernel._yy_mesh(
-            ...([p, positions.length / 3, t, indices.length / 3, f, s, job.faceSizes.length] as const),
-            job.size,
-            job.size / 6,
-            job.curvature,
+            ...([p, positions.length / 3, t, indices.length / 3, f] as const),
+            ...([w, faces.length, s, spheres.length / 5, o] as const),
         );
     } catch {
         throw new CannotSolve("Meshing ran out of memory: ask for a coarser mesh");
     }
     if (failed) throw new CannotSolve(kernel.UTF8ToString(kernel._yy_message()));
-    const doubles = (at: number, count: number) => kernel.HEAPF64.slice(at / 8, at / 8 + count);
     const whole = (at: number, count: number) => kernel.HEAP32.slice(at / 4, at / 4 + count);
+    const starts = whole(kernel._yy_starts(), kernel._yy_element_count() + 1);
+    const nodes = kernel._yy_nodes() / 8;
     return {
-        nodes: doubles(kernel._yy_nodes(), 3 * kernel._yy_node_count()),
-        elements: whole(kernel._yy_elements(), 10 * kernel._yy_element_count()),
-        boundary: whole(kernel._yy_boundary(), 9 * kernel._yy_boundary_count()),
+        nodes: kernel.HEAPF64.slice(nodes, nodes + 3 * kernel._yy_node_count()),
+        elements: whole(kernel._yy_elements(), starts.at(-1)!),
+        starts,
+        boundary: whole(kernel._yy_boundary(), 10 * kernel._yy_boundary_count()),
+        became: whole(kernel._yy_became(), faces.length),
         size: job.size,
+        swept: kernel._yy_swept() === 1,
         fallback: kernel._yy_fallback() === 1,
     };
 }

@@ -11,8 +11,7 @@
     "note": "The pressurant regulator's housing at proof and burst, against Lamé's thick wall.",
     "mesh": {
       "size": "0.2 in",
-      "curvature": 16,
-      "faces": []
+      "curvature": 16
     },
     "supports": [
       {

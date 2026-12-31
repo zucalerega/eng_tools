@@ -30,6 +30,7 @@ const card = (key: string, name: string, yields: number, ultimate: number) => ({
         ultimate_strength: ultimate,
         thermal_expansion: 23.6e-6,
         conductivity: 167,
+        elongation: 0.12,
     },
 });
 const ALL: Materials = {
@@ -51,7 +52,7 @@ async function example(slug: string) {
 async function solve(slug: string, material?: string) {
     const { model: read, shape } = await example(slug);
     const model = material ? { ...read, material: { from: material } } : read;
-    for (const ref of [...model.supports, ...model.loads, ...model.mesh.faces].flatMap((one): FaceRef[] => one.faces)) {
+    for (const ref of [...model.supports, ...model.loads, ...model.controls].flatMap((one): FaceRef[] => one.faces)) {
         const there = faceRef(shape, ref.face);
         expect(ref.area / there.area).toBeCloseTo(1, 4);
         ref.at.forEach((at, k) => expect(at).toBeCloseTo(there.at[k]!, 2));
@@ -83,8 +84,8 @@ it("has a test for each", async () => {
 });
 
 it("the valve's bracket misses its margin in 6061, and has it in 7075, as its note says", async () => {
-    expect(met(await solve("valve-bracket"))).toEqual([false, true, null]);
-    expect(met(await solve("valve-bracket", "library:al-7075-t6"))).toEqual([true, true, null]);
+    expect(met(await solve("valve-bracket"))).toEqual([false, true, true]);
+    expect(met(await solve("valve-bracket", "library:al-7075-t6"))).toEqual([true, true, true]);
 }, 120_000);
 
 it("the regulator's housing holds, and agrees with Lamé", async () => {

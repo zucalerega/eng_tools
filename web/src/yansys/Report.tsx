@@ -6,10 +6,11 @@ import { FIELDS, MEASURES } from "./fea/results";
 import type { Shape } from "./fea/shape";
 import { faceName } from "./fields";
 import { PROPERTIES, PROPERTY_KEYS, propertyUnit } from "./cards";
-import { CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type Load, type Support } from "./model";
+import { acts, CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type Load, type Support } from "./model";
+import { StressStrain } from "./Charts";
 import { Met, percent } from "./panels";
 import { RequirementsTable } from "./Requirements";
-import { check, LENGTH, loadSaid, measuresOf, said, supportSaid, type Study } from "./resolve";
+import { check, loadSaid, measuresOf, meshSaid, said, supportSaid, type Study } from "./resolve";
 import { HandCalc } from "./Sheet";
 import { pictures, strengthOf } from "./pictures";
 import { fieldSaid, FIRST_SHOWING, Legend, shownOf, type Solved } from "./ViewPane";
@@ -90,6 +91,7 @@ export function Report({
                         <p>
                             {material.name}. {material.source}
                         </p>
+                        <StressStrain materials={[material]} units={model.units} />
                         <dl className="yy-facts">
                             {PROPERTY_KEYS.map((key) => {
                                 const value = material.properties[key];
@@ -118,7 +120,7 @@ export function Report({
                     items={model.supports.map((one) => ({
                         one,
                         type: SUPPORT_TYPES[one.type].label,
-                        what: supportSaid(one, study),
+                        what: supportSaid(one, study) || "–",
                     }))}
                     shape={shape}
                 />
@@ -131,7 +133,7 @@ export function Report({
                     }))}
                     shape={shape}
                 />
-                {model.cases.some((one) => one.type !== "modal") && model.loads.length > 0 && (
+                {model.loads.length > 0 && (
                     <>
                         <h3>Load cases</h3>
                         <div className="table-scroll">
@@ -144,7 +146,7 @@ export function Report({
                                                 {load.name}
                                             </th>
                                         ))}
-                                        <th>Note</th>
+                                        <th>Comment</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -154,10 +156,9 @@ export function Report({
                                                 {one.name} <span className="muted">{CASE_TYPES[one.type].label}</span>
                                             </td>
                                             {model.loads.map((load) => {
-                                                const its =
-                                                    one.type === "modal"
-                                                        ? undefined
-                                                        : one.loads.find((each) => each.load === load.id);
+                                                const its = acts(load, one.type)
+                                                    ? one.loads.find((each) => each.load === load.id)
+                                                    : undefined;
                                                 return (
                                                     <td key={load.id} className="numeric">
                                                         {its ? `× ${its.factor.replace(/^=/, "")}` : "–"}
@@ -221,14 +222,10 @@ export function Report({
                                         })}
                                     </dl>
                                     <p className="yy-under">
-                                        {result.mesh.nodes?.toLocaleString("en-US")} nodes and{" "}
-                                        {result.mesh.elements?.toLocaleString("en-US")} second-order tetrahedra, about{" "}
-                                        {result.mesh.size !== undefined &&
-                                            said({ value: result.mesh.size, dims: LENGTH }, model, 3)}{" "}
-                                        across. Solved with {result.solver}.{" "}
+                                        {meshSaid(result.mesh, model)}. {result.solver}.{" "}
                                         {result.mesh.change_stress !== undefined
-                                            ? `On a finer mesh, the stress away from supports changed ${percent(result.mesh.change_stress)}, and the displacement ${percent(result.mesh.change_displacement ?? 0)}.`
-                                            : one.type === "static" && "Not checked on a finer mesh."}
+                                            ? `Mesh convergence: equivalent stress away from supports ${percent(result.mesh.change_stress)}, total deformation ${percent(result.mesh.change_displacement ?? 0)}.`
+                                            : one.type === "static" && "Mesh convergence not checked."}
                                     </p>
                                 </>
                             )}
@@ -267,9 +264,9 @@ function Items({
                     <tr>
                         <th>Name</th>
                         <th>Type</th>
-                        <th>What</th>
-                        <th>Faces</th>
-                        <th>Note</th>
+                        <th>Definition</th>
+                        <th>Geometry</th>
+                        <th>Comment</th>
                     </tr>
                 </thead>
                 <tbody>

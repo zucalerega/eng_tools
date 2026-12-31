@@ -1,7 +1,8 @@
 // What a solve came to: CalculiX's .frd (each node's movement, stress, and force) and .dat (frequencies, buckling
 // factors), read into arrays; the numbers a load case is summed up as (its measures); and what each point is colored by.
 
-import { elementCount, nodeCount, type Mesh } from "./mesh";
+import type { Deck } from "./deck";
+import { elementCount, elementNodes, nodeCount, type Mesh } from "./mesh";
 import type { Dims } from "../calc/units";
 import type { CaseType, MaterialProperties } from "../model";
 
@@ -90,7 +91,13 @@ function rowsAfter(dat: string, heading: string): number[][] {
     return rows;
 }
 
-export function fieldsFrom(type: CaseType, mesh: Mesh, frd: Uint8Array, dat: string, applied: Float64Array): Fields {
+export function fieldsFrom(
+    type: CaseType,
+    mesh: Mesh,
+    frd: Uint8Array,
+    dat: string,
+    { applied, springs }: Pick<Deck, "applied" | "springs">,
+): Fields {
     const blocks = readFrd(frd, nodeCount(mesh));
     const moved = blocks.filter((one) => one.name === "DISP").map((one) => one.values);
     if (type === "modal") {
@@ -104,10 +111,17 @@ export function fieldsFrom(type: CaseType, mesh: Mesh, frd: Uint8Array, dat: str
         return { modes: shapes.map((displacement, i) => ({ displacement, factor: bucklings[i] })), bucklings };
     }
     const force = blocks.find((one) => one.name === "FORC")?.values;
+    const reaction = force && Float32Array.from(force, (value, i) => value - applied[i]!);
+    // An elastic support pushes back through springs, which CalculiX counts as the part's own.
+    if (reaction)
+        for (const { node, out, stiffness } of springs) {
+            const by = out.reduce((sum, x, k) => sum + x * moved[0]![3 * node + k]!, 0);
+            out.forEach((x, k) => (reaction[3 * node + k]! -= stiffness * by * x));
+        }
     return {
         modes: [{ displacement: moved[0]! }],
         stress: blocks.find((one) => one.name === "STRESS")?.values,
-        reaction: force && Float32Array.from(force, (value, i) => value - applied[i]!),
+        reaction,
     };
 }
 
@@ -132,19 +146,48 @@ export function principals(stress: Float32Array, node: number): [number, number]
     return [mean + reach * Math.cos(angle), mean + reach * Math.cos(angle + (2 * Math.PI) / 3)];
 }
 
-/** What the part can be colored by. */
+/** What the part can be colored by, called what Ansys Mechanical calls them. */
 export type FieldKey =
-    "von_mises" | "displacement" | "principal_max" | "principal_min" | "yield_factor" | "ux" | "uy" | "uz";
-export const FIELDS: Record<FieldKey, { label: string; kind: "stress" | "length" | "ratio"; stress: boolean }> = {
-    von_mises: { label: "Von Mises stress", kind: "stress", stress: true },
-    principal_max: { label: "Maximum principal stress", kind: "stress", stress: true },
-    principal_min: { label: "Minimum principal stress", kind: "stress", stress: true },
-    yield_factor: { label: "Safety factor to yield", kind: "ratio", stress: true },
-    displacement: { label: "Total displacement", kind: "length", stress: false },
-    ux: { label: "Displacement in x", kind: "length", stress: false },
-    uy: { label: "Displacement in y", kind: "length", stress: false },
-    uz: { label: "Displacement in z", kind: "length", stress: false },
+    | "displacement"
+    | "ux"
+    | "uy"
+    | "uz"
+    | "von_mises"
+    | "principal_max"
+    | "principal_min"
+    | "shear_max"
+    | "sx"
+    | "sy"
+    | "sz"
+    | "sxy"
+    | "syz"
+    | "sxz"
+    | "yield_factor";
+type FieldGroup = "Deformation" | "Stress" | "Stress tool";
+const deformation = (label: string) => ({ label, kind: "length", stress: false, group: "Deformation" }) as const;
+const stress = (label: string) => ({ label, kind: "stress", stress: true, group: "Stress" }) as const;
+export const FIELDS: Record<
+    FieldKey,
+    { label: string; kind: "stress" | "length" | "ratio"; stress: boolean; group: FieldGroup }
+> = {
+    displacement: deformation("Total deformation"),
+    ux: deformation("Directional deformation X"),
+    uy: deformation("Directional deformation Y"),
+    uz: deformation("Directional deformation Z"),
+    von_mises: stress("Equivalent (von Mises) stress"),
+    principal_max: stress("Maximum principal stress"),
+    principal_min: stress("Minimum principal stress"),
+    shear_max: stress("Maximum shear stress"),
+    sx: stress("Normal stress X"),
+    sy: stress("Normal stress Y"),
+    sz: stress("Normal stress Z"),
+    sxy: stress("Shear stress XY"),
+    syz: stress("Shear stress YZ"),
+    sxz: stress("Shear stress XZ"),
+    yield_factor: { label: "Safety factor (yield)", kind: "ratio", stress: true, group: "Stress tool" },
 };
+/** Where each of a node's stresses is, of its six. */
+const PARTS = { sx: 0, sy: 1, sz: 2, sxy: 3, syz: 4, sxz: 5 } as const;
 export const MOST_FACTOR = 15; // a safety factor's as good as any above it
 
 /** A field at every node, in mm, MPa, or as a ratio. */
@@ -174,8 +217,21 @@ export function fieldValues(
                 if (yieldStrength === null) return null;
                 values[i] = Math.min(MOST_FACTOR, yieldStrength / vonMises(stress!, i));
                 break;
+            case "shear_max": {
+                const [high, low] = principals(stress!, i);
+                values[i] = (high - low) / 2;
+                break;
+            }
             case "displacement":
                 values[i] = Math.hypot(moved[3 * i]!, moved[3 * i + 1]!, moved[3 * i + 2]!);
+                break;
+            case "sx":
+            case "sy":
+            case "sz":
+            case "sxy":
+            case "syz":
+            case "sxz":
+                values[i] = stress![6 * i + PARTS[key]]!;
                 break;
             default:
                 values[i] = moved[3 * i + { ux: 0, uy: 1, uz: 2 }[key]]!;
@@ -194,30 +250,30 @@ const FREQUENCY: Dims = [0, 0, -1, 0, 0];
 
 /** A load case's numbers, by name, in SI: what requirements check, sheets read with result(), and the server keeps. */
 export const MEASURES: Record<string, { label: string; dims: Dims; of: CaseType }> = {
-    max_von_mises: { label: "Maximum von Mises stress", dims: PRESSURE, of: "static" },
-    max_von_mises_away: { label: "Maximum von Mises stress, away from supports", dims: PRESSURE, of: "static" },
+    max_von_mises: { label: "Maximum equivalent stress", dims: PRESSURE, of: "static" },
+    max_von_mises_away: { label: "Maximum equivalent stress, away from supports", dims: PRESSURE, of: "static" },
     max_principal: { label: "Maximum principal stress", dims: PRESSURE, of: "static" },
     min_principal: { label: "Minimum principal stress", dims: PRESSURE, of: "static" },
-    max_displacement: { label: "Maximum displacement", dims: LENGTH, of: "static" },
-    yield_factor: { label: "Safety factor to yield", dims: NONE, of: "static" },
-    yield_factor_away: { label: "Safety factor to yield, away from supports", dims: NONE, of: "static" },
-    ultimate_factor: { label: "Safety factor to ultimate", dims: NONE, of: "static" },
-    ultimate_factor_away: { label: "Safety factor to ultimate, away from supports", dims: NONE, of: "static" },
-    reaction_x: { label: "Supports' force in x", dims: FORCE, of: "static" },
-    reaction_y: { label: "Supports' force in y", dims: FORCE, of: "static" },
-    reaction_z: { label: "Supports' force in z", dims: FORCE, of: "static" },
-    first_frequency: { label: "First frequency", dims: FREQUENCY, of: "modal" },
-    buckling_factor: { label: "Buckling load factor", dims: NONE, of: "buckling" },
+    max_displacement: { label: "Maximum total deformation", dims: LENGTH, of: "static" },
+    yield_factor: { label: "Safety factor (yield)", dims: NONE, of: "static" },
+    yield_factor_away: { label: "Safety factor (yield), away from supports", dims: NONE, of: "static" },
+    ultimate_factor: { label: "Safety factor (ultimate)", dims: NONE, of: "static" },
+    ultimate_factor_away: { label: "Safety factor (ultimate), away from supports", dims: NONE, of: "static" },
+    reaction_x: { label: "Force reaction X", dims: FORCE, of: "static" },
+    reaction_y: { label: "Force reaction Y", dims: FORCE, of: "static" },
+    reaction_z: { label: "Force reaction Z", dims: FORCE, of: "static" },
+    first_frequency: { label: "Fundamental frequency", dims: FREQUENCY, of: "modal" },
+    buckling_factor: { label: "Load multiplier", dims: NONE, of: "buckling" },
 };
 export type Values = Record<string, number | number[] | null>;
 
 /** The nodes that aren't on a support, nor in an element that touches one: a stress right at a fixed edge grows without
  * end as the mesh gets finer, so it isn't one to design to. */
 export function awayFrom(mesh: Mesh, held: Uint8Array): Uint8Array {
-    const near = new Uint8Array(held);
+    const near = held.map((one) => (one === 1 ? 1 : 0)); // an elastic one gives, so its edge is no such place
     for (let e = 0; e < elementCount(mesh); e++) {
-        const nodes = mesh.elements.subarray(10 * e, 10 * e + 10);
-        if (nodes.some((node) => held[node])) for (const node of nodes) near[node] = 1;
+        const nodes = elementNodes(mesh, e);
+        if (nodes.some((node) => held[node] === 1)) for (const node of nodes) near[node] = 1;
     }
     return near.map((one) => (one ? 0 : 1));
 }
@@ -243,6 +299,7 @@ export function measure(
     const away = awayFrom(mesh, held);
     let [most, mostAway, highest, lowest, furthest] = [0, 0, -Infinity, Infinity, 0];
     const back = [0, 0, 0];
+    let whole = 0; // N, every way
     for (let i = 0; i < nodeCount(mesh); i++) {
         const mises = vonMises(stress, i);
         most = Math.max(most, mises);
@@ -251,8 +308,13 @@ export function measure(
         highest = Math.max(highest, high);
         lowest = Math.min(lowest, low);
         furthest = Math.max(furthest, Math.hypot(moved[3 * i]!, moved[3 * i + 1]!, moved[3 * i + 2]!));
-        if (held[i]) for (let k = 0; k < 3; k++) back[k]! += fields.reaction![3 * i + k]!;
+        if (held[i])
+            for (let k = 0; k < 3; k++) {
+                back[k]! += fields.reaction![3 * i + k]!;
+                whole += Math.abs(fields.reaction![3 * i + k]!);
+            }
     }
+    const net = (k: number) => (Math.abs(back[k]!) < 1e-6 * whole ? 0 : back[k]!); // what's left is rounding
     const factor = (strength: number | null, at: number) =>
         strength === null || at <= 0 ? null : strength / (at * 1e6);
     return {
@@ -265,8 +327,8 @@ export function measure(
         yield_factor_away: factor(material.yield_strength, mostAway),
         ultimate_factor: factor(material.ultimate_strength, most),
         ultimate_factor_away: factor(material.ultimate_strength, mostAway),
-        reaction_x: back[0]!,
-        reaction_y: back[1]!,
-        reaction_z: back[2]!,
+        reaction_x: net(0),
+        reaction_y: net(1),
+        reaction_z: net(2),
     };
 }

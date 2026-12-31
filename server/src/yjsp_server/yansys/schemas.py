@@ -24,9 +24,9 @@ class InvalidModel(ApiError):
 
 # --- a model ------------------------------------------------------------------------------------------------------
 # What a load does, how a sheet's formulas work out, and what a requirement measures are the web app's
-# (web/src/yansys/model.ts). The server checks what makes a model a model: the part it's of, and its loads, supports,
-# load cases, requirements, and sheets, each with an id of its own, and load cases that apply loads there are. The rest
-# is kept as it was sent.
+# (web/src/yansys/model.ts). The server checks what makes a model a model: the part it's of, and its mesh controls,
+# supports, loads, load cases, requirements, and sheets, each with an id of its own, and load cases that apply loads
+# there are. The rest is kept as it was sent.
 
 Id = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
 Text = Annotated[str, Field(strict=True, max_length=200)]
@@ -61,6 +61,7 @@ class CaseShape(ItemShape):
 class ModelShape(_Checked):
     format: Annotated[int, Field(strict=True, ge=1, le=MODEL_FORMAT)]
     part: PartShape | None = None
+    controls: list[ItemShape] = Field(default_factory=list, max_length=MAX_ITEMS)  # the mesh's
     supports: list[ItemShape] = Field(max_length=MAX_ITEMS)
     loads: list[ItemShape] = Field(max_length=MAX_ITEMS)
     cases: list[CaseShape] = Field(max_length=MAX_CASES)
@@ -79,7 +80,14 @@ def check_model(model: dict[str, Any]) -> ModelShape:
             raise InvalidModel("The model is newer than this server knows of: reload the page") from None
         raise InvalidModel(f"The model isn't one Yansys can keep: {where}: {first['msg']}") from None
     seen: set[str] = set()
-    groups = (checked.supports, checked.loads, checked.cases, checked.requirements, checked.sheets)
+    groups = (
+        checked.controls,
+        checked.supports,
+        checked.loads,
+        checked.cases,
+        checked.requirements,
+        checked.sheets,
+    )
     for item in (item for group in groups for item in group):
         if item.id in seen:
             raise InvalidModel(f"Two things in the model share the id {item.id}")

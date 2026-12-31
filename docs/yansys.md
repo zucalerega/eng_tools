@@ -23,8 +23,8 @@ input, so a native `ccx` runs the same one.
 - **CalculiX 2.21** (GPL-2.0-or-later) solves: linear static, frequencies, and linear buckling, with SPOOLES for the
   equations and ARPACK for the modes. It was picked over writing a solver because its elements and its results have been
   checked by others for decades, and people can run the same deck outside the site.
-- **TetGen 1.6.0** (AGPL-3.0) fills the part with tetrahedra. Its surface is remeshed first by Yansys's own code
-  (`web/kernels/mesher/mesher.cpp`).
+- **TetGen 1.6.0** (AGPL-3.0) fills the part with tetrahedra. Yansys's own code (`web/kernels/mesher`) remeshes its
+  surface first, takes small faces out of it, and sweeps the parts that can be.
 - Both are compiled to WebAssembly and committed as built (`web/src/yansys/kernels`: 6.3 MB and 0.6 MB), as building them
   takes an hour's tools ([web/kernels/README.md](https://github.com/zucalerega/eng_tools/blob/main/web/kernels/README.md)).
 - **CalculiX is 64-bit** (WebAssembly's memory64), because 32-bit WebAssembly stops at 4 GB, which a model of about
@@ -40,28 +40,57 @@ input, so a native `ccx` runs the same one.
 1. **The part** is Vault's model of it, the one Caliper shows: triangles, in runs that are its CAD faces, handed over by
    `App.tsx` as plain data (`vaultLink.shape`). It's as fine as SolidWorks's display quality, or as the STEP reader
    makes it, so a curved face is a polygon to that tolerance.
-2. **Meshing.** CAD's triangles are long and thin, so the surface is remeshed (split, collapse, flip, smooth), finer
-   where it curves and on faces asked for, and never across an edge between faces. TetGen fills it. The elements are
-   second-order tetrahedra (C3D10): first-order ones are far too stiff in bending. Their sides follow the part: each
-   middle node on the outside is put on its face (`curve`), or a rod 16 elements around would be a 16-sided bar, 5% less
-   stiff than the rod. Each boundary triangle keeps its
+2. **Meshing** (below). Elements are second-order unless first-order ones are asked for, which are far too stiff in
+   bending. Their sides follow the part: each middle node on the outside is put on its face (`curve`), or a rod 16
+   elements around would be a 16-sided bar, 5% less stiff than the rod. Each boundary triangle keeps its
    face, so loads and supports stay on faces, not nodes. Where the remeshed surface can't be filled, TetGen gets CAD's
    own triangles, and the page warns that the elements are poorer.
 3. **The deck** (`fea/deck.ts`) is CalculiX's input in mm, N, MPa, and tonnes. Loads are worked out here as forces on
    nodes, integrated over the faces' triangles, so the total is what was typed; a bearing load presses the half of the
    hole it pushes on, as a cosine, with its resultant made exact. Supports that share nodes are combined into
    independent rules, and refused where they contradict each other. A part that's loose is refused before it's solved,
-   saying which way it can move, since a loose part otherwise comes back as a nonsense answer or none.
+   saying which way it can move, since a loose part otherwise comes back as a nonsense answer or none. An elastic
+   support is a spring at each node, a remote displacement ties its faces to a point by equations, and a distributed
+   mass is a mass at each node. A compression only support is solved again (`run.ts`), letting go of the nodes it would
+   have to pull and taking back the ones that have come down on it, until none change.
 4. **Results** (`fea/results.ts`) are read into arrays for drawing, and summed up as measures (`MEASURES`): the numbers
    requirements check and `result()` reads. "Away from supports" leaves out every element touching a support, as the
-   stress at a fixed edge grows without end as the mesh gets finer.
-5. **Check the mesh** solves again with finer elements and says how far the stress and the displacement moved: over 5%
-   is said in red.
+   stress at a fixed edge grows without end as the mesh gets finer. Those elements shrink as the mesh does, so near a
+   fixed edge this measure can drift too: on the seed's bracket it's 150 to 183 MPa, by how fine its holes are, where the
+   stress 4 mm away stays at 122.
+5. **Check mesh convergence** solves again with finer elements and says how far the stress and the displacement moved,
+   with a warning over 5%.
 
 `web/tests/yansys-fea.test.ts` runs the committed kernels against theory: a cantilever's deflection, first frequency,
-and Euler load; uniform tension; thermal growth and restrained thermal stress; an enforced displacement; and Lamé's hoop
-stress in a pressurized tube. `yansys-examples.test.ts` solves the seed's three analyses against their own hand
+and Euler load; uniform tension; thermal growth and restrained thermal stress; an enforced displacement; Lamé's hoop
+stress in a pressurized tube; a spinning bar's ρω²L²/2; a beam turned by its end; a mass on a beam's tip; and a block on
+an elastic foundation. Every kind of element is checked against beam theory, and defeaturing against the part drawn
+without the feature. `yansys-examples.test.ts` solves the seed's three analyses against their own hand
 calculations: Euler's load within 5% (it comes to 1%), and the pressure's push on a closed end within 2%. Every load type's nodal forces are checked to add up to what was asked for.
+
+## Meshing
+
+`web/kernels/mesher`, asked by `fea/kernels.ts` and answered as one mixed mesh (`fea/mesh.ts`). Names on the page are
+Ansys Meshing's.
+
+- **Sizes** (`sizing.h`): the part's, less on faces, edges, and spheres given their own, where the surface curves, and
+  where a ray through the part finds its other side close. No size grows faster than the growth rate from the next.
+- **Remeshing** (`remesh.h`): CAD's triangles are long and thin, so edges are split, collapsed, flipped, and smoothed to
+  those sizes, never across an edge between faces. A curved edge keeps as many pieces as its faces' size asks for, as
+  their middles are put on the curve. TetGen then fills the surface; where it can't, it gets CAD's own triangles, and
+  the page warns that the elements are poorer.
+- **Defeaturing** (`defeature.h`): a face taken out is closed over by carrying its flat neighbors on until they meet,
+  or else by a patch over the hole it leaves. One that can't be closed is an error, never a hole.
+- **Sweeps** (`sweep.h`): a part whose section is the same all the way between two flat faces has that section meshed,
+  in quadrilaterals, triangles, or both, and carried along. Hex20 and Wedge15 (C3D20, C3D15).
+- **Quality** (`qualityOf`): element quality, aspect ratio, Jacobian ratio, and skewness, after Ansys's definitions.
+
+## Materials
+
+A card has room-temperature numbers, no tables. Its stress-strain graph (`curves.ts`) is worked out from them:
+ε = σ/E + 0.002(σ/S_y)^n, with n putting the ultimate strength at the elongation at break. That's MMPDS's use of
+Ramberg-Osgood, except that total elongation stands in for uniform elongation, which overstates the strain at ultimate.
+The page says it's an approximation, and no solve uses it past its slope.
 
 ## The model
 
@@ -142,5 +171,7 @@ All under `/api/yansys`, and all for whoever may use Yansys.
 3. Keeping a load case's picture with its result, for reports and slides without solving again.
 4. Bolted joints: a sheet to start from, with preload, separation, and the pressure's end load; then bolts in the model.
 5. Solving on the server, natively, for models too big for a browser, and for Safari.
-6. Plasticity, then contact, then assemblies; heat transfer.
-7. Links from a Buildflow component to its analysis.
+6. Plasticity, then contact, then assemblies; heat transfer. Bolt pretension, line loads, and loads and supports on
+   edges and corners.
+7. "Away from supports" by a distance someone sets, so it doesn't depend on the mesh.
+8. Links from a Buildflow component to its analysis.

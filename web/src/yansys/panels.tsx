@@ -2,17 +2,21 @@ import { useState, type ReactNode } from "react";
 import { Notice, Time } from "../components";
 import { onSite } from "../root";
 import { yansys, type CaseResult, type Materials } from "./api";
-import { formatNumber, sameDims, toUnit, type Unit } from "./calc/units";
+import { formatNumber, sameDims, toUnit, type Dims, type Unit } from "./calc/units";
 import { typedQuantity } from "./calc/book";
-import { elementCount, nodeCount, type Mesh, type MeshQuality } from "./fea/mesh";
 import { MEASURES } from "./fea/results";
-import { suggestedSize, sub, type Shape } from "./fea/shape";
-import { Amount, Faces, TextField } from "./fields";
+import { sub, type Shape } from "./fea/shape";
+import { Amount, Choice, Faces, Point, refs, TextField } from "./fields";
 import { PROPERTIES, PROPERTY_KEYS, propertyUnit, type PropertyKey } from "./cards";
+import { StressStrain } from "./Charts";
 import {
+    acts,
+    AXES,
     CASE_TYPES,
     LOAD_TYPES,
     SUPPORT_TYPES,
+    WHOLE,
+    type Axis,
     type CaseType,
     type Load,
     type LoadCase,
@@ -25,7 +29,21 @@ import {
     type SupportType,
 } from "./model";
 import { message, PartPicker } from "./PartPicker";
-import { check, fieldUnit, LENGTH, LOAD_DIMS, measuresOf, ROOM, said, type Study } from "./resolve";
+import {
+    ANGLE,
+    axisSaid,
+    check,
+    DENSITY,
+    fieldUnit,
+    gravityOf,
+    LENGTH,
+    LOAD_DIMS,
+    measuresOf,
+    ROOM,
+    said,
+    STIFFNESS,
+    type Study,
+} from "./resolve";
 
 // The panels beside the part, one for whatever's selected in the outline: each shows its fields, and says each change as
 // a new model.
@@ -34,32 +52,6 @@ interface PanelProps {
     study: Study;
     shape: Shape | null;
     change: (model: Model) => void;
-}
-
-function Choice<T extends string>({
-    label,
-    value,
-    of,
-    onPick,
-}: {
-    label: string;
-    value: T;
-    of: Record<T, { label: string; hint?: string }>;
-    onPick: (value: T) => void;
-}) {
-    return (
-        <label className="yy-field">
-            <span className="yy-label">{label}</span>
-            <select aria-label={label} value={value} onChange={(event) => onPick(event.target.value as T)}>
-                {(Object.keys(of) as T[]).map((key) => (
-                    <option key={key} value={key}>
-                        {of[key].label}
-                    </option>
-                ))}
-            </select>
-            {of[value].hint && <span className="yy-under">{of[value].hint}</span>}
-        </label>
-    );
 }
 
 // --- the part -----------------------------------------------------------------------------------------------------
@@ -136,14 +128,11 @@ export function PartPanel({
                             </option>
                         ))}
                     </select>
-                    <span className="yy-under">
-                        Yansys solves one solid at a time: the part&apos;s others aren&apos;t in it
-                    </span>
                 </label>
             )}
             {shape && sides && (
                 <dl className="yy-facts">
-                    <dt>Size</dt>
+                    <dt>Bounding box</dt>
                     <dd>
                         {sides
                             .map((side) => formatNumber(toUnit({ value: side / 1e3, dims: LENGTH }, length), 4))
@@ -163,7 +152,7 @@ export function PartPanel({
                 </dl>
             )}
             <button type="button" className="button-small" onClick={() => setChanging(true)}>
-                Change the part
+                Replace geometry
             </button>
         </>
     );
@@ -199,7 +188,7 @@ export function PropertyFields({
     const [wrong, setWrong] = useState<Partial<Record<PropertyKey, string>>>({});
     return PROPERTY_KEYS.map((key) => {
         const unit = propertyUnit(key, { units });
-        const value = properties[key];
+        const value = properties[key] ?? null;
         const shown = value === null ? "" : formatNumber(value / unit.scale, 5).replace(/,/g, "");
         return (
             <div key={key} className="yy-field yy-property">
@@ -216,7 +205,7 @@ export function PropertyFields({
                                 ? String(Number((value! / unit.scale).toPrecision(5)))
                                 : shown.replace("−", "-")
                         }
-                        placeholder="Not known"
+                        placeholder="Undefined"
                         bad={wrong[key] !== undefined}
                         onCommit={(text) => {
                             const read = readProperty(key, text, unit);
@@ -255,7 +244,7 @@ export function MaterialSelect({
         <label className="yy-field">
             <span className="yy-label">Material</span>
             <select aria-label="Material" value={from} onChange={(event) => onPick(event.target.value)}>
-                {!from && <option value="">Pick one…</option>}
+                {!from && <option value="">Select…</option>}
                 {all.cards.length > 0 && (
                     <optgroup label="The team's">
                         {all.cards
@@ -309,6 +298,7 @@ export function MaterialPanel({
                     {material.deleted && (
                         <Notice tone="warning">This card has been deleted: pick another, or keep it.</Notice>
                     )}
+                    <StressStrain materials={[material]} units={model.units} />
                     <PropertyFields
                         properties={material.properties}
                         changed={material.changed}
@@ -319,10 +309,11 @@ export function MaterialPanel({
                             set({ ...ref, overrides });
                         }}
                     />
-                    <p className="yy-source">{material.source}</p>
+                    <p className="yy-source">
+                        <strong>Source</strong> {material.source}
+                    </p>
                     {material.changed.length > 0 && (
                         <div className="yy-actions">
-                            <p className="yy-under">Changed for this analysis only.</p>
                             {material.card && (
                                 <button
                                     type="button"
@@ -388,285 +379,170 @@ export function MaterialPanel({
     );
 }
 
-// --- the mesh -----------------------------------------------------------------------------------------------------
-
-export function MeshPanel({
-    study,
-    shape,
-    change,
-    mesh,
-    quality,
-    busy,
-    onMesh,
-    picking,
-    onPicking,
-}: PanelProps & {
-    mesh: Mesh | null; // of the model as it is
-    quality: MeshQuality | null;
-    busy: boolean;
-    onMesh: () => void;
-    picking: number | null; // which of its finer faces are being picked
-    onPicking: (which: number | null) => void;
-}) {
-    const { model } = study;
-    const settings = model.mesh;
-    const set = (next: Partial<Model["mesh"]>) => change({ ...model, mesh: { ...settings, ...next } });
-    return (
-        <>
-            <Amount
-                label="Element size"
-                value={settings.size}
-                dims={LENGTH}
-                study={study}
-                optional
-                placeholder={
-                    shape
-                        ? `${said({ value: suggestedSize(shape) / 1e3, dims: LENGTH }, model, 3)}, from the part's size`
-                        : undefined
-                }
-                onCommit={(size) => set({ size })}
-            />
-            <label className="yy-field">
-                <span className="yy-label">Curves</span>
-                <select
-                    aria-label="Curves"
-                    value={settings.curvature}
-                    onChange={(event) => set({ curvature: Number(event.target.value) })}
-                >
-                    <option value={0}>As coarse as the rest</option>
-                    <option value={8}>8 elements around</option>
-                    <option value={16}>16 elements around</option>
-                    <option value={24}>24 elements around</option>
-                    <option value={36}>36 elements around</option>
-                </select>
-            </label>
-            {settings.faces.map((one, i) => (
-                <fieldset
-                    key={i}
-                    className="yy-finer"
-                    onFocus={() => onPicking(i)}
-                    data-picking={picking === i || undefined}
-                >
-                    <legend>
-                        Finer faces {i + 1}{" "}
-                        <button
-                            type="button"
-                            className="yy-reset"
-                            onClick={() => set({ faces: settings.faces.filter((_, at) => at !== i) })}
-                        >
-                            Take out
-                        </button>
-                    </legend>
-                    <Amount
-                        label="Element size there"
-                        value={one.size}
-                        dims={LENGTH}
-                        study={study}
-                        onCommit={(size) =>
-                            set({ faces: settings.faces.map((each, at) => (at === i ? { ...each, size } : each)) })
-                        }
-                    />
-                    <Faces
-                        faces={one.faces}
-                        shape={shape}
-                        onChange={(faces) =>
-                            set({
-                                faces: settings.faces.map((each, at) =>
-                                    at === i ? { ...each, faces: refs(shape, faces) } : each,
-                                ),
-                            })
-                        }
-                    />
-                </fieldset>
-            ))}
-            <div className="yy-actions">
-                <button
-                    type="button"
-                    className="button-small"
-                    onClick={() => {
-                        set({ faces: [...settings.faces, { faces: [], size: "" }] });
-                        onPicking(settings.faces.length);
-                    }}
-                >
-                    Finer on some faces
-                </button>
-                <button
-                    type="button"
-                    className="button-small button-primary"
-                    disabled={busy || !shape}
-                    onClick={onMesh}
-                >
-                    {mesh ? "Show the mesh" : "Mesh it"}
-                </button>
-            </div>
-            {mesh && (
-                <dl className="yy-facts">
-                    <dt>Nodes</dt>
-                    <dd>{nodeCount(mesh).toLocaleString("en-US")}</dd>
-                    <dt>Elements</dt>
-                    <dd>{elementCount(mesh).toLocaleString("en-US")}</dd>
-                    {quality && (
-                        <>
-                            <dt title="1 is a perfect tetrahedron, and 0 a flat one">Worst element</dt>
-                            <dd>{quality.worst.toFixed(2)}</dd>
-                        </>
-                    )}
-                </dl>
-            )}
-            {mesh?.fallback && (
-                <Notice tone="warning">
-                    The part&apos;s surface couldn&apos;t be remeshed, so the mesh is of its CAD triangles: its elements
-                    are poorer. Another size may do better.
-                </Notice>
-            )}
-        </>
-    );
-}
-
-export const refs = (shape: Shape | null, faces: number[]) =>
-    faces.flatMap((face) => {
-        const found = shape?.faces[face];
-        return found ? [{ face, area: found.area, at: [...found.at] as [number, number, number] }] : [];
-    });
-
 // --- supports and loads -------------------------------------------------------------------------------------------
 
 const WAYS = ["x", "y", "z"] as const;
+const comment = (one: { note?: string }, onChange: (change: { note: string }) => void) => (
+    <TextField label="Comment" multiline value={one.note ?? ""} onCommit={(note) => onChange({ note })} />
+);
 
 export function SupportPanel({
     study,
     shape,
     support,
     onChange,
-}: Omit<PanelProps, "change"> & { support: Support; onChange: (change: Partial<Support>) => void }) {
+    onType,
+}: Omit<PanelProps, "change"> & {
+    support: Support;
+    onChange: (change: Partial<Support>) => void;
+    onType: (type: SupportType) => void;
+}) {
+    const { type } = support;
+    const free = (label: string, key: "x" | "y" | "z" | "rx" | "ry" | "rz", dims: Dims) => (
+        <Amount
+            key={key}
+            label={label}
+            value={support[key] ?? ""}
+            dims={dims}
+            study={study}
+            optional
+            placeholder="Free"
+            onCommit={(typed) => onChange({ [key]: typed })}
+        />
+    );
     return (
         <>
-            <Choice<SupportType>
-                label="Type"
-                value={support.type}
-                of={SUPPORT_TYPES}
-                onPick={(type) => onChange({ type })}
-            />
+            <Choice<SupportType> label="Type" value={type} of={SUPPORT_TYPES} onPick={onType} />
             <Faces faces={support.faces} shape={shape} onChange={(faces) => onChange({ faces: refs(shape, faces) })} />
-            {support.type === "displacement" &&
-                WAYS.map((way) => (
-                    <Amount
+            {(type === "displacement" || type === "remote") &&
+                WAYS.map((way) => free(`${way.toUpperCase()} component`, way, LENGTH))}
+            {type === "remote" && (
+                <>
+                    {WAYS.map((way) => free(`Rotation ${way.toUpperCase()}`, `r${way}`, ANGLE))}
+                    <Point title="Location" at={support} {...{ study, shape, onChange }} blank="Centroid" />
+                </>
+            )}
+            {type === "elastic" && (
+                <Amount
+                    label="Foundation stiffness"
+                    value={support.stiffness ?? ""}
+                    dims={STIFFNESS}
+                    study={study}
+                    onCommit={(stiffness) => onChange({ stiffness })}
+                />
+            )}
+            {type === "cylindrical" &&
+                (["radial", "axial", "tangential"] as const).map((way) => (
+                    <Choice
                         key={way}
-                        label={`Moves in ${way}`}
-                        value={support[way] ?? ""}
-                        dims={LENGTH}
-                        study={study}
-                        optional
-                        placeholder="Free"
-                        onCommit={(typed) => onChange({ [way]: typed })}
+                        label={`${way[0]!.toUpperCase()}${way.slice(1)}`}
+                        value={support[way] ? "fixed" : "free"}
+                        of={{ fixed: { label: "Fixed" }, free: { label: "Free" } }}
+                        onPick={(picked) => onChange({ [way]: picked === "fixed" })}
                     />
                 ))}
-            {support.type === "cylindrical" && (
-                <fieldset className="yy-checks">
-                    <legend className="yy-label">Held</legend>
-                    {(
-                        [
-                            ["radial", "In and out (radially)"],
-                            ["axial", "Along its axis"],
-                            ["tangential", "Around its axis"],
-                        ] as const
-                    ).map(([key, label]) => (
-                        <label key={key}>
-                            <input
-                                type="checkbox"
-                                checked={Boolean(support[key])}
-                                onChange={(event) => onChange({ [key]: event.target.checked })}
-                            />{" "}
-                            {label}
-                        </label>
-                    ))}
-                </fieldset>
-            )}
-            <TextField
-                label="Note"
-                multiline
-                value={support.note ?? ""}
-                placeholder="What it stands for: the bolts, the seat"
-                onCommit={(note) => onChange({ note })}
-            />
+            {comment(support, onChange)}
         </>
     );
 }
+
+/** What a load's one number is called, where it has one. */
+const MAGNITUDES: Partial<Record<LoadType, string>> = {
+    force: "Magnitude",
+    pressure: "Magnitude",
+    mass: "Total mass",
+    temperature: "Temperature",
+};
 
 export function LoadPanel({
     study,
     shape,
     load,
     onChange,
-}: Omit<PanelProps, "change"> & { load: Load; onChange: (change: Partial<Load>) => void }) {
-    const dims = LOAD_DIMS[load.type];
-    const whole = load.type === "acceleration" || load.type === "temperature";
-    const straight = load.type === "force" && load.direction === "normal";
-    const applied = study.model.cases.filter((one) => one.loads.some((each) => each.load === load.id));
+    onType,
+}: Omit<PanelProps, "change"> & {
+    load: Load;
+    onChange: (change: Partial<Load>) => void;
+    onType: (type: LoadType) => void;
+}) {
+    const { type } = load;
+    const dims = LOAD_DIMS[type];
+    const pulled = type === "gravity" || type === "hydrostatic";
+    const byParts = !pulled && (type === "force" ? load.direction !== "normal" : !MAGNITUDES[type]);
+    const applied = study.model.cases.filter(
+        (one) => acts(load, one.type) && one.loads.some((each) => each.load === load.id),
+    );
+    const amount = (
+        label: string,
+        key: "x" | "y" | "z" | "magnitude" | "density" | "level" | "reference",
+        its: Dims,
+        placeholder?: string,
+    ) => (
+        <Amount
+            key={key}
+            label={label}
+            value={load[key] ?? ""}
+            dims={its}
+            study={study}
+            optional={placeholder !== undefined}
+            placeholder={placeholder}
+            onCommit={(typed) => onChange({ [key]: typed })}
+        />
+    );
     return (
         <>
-            <Choice<LoadType> label="Type" value={load.type} of={LOAD_TYPES} onPick={(type) => onChange({ type })} />
-            {!whole && (
+            <Choice<LoadType> label="Type" value={type} of={LOAD_TYPES} onPick={onType} />
+            {!WHOLE.includes(type) && (
                 <Faces faces={load.faces} shape={shape} onChange={(faces) => onChange({ faces: refs(shape, faces) })} />
             )}
-            {load.type === "force" && (
+            {type === "force" && (
                 <Choice
-                    label="Direction"
+                    label="Define by"
                     value={load.direction ?? "vector"}
-                    of={{ vector: { label: "By x, y, and z" }, normal: { label: "Straight into the faces" } }}
+                    of={{ vector: { label: "Components" }, normal: { label: "Normal to faces" } }}
                     onPick={(direction) => onChange({ direction })}
                 />
             )}
-            {load.type === "pressure" || load.type === "temperature" || straight ? (
-                <Amount
-                    label={
-                        load.type === "temperature" ? "Temperature" : load.type === "pressure" ? "Pressure" : "Force"
-                    }
-                    value={load.magnitude ?? ""}
-                    dims={dims}
-                    study={study}
-                    onCommit={(magnitude) => onChange({ magnitude })}
-                />
-            ) : (
-                WAYS.map((way) => (
-                    <Amount
-                        key={way}
-                        label={load.type === "moment" ? `About ${way}` : `In ${way}`}
-                        value={load[way] ?? ""}
-                        dims={dims}
-                        study={study}
-                        optional
-                        placeholder="0"
-                        onCommit={(typed) => onChange({ [way]: typed })}
+            {byParts && WAYS.map((way) => amount(`${way.toUpperCase()} component`, way, dims, "0"))}
+            {!pulled && !byParts && amount(MAGNITUDES[type]!, "magnitude", dims)}
+            {type === "hydrostatic" && (
+                <>
+                    {amount("Fluid density", "density", DENSITY)}
+                    {amount(`Free surface (${gravityOf(load)[1]!.toUpperCase()} coordinate)`, "level", LENGTH)}
+                </>
+            )}
+            {pulled && (
+                <>
+                    <Choice
+                        label={type === "gravity" ? "Direction" : "Gravity direction"}
+                        value={gravityOf(load)}
+                        of={DIRECTIONS}
+                        onPick={(axis) => onChange({ axis })}
                     />
-                ))
+                    {amount("Acceleration", "magnitude", dims, "Standard (1 g)")}
+                </>
             )}
-            {load.type === "temperature" && (
-                <Amount
-                    label="Free of stress at"
-                    value={load.reference ?? ""}
-                    dims={dims}
-                    study={study}
-                    optional
-                    placeholder={ROOM}
-                    onCommit={(reference) => onChange({ reference })}
+            {type === "temperature" && amount("Reference temperature", "reference", dims, ROOM)}
+            {(type === "remote_force" || type === "rotation" || type === "spin") && (
+                <Point
+                    title={type === "remote_force" ? "Location" : "Axis location"}
+                    at={load}
+                    {...{ study, shape, onChange }}
+                    blank={type === "remote_force" ? "Centroid" : "0"}
                 />
             )}
-            <TextField
-                label="Note"
-                multiline
-                value={load.note ?? ""}
-                placeholder="Where it's from, and why it's this much"
-                onCommit={(note) => onChange({ note })}
-            />
-            <p className="yy-under">
-                {applied.length
-                    ? `Applied in ${applied.map((one) => one.name).join(", ")}`
-                    : "Not in any load case yet: tick it in one"}
-            </p>
+            {comment(load, onChange)}
+            <dl className="yy-facts">
+                <dt>Load cases</dt>
+                <dd>{applied.map((one) => one.name).join(", ") || "None"}</dd>
+            </dl>
         </>
     );
 }
+const DIRECTIONS = Object.fromEntries(AXES.map((axis) => [axis, { label: axisSaid(axis) }])) as Record<
+    Axis,
+    { label: string }
+>;
 
 // --- load cases ---------------------------------------------------------------------------------------------------
 
@@ -690,6 +566,7 @@ export function CasePanel({
 }) {
     const { model } = study;
     const { problems } = study.cases.get(one.id)!;
+    const loads = model.loads.filter((load) => acts(load, one.type));
     const result = study.results.get(one.id);
     const stale = study.stale.get(one.id);
     const factorOf = (load: string) => one.loads.find((each) => each.load === load)?.factor;
@@ -706,9 +583,9 @@ export function CasePanel({
             <Choice<CaseType> label="Type" value={one.type} of={CASE_TYPES} onPick={(type) => onChange({ type })} />
             {one.type !== "static" && (
                 <label className="yy-field">
-                    <span className="yy-label">Modes to find</span>
+                    <span className="yy-label">Max modes to find</span>
                     <input
-                        aria-label="Modes to find"
+                        aria-label="Max modes to find"
                         type="number"
                         min={1}
                         max={30}
@@ -719,11 +596,13 @@ export function CasePanel({
                     />
                 </label>
             )}
-            {one.type !== "modal" && (
+            {(one.type !== "modal" || loads.length > 0) && (
                 <fieldset className="yy-checks yy-loads">
-                    <legend className="yy-label">Loads, and what each is multiplied by</legend>
-                    {model.loads.length === 0 && <p className="muted">There are no loads yet.</p>}
-                    {model.loads.map((load) => {
+                    <legend className="yy-load-row yy-label">
+                        <span>Loads</span> <span>Scale factor</span>
+                    </legend>
+                    {loads.length === 0 && <p className="muted">None</p>}
+                    {loads.map((load) => {
                         const factor = factorOf(load.id);
                         const found = factor === undefined ? null : study.book.field(factor, [0, 0, 0, 0, 0], NO_UNIT);
                         return (
@@ -739,7 +618,7 @@ export function CasePanel({
                                 {factor !== undefined && (
                                     <TextField
                                         hidden
-                                        label={`${load.name}'s factor`}
+                                        label={`${load.name} scale factor`}
                                         list="yy-names"
                                         value={factor}
                                         bad={Boolean(found?.error)}
@@ -751,16 +630,10 @@ export function CasePanel({
                     })}
                 </fieldset>
             )}
-            <TextField
-                label="Note"
-                multiline
-                value={one.note ?? ""}
-                placeholder="What happens in it, and where its factors are from"
-                onCommit={(note) => onChange({ note })}
-            />
+            {comment(one, onChange)}
             {problems.length > 0 && (
                 <div className="yy-todo">
-                    <p>Before it can be solved:</p>
+                    <p>Missing inputs</p>
                     <ul>
                         {problems.map((problem) => (
                             <li key={problem}>{problem}</li>
@@ -778,14 +651,8 @@ export function CasePanel({
                     {result ? "Solve again" : "Solve"}
                 </button>
                 {result && one.type === "static" && (
-                    <button
-                        type="button"
-                        className="button-small"
-                        title="Solve it on a finer mesh, to see how much the result still changes"
-                        disabled={actions.busy}
-                        onClick={actions.converge}
-                    >
-                        Check the mesh
+                    <button type="button" className="button-small" disabled={actions.busy} onClick={actions.converge}>
+                        Check mesh convergence
                     </button>
                 )}
             </div>
@@ -831,29 +698,47 @@ function ResultTable({
                 })}
                 {list("frequencies")?.map((value, i) => (
                     <div key={i}>
-                        <dt>Mode {i + 1}</dt>
+                        <dt>Mode {i + 1} frequency</dt>
                         <dd>{said({ value, dims: MEASURES.first_frequency!.dims }, model)}</dd>
                     </div>
                 ))}
                 {list("buckling_factors")?.map((value, i) => (
                     <div key={i}>
-                        <dt>Buckling mode {i + 1}</dt>
+                        <dt>Mode {i + 1} load multiplier</dt>
                         <dd>{formatNumber(value)}</dd>
                     </div>
                 ))}
             </dl>
             {stress !== undefined && moved !== undefined && (
-                <p className={Math.max(Math.abs(stress), Math.abs(moved)) > 0.05 ? "yy-under yy-bad" : "yy-under"}>
-                    On a finer mesh, the stress away from supports changed {percent(stress)}, and the displacement{" "}
-                    {percent(moved)}.
-                    {Math.max(Math.abs(stress), Math.abs(moved)) > 0.05 && " That's over 5%: use a finer mesh."}
-                </p>
+                <>
+                    <h3>Mesh convergence</h3>
+                    <dl className="yy-facts">
+                        <dt>Equivalent stress change, away from supports</dt>
+                        <dd>{percent(stress)}</dd>
+                        <dt>Total deformation change</dt>
+                        <dd>{percent(moved)}</dd>
+                    </dl>
+                    {Math.max(Math.abs(stress), Math.abs(moved)) > 0.05 && (
+                        <Notice tone="warning">Over 5%: use a smaller element size.</Notice>
+                    )}
+                </>
             )}
-            <p className="yy-under">
-                {result.mesh.nodes?.toLocaleString("en-US")} nodes, {result.solver}, {formatNumber(result.elapsed, 2)}{" "}
-                s. <Time at={result.solved_at} />
-                {result.solved_by && ` by ${result.solved_by.name}`}
-            </p>
+            <h3>Solution</h3>
+            <dl className="yy-facts">
+                <dt>Nodes</dt>
+                <dd>{result.mesh.nodes?.toLocaleString("en-US")}</dd>
+                <dt>Elements</dt>
+                <dd>{result.mesh.elements?.toLocaleString("en-US")}</dd>
+                <dt>Solver</dt>
+                <dd>{result.solver}</dd>
+                <dt>Solve time</dt>
+                <dd>{formatNumber(result.elapsed, 2)} s</dd>
+                <dt>Solved</dt>
+                <dd>
+                    <Time at={result.solved_at} />
+                    {result.solved_by && ` by ${result.solved_by.name}`}
+                </dd>
+            </dl>
         </section>
     );
 }
@@ -877,26 +762,15 @@ export function RequirementPanel({
     const chosen = how.type === "result" ? model.cases.find((one) => one.id === how.case) : undefined;
     return (
         <>
-            <TextField
-                label="Requirement"
-                multiline
-                value={requirement.text}
-                placeholder="The bracket shall not yield at proof load"
-                onCommit={(text) => onChange({ text })}
-            />
-            <TextField
-                label="Source"
-                value={requirement.source ?? ""}
-                placeholder="Where it's from: a document, a rule"
-                onCommit={(source) => onChange({ source })}
-            />
+            <TextField label="Requirement" multiline value={requirement.text} onCommit={(text) => onChange({ text })} />
+            <TextField label="Source" value={requirement.source ?? ""} onCommit={(source) => onChange({ source })} />
             <Choice
-                label="Checked by"
+                label="Verification"
                 value={how.type}
                 of={{
-                    result: { label: "A load case's result" },
-                    formula: { label: "A sheet's value, or a formula" },
-                    manual: { label: "Someone, by hand" },
+                    result: { label: "Load case result" },
+                    formula: { label: "Formula" },
+                    manual: { label: "Manual" },
                 }}
                 onPick={(type) =>
                     onChange({
@@ -918,7 +792,7 @@ export function RequirementPanel({
                             value={how.case}
                             onChange={(event) => onChange({ check: { ...how, case: event.target.value, measure: "" } })}
                         >
-                            {!chosen && <option value={how.case}>Pick one…</option>}
+                            {!chosen && <option value={how.case}>Select…</option>}
                             {model.cases.map((one) => (
                                 <option key={one.id} value={one.id}>
                                     {one.name}
@@ -940,7 +814,7 @@ export function RequirementPanel({
                                 });
                             }}
                         >
-                            <option value="">Pick one…</option>
+                            <option value="">Select…</option>
                             {chosen &&
                                 measuresOf(chosen).map((key) => (
                                     <option key={key} value={key}>
@@ -962,9 +836,9 @@ export function RequirementPanel({
             )}
             {how.type === "manual" ? (
                 <Choice
-                    label="Met"
+                    label="Status"
                     value={how.met === null ? "open" : how.met ? "yes" : "no"}
-                    of={{ open: { label: "Not checked yet" }, yes: { label: "Yes" }, no: { label: "No" } }}
+                    of={{ open: { label: "Open" }, yes: { label: "Met" }, no: { label: "Not met" } }}
                     onPick={(met) =>
                         onChange({ check: { type: "manual", met: met === "open" ? null : met === "yes" } })
                     }
@@ -972,7 +846,7 @@ export function RequirementPanel({
             ) : (
                 <div className="yy-limit">
                     <Choice
-                        label="Has to be"
+                        label="Criterion"
                         value={requirement.op}
                         of={{ ">=": { label: "At least" }, "<=": { label: "At most" } }}
                         onPick={(op) => onChange({ op })}
@@ -986,13 +860,7 @@ export function RequirementPanel({
                     />
                 </div>
             )}
-            <TextField
-                label="Note"
-                multiline
-                value={requirement.note ?? ""}
-                placeholder="How it's met, or what's being done about it"
-                onCommit={(note) => onChange({ note })}
-            />
+            {comment(requirement, onChange)}
             <VerdictLine study={study} verdict={verdict} requirement={requirement} />
         </>
     );

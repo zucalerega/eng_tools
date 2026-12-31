@@ -2,8 +2,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import type { Dims } from "./calc/units";
 import type { Piece } from "./calc/typeset";
 import { toMathML } from "./calc/typeset";
-import type { FaceRef } from "./model";
-import { fieldUnit, said, type Study } from "./resolve";
+import type { FaceRef, Located } from "./model";
+import { amountSaid, fieldUnit, LENGTH, type Study } from "./resolve";
 import type { Shape } from "./fea/shape";
 
 // The fields Yansys's panels are made of: one that's kept as it's left, one that's a quantity, and one that's faces.
@@ -62,6 +62,149 @@ export function TextField({
     );
 }
 
+export function Choice<T extends string>({
+    label,
+    value,
+    of,
+    onPick,
+}: {
+    label: string;
+    value: T;
+    of: Record<T, { label: string }>;
+    onPick: (value: T) => void;
+}) {
+    return (
+        <label className="yy-field">
+            <span className="yy-label">{label}</span>
+            <select aria-label={label} value={value} onChange={(event) => onPick(event.target.value as T)}>
+                {(Object.keys(of) as T[]).map((key) => (
+                    <option key={key} value={key}>
+                        {of[key].label}
+                    </option>
+                ))}
+            </select>
+        </label>
+    );
+}
+
+/** A plain number in a range; blank is null, where a placeholder says what that means. */
+export function NumberField({
+    label,
+    value,
+    range: [least, most],
+    whole = false,
+    unit,
+    placeholder,
+    onCommit,
+}: {
+    label: string;
+    value: number | null;
+    range: [number, number];
+    whole?: boolean;
+    unit?: string;
+    placeholder?: string;
+    onCommit: (value: number | null) => void;
+}) {
+    const [bad, setBad] = useState(false);
+    const text = value === null ? "" : String(value);
+    return (
+        <div className="yy-field">
+            <span className="yy-label" aria-hidden="true">
+                {label}
+            </span>
+            <span className="yy-amount">
+                <TextField
+                    hidden
+                    label={label}
+                    value={text}
+                    placeholder={placeholder}
+                    bad={bad}
+                    onCommit={(typed) => {
+                        const read = Number(typed);
+                        const good = typed.trim() ? read >= least && read <= most : placeholder !== undefined;
+                        setBad(!good);
+                        if (good) onCommit(typed.trim() ? (whole ? Math.round(read) : read) : null);
+                    }}
+                />
+                {unit && <span className="yy-unit">{unit}</span>}
+            </span>
+            {bad && (
+                <span className="yy-under yy-bad">
+                    From {least} to {most}
+                </span>
+            )}
+        </div>
+    );
+}
+
+export const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+    <fieldset className="yy-section">
+        <legend>{title}</legend>
+        {children}
+    </fieldset>
+);
+
+/** The model's own record of faces: enough of each to find it again in the part's next version. */
+export const refs = (shape: Shape | null, faces: number[]): FaceRef[] =>
+    faces.flatMap((face) => {
+        const found = shape?.faces[face];
+        return found ? [{ face, area: found.area, at: [...found.at] as [number, number, number] }] : [];
+    });
+
+/** A point: its coordinates typed, or put at the middle of a face. */
+export function Point({
+    title,
+    at,
+    study,
+    shape,
+    blank,
+    onChange,
+}: {
+    title: string;
+    at: Located;
+    study: Study;
+    shape: Shape | null;
+    blank: string; // what a coordinate left blank is
+    onChange: (change: Located) => void;
+}) {
+    return (
+        <Section title={title}>
+            {(["x", "y", "z"] as const).map((way) => (
+                <Amount
+                    key={way}
+                    label={`${way.toUpperCase()} coordinate`}
+                    value={at[`p${way}`] ?? ""}
+                    dims={LENGTH}
+                    study={study}
+                    optional
+                    placeholder={blank}
+                    onCommit={(typed) => onChange({ [`p${way}`]: typed })}
+                />
+            ))}
+            {shape && (
+                <select
+                    className="yy-from-face"
+                    aria-label={`${title} from a face`}
+                    value=""
+                    onChange={(event) => {
+                        const [px, py, pz] = shape.faces[Number(event.target.value)]!.at.map(
+                            (x) => `${Number(x.toFixed(4))} mm`,
+                        );
+                        onChange({ px, py, pz });
+                    }}
+                >
+                    <option value="">Centroid of face…</option>
+                    {shape.faces.map((_, face) => (
+                        <option key={face} value={face}>
+                            {faceName(shape, face)}
+                        </option>
+                    ))}
+                </select>
+            )}
+        </Section>
+    );
+}
+
 /** A quantity: a number (in the unit beside it), a number with a unit, or a formula of the sheets' names. What a formula
  * comes to, or what's wrong with it, shows under it. */
 export function Amount({
@@ -109,7 +252,7 @@ export function Amount({
             <span id={about} className={found?.error ? "yy-under yy-bad" : "yy-under"}>
                 {found?.error ??
                     (found?.quantity && !plain && value.trim().startsWith("=")
-                        ? `= ${said(found.quantity, study.model)}`
+                        ? `= ${amountSaid(found.quantity, dims, study.model)}`
                         : null)}
             </span>
         </div>
@@ -121,7 +264,9 @@ export function faceName(shape: Shape | null, face: number): string {
     if (!found) return `Face ${face + 1}`;
     const kind =
         found.kind === "round"
-            ? `${found.inside ? "hole" : "round"} ⌀${(2 * found.radius!).toPrecision(3)} mm`
+            ? found.whole
+                ? `${found.inside ? "hole" : "cylinder"} ⌀${(2 * found.radius!).toPrecision(3)} mm`
+                : `${found.inside ? "concave" : "convex"} R${found.radius!.toPrecision(3)} mm`
             : found.kind === "flat"
               ? "flat"
               : "curved";
@@ -145,7 +290,7 @@ export function Faces({
         <div className="yy-field" role="group" aria-label="Faces">
             <span className="yy-label">Faces</span>
             <div className={`yy-faces ${wanted && !faces.length ? "yy-faces-none" : ""}`}>
-                {faces.length === 0 && <span className="muted">Click faces on the part to pick them</span>}
+                {faces.length === 0 && <span className="muted">Select faces in the view</span>}
                 {picked.map((face) => (
                     <span key={face} className="yy-chip">
                         {faceName(shape, face)}

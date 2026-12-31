@@ -5,6 +5,7 @@
 
 import type { SheetData } from "./calc/book";
 import type { UnitSystem } from "./calc/units";
+import type { FanMesh, Method } from "./fea/mesh";
 
 export const FORMAT = 1;
 
@@ -29,6 +30,7 @@ export interface MaterialProperties {
     density: number;
     yield_strength: number | null;
     ultimate_strength: number | null;
+    elongation: number | null; // at break, of its length: 0.12 is 12%
     thermal_expansion: number | null;
     conductivity: number | null;
 }
@@ -38,16 +40,30 @@ export interface MaterialRef {
     overrides?: Partial<MaterialProperties>; // this analysis's own, over the card's
 }
 
-export type SupportType = "fixed" | "frictionless" | "cylindrical" | "displacement";
-export interface Support {
+/** A point, as it's typed: "" is 0, or the middle of the faces where the type says so. */
+export interface Located {
+    px?: string;
+    py?: string;
+    pz?: string;
+}
+
+export type SupportType =
+    "fixed" | "displacement" | "remote" | "frictionless" | "cylindrical" | "elastic" | "compression";
+export interface Support extends Located {
     id: string;
     name: string;
     type: SupportType;
     faces: FaceRef[];
-    /** displacement: how far each way; "" is free to move. */
+    /** displacement, remote: how far each way; "" is free to move. */
     x?: string;
     y?: string;
     z?: string;
+    /** remote: how far it turns about each way, at its point (px, py, pz; "" is the middle of its faces). */
+    rx?: string;
+    ry?: string;
+    rz?: string;
+    /** elastic: how hard it pushes back, for each area and distance. */
+    stiffness?: string;
     /** cylindrical: which ways it's held, in the hole's own directions. */
     radial?: boolean;
     axial?: boolean;
@@ -55,24 +71,46 @@ export interface Support {
     note?: string;
 }
 
-export type LoadType = "force" | "pressure" | "moment" | "bearing" | "acceleration" | "temperature";
-export interface Load {
+export type LoadType =
+    | "force"
+    | "remote_force"
+    | "pressure"
+    | "hydrostatic"
+    | "moment"
+    | "bearing"
+    | "gravity"
+    | "acceleration"
+    | "rotation"
+    | "spin"
+    | "mass"
+    | "temperature";
+export const AXES = ["+x", "-x", "+y", "-y", "+z", "-z"] as const;
+export type Axis = (typeof AXES)[number];
+export interface Load extends Located {
     id: string;
     name: string;
     type: LoadType;
-    faces: FaceRef[]; // none for an acceleration or a temperature, which are the whole part's
-    /** pressure, temperature, and a force straight into its faces. */
+    faces: FaceRef[]; // none for those that are the whole part's (WHOLE)
+    /** pressure, temperature, mass, and a force normal to its faces; hydrostatic, gravity: the acceleration, "" for 1 g. */
     magnitude?: string;
-    /** force, moment, bearing, acceleration: each way's part. */
+    /** force, remote force, moment, bearing, acceleration, rotation, spin: each way's part. A remote force is at its
+     * point; a rotation and a spin are about theirs. */
     x?: string;
     y?: string;
     z?: string;
     /** force: "vector" (x, y, z), or "normal" (magnitude, into the faces). */
     direction?: "vector" | "normal";
+    /** gravity, hydrostatic: the way gravity pulls. */
+    axis?: Axis;
+    /** hydrostatic: the fluid's density, and where its surface is along gravity's axis. */
+    density?: string;
+    level?: string;
     /** temperature: what the part's stress-free at. */
     reference?: string;
     note?: string;
 }
+/** Loads on the whole part, not on faces. */
+export const WHOLE: readonly LoadType[] = ["gravity", "acceleration", "rotation", "spin", "temperature"];
 
 export type CaseType = "static" | "modal" | "buckling";
 export interface LoadCase {
@@ -102,7 +140,30 @@ export interface Requirement {
 export interface MeshSettings {
     size: string; // "" is the size Yansys picks for the part
     curvature: number; // elements to a full turn of a curve; 0: curves aren't refined
-    faces: { faces: FaceRef[]; size: string }[]; // finer on these
+    method?: Method; // automatic, where it isn't said
+    order?: "quadratic" | "linear"; // quadratic, where it isn't said
+    fan?: FanMesh; // sweep: what its ends are meshed with
+    divisions?: number; // sweep: its layers; 0: as the size makes them
+    source?: FaceRef | null; // sweep: the face it starts from; null: whichever suits
+    growth?: number; // how many times bigger the next element may be; GROWTH where it isn't said
+    smallest?: string; // the least that curves and thin places make it; "" is a sixth of the size
+    gap?: number; // elements across a thin place; 0: thin places aren't refined
+    defeature?: string; // faces narrower than this are left out; "" is none
+}
+export const GROWTH = 1.4;
+
+/** A mesh control on some of the part, over what the mesh's settings say. */
+export type ControlType = "face" | "edge" | "body" | "refinement" | "suppress";
+export interface MeshControl extends Located {
+    id: string;
+    name: string;
+    type: ControlType;
+    faces: FaceRef[]; // none for a sphere of influence
+    size?: string; // face, edge, body
+    divisions?: number; // edge: how many elements each is cut into, in place of a size; 0: by size
+    level?: number; // refinement: 1 to 3
+    radius?: string; // body: the sphere's, about its point
+    note?: string;
 }
 
 export interface Model {
@@ -111,6 +172,7 @@ export interface Model {
     material: MaterialRef | null;
     units: UnitSystem;
     mesh: MeshSettings;
+    controls: MeshControl[];
     supports: Support[];
     loads: Load[];
     cases: LoadCase[];
@@ -122,13 +184,24 @@ export interface Model {
 /** A model as it came from the server, with whatever a newer page adds given its default. */
 export function modelFrom(sent: Record<string, unknown>): Model {
     const model = sent as unknown as Partial<Model>;
+    // Face sizings were the mesh's own list, before there were other controls.
+    const { faces: sized, ...mesh } = (model.mesh ?? {}) as Partial<MeshSettings> & {
+        faces?: { faces: FaceRef[]; size: string }[];
+    };
+    const were = (sized ?? []).map((one, i): MeshControl => ({
+        id: `sizing-${i + 1}`,
+        name: i ? `Face sizing ${i + 1}` : "Face sizing",
+        type: "face",
+        ...one,
+    }));
     return {
         ...model,
         format: FORMAT,
         part: model.part ?? null,
         material: model.material ?? null,
         units: model.units ?? "SI",
-        mesh: { size: "", curvature: 16, faces: [], ...model.mesh },
+        mesh: { size: "", curvature: 16, ...mesh },
+        controls: [...were, ...(model.controls ?? [])],
         supports: model.supports ?? [],
         loads: model.loads ?? [],
         cases: model.cases ?? [],
@@ -137,15 +210,27 @@ export function modelFrom(sent: Record<string, unknown>): Model {
     };
 }
 
-export type Kind = "supports" | "loads" | "cases" | "requirements" | "sheets";
+export type Kind = "controls" | "supports" | "loads" | "cases" | "requirements" | "sheets";
 
 export const newId = (): string => crypto.randomUUID().slice(0, 8);
 
-/** "Load 3": the first number not in use. */
+/** "Force", or "Force 2": the first that's not in use. */
 export function freshName(word: string, taken: { name: string }[]): string {
-    for (let n = taken.length + 1; ; n++) {
-        if (!taken.some((one) => one.name === `${word} ${n}`)) return `${word} ${n}`;
+    for (let n = 1; ; n++) {
+        const name = n > 1 ? `${word} ${n}` : word;
+        if (!taken.some((one) => one.name.toLowerCase() === name.toLowerCase())) return name;
     }
+}
+
+/** A thing's name once it's of another type: the new type's, unless someone named it. */
+export function renamed(one: { name: string }, was: string, is: string, all: { name: string }[]): string {
+    const own = one.name.startsWith(was) && /^( \d+)?$/.test(one.name.slice(was.length));
+    return own
+        ? freshName(
+              is,
+              all.filter((each) => each !== one),
+          )
+        : one.name;
 }
 
 export function changeItem<K extends Kind>(
@@ -170,25 +255,51 @@ export function removeItem(model: Model, kind: Kind, id: string): Model {
     };
 }
 
-export const SUPPORT_TYPES: Record<SupportType, { label: string; hint: string }> = {
-    fixed: { label: "Fixed", hint: "The faces can't move at all, as if welded to something rigid" },
-    frictionless: { label: "Frictionless", hint: "The faces slide along themselves, but not in or out" },
-    cylindrical: { label: "Cylindrical", hint: "A hole or shaft, held in the directions you pick" },
-    displacement: { label: "Displacement", hint: "The faces move as far as you say, or freely, each way" },
+type Labels<T extends string> = Record<T, { label: string }>;
+export const SUPPORT_TYPES: Labels<SupportType> = {
+    fixed: { label: "Fixed support" },
+    displacement: { label: "Displacement" },
+    remote: { label: "Remote displacement" },
+    frictionless: { label: "Frictionless support" },
+    cylindrical: { label: "Cylindrical support" },
+    elastic: { label: "Elastic support" },
+    compression: { label: "Compression only support" },
 };
-export const LOAD_TYPES: Record<LoadType, { label: string; hint: string }> = {
-    force: { label: "Force", hint: "A total force, spread evenly over the faces" },
-    pressure: { label: "Pressure", hint: "Pushes straight into the faces (negative pulls)" },
-    moment: { label: "Moment", hint: "A total moment, about the middle of the faces" },
-    bearing: { label: "Bearing load", hint: "A pin or bolt pushing on one side of a hole" },
-    acceleration: {
-        label: "Acceleration",
-        hint: "The part speeds up this way, and its own weight resists. Standing on Earth is 1 g, up",
-    },
-    temperature: { label: "Temperature", hint: "The whole part, at a temperature: it grows or shrinks" },
+export const LOAD_TYPES: Labels<LoadType> = {
+    force: { label: "Force" },
+    remote_force: { label: "Remote force" },
+    pressure: { label: "Pressure" },
+    hydrostatic: { label: "Hydrostatic pressure" },
+    moment: { label: "Moment" },
+    bearing: { label: "Bearing load" },
+    gravity: { label: "Standard Earth gravity" },
+    acceleration: { label: "Acceleration" },
+    rotation: { label: "Rotational velocity" },
+    spin: { label: "Rotational acceleration" },
+    mass: { label: "Distributed mass" },
+    temperature: { label: "Thermal condition" },
 };
-export const CASE_TYPES: Record<CaseType, { label: string; hint: string }> = {
-    static: { label: "Static", hint: "Stress, and how far it moves, under steady loads" },
-    modal: { label: "Modal", hint: "The frequencies it rings at, and their shapes" },
-    buckling: { label: "Buckling", hint: "How many times these loads it takes before it buckles" },
+export const CASE_TYPES: Labels<CaseType> = {
+    static: { label: "Static structural" },
+    modal: { label: "Modal" },
+    buckling: { label: "Eigenvalue buckling" },
 };
+export const CONTROL_TYPES: Labels<ControlType> = {
+    face: { label: "Face sizing" },
+    edge: { label: "Edge sizing" },
+    body: { label: "Sphere of influence" },
+    refinement: { label: "Refinement" },
+    suppress: { label: "Suppress faces" },
+};
+export const METHODS: Labels<Method> = {
+    automatic: { label: "Automatic" },
+    tetrahedra: { label: "Tetrahedrons" },
+    sweep: { label: "Sweep" },
+};
+export const FANS: Labels<FanMesh> = {
+    quad_tri: { label: "Quad/Tri" },
+    tri: { label: "All Tri" },
+    quad: { label: "All Quad" },
+};
+/** The loads that act in a load case of a type: in a modal one, masses alone, as nothing pushes on it. */
+export const acts = (load: Load, type: CaseType): boolean => type !== "modal" || load.type === "mass";

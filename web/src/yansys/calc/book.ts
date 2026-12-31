@@ -201,10 +201,9 @@ export class Book {
                     sameDims(dims, ACCELERATION) ? typed.replace(/(?<![A-Za-z])g$/, "g0") : typed,
                 );
                 if (!found) throw new CalcError(`${typed} isn't a number: start a formula with =`);
-                value =
-                    found.unit || sameDims(dims, NONE)
-                        ? found.quantity
-                        : { value: found.quantity.value * unit.scale + (unit.offset ?? 0), dims };
+                value = found.unit // no unit of its own: it's in the field's, degrees too
+                    ? found.quantity
+                    : { value: found.quantity.value * unit.scale + (unit.offset ?? 0), dims };
             }
             if (!sameDims(value.dims, dims))
                 throw new CalcError(`It's ${dimsSaid(value.dims)}, and this takes ${dimsSaid(dims)}`);

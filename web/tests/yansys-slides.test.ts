@@ -155,6 +155,7 @@ describe("a review", () => {
                     density: 2700,
                     yield_strength: 276e6,
                     ultimate_strength: 310e6,
+                    elongation: null,
                     thermal_expansion: null,
                     conductivity: null,
                 },

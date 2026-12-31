@@ -33,10 +33,10 @@ export function pictures(
     document.body.append(box);
     let view: View | null = null;
     try {
-        view = new View(box, { pick: () => undefined, hover: () => undefined });
+        view = new View(box, { pick: () => undefined, probe: () => undefined, hover: () => undefined });
         view.setShape(shape);
         const part = { url: view.picture() };
-        view.setLook(lookOf(study, shape, { kind: "part" }, null));
+        view.setLook(lookOf(study, shape, { kind: "part" }));
         const setup = { url: view.picture() };
         const cases: Pictures["cases"] = [];
         for (const one of study.model.cases) {

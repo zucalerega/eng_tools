@@ -5,17 +5,21 @@ import { Link } from "../router";
 import { vaultLink } from "../vaultLink";
 import { yansys, type AnalysisInfo, type CaseResult, type Materials, type RevisionInfo } from "./api";
 import { canSolve, SOLVER } from "./fea/kernels";
-import { elementCount, nodeCount, qualityOf, type Mesh } from "./fea/mesh";
+import { elementCount, kindsOf, nodeCount, qualityOf, type Mesh, type Metric } from "./fea/mesh";
 import { startMesh, startSolve, Stopped, type Running } from "./fea/run";
 import { rematch, shapeFrom, type Shape } from "./fea/shape";
-import { TextField } from "./fields";
+import { refs, TextField } from "./fields";
 import { lookOf, type Selected } from "./looks";
 import {
     changeItem,
+    CONTROL_TYPES,
     freshName,
+    LOAD_TYPES,
     modelFrom,
     newId,
     removeItem,
+    renamed,
+    SUPPORT_TYPES,
     type FaceRef,
     type Kind,
     type LoadCase,
@@ -25,19 +29,19 @@ import {
     CasePanel,
     LoadPanel,
     MaterialPanel,
-    MeshPanel,
     PartPanel,
-    refs,
     RequirementPanel,
     SupportPanel,
     type PartState,
 } from "./panels";
+import { ControlPanel, MeshPanel } from "./MeshPanels";
 import { message } from "./PartPicker";
+import type { Chosen } from "./Probe";
 import { strengthOf } from "./pictures";
 import { Report } from "./Report";
 import { SlidesDialog } from "./Slides";
 import { RequirementsTable } from "./Requirements";
-import { check, meshKey, meshJob, meshSizes, study, type Study } from "./resolve";
+import { check, meshJob, meshKey, study, type Study } from "./resolve";
 import { SheetView } from "./Sheet";
 import { FIRST_SHOWING, ViewPane, type Solved } from "./ViewPane";
 
@@ -48,7 +52,8 @@ import { FIRST_SHOWING, ViewPane, type Solved } from "./ViewPane";
 
 const SAVE_AFTER = 800; // ms
 const MOST_UNDOS = 200;
-const FINER = 0.6; // how much smaller Check the mesh makes the elements
+const FINER = 0.6; // how much smaller a check of mesh convergence makes the elements
+const NONE_CHOSEN: Chosen = { kind: "node", ids: [] };
 
 type Status = "saved" | "saving" | "unsaved" | { failed: string; conflict: boolean };
 
@@ -158,7 +163,10 @@ function Editor({
         window.clearTimeout(now.timer);
         if (now.out) await now.out;
         const sending = latest.current.model;
-        if (sending === now.saved) return true;
+        if (sending === now.saved) {
+            setStatus((said) => (typeof said === "object" && said.conflict ? said : "saved")); // changed, and undone before it was sent
+            return true;
+        }
         setStatus("saving");
         now.out = yansys.save(id, sending, now.version).then(
             (made) => {
@@ -276,9 +284,10 @@ function Editor({
                 part: at,
                 supports: now.supports.map((one) => found(one, one.name)),
                 loads: now.loads.map((one) => found(one, one.name)),
+                controls: now.controls.map((one) => found(one, one.name)),
                 mesh: {
                     ...now.mesh,
-                    faces: now.mesh.faces.map((one, i) => found(one, `the mesh's finer faces ${i + 1}`)),
+                    source: now.mesh.source && found({ faces: [now.mesh.source] }, "the sweep's source").faces[0],
                 },
             });
             if (lost.length) setNotice(`Some faces aren't there any more, so pick these again: ${lost.join(", ")}.`);
@@ -308,8 +317,7 @@ function Editor({
         return work.done.finally(() => (running.current = null));
     };
     const meshFor = async (now: Study, on: Shape, finer = 1): Promise<Mesh> => {
-        const sizes = meshSizes(now.model, now.book, on);
-        const key = meshKey(now.model, sizes);
+        const key = meshKey(now.model, meshJob(now.model, now.book, on));
         if (finer === 1 && lastMesh.current?.key === key) return lastMesh.current.mesh;
         const made = await follow(startMesh(meshJob(now.model, now.book, on, finer), () => setWorking("Meshing")));
         if (finer === 1) setMesh((lastMesh.current = { key, mesh: made }));
@@ -350,6 +358,7 @@ function Editor({
                 nodes: nodeCount(made.mesh),
                 elements: elementCount(made.mesh),
                 size: made.mesh.size / 1e3,
+                ...Object.fromEntries(kindsOf(made.mesh)),
                 ...extra,
             },
             solver: SOLVER,
@@ -410,61 +419,54 @@ function Editor({
             });
         });
 
+    const kindOf = {
+        control: "controls",
+        support: "supports",
+        load: "loads",
+        case: "cases",
+        requirement: "requirements",
+        sheet: "sheets",
+    } as const;
+
     // --- what's shown ---------------------------------------------------------------------------------------------
 
-    const [finer, setFiner] = useState<number | null>(null); // which of the mesh's finer faces are picked now
+    const [metric, setMetric] = useState<Metric>("quality");
+    const [chosen, setChosen] = useState(NONE_CHOSEN);
     const select = (next: Selected) => {
         setSelected(next);
-        setMeshShown(false);
-        setFiner(null);
+        setMeshShown(next.kind === "mesh" && meshShown);
         setShowing((now) => ({ ...now, playing: false, mode: 0 }));
     };
-    const look = useMemo(() => lookOf(all, shape, selected, finer), [all, shape, selected, finer]);
+    const look = useMemo(() => lookOf(all, shape, selected), [all, shape, selected]);
     const one = selected.kind === "case" ? (model.cases.find((each) => each.id === selected.id) ?? null) : null;
     const itsSolved = one && all.results.has(one.id) ? (solved.get(one.id) ?? null) : null;
     const currentMesh = useMemo(() => {
         if (!mesh || !shape) return null;
         try {
-            return meshKey(model, meshSizes(model, all.book, shape)) === mesh.key ? mesh.mesh : null;
+            return meshKey(model, meshJob(model, all.book, shape)) === mesh.key ? mesh.mesh : null;
         } catch {
             return null; // its size can't be read
         }
     }, [mesh, model, all, shape]);
-    const quality = useMemo(() => currentMesh && qualityOf(currentMesh), [currentMesh]);
+    const quality = useMemo(() => currentMesh && qualityOf(currentMesh, metric), [currentMesh, metric]);
+    const inView = selected.kind === "mesh" && meshShown ? currentMesh : (itsSolved?.mesh ?? null);
+    useEffect(() => setChosen((now) => ({ ...now, ids: [] })), [inView]); // another mesh's numbers are other nodes'
+    const elements = useMemo(() => new Set(chosen.kind === "element" ? chosen.ids : []), [chosen]);
 
     const toggle = (picked: number[], face: number) =>
         picked.includes(face) ? picked.filter((each) => each !== face) : [...picked, face];
     const pick = (face: number) => {
-        if (selected.kind === "support" || selected.kind === "load") {
-            const kind = selected.kind === "support" ? "supports" : "loads";
-            const item = model[kind].find((each) => each.id === selected.id);
-            const next =
-                item &&
-                refs(
-                    shape,
-                    toggle(
-                        item.faces.map((ref) => ref.face),
-                        face,
-                    ),
-                );
-            if (next) change(changeItem(model, kind, selected.id, { faces: next }));
-        } else if (selected.kind === "mesh" && finer !== null) {
-            const faces = model.mesh.faces.map((each, i) =>
-                i === finer
-                    ? {
-                          ...each,
-                          faces: refs(
-                              shape,
-                              toggle(
-                                  each.faces.map((ref) => ref.face),
-                                  face,
-                              ),
-                          ),
-                      }
-                    : each,
-            );
-            change({ ...model, mesh: { ...model.mesh, faces } });
+        if (!("id" in selected)) return;
+        const kind = kindOf[selected.kind];
+        if (kind !== "supports" && kind !== "loads" && kind !== "controls") return;
+        const item = model[kind].find((each) => each.id === selected.id);
+        if (!item || !shape) return;
+        if (item.type === "body") {
+            const [px, py, pz] = shape.faces[face]!.at.map((x) => `${Number(x.toFixed(4))} mm`);
+            return change(changeItem(model, "controls", item.id, { px, py, pz }));
         }
+        const now = item.faces.map((ref) => ref.face);
+        change(changeItem(model, kind, item.id, { faces: refs(shape, toggle(now, face)) }));
     };
 
     // --- adding ---------------------------------------------------------------------------------------------------
@@ -472,12 +474,21 @@ function Editor({
     const add = (kind: Kind) => {
         const id = newId();
         switch (kind) {
+            case "controls":
+                change({
+                    ...model,
+                    controls: [
+                        ...model.controls,
+                        { id, name: freshName(CONTROL_TYPES.face.label, model.controls), type: "face", faces: [] },
+                    ],
+                });
+                return select({ kind: "control", id });
             case "supports":
                 change({
                     ...model,
                     supports: [
                         ...model.supports,
-                        { id, name: freshName("Support", model.supports), type: "fixed", faces: [] },
+                        { id, name: freshName(SUPPORT_TYPES.fixed.label, model.supports), type: "fixed", faces: [] },
                     ],
                 });
                 return select({ kind: "support", id });
@@ -489,7 +500,10 @@ function Editor({
                 change({
                     ...model,
                     cases,
-                    loads: [...model.loads, { id, name: freshName("Load", model.loads), type: "force", faces: [] }],
+                    loads: [
+                        ...model.loads,
+                        { id, name: freshName(LOAD_TYPES.force.label, model.loads), type: "force", faces: [] },
+                    ],
                 });
                 return select({ kind: "load", id });
             }
@@ -508,7 +522,7 @@ function Editor({
                         ...model.requirements,
                         {
                             id,
-                            name: freshName("REQ", model.requirements).replace(" ", "-"),
+                            name: `REQ-${model.requirements.length + 1}`,
                             text: "",
                             check: { type: "result", case: model.cases[0]?.id ?? "", measure: "" },
                             op: ">=",
@@ -525,13 +539,6 @@ function Editor({
                 return select({ kind: "sheet", id });
         }
     };
-    const kindOf = {
-        support: "supports",
-        load: "loads",
-        case: "cases",
-        requirement: "requirements",
-        sheet: "sheets",
-    } as const;
     const item = "id" in selected ? model[kindOf[selected.kind]].find((each) => each.id === selected.id) : undefined;
     useEffect(() => {
         if ("id" in selected && !item) setSelected({ kind: "part" }); // undone, or taken out
@@ -580,20 +587,39 @@ function Editor({
                     <MeshPanel
                         {...shared}
                         mesh={currentMesh}
+                        metric={metric}
                         quality={quality}
+                        picked={elements}
                         busy={working !== null}
-                        picking={finer}
-                        onPicking={(which) => {
-                            setFiner(which);
-                            setMeshShown(false);
-                        }}
-                        onMesh={() => {
-                            setFiner(null);
+                        shown={meshShown}
+                        onMetric={setMetric}
+                        onPick={(ids) => {
                             setMeshShown(true);
-                            void alone(async () => void (await meshFor(nowStudy(), shape!)));
+                            setChosen({ kind: "element", ids });
+                        }}
+                        onMesh={(show) => {
+                            setMeshShown(show);
+                            if (show) void alone(async () => void (await meshFor(nowStudy(), shape!)));
                         }}
                     />
                 );
+            case "control": {
+                const control = model.controls.find((each) => each.id === selected.id);
+                return (
+                    control && (
+                        <ControlPanel
+                            {...shared}
+                            control={control}
+                            onChange={(next) => change(changeItem(model, "controls", control.id, next))}
+                            onType={(type) => {
+                                const [was, is] = [control.type, type].map((each) => CONTROL_TYPES[each].label);
+                                const name = renamed(control, was!, is!, model.controls);
+                                change(changeItem(model, "controls", control.id, { type, name }));
+                            }}
+                        />
+                    )
+                );
+            }
             case "support": {
                 const support = model.supports.find((each) => each.id === selected.id);
                 return (
@@ -602,6 +628,11 @@ function Editor({
                             {...shared}
                             support={support}
                             onChange={(next) => change(changeItem(model, "supports", support.id, next))}
+                            onType={(type) => {
+                                const [was, is] = [support.type, type].map((each) => SUPPORT_TYPES[each].label);
+                                const name = renamed(support, was!, is!, model.supports);
+                                change(changeItem(model, "supports", support.id, { type, name }));
+                            }}
                         />
                     )
                 );
@@ -614,6 +645,18 @@ function Editor({
                             {...shared}
                             load={load}
                             onChange={(next) => change(changeItem(model, "loads", load.id, next))}
+                            onType={(type) => {
+                                const [was, is] = [load.type, type].map((each) => LOAD_TYPES[each].label);
+                                const name = renamed(load, was!, is!, model.loads);
+                                const next = changeItem(model, "loads", load.id, { type, name });
+                                // A mass is there however the part's looked at, in a modal load case too.
+                                const cases = next.cases.map((each) =>
+                                    type === "mass" && !each.loads.some((one) => one.load === load.id)
+                                        ? { ...each, loads: [...each.loads, { load: load.id, factor: "1" }] }
+                                        : each,
+                                );
+                                change({ ...next, cases });
+                            }}
                         />
                     )
                 );
@@ -652,7 +695,6 @@ function Editor({
                         label="Summary"
                         multiline
                         value={model.note ?? ""}
-                        placeholder="What the part does, what was analyzed, and what came of it: it opens the report"
                         onCommit={(note) => change({ ...model, note })}
                     />
                 );
@@ -661,7 +703,7 @@ function Editor({
         }
     })();
     const titles = {
-        part: "Part",
+        part: "Geometry",
         material: "Material",
         mesh: "Mesh",
         report: "Report",
@@ -795,6 +837,7 @@ function Editor({
                             shape={shape}
                             look={look}
                             mesh={selected.kind === "mesh" && meshShown ? currentMesh : null}
+                            quality={quality}
                             solved={itsSolved}
                             one={one}
                             model={model}
@@ -802,6 +845,8 @@ function Editor({
                             showing={showing}
                             onShowing={setShowing}
                             onPick={pick}
+                            chosen={chosen}
+                            onChosen={setChosen}
                             waiting={waiting}
                             empty={!model.part ? "Pick a part from Vault to start" : (part.problem ?? null)}
                         />
@@ -978,7 +1023,7 @@ function Outline({
                     {row({ kind: "report" }, "Report")}
                     {row(
                         { kind: "part" },
-                        <>Part{partName && <small>{partName}</small>}</>,
+                        <>Geometry{partName && <small>{partName}</small>}</>,
                         !partName && mark("todo", "None yet"),
                     )}
                     {row(
@@ -986,9 +1031,23 @@ function Outline({
                         <>Material{material && <small>{material.name}</small>}</>,
                         !material && mark("todo", "None yet"),
                     )}
-                    {row({ kind: "mesh" }, "Mesh")}
                 </ul>
             </section>
+            {group(
+                "Mesh",
+                "controls",
+                [
+                    row({ kind: "mesh" }, "Mesh settings"),
+                    ...model.controls.map((one) =>
+                        row(
+                            { kind: "control", id: one.id },
+                            one.name,
+                            one.type !== "body" && !one.faces.length && mark("todo", "No faces yet"),
+                        ),
+                    ),
+                ],
+                "a mesh control",
+            )}
             {group(
                 "Supports",
                 "supports",
@@ -1014,7 +1073,7 @@ function Outline({
                 "requirements",
                 model.requirements.length
                     ? [
-                          row({ kind: "requirements" }, <span className="muted">All of them</span>),
+                          row({ kind: "requirements" }, <span className="muted">All requirements</span>),
                           ...model.requirements.map((one, i) =>
                               row(
                                   { kind: "requirement", id: one.id },
@@ -1072,7 +1131,7 @@ function HistoryDialog({
                             hidden
                             label={`Revision ${one.number}'s note`}
                             value={one.note}
-                            placeholder="Name it: “As reviewed”"
+                            placeholder="Name"
                             onCommit={(note) => onNote(one.number, note)}
                         />
                     </li>

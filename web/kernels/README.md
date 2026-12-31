@@ -3,7 +3,8 @@
 What builds the two WebAssembly programs in `web/src/yansys/kernels`, which are committed as built:
 
 - `ccx`: CalculiX 2.21, the solver, with SPOOLES, ARPACK, and the parts of LAPACK it uses.
-- `mesher`: `mesher/mesher.cpp` (Yansys's own surface remesher) with TetGen 1.6.0.
+- `mesher`: Yansys's own (`mesher/`: `sizing.h` how big elements are where, `remesh.h` the surface, `defeature.h` faces
+  taken out, `sweep.h` swept parts, `mesher.cpp` the rest) with TetGen 1.6.0.
 
 Their licenses are in `THIRD_PARTY_NOTICES.md`.
 

@@ -82,6 +82,12 @@ def test_an_analysis_is_kept_as_it_was_sent(team, ann, ben):
     assert "model" not in listed[0]
 
 
+def test_a_mesh_control_is_kept_with_whatever_the_page_says_of_it(team, ann):
+    controls = [{"id": "m1", "name": "Sphere of influence", "type": "body", "faces": [], "radius": "12 mm"}]
+    made = make(team, ann, model=model(controls=controls))
+    assert opened(team, ann, made)["model"]["controls"] == controls
+
+
 def test_a_new_one_is_empty(team, ann):
     made = make(team, ann)
     assert (made["version"], made["model"]["part"], made["model"]["cases"], made["results"]) == (1, None, [], [])
@@ -133,6 +139,8 @@ def test_a_named_revision_stays_as_it_is(team, ann):
         ({"part": {"file": "7", "version": 1, "path": "x"}}, "part.file"),
         ({"sheets": [{"id": "s1"}]}, "share the id s1"),
         ({"loads": []}, "isn't one of the model's loads"),
+        ({"controls": [{"id": "s1", "name": "Refinement", "type": "refinement"}]}, "share the id s1"),
+        ({"controls": {}}, "controls"),
         ({"deep": eval("[" * 60 + "]" * 60)}, "deep"),
     ],
 )
@@ -231,6 +239,7 @@ def test_names_are_each_materials_own(team, ann):
         ({"poissons_ratio": 0.5}, "Poisson's ratio"),
         ({"youngs_modulus": 0}, "Young's modulus"),
         ({"yield_strength": 3e8, "ultimate_strength": 2e8}, "more than the ultimate"),
+        ({"elongation": 0}, "The elongation at break"),
         ({"colour": 1}, "colour"),
     ],
 )

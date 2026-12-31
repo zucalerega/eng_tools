@@ -1,13 +1,14 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { bands, css } from "./colors";
 import type { Dims } from "./calc/units";
-import type { Mesh } from "./fea/mesh";
+import { elementCount, METRICS, nodeCount, type Mesh, type Quality } from "./fea/mesh";
 import type { Solution } from "./fea/run";
 import { fieldValues, FIELDS, type FieldKey } from "./fea/results";
 import type { Shape } from "./fea/shape";
-import { faceName } from "./fields";
+import { faceName, NumberField } from "./fields";
 import type { LoadCase, Model } from "./model";
 import { said } from "./resolve";
+import { Probe, type Chosen } from "./Probe";
 import { View, VIEWS, type Look, type Shown } from "./View";
 
 // The part in the middle of the editor (View.ts draws it): its faces to pick, its mesh, or a load case's result, with
@@ -26,7 +27,7 @@ export interface Showing {
     lines: boolean;
     playing: boolean;
 }
-export const FIRST_SHOWING: Showing = { field: "von_mises", mode: 0, scale: "auto", lines: false, playing: false };
+export const FIRST_SHOWING: Showing = { field: "von_mises", mode: 0, scale: "auto", lines: true, playing: false };
 
 const STRESS: Dims = [-1, 1, -2, 0, 0];
 const LENGTH: Dims = [1, 0, 0, 0, 0];
@@ -79,6 +80,7 @@ export function shownOf(
     return {
         mesh: solved.mesh,
         values,
+        each: false,
         low,
         high,
         reversed: FIELDS[field].kind === "ratio",
@@ -88,10 +90,28 @@ export function shownOf(
     };
 }
 
+/** A mesh alone: plain, or its elements colored by how good they are. */
+export function shownMesh(mesh: Mesh, quality: Quality | null): Shown {
+    const best = quality && METRICS[quality.metric].best;
+    const out = quality && (quality.metric === "quality" || quality.metric === "skewness"); // of 1
+    return {
+        mesh,
+        values: quality?.of ?? new Float32Array(elementCount(mesh)),
+        each: true,
+        low: quality ? (out ? 0 : 1) : 0,
+        high: quality ? (out ? 1 : Math.max(quality.max, 1.01)) : 0,
+        reversed: best === "high",
+        moved: null,
+        times: 0,
+        lines: true,
+    };
+}
+
 export function ViewPane({
     shape,
     look,
     mesh,
+    quality,
     solved,
     one,
     model,
@@ -99,12 +119,15 @@ export function ViewPane({
     showing,
     onShowing,
     onPick,
+    chosen,
+    onChosen,
     waiting,
     empty,
 }: {
     shape: Shape | null;
     look: Look;
     mesh: Mesh | null; // to show in place of the part
+    quality: Quality | null; // its elements', by the metric picked
     solved: Solved | null; // to show in place of either
     one: LoadCase | null; // the load case it's of
     model: Model;
@@ -112,6 +135,8 @@ export function ViewPane({
     showing: Showing;
     onShowing: (showing: Showing) => void;
     onPick: (face: number) => void;
+    chosen: Chosen; // the nodes or elements picked out of what's shown
+    onChosen: (chosen: Chosen) => void;
     waiting: string | null; // what's going on
     empty: string | null; // why there's no part to show
 }) {
@@ -120,10 +145,21 @@ export function ViewPane({
     const [ready, setReady] = useState(false);
     const [broken, setBroken] = useState(false);
     const [under, setUnder] = useState<{ face?: number; value?: number; x: number; y: number } | null>(null);
+    const [colored, setColored] = useState(false); // the mesh, by its metric
     const pick = useEffectEvent(onPick);
+    const probe = useEffectEvent((hit: { node: number; element: number }, more: boolean) => {
+        const id = hit[chosen.kind];
+        const had = chosen.ids.includes(id);
+        const others = more ? chosen.ids.filter((each) => each !== id) : [];
+        onChosen({ ...chosen, ids: had && (more || chosen.ids.length === 1) ? others : [...others, id] });
+    });
     useEffect(() => {
         try {
-            view.current = new View(box.current!, { pick: (face) => pick(face), hover: setUnder });
+            view.current = new View(box.current!, {
+                pick: (face) => pick(face),
+                probe: (hit, more) => probe(hit, more),
+                hover: setUnder,
+            });
             setReady(true);
         } catch {
             setBroken(true); // no WebGL: the faces can still be picked from their lists
@@ -138,27 +174,46 @@ export function ViewPane({
     const shown = one && solved && shape ? shownOf(one, solved, showing, shape, strength) : null;
     const playing = showing.playing && Boolean(shown);
     useEffect(() => {
-        const plain: Shown | null = mesh && {
-            mesh,
-            values: new Float32Array(mesh.nodes.length / 3),
-            low: 0,
-            high: 0,
-            reversed: false,
-            moved: null,
-            times: 0,
-            lines: true,
-        };
+        const plain = mesh && shownMesh(mesh, colored ? quality : null);
         view.current?.setResult(shown ?? plain);
         view.current?.play(playing);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- what shown is made of
-    }, [mesh, solved, one?.id, one?.type, showing, shape, strength, ready]);
+    }, [mesh, quality, colored, solved, one?.id, one?.type, showing, shape, strength, ready]);
+    const at = shown?.mesh ?? mesh;
+    useEffect(() => {
+        view.current?.mark({
+            nodes: at && chosen.kind === "node" ? chosen.ids : [],
+            elements: at && chosen.kind === "element" ? chosen.ids : [],
+        });
+    }, [chosen, at, ready]);
     const field = one?.type === "static" ? showing.field : "displacement";
+    const filter = at && (
+        <>
+            <select
+                aria-label="Selection filter"
+                value={chosen.kind}
+                onChange={(event) => onChosen({ kind: event.target.value as Chosen["kind"], ids: [] })}
+            >
+                <option value="node">Select nodes</option>
+                <option value="element">Select elements</option>
+            </select>
+            <span className="yy-id">
+                <NumberField
+                    key={`${chosen.kind} ${chosen.ids.join()}`}
+                    label={chosen.kind === "node" ? "Node ID" : "Element ID"}
+                    value={chosen.ids.length === 1 ? chosen.ids[0]! + 1 : null}
+                    placeholder="ID"
+                    range={[1, chosen.kind === "node" ? nodeCount(at) : elementCount(at)]}
+                    whole
+                    onCommit={(id) => onChosen({ ...chosen, ids: id === null ? [] : [id - 1] })}
+                />
+            </span>
+        </>
+    );
     return (
         <div className="yy-view" aria-label="The part" role="region">
             <div className="yy-canvas" ref={box} />
-            {broken && (
-                <p className="yy-view-note">This browser can&apos;t draw in 3D: pick faces from their list instead.</p>
-            )}
+            {broken && <p className="yy-view-note">No WebGL: select faces from their list.</p>}
             {empty && <p className="yy-view-note">{empty}</p>}
             <div className="yy-views" role="group" aria-label="Views">
                 {VIEWS.map((name) => (
@@ -176,17 +231,22 @@ export function ViewPane({
                 <div className="yy-showing" role="group" aria-label="What's shown">
                     {one.type === "static" ? (
                         <select
-                            aria-label="Show"
+                            aria-label="Result shown"
                             value={showing.field}
                             onChange={(event) => onShowing({ ...showing, field: event.target.value as FieldKey })}
                         >
-                            {(Object.keys(FIELDS) as FieldKey[])
-                                .filter((key) => key !== "yield_factor" || strength !== null)
-                                .map((key) => (
-                                    <option key={key} value={key}>
-                                        {FIELDS[key].label}
-                                    </option>
-                                ))}
+                            {[...new Set(Object.values(FIELDS).map(({ group }) => group))].map((group) => (
+                                <optgroup key={group} label={group}>
+                                    {(Object.keys(FIELDS) as FieldKey[])
+                                        .filter((key) => FIELDS[key].group === group)
+                                        .filter((key) => key !== "yield_factor" || strength !== null)
+                                        .map((key) => (
+                                            <option key={key} value={key}>
+                                                {FIELDS[key].label}
+                                            </option>
+                                        ))}
+                                </optgroup>
+                            ))}
                         </select>
                     ) : (
                         <select
@@ -201,24 +261,24 @@ export function ViewPane({
                                         ? ""
                                         : one.type === "modal"
                                           ? `: ${mode.factor.toPrecision(4)} Hz`
-                                          : `: ${mode.factor.toPrecision(4)} × the loads`}
+                                          : `: ${mode.factor.toPrecision(4)}× loads`}
                                 </option>
                             ))}
                         </select>
                     )}
                     <select
-                        aria-label="Movement"
+                        aria-label="Deformation scale"
                         value={showing.scale}
                         onChange={(event) => onShowing({ ...showing, scale: event.target.value as Showing["scale"] })}
                     >
                         <option value="auto">
-                            Moved
+                            Auto scale
                             {shown && one.type === "static" && showing.scale === "auto"
-                                ? `, ×${shown.times.toLocaleString("en-US")}`
+                                ? ` (${shown.times.toLocaleString("en-US")}×)`
                                 : ""}
                         </option>
-                        {one.type === "static" && <option value="true">Moved, to scale</option>}
-                        <option value="none">Not moved</option>
+                        {one.type === "static" && <option value="true">True scale</option>}
+                        <option value="none">Undeformed</option>
                     </select>
                     <label>
                         <input
@@ -226,7 +286,7 @@ export function ViewPane({
                             checked={showing.lines}
                             onChange={(event) => onShowing({ ...showing, lines: event.target.checked })}
                         />{" "}
-                        Mesh
+                        Show mesh
                     </label>
                     <button
                         type="button"
@@ -234,9 +294,45 @@ export function ViewPane({
                         aria-pressed={showing.playing}
                         onClick={() => onShowing({ ...showing, playing: !showing.playing })}
                     >
-                        {showing.playing ? "Stop" : "Play"}
+                        {showing.playing ? "Stop" : "Animate"}
                     </button>
+                    {filter}
                 </div>
+            )}
+            {!shown && mesh && (
+                <div className="yy-showing" role="group" aria-label="What's shown">
+                    <select
+                        aria-label="Display style"
+                        value={colored ? "metric" : "plain"}
+                        onChange={(event) => setColored(event.target.value === "metric")}
+                    >
+                        <option value="plain">Body color</option>
+                        <option value="metric">Mesh metric</option>
+                    </select>
+                    {filter}
+                </div>
+            )}
+            {!shown && mesh && colored && quality && (
+                <Legend
+                    title={METRICS[quality.metric].label}
+                    shown={shownMesh(mesh, quality)}
+                    say={(value) => value.toFixed(2)}
+                />
+            )}
+            {at && (
+                <Probe
+                    chosen={chosen}
+                    mesh={at}
+                    solved={shown ? solved : null}
+                    one={one}
+                    values={shown?.values ?? null}
+                    title={one?.type === "static" ? FIELDS[field].label : "Mode shape"}
+                    say={(value, key = field) => (one ? fieldSaid(key, value, one, model) : "")}
+                    model={model}
+                    strength={strength}
+                    mode={Math.min(showing.mode, (solved?.solution.fields.modes.length ?? 1) - 1)}
+                    onClear={() => onChosen({ ...chosen, ids: [] })}
+                />
             )}
             {one && shown && (
                 <Legend
@@ -245,10 +341,12 @@ export function ViewPane({
                     say={(value) => fieldSaid(field, value, one, model)}
                 />
             )}
-            {under && (under.value !== undefined || under.face !== undefined) && (
+            {under && (under.value !== undefined ? shown || (mesh && colored) : under.face !== undefined) && (
                 <div className="yy-under-mouse" style={{ left: under.x + 14, top: under.y + 14 }}>
                     {under.value !== undefined
-                        ? one && shown && fieldSaid(field, under.value, one, model)
+                        ? one && shown
+                            ? fieldSaid(field, under.value, one, model)
+                            : under.value.toFixed(2)
                         : faceName(shape, under.face!)}
                 </div>
             )}

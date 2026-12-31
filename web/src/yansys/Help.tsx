@@ -41,8 +41,8 @@ export function HelpPage() {
                         by (1.5 for proof, say). The supports are in every load case. Solve one, or Solve all.
                     </li>
                     <li>
-                        <strong>Check the mesh:</strong> solves a static load case again on a finer mesh, and says how
-                        much the answer changed. More than 5% is too much: use a smaller element size.
+                        <strong>Check mesh convergence:</strong> solves a static load case again on a finer mesh, and
+                        says how much the answer changed. More than 5% is too much: use a smaller element size.
                     </li>
                     <li>
                         <strong>Requirements:</strong> what has to be so, checked by a load case&apos;s result, by a
@@ -57,6 +57,82 @@ export function HelpPage() {
                     Everything saves by itself. When something a result depends on changes (a load, the material, a
                     sheet&apos;s number, the mesh), the result is marked as old, and what it says isn&apos;t counted
                     until it&apos;s solved again.
+                </p>
+            </Part>
+            <Part id="mesh" title="Mesh">
+                <p>
+                    <strong>Mesh settings</strong> are the whole part&apos;s, called what Ansys Meshing calls them.
+                    <strong> Generate mesh</strong> makes it, and solving does too.
+                </p>
+                <ul>
+                    <li>
+                        <strong>Method:</strong> Automatic sweeps a part whose section is the same from one flat face to
+                        another (a plate, a rod, a tube), which takes far fewer elements, and fills any other with
+                        tetrahedrons. Sweep and Tetrahedrons ask for one or the other. A sweep&apos;s ends are
+                        quadrilaterals (Hex20), triangles (Wedge15), or both, and Sweep num divs is its layers.
+                    </li>
+                    <li>
+                        <strong>Element order:</strong> Quadratic elements have nodes at the middles of their edges, and
+                        follow curved faces. Linear tetrahedrons are quicker, and too stiff: use them to look, not to
+                        size.
+                    </li>
+                    <li>
+                        <strong>Sizing:</strong> Capture curvature puts an element every so many degrees around a curve,
+                        and Capture proximity puts so many across a thin wall. Growth rate is how much bigger each
+                        element may be than the one beside it.
+                    </li>
+                    <li>
+                        <strong>Defeaturing</strong> leaves out fillets, chamfers, and small holes narrower than its
+                        size, and closes the part over them. A face that has a load, a support, or a mesh control stays.
+                        A fillet in a loaded corner is where the stress is: keep it.
+                    </li>
+                    <li>
+                        <strong>Mesh controls</strong>, from the + beside Mesh: Face sizing, Edge sizing (a size, or a
+                        number of divisions), Sphere of influence, Refinement (1 to 3 halvings), and Suppress faces.
+                    </li>
+                    <li>
+                        <strong>Quality</strong> has four metrics. Click a bar of the graph to see its elements in the
+                        part. Element quality near 0 where the stress matters is a reason to mesh again.
+                    </li>
+                </ul>
+            </Part>
+            <Part id="conditions" title="Supports and loads">
+                <ul>
+                    <li>
+                        <strong>Fixed support</strong> holds a face every way. <strong>Displacement</strong> moves it by
+                        so much each way, or leaves it free. <strong>Remote displacement</strong> does the same to a
+                        point the face follows rigidly, and can turn it.
+                    </li>
+                    <li>
+                        <strong>Frictionless support</strong> stops a face moving in or out, both ways.{" "}
+                        <strong>Compression only support</strong> lets it lift off, and takes several solves to find
+                        where it does. <strong>Cylindrical support</strong> holds a round face radially, axially, or
+                        tangentially. <strong>Elastic support</strong> is a foundation with a stiffness.
+                    </li>
+                    <li>
+                        <strong>Force</strong>, <strong>Pressure</strong>, <strong>Moment</strong>, and{" "}
+                        <strong>Bearing load</strong> (on a hole or a pin) go on faces. <strong>Remote force</strong>{" "}
+                        acts at a point off the part, so it brings its moment. <strong>Hydrostatic pressure</strong>{" "}
+                        grows with the depth below a fluid&apos;s free surface.
+                    </li>
+                    <li>
+                        <strong>Standard Earth gravity</strong> is the way it pulls. <strong>Acceleration</strong> is
+                        the way the part speeds up, so its mass drags the other way.{" "}
+                        <strong>Rotational velocity</strong> and <strong>Rotational acceleration</strong> turn it about
+                        an axis. A scale factor multiplies the velocity, so twice the factor is four times the stress.
+                    </li>
+                    <li>
+                        <strong>Distributed mass</strong> is something the part carries, spread over a face, with no
+                        height off it. It needs an acceleration to weigh anything, and it&apos;s the one load a modal
+                        load case takes. <strong>Thermal condition</strong> is one temperature for the whole part.
+                    </li>
+                </ul>
+            </Part>
+            <Part id="results" title="Reading a result">
+                <p>
+                    A result is drawn on its mesh; Show mesh takes the lines off. Click a node, or an element with
+                    Select elements, to read its values, and Ctrl+click (Cmd on a Mac) for more than one. Or type its
+                    ID. Deformation is drawn larger than it is, by the scale shown, unless it&apos;s True scale.
                 </p>
             </Part>
             <Part id="numbers" title="Typing numbers">
@@ -101,13 +177,18 @@ export function HelpPage() {
                     your stock&apos;s certificate before trusting a margin. Changing a card changes every analysis of
                     it, and marks their results as old. A card&apos;s History has what it was, and who changed it.
                 </p>
+                <p>
+                    The stress&ndash;strain graph is drawn from the card, not from a test: Young&apos;s modulus to
+                    yield, and a Ramberg&ndash;Osgood curve on to the ultimate strength at the elongation at break,
+                    where the card has both. It&apos;s to compare materials by. A solve uses the straight part alone.
+                </p>
             </Part>
             <Part id="versions" title="The part's next version">
                 <p>
-                    An analysis stays on the version of the part it was made of. When Vault has a newer one, Part says
-                    so: <strong>Move to</strong> takes it, and finds each load&apos;s and support&apos;s faces again by
-                    where and how big they are. Ones it can&apos;t find are taken off, and it says which: look over
-                    every load and support before you solve.
+                    An analysis stays on the version of the part it was made of. When Vault has a newer one, Geometry
+                    says so: <strong>Move to</strong> takes it, and finds each load&apos;s, support&apos;s, and mesh
+                    control&apos;s faces again by where and how big they are. Ones it can&apos;t find are taken off, and
+                    it says which: look over every load and support before you solve.
                 </p>
             </Part>
             <Part id="slides" title="Slides">
@@ -138,7 +219,9 @@ export function HelpPage() {
                     <li>
                         <strong>Stress at a sharp inside corner, or at a fixed face&apos;s edge, never settles:</strong>{" "}
                         it grows for as long as the mesh gets finer. &ldquo;Away from supports&rdquo; leaves out the
-                        elements touching a support; a sharp corner in the part needs its fillet, or your judgment.
+                        elements touching a support, which are smaller on a finer mesh, so it can keep growing too: read
+                        the stress at a node a known distance off instead. A sharp corner in the part needs its fillet,
+                        or your judgment.
                     </li>
                     <li>
                         <strong>Buckling is an upper bound.</strong> Real parts, thin shells most of all, buckle well

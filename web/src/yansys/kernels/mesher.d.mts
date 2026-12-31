@@ -11,18 +11,21 @@ export interface Mesher {
         vertices: number,
         triangles: number,
         count: number,
-        faces: number,
-        faceSizes: number,
+        faceOf: number,
+        wanted: number,
         faceCount: number,
-        size: number,
-        smallest: number,
-        perTurn: number,
+        spheres: number,
+        sphereCount: number,
+        options: number,
     ): number;
     _yy_message(): number;
     _yy_fallback(): number;
+    _yy_swept(): number;
+    _yy_became(): number;
     _yy_nodes(): number;
     _yy_node_count(): number;
     _yy_elements(): number;
+    _yy_starts(): number;
     _yy_element_count(): number;
     _yy_boundary(): number;
     _yy_boundary_count(): number;

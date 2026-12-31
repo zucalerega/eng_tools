@@ -17,17 +17,30 @@ import {
     MeshPhongMaterial,
     NearestFilter,
     OrthographicCamera,
+    Points,
+    PointsMaterial,
     Quaternion,
     Raycaster,
     RGBAFormat,
     Scene,
+    SphereGeometry,
     SRGBColorSpace,
     Vector2,
     Vector3,
     WebGLRenderer,
 } from "three";
 import { BANDS, bands } from "./colors";
-import type { Mesh } from "./fea/mesh";
+import {
+    elementNodes,
+    isMiddled,
+    kindOf,
+    sideCorners,
+    sideCount,
+    sideElement,
+    sideFace,
+    sideNodes,
+    type Mesh,
+} from "./fea/mesh";
 import { add, corner, cross, norm, scale, sub, unit, type Shape, type Vec } from "./fea/shape";
 
 // Yansys's 3D view, in WebGL (three.js), apart from the page's React: the part's faces to pick for a support or a load,
@@ -46,22 +59,33 @@ export interface Look {
     /** Each face's color, where it isn't the part's own. */
     faces: Map<number, string>;
     arrows: Arrow[];
+    points: { at: Vec; color: string }[]; // where a load or a support is, off the part
+    spheres: { at: Vec; radius: number; color: string }[]; // where the mesh is finer
     picking: boolean; // faces light up under the mouse, and a click picks one
 }
 
 export interface Shown {
     mesh: Mesh;
-    values: Float32Array; // at each node
+    values: Float32Array; // at each node, or
+    each: boolean; // of each element
     low: number; // what the lowest and highest colors are
     high: number;
-    reversed: boolean; // a safety factor: low is what to look at
+    reversed: boolean; // a safety factor, or an element's quality: low is what to look at
     moved: Float32Array | null; // x, y, z of each node
     times: number; // how much its movement's exaggerated
     lines: boolean; // the mesh's lines
 }
 
+/** The nodes and elements picked out of a mesh, by number from 0. */
+export interface Marks {
+    nodes: readonly number[];
+    elements: readonly number[];
+}
+
 export interface ViewEvents {
     pick: (face: number) => void;
+    /** A click on the mesh: the node nearest it, and the element. `more`: with those picked already. */
+    probe: (hit: { node: number; element: number }, more: boolean) => void;
     /** What's under the mouse: a face, or the value of the result there; null: nothing. */
     hover: (under: { face?: number; value?: number; x: number; y: number } | null) => void;
 }
@@ -101,6 +125,7 @@ const FROM: Record<ViewName, [Vec, Vec]> = {
 const PART = "#b9c2d0";
 const HOVERED = "#5b9bff";
 const LINE = 0x1b222c;
+const MARKED = 0xd6008f; // no result's color
 
 export class View {
     private readonly renderer: WebGLRenderer;
@@ -109,6 +134,7 @@ export class View {
     private readonly part = new Group();
     private readonly result = new Group();
     private readonly arrows = new Group();
+    private readonly marked = new Group();
     private readonly observer: ResizeObserver;
     private readonly undo: (() => void)[] = [];
     private readonly triad: SVGSVGElement;
@@ -120,10 +146,18 @@ export class View {
     private frame = 0;
     private shape: Shape | null = null;
     private faces: Drawn<BufferGeometry, MeshPhongMaterial> | null = null;
-    private look: Look = { faces: new Map(), arrows: [], picking: false };
+    private look: Look = { faces: new Map(), arrows: [], points: [], spheres: [], picking: false };
     private hovered = -1;
     private shown: Shown | null = null;
-    private skin: { drawn: Drawn; lines: LineSegments; nodes: Int32Array; lineNodes: Int32Array } | null = null;
+    private skin: {
+        drawn: Drawn;
+        lines: LineSegments;
+        nodes: Int32Array; // each triangle's corners
+        sides: Int32Array; // each triangle's side of the mesh
+        lineNodes: Int32Array;
+    } | null = null;
+    private marks: Marks = { nodes: [], elements: [] };
+    private moving: { geometry: BufferGeometry; nodes: ArrayLike<number> }[] = []; // the marks' own
     private playing = 0;
 
     /** Throws where the browser has no WebGL. */
@@ -137,7 +171,8 @@ export class View {
         const light = new DirectionalLight(0xffffff, 1.9);
         light.position.set(-0.5, 1, 1);
         this.camera.add(light);
-        this.scene.add(this.camera, new AmbientLight(0xffffff, 1.5), this.part, this.result, this.arrows);
+        this.scene.add(this.camera, new AmbientLight(0xffffff, 1.5), this.part, this.result);
+        this.scene.add(this.arrows, this.marked);
         this.triad = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         this.triad.setAttribute("class", "yy-triad");
         this.triad.setAttribute("viewBox", "-40 -40 80 80");
@@ -154,7 +189,7 @@ export class View {
         cancelAnimationFrame(this.playing);
         this.observer.disconnect();
         this.undo.forEach((one) => one());
-        for (const group of [this.part, this.result, this.arrows]) empty(group);
+        for (const group of [this.part, this.result, this.arrows, this.marked]) empty(group);
         this.renderer.dispose();
         this.renderer.domElement.remove();
         this.triad.remove();
@@ -199,6 +234,8 @@ export class View {
         this.renderer.domElement.style.cursor = look.picking ? "crosshair" : "";
         empty(this.arrows);
         for (const arrow of look.arrows) this.arrows.add(this.arrow(arrow));
+        for (const { at, color } of look.points) this.arrows.add(this.ball(at, 0.018 * this.radius, color, false));
+        for (const { at, radius, color } of look.spheres) this.arrows.add(this.ball(at, radius, color, true));
         this.paint();
     }
 
@@ -215,6 +252,20 @@ export class View {
             colors.needsUpdate = true;
         }
         this.draw();
+    }
+
+    private ball(at: Vec, radius: number, color: string, clear: boolean): Drawn {
+        const material = new MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: clear ? 0.25 : 1,
+            depthTest: false,
+            depthWrite: false,
+        });
+        const drawn = new Drawn(new SphereGeometry(radius, 32, 16), material);
+        drawn.position.set(...at);
+        drawn.renderOrder = 9;
+        return drawn;
     }
 
     private arrow({ at, way, color, pull }: Arrow): Group {
@@ -241,12 +292,12 @@ export class View {
         this.shown = shown;
         this.part.visible = !shown;
         this.arrows.visible = !shown || shown.moved === null;
-        this.result.visible = Boolean(shown);
+        this.result.visible = this.marked.visible = Boolean(shown);
         if (!shown) return this.draw();
         if (!same) this.makeSkin(shown.mesh);
-        const { drawn, lines, nodes } = this.skin!;
+        const { drawn, lines, nodes, sides } = this.skin!;
         lines.visible = true;
-        // Every triangle's edges, or only the part's own.
+        // Every element's edges, or only the part's own.
         lines.geometry.setDrawRange(0, shown.lines ? Infinity : (lines.userData.edges as number));
         (lines.material as LineBasicMaterial).opacity = shown.lines ? 0.45 : 0.9;
         const material = drawn.material as MeshPhongMaterial;
@@ -263,48 +314,99 @@ export class View {
         material.needsUpdate = true;
         const uv = drawn.geometry.getAttribute("uv") as BufferAttribute;
         const across = shown.high - shown.low || 1;
-        nodes.forEach((node, i) =>
-            uv.setXY(i, Math.min(Math.max((shown.values[node]! - shown.low) / across, 0), 0.9999), 0.5),
-        );
+        nodes.forEach((node, i) => {
+            const value = shown.values[shown.each ? sideElement(shown.mesh, sides[Math.floor(i / 3)]!) : node]!;
+            uv.setXY(i, Math.min(Math.max((value - shown.low) / across, 0), 0.9999), 0.5);
+        });
         uv.needsUpdate = true;
+        this.mark(this.marks);
+    }
+
+    /** Pick out nodes and elements, whatever's in front of them. */
+    mark(marks: Marks): void {
+        this.marks = marks;
+        empty(this.marked);
+        this.moving = [];
+        const { shown } = this;
+        if (!shown) return this.draw();
+        const { mesh } = shown;
+        const add = (
+            nodes: number[],
+            drawn: (geometry: BufferGeometry) => Drawn | LineSegments | Points,
+            order: number,
+        ) => {
+            if (!nodes.length) return;
+            const geometry = new BufferGeometry();
+            geometry.setAttribute("position", new BufferAttribute(new Float32Array(3 * nodes.length), 3));
+            const one = drawn(geometry);
+            one.renderOrder = order;
+            one.frustumCulled = false;
+            this.marked.add(one);
+            this.moving.push({ geometry, nodes });
+        };
+        const over = { color: MARKED, depthTest: false, transparent: true };
+        const [edges, fills]: [number[], number[]] = [[], []];
+        for (const element of marks.elements) {
+            const nodes = elementNodes(mesh, element);
+            const kind = kindOf(mesh, element);
+            kind.edges.forEach(([a, b], k) => {
+                const middle = nodes.length > kind.corners ? nodes[kind.corners + k]! : null;
+                edges.push(
+                    ...(middle === null ? [a, b].map((i) => nodes[i]!) : [nodes[a]!, middle, middle, nodes[b]!]),
+                );
+            });
+            for (const [a, b, c, d] of kind.sides)
+                fills.push(...[a!, b!, c!, ...(d === undefined ? [] : [a!, c!, d])].map((i) => nodes[i]!));
+        }
+        add(
+            fills,
+            (geometry) => new Drawn(geometry, new MeshBasicMaterial({ ...over, opacity: 0.3, side: DoubleSide })),
+            11,
+        );
+        add(edges, (geometry) => new LineSegments(geometry, new LineBasicMaterial(over)), 12);
+        add(
+            [...marks.nodes],
+            (geometry) =>
+                new Points(
+                    geometry,
+                    new PointsMaterial({
+                        ...over,
+                        map: disc(),
+                        size: 11 * window.devicePixelRatio,
+                        sizeAttenuation: false,
+                    }),
+                ),
+            13,
+        );
         this.move(shown.times);
     }
 
-    /** The mesh's outside: each of its 6-node triangles as 4 flat ones. */
+    /** The mesh's outside, each of its sides cut into flat triangles at its nodes. */
     private makeSkin(mesh: Mesh): void {
         empty(this.result);
-        const count = mesh.boundary.length / 9;
-        const nodes = new Int32Array(12 * count);
-        const sides = new Map<string, { face: number; nodes: [number, number, number]; own: boolean }>();
-        for (let i = 0; i < count; i++) {
-            const face = mesh.boundary[9 * i]!;
-            const [a, b, c, ab, bc, ca] = mesh.boundary.subarray(9 * i + 3, 9 * i + 9) as unknown as [
-                number,
-                number,
-                number,
-                number,
-                number,
-                number,
-            ];
-            nodes.set([a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca], 12 * i);
-            for (const [p, m, q] of [
-                [a, ab, b],
-                [b, bc, c],
-                [c, ca, a],
-            ] as const) {
-                const key = String(m); // a side's middle node is its own
-                const met = sides.get(key);
-                if (met) met.own = met.face !== face;
-                else sides.set(key, { face, nodes: [p, m, q], own: false });
+        const nodes: number[] = [];
+        const from: number[] = [];
+        const met = new Map<string, { face: number; nodes: number[]; own: boolean }>();
+        for (let side = 0; side < sideCount(mesh); side++) {
+            const own = sideNodes(mesh, side);
+            for (const triangle of CUTS[own.length]!) {
+                nodes.push(...triangle.map((k) => own[k]!));
+                from.push(side);
+            }
+            const face = sideFace(mesh, side);
+            const corners = sideCorners(own.length);
+            for (let k = 0; k < corners; k++) {
+                const [p, q] = [own[k]!, own[(k + 1) % corners]!];
+                const line = isMiddled(own.length) ? [p, own[corners + k]!, own[corners + k]!, q] : [p, q];
+                const key = p < q ? `${p},${q}` : `${q},${p}`;
+                const already = met.get(key);
+                if (already) already.own = already.face !== face;
+                else met.set(key, { face, nodes: line, own: false });
             }
         }
-        const half = ([p, m, q]: [number, number, number]) => [p, m, m, q];
-        const all = [...sides.values()];
-        const edges = all.filter((side) => side.own).flatMap((side) => half(side.nodes));
-        const lineNodes = Int32Array.from([
-            ...edges,
-            ...all.filter((side) => !side.own).flatMap((side) => half(side.nodes)),
-        ]);
+        const all = [...met.values()];
+        const edges = all.filter((line) => line.own).flatMap((line) => line.nodes);
+        const lineNodes = Int32Array.from([...edges, ...all.filter((line) => !line.own).flatMap((line) => line.nodes)]);
         const geometry = new BufferGeometry();
         geometry.setAttribute("position", new BufferAttribute(new Float32Array(3 * nodes.length), 3));
         geometry.setAttribute("uv", new BufferAttribute(new Float32Array(2 * nodes.length), 2));
@@ -323,23 +425,25 @@ export class View {
         lines.userData.edges = edges.length;
         for (const one of [drawn, lines]) one.frustumCulled = false;
         this.result.add(drawn, lines);
-        this.skin = { drawn, lines, nodes, lineNodes };
+        this.skin = { drawn, lines, lineNodes, nodes: Int32Array.from(nodes), sides: Int32Array.from(from) };
     }
 
     private move(times: number): void {
         const { shown, skin } = this;
         if (!shown || !skin) return;
         const { mesh, moved } = shown;
-        for (const [geometry, nodes] of [
-            [skin.drawn.geometry, skin.nodes],
-            [skin.lines.geometry, skin.lineNodes],
-        ] as const) {
+        for (const { geometry, nodes } of [
+            { geometry: skin.drawn.geometry, nodes: skin.nodes },
+            { geometry: skin.lines.geometry, nodes: skin.lineNodes },
+            ...this.moving,
+        ]) {
             const position = geometry.getAttribute("position") as BufferAttribute;
             const array = position.array as Float32Array;
-            nodes.forEach((node, i) => {
+            for (let i = 0; i < nodes.length; i++) {
+                const node = nodes[i]!;
                 for (let k = 0; k < 3; k++)
                     array[3 * i + k] = mesh.nodes[3 * node + k]! + (moved ? times * moved[3 * node + k]! : 0);
-            });
+            }
             position.needsUpdate = true;
             geometry.boundingSphere = null;
         }
@@ -461,7 +565,10 @@ export class View {
         on("pointerup", (event) => {
             const clicked = held && held.far < 4 && event.button === 0;
             held = null;
-            if (clicked && this.look.picking && !this.shown) {
+            if (clicked && this.shown) {
+                const hit = this.meshAt(event);
+                if (hit) this.events.probe(hit, event.ctrlKey || event.metaKey);
+            } else if (clicked && this.look.picking) {
                 const face = this.faceAt(event);
                 if (face !== null) this.events.pick(face);
             }
@@ -509,11 +616,31 @@ export class View {
         return hit?.faceIndex == null ? null : this.shape.faceOf[hit.faceIndex]!;
     }
 
+    /** The element under the mouse, and the nearest of its nodes on that side. */
+    private meshAt(event: MouseEvent): { node: number; element: number } | null {
+        const { shown, skin } = this;
+        if (!shown || !skin) return null;
+        const [hit] = this.ray(event).intersectObject(skin.drawn);
+        if (hit?.faceIndex == null) return null;
+        const side = skin.sides[hit.faceIndex]!;
+        const position = skin.drawn.geometry.getAttribute("position") as BufferAttribute;
+        const corners = [0, 1, 2].map((k) => ({
+            node: skin.nodes[3 * hit.faceIndex! + k]!,
+            far: new Vector3().fromBufferAttribute(position, 3 * hit.faceIndex! + k).distanceTo(hit.point),
+        }));
+        corners.sort((a, b) => a.far - b.far);
+        return { node: corners[0]!.node, element: sideElement(shown.mesh, side) };
+    }
+
     private point(event: MouseEvent): void {
         const [x, y] = [event.offsetX, event.offsetY];
         if (this.shown && this.skin) {
             const [hit] = this.ray(event).intersectObject(this.skin.drawn);
             if (hit?.faceIndex == null) return this.events.hover(null);
+            if (this.shown.each) {
+                const element = sideElement(this.shown.mesh, this.skin.sides[hit.faceIndex]!);
+                return this.events.hover({ value: this.shown.values[element], x, y });
+            }
             // Between its triangle's corners, by how near each is.
             const position = this.skin.drawn.geometry.getAttribute("position") as BufferAttribute;
             const [a, b, c] = [0, 1, 2].map((k) =>
@@ -539,12 +666,50 @@ export class View {
     }
 }
 
+/** A side with so many nodes, corners first, as triangles. */
+const CUTS: Record<number, [number, number, number][]> = {
+    3: [[0, 1, 2]],
+    4: [
+        [0, 1, 2],
+        [0, 2, 3],
+    ],
+    6: [
+        [0, 3, 5],
+        [3, 1, 4],
+        [5, 4, 2],
+        [3, 4, 5],
+    ],
+    8: [
+        [0, 4, 7],
+        [1, 5, 4],
+        [2, 6, 5],
+        [3, 7, 6],
+        [4, 5, 6],
+        [4, 6, 7],
+    ],
+};
+
+/** A round dot, for a node, as points are square. */
+function disc(): DataTexture {
+    const across = 32;
+    const pixels = Uint8Array.from({ length: 4 * across * across }, (_, i) => {
+        const [x, y] = [Math.floor(i / 4) % across, Math.floor(i / 4 / across)].map((at) => at - across / 2 + 0.5);
+        const far = Math.hypot(x!, y!) / (across / 2);
+        return i % 4 === 3 ? (far < 1 ? 255 : 0) : 255;
+    });
+    const texture = new DataTexture(pixels, across, across, RGBAFormat);
+    texture.needsUpdate = true;
+    return texture;
+}
+
 function empty(group: Group): void {
     group.traverse((one) => {
-        if (one instanceof Drawn || one instanceof LineSegments) {
+        if (one instanceof Drawn || one instanceof LineSegments || one instanceof Points) {
             one.geometry.dispose();
-            for (const material of [one.material].flat() as (MeshPhongMaterial | LineBasicMaterial)[])
+            for (const material of [one.material].flat() as (MeshPhongMaterial | PointsMaterial)[]) {
+                material.map?.dispose();
                 material.dispose();
+            }
         }
     });
     group.clear();

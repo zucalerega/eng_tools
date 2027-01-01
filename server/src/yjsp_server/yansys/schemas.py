@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from ..api.schemas import UserRef
 from ..errors import ApiError
+from .access import Access
 from .models import Analysis, AnalysisRevision, CaseResult, MaterialCard, MaterialRevision, SlideTemplate
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -143,11 +144,15 @@ class AnalysisOut(BaseModel):
     updated_at: datetime
     updated_by: UserRef | None
     deleted_at: datetime | None
+    editors: list[UserRef]  # the people added to it, who change it as whoever made it does
+    # What you may do with it (access.py).
+    can_edit: bool
+    can_share: bool  # add people to it, and take them off
     can_delete: bool
 
     @classmethod
-    def of(cls, found: Analysis, *, can_delete: bool) -> "AnalysisOut":
-        return cls(**_analysis(found, can_delete))
+    def of(cls, found: Analysis, access: Access) -> "AnalysisOut":
+        return cls(**_analysis(found, access))
 
 
 class AnalysisDetailOut(AnalysisOut):
@@ -156,12 +161,12 @@ class AnalysisDetailOut(AnalysisOut):
 
     @classmethod
     def of_detail(
-        cls, found: Analysis, model: dict[str, Any], results: list["ResultOut"], *, can_delete: bool
+        cls, found: Analysis, access: Access, model: dict[str, Any], results: list["ResultOut"]
     ) -> "AnalysisDetailOut":
-        return cls(**_analysis(found, can_delete), model=model, results=results)
+        return cls(**_analysis(found, access), model=model, results=results)
 
 
-def _analysis(found: Analysis, can_delete: bool) -> dict[str, Any]:
+def _analysis(found: Analysis, access: Access) -> dict[str, Any]:
     return {
         "id": found.id,
         "name": found.name,
@@ -174,7 +179,10 @@ def _analysis(found: Analysis, can_delete: bool) -> dict[str, Any]:
         "updated_at": found.updated_at,
         "updated_by": UserRef.of(found.editor) if found.editor else None,
         "deleted_at": found.deleted_at,
-        "can_delete": can_delete,
+        "editors": [UserRef.of(editor.user) for editor in found.editors],
+        "can_edit": access.may_edit(found),
+        "can_share": access.may_share(found),
+        "can_delete": access.may_delete(found),
     }
 
 

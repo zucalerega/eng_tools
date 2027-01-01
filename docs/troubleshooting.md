@@ -1230,8 +1230,13 @@ a number. A few codes come up in more than one place.
 
 ### Yansys
 
-- **Yansys is for admins while it's being built** (`yansys_admins_only`): it isn't open to everyone yet. Ask an admin
-  what you need from it.
+- **Only ..., the people added to ..., leads of its part's folder in Vault, and admins can change it**
+  (`not_an_editor`): it's someone else's analysis. *Duplicate to edit* makes a copy of your own, or ask whoever made it to
+  add you (*People*, at the top of the analysis).
+- **An analysis you had is gone from the list**, or **There's no analysis ...**: you can't see its part in Vault any more,
+  or it was deleted. Ask a lead of the part's folder for access, or look in *Deleted analyses*.
+- **... can't see ...'s part in Vault**, or **The analysis's part isn't in Vault, or you can't see it there**
+  (`cant_see_part`): whoever works on an analysis has to see its part. A lead of the part's folder gives access, in Vault.
 - **This browser can't solve**: the solver needs Chrome or Edge 133, or Firefox 134, or newer. Safari can't run it yet.
   Analyses still open there, with the numbers they came to.
 - **Nothing stops the part moving ...: add a support**: a part that isn't held every way has no answer. A frictionless
@@ -1272,8 +1277,10 @@ a number. A few codes come up in more than one place.
 - **The team has ... materials, the most there can be** (`too_many`): an admin deletes ones no longer used.
 - **... is deleted: restore it first** (`deleted`): bring the analysis back from *Deleted analyses*. A deleted material
   can't be changed: make a new card.
-- **Only whoever made ..., or an admin, can delete or restore it** (`not_yours`): ask one of them.
-- **Only an admin can delete a material**, or **change the slide template** (`admin_only`): ask an admin.
+- **Only whoever made ..., or an admin, can delete or restore it**, or **Only ..., leads of its part's folder in Vault, and
+  admins can say who changes ...** (`not_yours`): ask one of them.
+- **Only an admin can add, change, or delete a material**, or **change the slide template** (`admin_only`): ask an admin.
+  A property you change on an analysis's *Material* panel is for that analysis alone, and needs no admin.
 - **That isn't a PowerPoint file**, or **A slide template can't have slides or macros in it** (`invalid_template`): set
   the template from *Make slides*, which takes a file's slides out and keeps its style. A file it still can't read:
   open it in PowerPoint, and save it again as a .pptx.

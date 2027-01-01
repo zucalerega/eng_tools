@@ -5,7 +5,7 @@ import type { CaseResult } from "./api";
 import { formatNumber, toUnit, type Dims, type Unit } from "./calc/units";
 import { MEASURES } from "./fea/results";
 import { sub, type Shape } from "./fea/shape";
-import { Amount, Choice, Faces, Point, refs, TextField } from "./fields";
+import { Amount, Choice, Editing, Faces, Point, refs, TextField } from "./fields";
 import { temperatureSaid } from "./cards";
 import {
     acts,
@@ -355,68 +355,71 @@ export function CasePanel({
         });
     return (
         <>
-            <Choice<CaseType> label="Type" value={one.type} of={CASE_TYPES} onPick={(type) => onChange({ type })} />
-            {one.type !== "static" && (
-                <label className="yy-field">
-                    <span className="yy-label">Max modes to find</span>
-                    <input
-                        aria-label="Max modes to find"
-                        type="number"
-                        min={1}
-                        max={30}
-                        value={one.modes ?? (one.type === "modal" ? 6 : 3)}
-                        onChange={(event) =>
-                            onChange({ modes: Math.min(30, Math.max(1, Number(event.target.value) || 1)) })
-                        }
-                    />
-                </label>
-            )}
-            {(one.type !== "modal" || loads.length > 0) && (
-                <fieldset className="yy-checks yy-loads">
-                    <legend className="yy-load-row yy-label">
-                        <span>Loads</span> <span>Scale factor</span>
-                    </legend>
-                    {loads.length === 0 && <p className="muted">None</p>}
-                    {loads.map((load) => {
-                        const factor = factorOf(load.id);
-                        const found = factor === undefined ? null : study.book.field(factor, [0, 0, 0, 0, 0], NO_UNIT);
-                        return (
-                            <div key={load.id} className="yy-load-row">
-                                <label>
-                                    <input
-                                        type="checkbox"
-                                        checked={factor !== undefined}
-                                        onChange={(event) => setFactor(load.id, event.target.checked ? "1" : null)}
-                                    />{" "}
-                                    {load.name}
-                                </label>
-                                {factor !== undefined && (
-                                    <TextField
-                                        hidden
-                                        label={`${load.name} scale factor`}
-                                        list="yy-names"
-                                        value={factor}
-                                        bad={Boolean(found?.error)}
-                                        onCommit={(typed) => setFactor(load.id, typed)}
-                                    />
-                                )}
-                            </div>
-                        );
-                    })}
-                </fieldset>
-            )}
-            {temperature !== null && (
-                <dl className="yy-facts">
-                    <dt>Material temperature</dt>
-                    <dd>{temperatureSaid(temperature, model.units)}</dd>
-                </dl>
-            )}
-            {cautions.map((caution) => (
-                <Notice key={caution} tone="warning">
-                    {caution}
-                </Notice>
-            ))}
-            {comment(one, onChange)}
+            <Editing>
+                <Choice<CaseType> label="Type" value={one.type} of={CASE_TYPES} onPick={(type) => onChange({ type })} />
+                {one.type !== "static" && (
+                    <label className="yy-field">
+                        <span className="yy-label">Max modes to find</span>
+                        <input
+                            aria-label="Max modes to find"
+                            type="number"
+                            min={1}
+                            max={30}
+                            value={one.modes ?? (one.type === "modal" ? 6 : 3)}
+                            onChange={(event) =>
+                                onChange({ modes: Math.min(30, Math.max(1, Number(event.target.value) || 1)) })
+                            }
+                        />
+                    </label>
+                )}
+                {(one.type !== "modal" || loads.length > 0) && (
+                    <fieldset className="yy-checks yy-loads">
+                        <legend className="yy-load-row yy-label">
+                            <span>Loads</span> <span>Scale factor</span>
+                        </legend>
+                        {loads.length === 0 && <p className="muted">None</p>}
+                        {loads.map((load) => {
+                            const factor = factorOf(load.id);
+                            const found =
+                                factor === undefined ? null : study.book.field(factor, [0, 0, 0, 0, 0], NO_UNIT);
+                            return (
+                                <div key={load.id} className="yy-load-row">
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            checked={factor !== undefined}
+                                            onChange={(event) => setFactor(load.id, event.target.checked ? "1" : null)}
+                                        />{" "}
+                                        {load.name}
+                                    </label>
+                                    {factor !== undefined && (
+                                        <TextField
+                                            hidden
+                                            label={`${load.name} scale factor`}
+                                            list="yy-names"
+                                            value={factor}
+                                            bad={Boolean(found?.error)}
+                                            onCommit={(typed) => setFactor(load.id, typed)}
+                                        />
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </fieldset>
+                )}
+                {temperature !== null && (
+                    <dl className="yy-facts">
+                        <dt>Material temperature</dt>
+                        <dd>{temperatureSaid(temperature, model.units)}</dd>
+                    </dl>
+                )}
+                {cautions.map((caution) => (
+                    <Notice key={caution} tone="warning">
+                        {caution}
+                    </Notice>
+                ))}
+                {comment(one, onChange)}
+            </Editing>
             {problems.length > 0 && (
                 <div className="yy-todo">
                     <p>Missing inputs</p>

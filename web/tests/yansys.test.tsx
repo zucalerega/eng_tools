@@ -47,21 +47,81 @@ async function analysis(team: Team, who: Member, name: string, model: Partial<Mo
 }
 const stored = (team: Team, id: number) => team.yansys<AnalysisDetail>(team.chief, "GET", `/analyses/${id}`);
 
-test("Yansys is for admins while it's built", async () => {
+test("anyone opens Yansys, and is told it's experimental; only admins change the materials' cards", async () => {
     const team = await Team.create();
     const app = renderApp(await team.member("Reader"), "/");
-    const home = within(await screen.findByRole("main"));
-    await home.findByRole("link", { name: /^Vault/ });
-    expect(home.queryByRole("link", { name: /^Yansys/ })).toBeNull();
-    expect(screen.getByRole("navigation", { name: "Apps" }).textContent).not.toContain("Yansys");
-    app.unmount();
-
-    renderApp(team.chief, "/");
     await userEvent.click(await within(await screen.findByRole("main")).findByRole("link", { name: /^Yansys/ }));
     expect(await screen.findByRole("heading", { name: "Analyses" })).toBeTruthy();
+    expect(screen.getByText("Experimental.")).toBeTruthy();
     const nav = within(screen.getByRole("navigation", { name: "Main" }));
+    await userEvent.click(nav.getByRole("link", { name: "Materials" }));
+    await rowOf("Aluminum 6061-T6");
+    for (const name of ["New card", "Edit", "Delete", "Copy to a card"])
+        expect(screen.queryByRole("button", { name })).toBeNull();
     await userEvent.click(nav.getByRole("link", { name: "Help" }));
     expect(await screen.findByRole("heading", { name: "What it can't tell you" })).toBeTruthy();
+    app.unmount();
+
+    renderApp(team.chief, "/yansys/materials");
+    expect(await screen.findByRole("button", { name: "New card" })).toBeTruthy();
+});
+
+/** Whether a field's one that can be used: a fieldset around it can lock it. */
+const usable = (field: HTMLElement) => !field.matches(":disabled");
+
+test("someone else's analysis is read, and solved without keeping it; being added to it makes it theirs to edit", async () => {
+    const team = await Team.create();
+    const file = await tab(team);
+    const maker = await team.member("Maker");
+    const reader = await team.member("Helper");
+    const made = await analysis(team, maker, `Shared ${team.folder}`, {
+        part: { file: file.id, version: 1, path: file.path, configuration: "", body: 0 },
+        material: { from: "library:al-6061-t6" },
+        mesh: { size: "4", curvature: 0 },
+        supports: [{ id: "s1", name: "Held", type: "fixed", faces: [{ face: 0, area: 1, at: [0, 0, 0] }] }],
+        loads: [{ id: "l1", name: "Spin", type: "gravity", faces: [], magnitude: "5" }],
+        cases: [{ id: "c1", name: "Proof", type: "static", loads: [{ load: "l1", factor: "1" }] }],
+        sheets: [{ id: "h1", name: "Loads", cells: { A1: { text: "2 kN", name: "F_limit" } } }],
+    });
+    const app = renderApp(reader, `/yansys/analyses/${made.id}`);
+    expect(await screen.findByText("View only")).toBeTruthy();
+    expect(outline().queryByRole("button", { name: "Add a load" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(usable(screen.getByLabelText("The analysis's name"))).toBe(false);
+    await userEvent.click(outline().getByRole("button", { name: /^Held/ }));
+    expect(usable(details().getByLabelText("Type"))).toBe(false);
+    await userEvent.click(outline().getByRole("button", { name: /^Loads/ }));
+    fireEvent.keyDown(screen.getByRole("grid"), { key: "Delete" });
+    expect(screen.getByRole("gridcell", { name: "A1" }).textContent).toBe("2 kN");
+
+    await userEvent.click(outline().getByRole("button", { name: /^Proof/ }));
+    expect(usable(details().getByLabelText("Spin scale factor"))).toBe(false);
+    await waitFor(() => expect(usable(details().getByRole("button", { name: "Solve" }))).toBe(true), {
+        timeout: 20_000,
+    });
+    await userEvent.click(details().getByRole("button", { name: "Solve" }));
+    await waitFor(() => expect(details().getByRole("region", { name: "Results" })).toBeTruthy(), { timeout: 60_000 });
+    const kept = await stored(team, made.id);
+    expect([kept.version, kept.results]).toEqual([1, []]);
+    app.unmount();
+
+    const theirs = renderApp(maker, `/yansys/analyses/${made.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: "People" }));
+    const option = await screen.findByRole("option", { name: "Helper" });
+    fireEvent.change(screen.getByLabelText("Add someone"), { target: { value: (option as HTMLOptionElement).value } });
+    expect(await screen.findByRole("button", { name: "Remove Helper" })).toBeTruthy();
+    theirs.unmount();
+
+    renderApp(reader, `/yansys/analyses/${made.id}`);
+    await screen.findByLabelText("The analysis's name");
+    fill("The analysis's name", `Ours ${team.folder}`);
+    await waitFor(async () => expect((await stored(team, made.id)).name).toBe(`Ours ${team.folder}`));
+    expect(screen.queryByText("View only")).toBeNull();
+    // They can take themselves off it, and are back to reading it.
+    await userEvent.click(screen.getByRole("button", { name: "People" }));
+    expect(screen.queryByLabelText("Add someone")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Remove Helper" }));
+    expect(await screen.findByText("View only")).toBeTruthy();
 });
 
 test("a part is held, loaded, and solved, and a requirement checked; a change makes the result old", async () => {

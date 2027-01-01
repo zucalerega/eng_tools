@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { ReadOnly } from "./fields";
 import type { Requirement } from "./model";
 import { Met, percent } from "./panels";
 import { check, checksOf, said, type Study } from "./resolve";
@@ -16,6 +18,7 @@ export function RequirementsTable({
     onAdd?: () => void;
 }) {
     const { model } = study;
+    const reading = useContext(ReadOnly);
     const met = model.requirements.map((one) => check(one, study));
     const count = (is: boolean | null) => met.filter((one) => one.met === is).length;
     return (
@@ -28,9 +31,11 @@ export function RequirementsTable({
                             {count(true)} met, {count(false)} not met, {count(null)} open
                         </span>
                     )}
-                    <button type="button" className="button-small button-primary" onClick={onAdd}>
-                        Add a requirement
-                    </button>
+                    {!reading && (
+                        <button type="button" className="button-small button-primary" onClick={onAdd}>
+                            Add a requirement
+                        </button>
+                    )}
                 </div>
             )}
             {model.requirements.length === 0 ? (

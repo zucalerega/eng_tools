@@ -94,6 +94,19 @@ def _context(db: Session, user: User) -> tuple[Tree, Access]:
     return tree, Access(user, tree, grants)
 
 
+def file_roles(db: Session, user: User, file_ids: Iterable[int]) -> dict[int, str]:
+    """Someone's role on each of these files, by its id: a file they can't see, or that isn't there, is left out, and one
+    in the trash is as it was. For Yansys, which app.py hands it to: who sees an analysis, and who leads its part's
+    folder."""
+    _, access = _context(db, user)
+    found: dict[int, str] = {}
+    for file in _files_by_id(db, set(file_ids)).values():
+        role = access.role(file.folder_id)
+        if role is not None:
+            found[file.id] = role
+    return found
+
+
 def _event(
     db: Session,
     user: User,

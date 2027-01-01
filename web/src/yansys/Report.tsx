@@ -9,6 +9,7 @@ import { PROPERTIES, PROPERTY_KEYS, propertyUnit } from "./cards";
 import { acts, CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type Load, type Support } from "./model";
 import { StressStrain } from "./Charts";
 import { Met, percent } from "./panels";
+import { UNPROVEN } from "./People";
 import { RequirementsTable } from "./Requirements";
 import { check, loadSaid, materialSaid, measuresOf, meshSaid, said, supportSaid, type Study } from "./resolve";
 import { HandCalc } from "./Sheet";
@@ -62,6 +63,7 @@ export function Report({
                     {model.part?.configuration && `, ${model.part.configuration}`}. Written{" "}
                     {formatTime(new Date().toISOString())}.
                 </p>
+                <p className="muted">Experimental. {UNPROVEN}</p>
                 {verdicts.length > 0 && (
                     <p className="yy-verdict">
                         <Met met={failed ? false : open ? null : true} />{" "}

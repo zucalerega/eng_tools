@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { Dialog, Notice, Time } from "../components";
-import { Link } from "../router";
+import { Link, navigate } from "../router";
 import { vaultLink } from "../vaultLink";
-import { yansys, type AnalysisInfo, type CaseResult, type Materials, type RevisionInfo } from "./api";
+import { analysisUrl, yansys, type AnalysisInfo, type CaseResult, type Materials, type RevisionInfo } from "./api";
 import { canSolve, SOLVER } from "./fea/kernels";
 import { elementCount, kindsOf, nodeCount, qualityOf, type Mesh, type Metric } from "./fea/mesh";
 import { startMesh, startSolve, Stopped, type Running } from "./fea/run";
 import { rematch, shapeFrom, type Shape } from "./fea/shape";
-import { refs, TextField } from "./fields";
+import { Editing, ReadOnly, refs, TextField } from "./fields";
 import { lookOf, type Selected } from "./looks";
 import {
     changeItem,
@@ -29,6 +29,7 @@ import { CasePanel, LoadPanel, PartPanel, RequirementPanel, SupportPanel, type P
 import { ControlPanel, MeshPanel } from "./MeshPanels";
 import { MaterialPanel } from "./MaterialPanels";
 import { message } from "./PartPicker";
+import { PeopleDialog, UNPROVEN } from "./People";
 import type { Chosen } from "./Probe";
 import { strengthOf } from "./pictures";
 import { Report } from "./Report";
@@ -117,6 +118,9 @@ function Editor({
     const [notice, setNotice] = useState<string | null>(null);
     const [makingSlides, setMakingSlides] = useState(false);
     const [history, setHistory] = useState<RevisionInfo[] | null>(null);
+    const [people, setPeople] = useState<AnalysisInfo | null>(null); // who changes it, while that's open
+    const access = useRef(info); // who changes it, as it was last said
+    const viewing = !info.can_edit; // theirs to read, and to solve for themselves: nothing's saved
     const latest = useRef({ model, kept, materials }); // as they are now, for what goes on between renders
     latest.current.materials = materials;
 
@@ -138,7 +142,7 @@ function Editor({
         saving.current.timer = window.setTimeout(() => void save(), SAVE_AFTER);
     };
     const change = (next: Model) => {
-        if (next === latest.current.model) return;
+        if (viewing || next === latest.current.model) return;
         past.current = [...past.current.slice(-MOST_UNDOS), latest.current.model];
         future.current = [];
         show(next);
@@ -357,6 +361,13 @@ function Editor({
             solver: SOLVER,
             elapsed: solution.elapsed,
         };
+        if (viewing) {
+            // Theirs alone, until the page closes: what's kept is its editors' to keep.
+            const own = { ...result, case: one.id, solved_at: new Date().toISOString(), solved_by: null };
+            latest.current.kept = [...latest.current.kept.filter((each) => each.case !== one.id), own];
+            setKept(latest.current.kept);
+            return;
+        }
         if (!(await save())) throw new Error("The analysis couldn't be saved, so the result wasn't kept");
         const saved = await yansys.saveResult(id, one.id, result);
         latest.current.kept = [...latest.current.kept.filter((each) => each.case !== one.id), saved];
@@ -716,202 +727,260 @@ function Editor({
     };
 
     return (
-        <div className="yy-editor">
-            <datalist id="yy-names">
-                {all.book.allNames().map((each) => (
-                    <option key={each} value={`=${each}`} />
-                ))}
-            </datalist>
-            <header className="yy-toolbar">
-                <div className="yy-toolbar-name">
-                    <Link to="/yansys" className="muted">
-                        Analyses
-                    </Link>
-                    <span aria-hidden="true">/</span>
-                    <TextField
-                        hidden
-                        label="The analysis's name"
-                        value={name}
-                        onCommit={(typed) => {
-                            if (!typed.trim()) return;
-                            setName(typed.trim());
-                            yansys.change(id, { name: typed.trim() }).catch((error: unknown) => {
-                                setName(name);
-                                setNotice(message(error));
-                            });
-                        }}
-                    />
-                    <SaveStatus status={status} onRetry={() => void save()} onReopen={onReopen} />
-                </div>
-                <div className="yy-toolbar-actions">
-                    <button
-                        type="button"
-                        className="button-small"
-                        disabled={!past.current.length}
-                        onClick={() => step(past, future)}
-                    >
-                        Undo
-                    </button>
-                    <button
-                        type="button"
-                        className="button-small"
-                        disabled={!future.current.length}
-                        onClick={() => step(future, past)}
-                    >
-                        Redo
-                    </button>
-                    <select
-                        aria-label="Units"
-                        value={model.units}
-                        onChange={(event) => change({ ...model, units: event.target.value as Model["units"] })}
-                    >
-                        <option value="SI">SI</option>
-                        <option value="US">US</option>
-                    </select>
-                    <button
-                        type="button"
-                        className="button-small"
-                        onClick={() =>
-                            void save().then(() =>
-                                yansys.revisions(id).then(setHistory, (error: unknown) => setNotice(message(error))),
-                            )
-                        }
-                    >
-                        History
-                    </button>
-                    {working ? (
-                        <button
-                            type="button"
-                            className="button-small button-danger"
-                            onClick={() => running.current?.stop()}
-                        >
-                            Stop
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            className="button-small button-primary"
-                            disabled={!solvable || !shape || unsolved.length === 0}
-                            onClick={() => void solve(null)}
-                        >
-                            Solve all
-                        </button>
-                    )}
-                </div>
-            </header>
-            {!solvable && (
-                <Notice tone="warning">
-                    This browser can&apos;t run the solver, which needs 64-bit WebAssembly: use Chrome or Edge 133, or
-                    Firefox 134, or newer. Everything else works here.
-                </Notice>
-            )}
-            {notice && (
-                <Notice tone="warning">
-                    {notice}{" "}
-                    <button type="button" className="button-small" onClick={() => setNotice(null)}>
-                        OK
-                    </button>
-                </Notice>
-            )}
-            <div className={`yy-body ${panel ? "" : "yy-no-panel"}`}>
-                <Outline
-                    all={all}
-                    selected={selected}
-                    solvedHere={solved}
-                    failures={failures}
-                    onSelect={select}
-                    onAdd={add}
-                    partName={model.part?.path.split("/").at(-1) ?? null}
-                />
-                <div className="yy-center">
-                    {/* Kept while something else is in front, so the part comes back as it was turned. */}
-                    <div className="yy-center-view" hidden={!viewed}>
-                        <ViewPane
-                            shape={shape}
-                            look={look}
-                            mesh={selected.kind === "mesh" && meshShown ? currentMesh : null}
-                            quality={quality}
-                            solved={itsSolved}
-                            one={one}
-                            model={model}
-                            strength={strengthOf(all, one)}
-                            showing={showing}
-                            onShowing={setShowing}
-                            onPick={pick}
-                            chosen={chosen}
-                            onChosen={setChosen}
-                            waiting={waiting}
-                            empty={!model.part ? "Pick a part from Vault to start" : (part.problem ?? null)}
-                        />
+        <ReadOnly.Provider value={viewing}>
+            <div className="yy-editor">
+                <datalist id="yy-names">
+                    {all.book.allNames().map((each) => (
+                        <option key={each} value={`=${each}`} />
+                    ))}
+                </datalist>
+                <header className="yy-toolbar">
+                    <div className="yy-toolbar-name">
+                        <Link to="/yansys" className="muted">
+                            Analyses
+                        </Link>
+                        <span aria-hidden="true">/</span>
+                        <Editing>
+                            <TextField
+                                hidden
+                                label="The analysis's name"
+                                value={name}
+                                onCommit={(typed) => {
+                                    if (!typed.trim()) return;
+                                    setName(typed.trim());
+                                    yansys.change(id, { name: typed.trim() }).catch((error: unknown) => {
+                                        setName(name);
+                                        setNotice(message(error));
+                                    });
+                                }}
+                            />
+                        </Editing>
+                        {viewing ? (
+                            <span className="yy-status muted" title="Solving here works, and isn't kept">
+                                View only
+                            </span>
+                        ) : (
+                            <SaveStatus status={status} onRetry={() => void save()} onReopen={onReopen} />
+                        )}
+                        <span className="yy-tag" title={UNPROVEN}>
+                            Experimental
+                        </span>
                     </div>
-                    {center}
-                    {!viewed && waiting && (
-                        <div className="yy-waiting" role="status">
-                            <span className="yy-spinner" aria-hidden="true" /> {waiting}
+                    <div className="yy-toolbar-actions">
+                        {viewing ? (
+                            <button
+                                type="button"
+                                className="button-small"
+                                onClick={() =>
+                                    void yansys.duplicate(id).then(
+                                        (made) => navigate(analysisUrl(made.id)),
+                                        (error: unknown) => setNotice(message(error)),
+                                    )
+                                }
+                            >
+                                Duplicate to edit
+                            </button>
+                        ) : (
+                            <>
+                                <button
+                                    type="button"
+                                    className="button-small"
+                                    disabled={!past.current.length}
+                                    onClick={() => step(past, future)}
+                                >
+                                    Undo
+                                </button>
+                                <button
+                                    type="button"
+                                    className="button-small"
+                                    disabled={!future.current.length}
+                                    onClick={() => step(future, past)}
+                                >
+                                    Redo
+                                </button>
+                            </>
+                        )}
+                        <Editing>
+                            <select
+                                aria-label="Units"
+                                value={model.units}
+                                onChange={(event) => change({ ...model, units: event.target.value as Model["units"] })}
+                            >
+                                <option value="SI">SI</option>
+                                <option value="US">US</option>
+                            </select>
+                        </Editing>
+                        <button type="button" className="button-small" onClick={() => setPeople(access.current)}>
+                            People
+                        </button>
+                        <button
+                            type="button"
+                            className="button-small"
+                            onClick={() =>
+                                void save().then(() =>
+                                    yansys
+                                        .revisions(id)
+                                        .then(setHistory, (error: unknown) => setNotice(message(error))),
+                                )
+                            }
+                        >
+                            History
+                        </button>
+                        {working ? (
+                            <button
+                                type="button"
+                                className="button-small button-danger"
+                                onClick={() => running.current?.stop()}
+                            >
+                                Stop
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                className="button-small button-primary"
+                                disabled={!solvable || !shape || unsolved.length === 0}
+                                onClick={() => void solve(null)}
+                            >
+                                Solve all
+                            </button>
+                        )}
+                    </div>
+                </header>
+                {!solvable && (
+                    <Notice tone="warning">
+                        This browser can&apos;t run the solver, which needs 64-bit WebAssembly: use Chrome or Edge 133,
+                        or Firefox 134, or newer. Everything else works here.
+                    </Notice>
+                )}
+                {notice && (
+                    <Notice tone="warning">
+                        {notice}{" "}
+                        <button type="button" className="button-small" onClick={() => setNotice(null)}>
+                            OK
+                        </button>
+                    </Notice>
+                )}
+                <div className={`yy-body ${panel ? "" : "yy-no-panel"}`}>
+                    <Outline
+                        all={all}
+                        selected={selected}
+                        solvedHere={solved}
+                        failures={failures}
+                        onSelect={select}
+                        onAdd={add}
+                        partName={model.part?.path.split("/").at(-1) ?? null}
+                    />
+                    <div className="yy-center">
+                        {/* Kept while something else is in front, so the part comes back as it was turned. */}
+                        <div className="yy-center-view" hidden={!viewed}>
+                            <ViewPane
+                                shape={shape}
+                                look={look}
+                                mesh={selected.kind === "mesh" && meshShown ? currentMesh : null}
+                                quality={quality}
+                                solved={itsSolved}
+                                one={one}
+                                model={model}
+                                strength={strengthOf(all, one)}
+                                showing={showing}
+                                onShowing={setShowing}
+                                onPick={pick}
+                                chosen={chosen}
+                                onChosen={setChosen}
+                                waiting={waiting}
+                                empty={!model.part ? "Pick a part from Vault to start" : (part.problem ?? null)}
+                            />
                         </div>
+                        {center}
+                        {!viewed && waiting && (
+                            <div className="yy-waiting" role="status">
+                                <span className="yy-spinner" aria-hidden="true" /> {waiting}
+                            </div>
+                        )}
+                    </div>
+                    {panel && (
+                        <aside
+                            className="yy-panel"
+                            aria-label="Details"
+                            key={"id" in selected ? selected.id : selected.kind}
+                        >
+                            {item && "id" in selected ? (
+                                <div className="yy-panel-head">
+                                    <Editing>
+                                        <TextField hidden label="Name" value={item.name} onCommit={rename} />
+                                        <Remove
+                                            what={item.name}
+                                            onRemove={() => change(removeItem(model, kindOf[selected.kind], item.id))}
+                                        />
+                                    </Editing>
+                                </div>
+                            ) : (
+                                <h2>{titles[selected.kind as keyof typeof titles]}</h2>
+                            )}
+                            {/* Those that do more than change it lock their own fields. */}
+                            {["case", "mesh", "material"].includes(selected.kind) ? panel : <Editing>{panel}</Editing>}
+                        </aside>
                     )}
-                </div>
-                {panel && (
-                    <aside
-                        className="yy-panel"
-                        aria-label="Details"
-                        key={"id" in selected ? selected.id : selected.kind}
-                    >
-                        {item && "id" in selected ? (
-                            <div className="yy-panel-head">
+                    {selected.kind === "sheet" && item && (
+                        <div className="yy-sheet-head">
+                            <Editing>
                                 <TextField hidden label="Name" value={item.name} onCommit={rename} />
                                 <Remove
                                     what={item.name}
-                                    onRemove={() => change(removeItem(model, kindOf[selected.kind], item.id))}
+                                    onRemove={() => change(removeItem(model, "sheets", item.id))}
                                 />
-                            </div>
-                        ) : (
-                            <h2>{titles[selected.kind as keyof typeof titles]}</h2>
-                        )}
-                        {panel}
-                    </aside>
+                            </Editing>
+                        </div>
+                    )}
+                </div>
+                {makingSlides && (
+                    <SlidesDialog
+                        study={all}
+                        name={name}
+                        shape={shape}
+                        solved={solved}
+                        missing={model.cases
+                            .filter((each) => !(all.results.has(each.id) && solved.has(each.id)))
+                            .map((each) => each.name)}
+                        onClose={() => setMakingSlides(false)}
+                    />
                 )}
-                {selected.kind === "sheet" && item && (
-                    <div className="yy-sheet-head">
-                        <TextField hidden label="Name" value={item.name} onCommit={rename} />
-                        <Remove what={item.name} onRemove={() => change(removeItem(model, "sheets", item.id))} />
-                    </div>
+                {people && (
+                    <PeopleDialog
+                        of={people}
+                        onChange={(now) => {
+                            access.current = now;
+                            setPeople(now);
+                            if (!now.can_edit) onReopen(); // they took themselves off it
+                        }}
+                        onClose={() => setPeople(null)}
+                    />
+                )}
+                {history && (
+                    <HistoryDialog
+                        revisions={history}
+                        onClose={() => setHistory(null)}
+                        onNote={(number, note) =>
+                            void yansys.noteRevision(id, number, note).then(
+                                (made) =>
+                                    setHistory(
+                                        (now) => now && now.map((each) => (each.number === number ? made : each)),
+                                    ),
+                                (error: unknown) => setNotice(message(error)),
+                            )
+                        }
+                        onRestore={(number) =>
+                            void yansys
+                                .restoreRevision(id, number, saving.current.version)
+                                .then(onReopen, (error: unknown) => {
+                                    setHistory(null);
+                                    setNotice(message(error));
+                                })
+                        }
+                    />
                 )}
             </div>
-            {makingSlides && (
-                <SlidesDialog
-                    study={all}
-                    name={name}
-                    shape={shape}
-                    solved={solved}
-                    missing={model.cases
-                        .filter((each) => !(all.results.has(each.id) && solved.has(each.id)))
-                        .map((each) => each.name)}
-                    onClose={() => setMakingSlides(false)}
-                />
-            )}
-            {history && (
-                <HistoryDialog
-                    revisions={history}
-                    onClose={() => setHistory(null)}
-                    onNote={(number, note) =>
-                        void yansys.noteRevision(id, number, note).then(
-                            (made) =>
-                                setHistory((now) => now && now.map((each) => (each.number === number ? made : each))),
-                            (error: unknown) => setNotice(message(error)),
-                        )
-                    }
-                    onRestore={(number) =>
-                        void yansys
-                            .restoreRevision(id, number, saving.current.version)
-                            .then(onReopen, (error: unknown) => {
-                                setHistory(null);
-                                setNotice(message(error));
-                            })
-                    }
-                />
-            )}
-        </div>
+        </ReadOnly.Provider>
     );
 }
 
@@ -964,6 +1033,7 @@ function Outline({
     onAdd: (kind: Kind) => void;
 }) {
     const { model, material } = all;
+    const viewing = useContext(ReadOnly);
     const isAt = (kind: Selected["kind"], id?: string) =>
         selected.kind === kind && ("id" in selected ? selected.id : undefined) === id;
     const row = (to: Selected, label: ReactNode, tag?: ReactNode) => {
@@ -1001,9 +1071,11 @@ function Outline({
         <section>
             <h3>
                 {label}
-                <button type="button" aria-label={`Add ${word}`} title={`Add ${word}`} onClick={() => onAdd(kind)}>
-                    +
-                </button>
+                {!viewing && (
+                    <button type="button" aria-label={`Add ${word}`} title={`Add ${word}`} onClick={() => onAdd(kind)}>
+                        +
+                    </button>
+                )}
             </h3>
             {rows.length > 0 && <ul>{rows}</ul>}
         </section>
@@ -1103,6 +1175,7 @@ function HistoryDialog({
     onNote: (number: number, note: string) => void;
     onRestore: (number: number) => void;
 }) {
+    const viewing = useContext(ReadOnly);
     return (
         <Dialog title="History" wide tall cancel="Close" onCancel={onClose}>
             <ul className="yy-history">
@@ -1114,19 +1187,23 @@ function HistoryDialog({
                             {one.restored_from !== null && (
                                 <span className="muted">, from revision {one.restored_from}</span>
                             )}
-                            {i > 0 && (
+                            {i > 0 && !viewing && (
                                 <button type="button" className="button-small" onClick={() => onRestore(one.number)}>
                                     Go back to it
                                 </button>
                             )}
                         </div>
-                        <TextField
-                            hidden
-                            label={`Revision ${one.number}'s note`}
-                            value={one.note}
-                            placeholder="Name"
-                            onCommit={(note) => onNote(one.number, note)}
-                        />
+                        {viewing ? (
+                            one.note && <p>{one.note}</p>
+                        ) : (
+                            <TextField
+                                hidden
+                                label={`Revision ${one.number}'s note`}
+                                value={one.note}
+                                placeholder="Name"
+                                onCommit={(note) => onNote(one.number, note)}
+                            />
+                        )}
                     </li>
                 ))}
             </ul>

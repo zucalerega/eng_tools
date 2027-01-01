@@ -35,7 +35,7 @@ from .vault import api as vault_api
 from .vault import wants as vault_wants
 from .vault.reading import Reader
 from .vault.storage import BlobStore
-from .vault.vault import init_vault
+from .vault.vault import file_roles, init_vault
 from .yansys import api as yansys_api
 from .yorg import api as yorg_api
 from .yorg import scripts as yorg_scripts
@@ -89,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.yorg_scripts = Saved(settings.yorg_dir, "script", "code")
     app.state.runs = Runs(settings.yorg_dir)
     app.state.piper_stored = piper_stored  # what Piper keeps in the database, for the storage the site shows (disk.py)
+    app.state.part_roles = file_roles  # what someone may do with a part in Vault, for who sees its analyses in Yansys
     app.state.oauth = signin.make_oauth(settings)
     app.state.assistant = Assistant(settings, sessions)  # Claude, answering from the help (Help in the web app)
     # Bug reports and feature requests, which Claude looks at and the owner can have Claude Code build.

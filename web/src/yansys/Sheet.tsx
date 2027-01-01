@@ -1,7 +1,16 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import {
+    Fragment,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type ClipboardEvent,
+    type KeyboardEvent,
+} from "react";
 import { nameTrouble, type Book, type CellData, type SheetData } from "./calc/book";
 import { cellAt, columnName, place } from "./calc/formula";
-import { Equation } from "./fields";
+import { Editing, Equation, ReadOnly } from "./fields";
 
 // A sheet: cells of numbers with units, words, and formulas, which can have names, for other sheets, loads, and
 // requirements to use; and beside it, the hand calculation it makes: every named formula written out, with the numbers in.
@@ -18,6 +27,7 @@ export function SheetView({
     book: Book;
     onChange: (sheet: SheetData) => void;
 }) {
+    const reading = useContext(ReadOnly);
     const [at, setAt] = useState("A1");
     const [typing, setTyping] = useState<string | null>(null); // the cell's text, while it's being typed
     const [problem, setProblem] = useState<string | null>(null);
@@ -64,6 +74,8 @@ export function SheetView({
         if (moves[event.key] && !(event.key === "Tab" && place(at).column === 0 && event.shiftKey)) {
             event.preventDefault();
             go(...moves[event.key]!);
+        } else if (reading) {
+            return;
         } else if (event.key === "Enter" || event.key === "F2") {
             event.preventDefault();
             setTyping(data?.text ?? "");
@@ -94,7 +106,7 @@ export function SheetView({
         event.clipboardData.setData("text/plain", data?.text ?? "");
     };
     const onPaste = (event: ClipboardEvent) => {
-        if (typing !== null) return;
+        if (typing !== null || reading) return;
         event.preventDefault();
         // As other spreadsheets copy: a line a row, tabs between cells.
         const lines = event.clipboardData
@@ -132,50 +144,52 @@ export function SheetView({
     return (
         <div className="yy-sheet">
             <div className="yy-sheet-bar">
-                <Named
-                    key={`${at}:${data?.name}`}
-                    label="Name"
-                    value={data?.name ?? ""}
-                    placeholder={at}
-                    onCommit={(name) => {
-                        const wrong = name ? nameTrouble(name, book.sheets, { sheet: sheet.id, cell: at }) : null;
-                        setProblem(wrong);
-                        if (!wrong) set(at, { name });
-                    }}
-                />
-                <input
-                    ref={editor}
-                    className="yy-formula"
-                    aria-label={`${at}'s text`}
-                    value={typing ?? data?.text ?? ""}
-                    placeholder="A number (5 kN), words, or a formula (=F/A)"
-                    onChange={(event) => setTyping(event.target.value)}
-                    onKeyDown={onTyping}
-                    onBlur={commit}
-                />
-                <Named
-                    key={`${at}:unit:${data?.unit}`}
-                    label="Shown in"
-                    value={data?.unit ?? ""}
-                    placeholder={found.unit?.symbol || "Unit"}
-                    onCommit={(unit) => set(at, { unit })}
-                />
-                <Named
-                    key={`${at}:note:${data?.note}`}
-                    label="Note"
-                    value={data?.note ?? ""}
-                    placeholder="Where it's from, or what it is"
-                    onCommit={(note) => set(at, { note })}
-                />
-                <select
-                    aria-label="Style"
-                    value={data?.style ?? ""}
-                    onChange={(event) => set(at, { style: (event.target.value || undefined) as CellData["style"] })}
-                >
-                    <option value="">Plain</option>
-                    <option value="bold">Bold</option>
-                    <option value="title">Heading</option>
-                </select>
+                <Editing>
+                    <Named
+                        key={`${at}:${data?.name}`}
+                        label="Name"
+                        value={data?.name ?? ""}
+                        placeholder={at}
+                        onCommit={(name) => {
+                            const wrong = name ? nameTrouble(name, book.sheets, { sheet: sheet.id, cell: at }) : null;
+                            setProblem(wrong);
+                            if (!wrong) set(at, { name });
+                        }}
+                    />
+                    <input
+                        ref={editor}
+                        className="yy-formula"
+                        aria-label={`${at}'s text`}
+                        value={typing ?? data?.text ?? ""}
+                        placeholder="A number (5 kN), words, or a formula (=F/A)"
+                        onChange={(event) => setTyping(event.target.value)}
+                        onKeyDown={onTyping}
+                        onBlur={commit}
+                    />
+                    <Named
+                        key={`${at}:unit:${data?.unit}`}
+                        label="Shown in"
+                        value={data?.unit ?? ""}
+                        placeholder={found.unit?.symbol || "Unit"}
+                        onCommit={(unit) => set(at, { unit })}
+                    />
+                    <Named
+                        key={`${at}:note:${data?.note}`}
+                        label="Note"
+                        value={data?.note ?? ""}
+                        placeholder="Where it's from, or what it is"
+                        onCommit={(note) => set(at, { note })}
+                    />
+                    <select
+                        aria-label="Style"
+                        value={data?.style ?? ""}
+                        onChange={(event) => set(at, { style: (event.target.value || undefined) as CellData["style"] })}
+                    >
+                        <option value="">Plain</option>
+                        <option value="bold">Bold</option>
+                        <option value="title">Heading</option>
+                    </select>
+                </Editing>
                 <button
                     type="button"
                     className="button-small"
@@ -211,6 +225,7 @@ export function SheetView({
                                         name={columnName(column)}
                                         width={sheet.widths?.[columnName(column)] ?? 104}
                                         onWidth={(width) =>
+                                            !reading &&
                                             onChange({
                                                 ...sheet,
                                                 widths: { ...sheet.widths, [columnName(column)]: width },
@@ -257,6 +272,7 @@ export function SheetView({
                                                     point(cell);
                                                 }}
                                                 onDoubleClick={() => {
+                                                    if (reading) return;
                                                     setTyping(its?.text ?? "");
                                                     editor.current?.focus();
                                                 }}

@@ -544,7 +544,7 @@ anyone can reach without signing in can't reach the team's data, whatever a bug 
   on the drawings; calculated channels and a saved view; both bills of design in Buildflow, partway
   through, linked to all of those; and in Vault, SparkFun's model of a servo (`demo/files/`, CC
   BY-SA 4.0, credited), with a part checked out, and three made-up parts, each with an analysis in Yansys
-  (`demo/analyses/`), which the guest doesn't see while Yansys is for admins. Each change is made at its time
+  (`demo/analyses/`), which the guest reads, and solves without keeping it. Each change is made at its time
   (`db.clock`, which only the seed sets), counted back from the day it's made, and nothing in it is
   anyone's real hardware or test. It's made in a folder beside the demo's and then put in its place,
   so a seed that fails leaves the last demo as it was, and it replaces only a folder a seed made

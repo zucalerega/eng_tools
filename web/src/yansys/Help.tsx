@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "../router";
 import { FUNCTION_NAMES } from "./calc/formula";
+import { UNPROVEN } from "./People";
 
 // How to use Yansys, and what its numbers can't say: one page, from the top bar's Help. Keep it in step with the app.
 
@@ -20,7 +21,10 @@ export function HelpPage() {
             <p className="muted">
                 Yansys says how a part in Vault holds up: its stress, how far it moves, its frequencies, and when it
                 buckles. It keeps the requirements, the hand calculations, and the results together, and makes the
-                analysis review from them. It&apos;s for admins while it&apos;s being built.
+                analysis review from them.
+            </p>
+            <p>
+                <strong>It&apos;s experimental.</strong> {UNPROVEN}
             </p>
             <Part id="start" title="An analysis, start to finish">
                 <ol>
@@ -30,7 +34,7 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>Material:</strong> pick one. Change a property here and it&apos;s changed for this
-                        analysis alone, until you save it to the team&apos;s card or as a new one.
+                        analysis alone, unless an admin saves it to the team&apos;s card or as a new one.
                     </li>
                     <li>
                         <strong>Supports</strong> and <strong>Loads:</strong> the + beside each adds one. Click the
@@ -58,6 +62,26 @@ export function HelpPage() {
                     sheet&apos;s number, the mesh), the result is marked as old, and what it says isn&apos;t counted
                     until it&apos;s solved again.
                 </p>
+            </Part>
+            <Part id="people" title="Who can see and edit an analysis">
+                <ul>
+                    <li>
+                        <strong>See it:</strong> anyone who can see its part&apos;s folder in Vault. They can solve it
+                        too, which isn&apos;t kept, and <strong>Duplicate to edit</strong> makes a copy of their own.
+                    </li>
+                    <li>
+                        <strong>Edit it:</strong> whoever made it, the people added to it, leads of its part&apos;s
+                        folder in Vault, and admins.
+                    </li>
+                    <li>
+                        <strong>Add someone:</strong> <strong>People</strong>, at the top of the analysis. Whoever made
+                        it, those leads, and admins can add people, and take them off. Someone added can&apos;t add
+                        others, and has to be able to see the part in Vault first.
+                    </li>
+                    <li>
+                        <strong>Delete it:</strong> whoever made it, or an admin.
+                    </li>
+                </ul>
             </Part>
             <Part id="mesh" title="Mesh">
                 <p>
@@ -178,9 +202,9 @@ export function HelpPage() {
                     with. Most of those are the design minimums of MIL-HDBK-5G (1994, since replaced by MMPDS), and
                     NIST&apos;s measurements for the cold; <strong>View</strong> says which table or figure each
                     property is from, and which ones nobody has checked. They&apos;re for the product and thickness the
-                    card names, so make a card from your stock&apos;s certificate before trusting a margin. Changing a
-                    card changes every analysis of it, and marks their results as old. A card&apos;s History has what it
-                    was, and who changed it.
+                    card names, so have an admin make a card from your stock&apos;s certificate before trusting a
+                    margin. Only admins add, change, and delete cards. Changing a card changes every analysis of it, and
+                    marks their results as old. A card&apos;s History has what it was, and who changed it.
                 </p>
                 <p>
                     A property is its value at 20 °C, and a card can have it <strong>by temperature</strong> too:{" "}

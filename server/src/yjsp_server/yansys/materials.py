@@ -198,7 +198,14 @@ def _keep(db: Session, user: User, found: MaterialCard, note: str) -> None:
         raise Conflict("Someone just made a material with that name", code="name_taken") from None
 
 
+def _check_admin(user: User, doing: str) -> None:
+    """Cards are admins' to change: every analysis of one takes its new numbers."""
+    if not user.is_admin:
+        raise Forbidden(f"Only an admin can {doing} a material: ask one", code="admin_only")
+
+
 def add(db: Session, user: User, *, name: str, properties: dict[str, Any], source: str) -> MaterialCard:
+    _check_admin(user, "add")
     kept = checked(properties)
     key = _check_name(db, name)
     if len(db.scalars(select(MaterialCard.id)).all()) >= MOST_CARDS:
@@ -238,6 +245,7 @@ def change(
 ) -> MaterialCard:
     """Change a card, if it's still at `revision`: every analysis of it takes the new properties, and says its results
     are from before."""
+    _check_admin(user, "change")
     kept = checked(properties) if properties is not None else None
     # The UPDATE comes first, so changes to a card go one at a time (analyses._next_version has why).
     moved = db.execute(
@@ -271,8 +279,7 @@ def change(
 
 def remove(db: Session, user: User, card_id: int) -> MaterialCard:
     """Delete a card (admins): it's hidden from the list, and its name is free, but analyses of it still have it."""
-    if not user.is_admin:
-        raise Forbidden("Only an admin can delete a material", code="admin_only")
+    _check_admin(user, "delete")
     found = card(db, card_id)
     if found.deleted_at is None:
         found.deleted_at = utcnow()

@@ -8,7 +8,31 @@ app's frame with the others, and nothing else ([design.md](design.md)): its own 
 (`/api/yansys`), and pages (`/yansys`). Its code is `server/src/yjsp_server/yansys`, `web/src/yansys`, and
 `web/kernels`.
 
-It's for admins while it's built (`analyses.may_use`, `mayUseYansys`): 403 `yansys_admins_only` for anyone else.
+Anyone on the team uses it. Until the team has checked it against an analysis it trusts and a test, its list, its editor,
+its report, and its help say it's experimental (`UNPROVEN`, in `People.tsx`).
+
+## Who sees and changes an analysis
+
+`yansys/access.py` has the rules, and every route goes through it:
+
+| | Admins | Leads of its part's folder in Vault | Whoever made it | People added to it | Anyone else who sees the part |
+|---|---|---|---|---|---|
+| See it, its history, and its results; duplicate it | yes | yes | yes | yes | yes |
+| Change it: its model, name, results, and revisions | yes | yes | yes | yes | no |
+| Add people, and take them off | yes | yes | yes | themselves off | no |
+| Delete and restore it | yes | no | yes | no | no |
+
+- **Seeing it takes seeing its part in Vault, now.** An analysis says where a part is held, its loads, and how near it is
+  to breaking, and the part's own folder says who should know. Someone who can't see the part gets a 404, as for a file,
+  even if they made the analysis or were added to it; one with no part yet is everyone's to see. A revision of another
+  part, one they can't see, is a 404 too. Nobody can put an analysis on a part they can't see (403 `cant_see_part`), or
+  add someone who can't see it (409 `cant_see_part`).
+- **What someone may do with a part is Vault's to say**, and no app imports another, so `app.py` hands Yansys
+  `vault.file_roles` (`app.state.part_roles`).
+- **Someone who only reads it can still solve it**, in their own browser: the page keeps what it came to until it's
+  closed, and sends the server nothing. Its fields are locked (`ReadOnly` and `Editing`, in `fields.tsx`), and the
+  server refuses a change in any case (403 `not_an_editor`).
+- **The materials' cards are admins' to change** (403 `admin_only`), as one card's numbers are in everyone's analyses.
 
 ## Where it runs
 
@@ -182,21 +206,24 @@ says what's on each slide, `deck.ts` lays it out and writes it, and `omml.ts` wr
 - `yansys_materials`, and `yansys_material_revisions`: the team's cards, in SI, each with its history. A deleted card is
   hidden, and analyses of it keep it. The materials Yansys comes with are in `library.json`, and don't change.
 - `yansys_slide_templates`: the template.
-- Deleting an analysis is restorable, by whoever made it or an admin (403 `not_yours`).
+- `yansys_editors`: the people added to each analysis, and by whom.
+- Deleting an analysis is restorable (403 `not_yours`).
 
 ## API
 
-All under `/api/yansys`, and all for whoever may use Yansys.
+All under `/api/yansys`, for anyone signed in, each answering by the rules above. An analysis says what you may do with
+it: `can_edit`, `can_share`, `can_delete`.
 
 | Request | What |
 |---|---|
 | `GET, POST /analyses` | the list (`?deleted=true`: the deleted ones), and a new one |
 | `GET, PATCH, DELETE /analyses/{id}` | one with its model and results; its name; delete it |
 | `POST /analyses/{id}/restore`, `/duplicate` | bring it back; copy it |
+| `PUT, DELETE /analyses/{id}/editors/{user}` | add someone to it; take them off |
 | `PUT /analyses/{id}/model` | save its model, from `version` |
 | `PUT /analyses/{id}/results/{case}` | what a load case came to |
 | `GET /analyses/{id}/revisions`, `GET, PATCH .../{number}`, `POST .../{number}/restore` | its history |
-| `GET, POST /materials`, `PATCH, DELETE /materials/{id}`, `GET /materials/{id}/revisions` | the materials |
+| `GET, POST /materials`, `PATCH, DELETE /materials/{id}`, `GET /materials/{id}/revisions` | the materials (changing them: admins) |
 | `GET, PUT, DELETE /template`, `GET /template/file` | the slides' template (changing it: admins) |
 
 ## Limits, and why
@@ -211,7 +238,7 @@ All under `/api/yansys`, and all for whoever may use Yansys.
 
 ## Roadmap
 
-1. Opening it to everyone, once the team has checked it against an analysis it trusts, and against a test.
+1. Checking it against an analysis the team trusts, and against a test, and then not calling it experimental.
 2. Importing requirements from a spreadsheet, with how each is verified (inspection, analysis, test).
 3. Keeping a load case's picture with its result, for reports and slides without solving again.
 4. Bolted joints: a sheet to start from, with preload, separation, and the pressure's end load; then bolts in the model.

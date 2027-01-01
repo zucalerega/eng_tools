@@ -2,12 +2,11 @@ import { lazy, Suspense } from "react";
 import { Notice } from "../components";
 import { Link } from "../router";
 import { useSession } from "../session";
-import { mayUseYansys } from "./access";
 import "./yansys.css";
 
 // Yansys: finite element analysis of Vault's parts, in the browser: a part, a material, supports and loads, load cases,
-// what they come to, and the requirements and hand calculations beside them. For admins while it's built (access.ts):
-// the server refuses anyone else. Its pages live under /yansys, and load when one's first opened.
+// what they come to, and the requirements and hand calculations beside them. Anyone uses
+// it; who changes an analysis is the server's to say (yansys/access.py). Its pages live under /yansys, and load when one's first opened.
 
 const AnalysesPage = lazy(() => import("./Analyses").then((module) => ({ default: module.AnalysesPage })));
 const EditorPage = lazy(() => import("./Editor").then((module) => ({ default: module.EditorPage })));
@@ -15,7 +14,6 @@ const MaterialsPage = lazy(() => import("./Materials").then((module) => ({ defau
 const HelpPage = lazy(() => import("./Help").then((module) => ({ default: module.HelpPage })));
 
 export const YANSYS = "Yansys";
-export { mayUseYansys };
 
 export const inYansys = (pathname: string): boolean => pathname === "/yansys" || pathname.startsWith("/yansys/");
 
@@ -52,9 +50,6 @@ export function YansysPage({ pathname }: { pathname: string }) {
     const { me } = useSession();
     if (!me) {
         return <p className="muted">Loading…</p>;
-    }
-    if (!mayUseYansys(me)) {
-        return <Notice>Yansys is only for admins while it&apos;s being built.</Notice>;
     }
     const page = yansysPage(pathname.replace(/\/$/, ""));
     if (!page) {

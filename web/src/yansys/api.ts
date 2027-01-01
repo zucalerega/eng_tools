@@ -18,6 +18,9 @@ export interface AnalysisInfo {
     updated_at: string;
     updated_by: UserRef | null;
     deleted_at: string | null;
+    editors: UserRef[]; // the people added to it, who change it as whoever made it does
+    can_edit: boolean;
+    can_share: boolean; // add people to it, and take them off
     can_delete: boolean;
 }
 
@@ -90,6 +93,9 @@ export interface TemplateInfo {
     updated_by: UserRef | null;
 }
 
+/** An analysis's page. */
+export const analysisUrl = (id: number): string => `/yansys/analyses/${id}`;
+
 export const yansys = {
     analyses: (deleted = false) => request<AnalysisInfo[]>("GET", `${V}/analyses${deleted ? "?deleted=true" : ""}`),
     analysis: (id: number) => request<AnalysisDetail>("GET", `${V}/analyses/${id}`),
@@ -99,6 +105,8 @@ export const yansys = {
     delete: (id: number) => request<AnalysisInfo>("DELETE", `${V}/analyses/${id}`),
     restore: (id: number) => request<AnalysisInfo>("POST", `${V}/analyses/${id}/restore`),
     duplicate: (id: number) => request<AnalysisDetail>("POST", `${V}/analyses/${id}/duplicate`),
+    addEditor: (id: number, user: number) => request<AnalysisInfo>("PUT", `${V}/analyses/${id}/editors/${user}`),
+    removeEditor: (id: number, user: number) => request<AnalysisInfo>("DELETE", `${V}/analyses/${id}/editors/${user}`),
     save: (id: number, model: Model, version: number) =>
         request<AnalysisInfo>("PUT", `${V}/analyses/${id}/model`, { model, version }),
     saveResult: (id: number, caseId: string, result: Omit<CaseResult, "case" | "solved_at" | "solved_by">) =>

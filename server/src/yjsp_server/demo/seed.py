@@ -288,8 +288,8 @@ class Seed:
 
     def _yansys(self) -> None:
         """Three of the rocket's parts, checked in to Vault, and an analysis of each, set up and not solved, as a browser
-        solves them; and a material's card, for swapping the bracket's to. They're the chief engineer's: Yansys is for
-        admins while it's built, so the demo's guest doesn't see it."""
+        solves them; and a material's card, for swapping the bracket's to. They're the chief engineer's, so the demo's
+        guest reads them, and solves them for themselves."""
         self.at(30, hour=23)
         examples = [json.loads(file.read_text(encoding="utf-8")) for file in sorted((HERE / "analyses").glob("*.json"))]
         parts = [one["part"] for one in examples]

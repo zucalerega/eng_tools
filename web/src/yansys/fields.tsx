@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import type { Dims } from "./calc/units";
 import type { Piece } from "./calc/typeset";
 import { toMathML } from "./calc/typeset";
@@ -7,6 +7,20 @@ import { amountSaid, fieldUnit, LENGTH, type Study } from "./resolve";
 import type { Shape } from "./fea/shape";
 
 // The fields Yansys's panels are made of: one that's kept as it's left, one that's a quantity, and one that's faces.
+
+/** Whether the analysis open is someone's who only reads it (the server decides: can_edit). */
+export const ReadOnly = createContext(false);
+
+/** Fields that change the analysis, which can't be used by someone who only reads it. What's around them still can: what
+ * shows a mesh or a graph, and solving, which nothing's kept of. */
+export const Editing = ({ children }: { children: ReactNode }) =>
+    useContext(ReadOnly) ? (
+        <fieldset className="yy-read-only" disabled>
+            {children}
+        </fieldset>
+    ) : (
+        children
+    );
 
 /** Text that's kept when it's left, or Enter's pressed; Escape puts it back. */
 export function TextField({

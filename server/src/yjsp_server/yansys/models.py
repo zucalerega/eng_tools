@@ -33,6 +33,22 @@ class Analysis(Base):
 
     creator: Mapped[User | None] = relationship(foreign_keys=[created_by], lazy="selectin")
     editor: Mapped[User | None] = relationship(foreign_keys=[updated_by], lazy="selectin")
+    editors: Mapped[list["AnalysisEditor"]] = relationship(lazy="selectin", order_by="AnalysisEditor.id")
+
+
+class AnalysisEditor(Base):
+    """Someone added to an analysis, who changes it as whoever made it does (access.py)."""
+
+    __tablename__ = "yansys_editors"
+    __table_args__ = (UniqueConstraint("analysis_id", "user_id", name="uq_yansys_editors_analysis_user"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("yansys_analyses.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    added_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    added_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id], lazy="selectin")
 
 
 class AnalysisRevision(Base):

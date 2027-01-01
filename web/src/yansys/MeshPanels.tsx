@@ -4,7 +4,7 @@ import { formatNumber } from "./calc/units";
 import { QualityChart } from "./Charts";
 import { elementCount, kindsOf, METRICS, nodeCount, type Mesh, type Metric, type Quality } from "./fea/mesh";
 import { suggestedSize, type Shape } from "./fea/shape";
-import { Amount, Choice, faceName, Faces, NumberField, Point, refs, Section, TextField } from "./fields";
+import { Amount, Choice, Editing, faceName, Faces, NumberField, Point, refs, Section, TextField } from "./fields";
 import {
     CONTROL_TYPES,
     FANS,
@@ -85,125 +85,127 @@ export function MeshPanel({
                     {fault}
                 </Notice>
             ))}
-            <Section title="Defaults">
-                <Amount
-                    label="Element size"
-                    value={settings.size}
-                    dims={LENGTH}
-                    study={study}
-                    optional
-                    placeholder={size ? `Default (${length(size)})` : "Default"}
-                    onCommit={(typed) => set({ size: typed })}
-                />
-                <Choice
-                    label="Element order"
-                    value={settings.order ?? "quadratic"}
-                    of={{ quadratic: { label: "Quadratic" }, linear: { label: "Linear" } }}
-                    onPick={(order) => set({ order })}
-                />
-                <Choice label="Method" value={method} of={METHODS} onPick={(next) => set({ method: next })} />
-                {method !== "tetrahedra" && (
-                    <>
-                        <Choice
-                            label="Free face mesh type"
-                            value={settings.fan ?? "quad_tri"}
-                            of={FANS}
-                            onPick={(fan) => set({ fan })}
-                        />
-                        <NumberField
-                            label="Sweep num divs"
-                            value={settings.divisions || null}
-                            placeholder="Default"
-                            range={[1, 500]}
-                            whole
-                            onCommit={(divisions) => set({ divisions: divisions ?? 0 })}
-                        />
-                        <label className="yy-field">
-                            <span className="yy-label">Source</span>
-                            <select
-                                aria-label="Source"
-                                value={settings.source?.face ?? ""}
-                                onChange={(event) =>
-                                    set({
-                                        source:
-                                            event.target.value === ""
-                                                ? null
-                                                : (refs(shape, [Number(event.target.value)])[0] ?? null),
-                                    })
-                                }
-                            >
-                                <option value="">Automatic</option>
-                                {shape?.faces.map(
-                                    (face, i) =>
-                                        face.kind === "flat" && (
-                                            <option key={i} value={i}>
-                                                {faceName(shape, i)}
-                                            </option>
-                                        ),
-                                )}
-                            </select>
-                        </label>
-                    </>
-                )}
-            </Section>
-            <Section title="Sizing">
-                <NumberField
-                    label="Growth rate"
-                    value={settings.growth ?? null}
-                    placeholder={`Default (${GROWTH})`}
-                    range={[1.05, 5]}
-                    onCommit={(growth) => set({ growth: growth ?? undefined })}
-                />
-                {tick("Capture curvature", settings.curvature > 0, (on) =>
-                    set({ curvature: on ? 360 / FIRST.angle : 0 }),
-                )}
-                {settings.curvature > 0 && (
-                    <>
-                        <NumberField
-                            label="Curvature normal angle"
-                            unit="°"
-                            value={Number((360 / settings.curvature).toPrecision(4))}
-                            range={[2, 90]}
-                            onCommit={(angle) => set({ curvature: 360 / (angle ?? FIRST.angle) })}
-                        />
-                        <Amount
-                            label="Curvature min size"
-                            value={settings.smallest ?? ""}
-                            dims={LENGTH}
-                            study={study}
-                            optional
-                            placeholder="Default"
-                            onCommit={(smallest) => set({ smallest })}
-                        />
-                    </>
-                )}
-                {tick("Capture proximity", Boolean(settings.gap), (on) => set({ gap: on ? FIRST.gap : 0 }))}
-                {Boolean(settings.gap) && (
-                    <NumberField
-                        label="Num cells across gap"
-                        value={settings.gap!}
-                        range={[1, 10]}
-                        whole
-                        onCommit={(gap) => set({ gap: gap ?? FIRST.gap })}
-                    />
-                )}
-            </Section>
-            <Section title="Defeaturing">
-                {tick("Mesh defeaturing", Boolean(settings.defeature?.trim()), (on) =>
-                    set({
-                        defeature: on ? `${Number(((size ?? 2) / 2).toPrecision(2))} mm` : "",
-                    }),
-                )}
-                {Boolean(settings.defeature?.trim()) && (
+            <Editing>
+                <Section title="Defaults">
                     <Amount
-                        label="Defeature size"
-                        value={settings.defeature!}
+                        label="Element size"
+                        value={settings.size}
                         dims={LENGTH}
                         study={study}
-                        onCommit={(defeature) => set({ defeature })}
+                        optional
+                        placeholder={size ? `Default (${length(size)})` : "Default"}
+                        onCommit={(typed) => set({ size: typed })}
                     />
-                )}
-            </Section>
+                    <Choice
+                        label="Element order"
+                        value={settings.order ?? "quadratic"}
+                        of={{ quadratic: { label: "Quadratic" }, linear: { label: "Linear" } }}
+                        onPick={(order) => set({ order })}
+                    />
+                    <Choice label="Method" value={method} of={METHODS} onPick={(next) => set({ method: next })} />
+                    {method !== "tetrahedra" && (
+                        <>
+                            <Choice
+                                label="Free face mesh type"
+                                value={settings.fan ?? "quad_tri"}
+                                of={FANS}
+                                onPick={(fan) => set({ fan })}
+                            />
+                            <NumberField
+                                label="Sweep num divs"
+                                value={settings.divisions || null}
+                                placeholder="Default"
+                                range={[1, 500]}
+                                whole
+                                onCommit={(divisions) => set({ divisions: divisions ?? 0 })}
+                            />
+                            <label className="yy-field">
+                                <span className="yy-label">Source</span>
+                                <select
+                                    aria-label="Source"
+                                    value={settings.source?.face ?? ""}
+                                    onChange={(event) =>
+                                        set({
+                                            source:
+                                                event.target.value === ""
+                                                    ? null
+                                                    : (refs(shape, [Number(event.target.value)])[0] ?? null),
+                                        })
+                                    }
+                                >
+                                    <option value="">Automatic</option>
+                                    {shape?.faces.map(
+                                        (face, i) =>
+                                            face.kind === "flat" && (
+                                                <option key={i} value={i}>
+                                                    {faceName(shape, i)}
+                                                </option>
+                                            ),
+                                    )}
+                                </select>
+                            </label>
+                        </>
+                    )}
+                </Section>
+                <Section title="Sizing">
+                    <NumberField
+                        label="Growth rate"
+                        value={settings.growth ?? null}
+                        placeholder={`Default (${GROWTH})`}
+                        range={[1.05, 5]}
+                        onCommit={(growth) => set({ growth: growth ?? undefined })}
+                    />
+                    {tick("Capture curvature", settings.curvature > 0, (on) =>
+                        set({ curvature: on ? 360 / FIRST.angle : 0 }),
+                    )}
+                    {settings.curvature > 0 && (
+                        <>
+                            <NumberField
+                                label="Curvature normal angle"
+                                unit="°"
+                                value={Number((360 / settings.curvature).toPrecision(4))}
+                                range={[2, 90]}
+                                onCommit={(angle) => set({ curvature: 360 / (angle ?? FIRST.angle) })}
+                            />
+                            <Amount
+                                label="Curvature min size"
+                                value={settings.smallest ?? ""}
+                                dims={LENGTH}
+                                study={study}
+                                optional
+                                placeholder="Default"
+                                onCommit={(smallest) => set({ smallest })}
+                            />
+                        </>
+                    )}
+                    {tick("Capture proximity", Boolean(settings.gap), (on) => set({ gap: on ? FIRST.gap : 0 }))}
+                    {Boolean(settings.gap) && (
+                        <NumberField
+                            label="Num cells across gap"
+                            value={settings.gap!}
+                            range={[1, 10]}
+                            whole
+                            onCommit={(gap) => set({ gap: gap ?? FIRST.gap })}
+                        />
+                    )}
+                </Section>
+                <Section title="Defeaturing">
+                    {tick("Mesh defeaturing", Boolean(settings.defeature?.trim()), (on) =>
+                        set({
+                            defeature: on ? `${Number(((size ?? 2) / 2).toPrecision(2))} mm` : "",
+                        }),
+                    )}
+                    {Boolean(settings.defeature?.trim()) && (
+                        <Amount
+                            label="Defeature size"
+                            value={settings.defeature!}
+                            dims={LENGTH}
+                            study={study}
+                            onCommit={(defeature) => set({ defeature })}
+                        />
+                    )}
+                </Section>
+            </Editing>
             {mesh && quality && (
                 <>
                     <Section title="Quality">

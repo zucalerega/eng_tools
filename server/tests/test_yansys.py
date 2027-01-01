@@ -1,5 +1,5 @@
-"""Yansys on the server: analyses saved one version at a time, with their history and what their load cases came to, and
-the materials. It's for admins while it's being built."""
+"""Yansys on the server: analyses saved one version at a time, with their history and what their load cases came to; who
+sees and changes them; and the materials."""
 
 import io
 import math
@@ -65,12 +65,179 @@ def opened(team, who, analysis: dict) -> dict:
     return response.json()
 
 
-def test_only_admins_use_it_while_its_built(team):
+# --- who sees and changes what ------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def valve(team, ann):
+    """A part in a folder the crew can see: cat and dan, who aren't admins, view it, lee leads it, and eve has nothing."""
+    people = {name: team.member(f"{name}@example.com") for name in ("cat", "dan", "lee", "eve")}
+    body = part(team, ann, "Valve/Body.STEP")
+    for name, role in (("cat", "viewer"), ("dan", "viewer"), ("lee", "lead")):
+        team.grant(ann, "Valve", f"{name}@example.com", role)
+    return people, body
+
+
+def part(team, ann, path: str) -> dict:
+    team.client.post("/api/folders", json={"path": path.split("/")[0]}, headers=ann)
+    checked_in = team.checkin(ann, {path: b"solid"})
+    assert checked_in.status_code == 200, checked_in.text
+    return {"file": checked_in.json()["files"][0]["file"]["id"], "version": 1, "path": path}
+
+
+def editor(team, who, analysis: dict, name: str, method: str = "PUT"):
+    user = team.ids[f"{name}@example.com"]
+    return team.client.request(method, f"{API}/analyses/{analysis['id']}/editors/{user}", headers=who)
+
+
+def may(seen: dict) -> tuple[bool, bool, bool]:
+    return seen["can_edit"], seen["can_share"], seen["can_delete"]
+
+
+def test_anyone_signed_in_uses_it(team):
     cat = team.member("cat@example.com")
     for path in ("/analyses", "/materials"):
-        refused = team.client.get(f"{API}{path}", headers=cat)
-        assert (refused.status_code, refused.json()["error"]) == (403, "yansys_admins_only")
+        assert team.client.get(f"{API}{path}", headers=cat).status_code == 200
         assert team.client.get(f"{API}{path}").status_code == 401
+
+
+def test_only_its_maker_leads_admins_and_who_they_add_change_it(team, ann, valve):
+    people, body = valve
+    made = make(team, people["cat"], model=model(part=body))
+    assert {name: may(opened(team, who, made)) for name, who in people.items() if name != "eve"} == {
+        "cat": (True, True, True),
+        "dan": (False, False, False),
+        "lee": (True, True, False),
+    }
+    assert may(opened(team, ann, made)) == (True, True, True)
+
+    url = f"{API}/analyses/{made['id']}"
+    attempts = [
+        ("PUT", "/model", {"model": model(part=body, cases=[]), "version": 1}),
+        ("PATCH", "", {"name": "Dan's"}),
+        ("PUT", "/results/c1", RESULT),
+        ("PATCH", "/revisions/1", {"note": "Dan's"}),
+        ("POST", "/revisions/1/restore", {"version": 1}),
+    ]
+    for method, path, sent in attempts:
+        refused = team.client.request(method, url + path, json=sent, headers=people["dan"])
+        assert (refused.status_code, refused.json()["error"]) == (403, "not_an_editor"), path
+    assert "Only Cat, the people added to Valve body" in refused.json()["message"]
+    assert opened(team, people["cat"], made)["version"] == 1  # as it was
+    # To read, and to copy, which makes it dan's own.
+    assert team.client.get(f"{url}/revisions/1", headers=people["dan"]).status_code == 200
+    copy = team.client.post(f"{url}/duplicate", headers=people["dan"]).json()
+    assert (copy["created_by"]["name"], copy["editors"], may(copy)) == ("Dan", [], (True, True, True))
+
+    assert save(team, people["lee"], made, model(part=body), 1).status_code == 200
+    assert save(team, ann, made, model(part=body), 2).status_code == 200
+
+
+def test_someone_added_changes_it_and_adds_no_one(team, valve):
+    people, body = valve
+    made = make(team, people["cat"], model=model(part=body))
+    refused = editor(team, people["dan"], made, "dan")
+    assert (refused.status_code, refused.json()["error"]) == (403, "not_yours")
+
+    added = editor(team, people["cat"], made, "dan").json()
+    assert [one["name"] for one in added["editors"]] == ["Dan"]
+    assert editor(team, people["lee"], made, "dan").json()["editors"] == added["editors"]  # already on it
+    assert may(opened(team, people["dan"], made)) == (True, False, False)
+    assert save(team, people["dan"], made, model(part=body, cases=[]), 1).status_code == 200
+    assert editor(team, people["dan"], made, "lee").json()["error"] == "not_yours"
+    assert team.client.delete(f"{API}/analyses/{made['id']}", headers=people["dan"]).json()["error"] == "not_yours"
+
+    assert editor(team, people["cat"], made, "dan", "DELETE").json()["editors"] == []
+    assert save(team, people["dan"], made, model(part=body), 2).json()["error"] == "not_an_editor"
+    # Someone added can take themselves off.
+    editor(team, people["cat"], made, "dan")
+    assert editor(team, people["dan"], made, "dan", "DELETE").json()["can_edit"] is False
+
+
+def test_who_can_be_added(team, valve):
+    people, body = valve
+    made = make(team, people["cat"], model=model(part=body))
+    hidden = editor(team, people["cat"], made, "eve")
+    assert (hidden.status_code, hidden.json()["error"]) == (409, "cant_see_part")
+    assert "Eve can't see Valve body's part in Vault" in hidden.json()["message"]
+    nobody = team.client.put(f"{API}/analyses/{made['id']}/editors/9999", headers=people["cat"])
+    assert (nobody.status_code, nobody.json()["error"]) == (400, "not_a_member")
+    assert editor(team, people["cat"], made, "cat").json()["editors"] == []  # it's hers already
+
+
+def test_an_analysis_of_a_part_you_cant_see_isnt_there(team, ann, valve):
+    people, body = valve
+    made = make(team, people["cat"], model=model(part=body))
+    gone = make(team, people["cat"], "Gone", model=model(part=body))
+    team.client.delete(f"{API}/analyses/{gone['id']}", headers=people["cat"])
+    for asked in ("", "?deleted=true"):
+        assert team.client.get(f"{API}/analyses{asked}", headers=people["eve"]).json() == []
+        assert len(team.client.get(f"{API}/analyses{asked}", headers=people["dan"]).json()) == 1
+    url = f"{API}/analyses/{made['id']}"
+    for method, path, sent in (
+        ("GET", "", None),
+        ("GET", "/revisions", None),
+        ("GET", "/revisions/1", None),
+        ("POST", "/duplicate", None),
+        ("DELETE", "", None),
+        ("PUT", "/model", {"model": model(), "version": 1}),
+        ("PUT", f"/editors/{team.ids['eve@example.com']}", None),
+    ):
+        hidden = team.client.request(method, url + path, json=sent, headers=people["eve"])
+        assert (hidden.status_code, hidden.json()["message"]) == (404, f"There's no analysis {made['id']}"), path
+
+    # Nor for whoever made it, or was added to it, once they can't see its part.
+    editor(team, people["cat"], made, "dan")
+    for name in ("cat", "dan"):
+        team.grant(ann, "Valve", f"{name}@example.com", None)
+        assert team.client.get(url, headers=people[name]).status_code == 404
+    assert may(opened(team, people["lee"], made)) == (True, True, False)
+
+
+def test_an_analysis_goes_on_a_part_you_can_see(team, ann, valve):
+    people, body = valve
+    secret = part(team, ann, "Secret/Body.STEP")
+    for wrong in (secret, {**body, "file": 9999}):
+        refused = team.client.post(
+            f"{API}/analyses", json={"name": "Mine", "model": model(part=wrong)}, headers=people["cat"]
+        )
+        assert (refused.status_code, refused.json()["error"]) == (403, "cant_see_part")
+    made = make(team, people["cat"], model=model(part=body))
+    assert save(team, people["cat"], made, model(part=secret), 1).json()["error"] == "cant_see_part"
+    assert opened(team, people["cat"], made)["version"] == 1
+
+
+def test_a_revision_of_a_part_you_cant_see_isnt_there(team, ann, valve):
+    people, body = valve
+    made = make(team, ann, model=model(part=part(team, ann, "Secret/Body.STEP")))
+    url = f"{API}/analyses/{made['id']}"
+    team.client.patch(f"{url}/revisions/1", json={"note": "Before"}, headers=ann)
+    save(team, ann, made, model(part=body), 1)
+    assert opened(team, people["lee"], made)["revision"] == 2
+    assert team.client.get(f"{url}/revisions/1", headers=people["lee"]).status_code == 404
+    back = team.client.post(f"{url}/revisions/1/restore", json={"version": 2}, headers=people["lee"])
+    assert back.status_code == 404
+    assert opened(team, people["lee"], made)["version"] == 2
+
+
+def test_only_admins_change_the_materials_cards(team, ann):
+    cat = team.member("cat@example.com")
+    new = {"name": "Plate", "properties": CARD}
+    card = team.client.post(f"{API}/materials", json=new, headers=ann).json()
+    url = f"{API}/materials/{card['id']}"
+    for method, path, sent in (
+        ("POST", f"{API}/materials", {**new, "name": "Mine"}),
+        ("PATCH", url, {"revision": 1, "properties": {**CARD, "density": 1.0}}),
+        ("DELETE", url, None),
+    ):
+        refused = team.client.request(method, path, json=sent, headers=cat)
+        assert (refused.status_code, refused.json()["error"]) == (403, "admin_only")
+    seen = team.client.get(f"{API}/materials", headers=cat).json()["cards"]
+    assert [(one["name"], one["revision"], one["properties"]["density"]) for one in seen] == [("Plate", 1, 2700.0)]
+    assert len(team.client.get(f"{url}/revisions", headers=cat).json()) == 1
+
+
+# --- analyses -----------------------------------------------------------------------------------------------------
 
 
 def test_an_analysis_is_kept_as_it_was_sent(team, ann, ben):
@@ -409,12 +576,9 @@ def test_a_template_too_big_is_refused(team, ann, monkeypatch):
     assert team.client.put(f"{API}/template", params={"name": "x"}, content=chunks, headers=ann).status_code == 413
 
 
-def test_the_template_is_for_whoever_uses_yansys(team):
+def test_only_admins_change_the_template(team, ann):
     cat = team.member("cat@example.com")
-    for refused in (
-        team.client.get(f"{API}/template", headers=cat),
-        team.client.get(f"{API}/template/file", headers=cat),
-        set_template(team, cat, pptx()),
-        team.client.delete(f"{API}/template", headers=cat),
-    ):
-        assert (refused.status_code, refused.json()["error"]) == (403, "yansys_admins_only")
+    set_template(team, ann, pptx())
+    for refused in (set_template(team, cat, pptx()), team.client.delete(f"{API}/template", headers=cat)):
+        assert (refused.status_code, refused.json()["error"]) == (403, "admin_only")
+    assert team.client.get(f"{API}/template/file", headers=cat).status_code == 200  # for their slides

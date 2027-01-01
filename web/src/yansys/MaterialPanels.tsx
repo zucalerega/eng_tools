@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Notice } from "../components";
+import { useSession } from "../session";
 import { yansys, type Materials } from "./api";
 import { typedQuantity } from "./calc/book";
 import { formatNumber, fromUnit, sameDims, toUnit, type Unit } from "./calc/units";
@@ -14,7 +15,7 @@ import {
     type PropertyKey,
 } from "./cards";
 import { MaterialCharts, type Graph } from "./Charts";
-import { TextField } from "./fields";
+import { Editing, TextField } from "./fields";
 import type { MaterialProperties, MaterialRef, Model, Rows } from "./model";
 import type { PanelProps } from "./panels";
 import { message } from "./PartPicker";
@@ -317,6 +318,7 @@ export function MaterialPanel({
     const [naming, setNaming] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [graph, setGraph] = useState<Graph>("stress_strain");
+    const { me } = useSession();
     const ref = model.material;
     const set = (next: MaterialRef) => change({ ...model, material: next });
     const act = async (work: () => Promise<string>) => {
@@ -332,28 +334,32 @@ export function MaterialPanel({
     };
     return (
         <>
-            <MaterialSelect from={ref?.from ?? ""} all={all} onPick={(from) => set({ from })} />
+            <Editing>
+                <MaterialSelect from={ref?.from ?? ""} all={all} onPick={(from) => set({ from })} />
+            </Editing>
             {material && ref && (
                 <>
                     {material.deleted && (
                         <Notice tone="warning">This card has been deleted: pick another, or keep it.</Notice>
                     )}
                     <MaterialCharts materials={[material]} units={model.units} graph={graph} onGraph={setGraph} />
-                    <PropertyFields
-                        properties={material.properties}
-                        changed={material.changed}
-                        units={model.units}
-                        onGraph={setGraph}
-                        onChange={(key, value) => set({ ...ref, overrides: { ...ref.overrides, [key]: value } })}
-                        onReset={(key) => {
-                            const { [key]: _, ...overrides } = ref.overrides ?? {};
-                            set({ ...ref, overrides });
-                        }}
-                    />
+                    <Editing>
+                        <PropertyFields
+                            properties={material.properties}
+                            changed={material.changed}
+                            units={model.units}
+                            onGraph={setGraph}
+                            onChange={(key, value) => set({ ...ref, overrides: { ...ref.overrides, [key]: value } })}
+                            onReset={(key) => {
+                                const { [key]: _, ...overrides } = ref.overrides ?? {};
+                                set({ ...ref, overrides });
+                            }}
+                        />
+                    </Editing>
                     <p className="yy-source">
                         <strong>Source</strong> {material.source}
                     </p>
-                    {material.changed.length > 0 && (
+                    {material.changed.length > 0 && me?.is_admin && (
                         <div className="yy-actions">
                             {material.card && (
                                 <button

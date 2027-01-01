@@ -1,8 +1,8 @@
 """Yansys's rules: making analyses, saving them, their history, what their load cases came to, and deleting them.
 
-An analysis is the team's: anyone who may use Yansys (may_use) sees and changes every one, and its history keeps each
-version. Saves say which version they changed, so no one's goes over anyone else's. Only whoever made one, or an
-admin, deletes it, which hides it, with everything kept, until it's restored.
+Who sees one, and who changes it, is access.py's to say. Its history keeps each version, and saves say which version
+they changed, so no one's goes over anyone else's. Only whoever made one, or an admin, deletes it, which hides it, with
+everything kept, until it's restored.
 """
 
 import json
@@ -11,13 +11,15 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import utcnow
-from ..errors import Conflict, Forbidden, NotFound, TooLarge
-from ..models import User
-from .models import Analysis, AnalysisRevision, CaseResult
+from ..errors import ApiError, Conflict, NotFound, TooLarge
+from ..models import User, UserStatus
+from .access import Access, part_of
+from .models import Analysis, AnalysisEditor, AnalysisRevision, CaseResult
 from .schemas import MODEL_FORMAT, InvalidModel, ModelShape, ResultIn, check_model
 
 MAX_MODEL_BYTES = 4 * 1024 * 1024  # of JSON: a big analysis, its sheets included, is a few hundred KB
@@ -26,10 +28,10 @@ MAX_DEPTH = 50  # objects and lists in each other
 AMEND_WITHIN = timedelta(minutes=30)
 
 
-def may_use(user: User) -> bool:
-    """Who may use Yansys: admins, while it's being built. Making it everyone's is this and the web app's own check
-    (web/src/yansys/access.ts)."""
-    return user.is_admin
+class NotAMember(ApiError):
+    """Someone added to an analysis who isn't an active member of the site."""
+
+    code = "not_a_member"
 
 
 def empty_model() -> dict[str, Any]:
@@ -42,15 +44,6 @@ def empty_model() -> dict[str, Any]:
         "requirements": [],
         "sheets": [],
     }
-
-
-def can_delete(user: User, found: Analysis) -> bool:
-    return user.is_admin or user.id == found.created_by
-
-
-def _check_can_delete(user: User, found: Analysis) -> None:
-    if not can_delete(user, found):
-        raise Forbidden(f"Only whoever made {found.name}, or an admin, can delete or restore it", code="not_yours")
 
 
 def _check_not_deleted(found: Analysis) -> None:
@@ -107,17 +100,14 @@ def _summarize(checked: ModelShape) -> dict[str, Any]:
 # --- analyses -----------------------------------------------------------------------------------------------------
 
 
-def analyses(db: Session, *, deleted: bool = False) -> Sequence[Analysis]:
-    """The most recently changed first. deleted=True: the deleted ones instead."""
+def analyses(access: Access, *, deleted: bool = False) -> Sequence[Analysis]:
+    """Those they can see, the most recently changed first. deleted=True: the deleted ones instead."""
     gone = Analysis.deleted_at.is_not(None) if deleted else Analysis.deleted_at.is_(None)
-    return db.scalars(select(Analysis).where(gone).order_by(Analysis.updated_at.desc(), Analysis.id.desc())).all()
-
-
-def analysis(db: Session, analysis_id: int) -> Analysis:
-    found = db.get(Analysis, analysis_id, populate_existing=True)
-    if found is None:
-        raise NotFound(f"There's no analysis {analysis_id}")
-    return found
+    found = access.db.scalars(
+        select(Analysis).where(gone).order_by(Analysis.updated_at.desc(), Analysis.id.desc())
+    ).all()
+    access.learn(part["file"] for one in found if (part := part_of(one.summary)))
+    return [one for one in found if access.sees(one)]
 
 
 def _latest(db: Session, analysis_id: int) -> AnalysisRevision:
@@ -133,9 +123,11 @@ def model_of(db: Session, found: Analysis) -> dict[str, Any]:
     return unpack(_latest(db, found.id).model)
 
 
-def add(db: Session, user: User, *, name: str, description: str = "", model: dict[str, Any] | None = None) -> Analysis:
+def add(access: Access, *, name: str, description: str = "", model: dict[str, Any] | None = None) -> Analysis:
     """A new analysis, at version 1, with its model (an empty one if None) as revision 1."""
+    db, user = access.db, access.user
     data, size, summary = _pack(empty_model() if model is None else model)
+    access.check_part(part_of(summary))
     now = utcnow()
     new = Analysis(
         name=name,
@@ -157,9 +149,9 @@ def add(db: Session, user: User, *, name: str, description: str = "", model: dic
     return new
 
 
-def change(db: Session, user: User, analysis_id: int, *, name: str | None, description: str | None) -> Analysis:
+def change(access: Access, analysis_id: int, *, name: str | None, description: str | None) -> Analysis:
     """Rename or describe an analysis (None: as it is). Its model, and so its version, doesn't change."""
-    found = analysis(db, analysis_id)
+    found = access.to_edit(analysis_id)
     _check_not_deleted(found)
     wanted = {"name": name, "description": description}
     changing = {key: value for key, value in wanted.items() if value is not None and value != getattr(found, key)}
@@ -167,20 +159,23 @@ def change(db: Session, user: User, analysis_id: int, *, name: str | None, descr
         for key, value in changing.items():
             setattr(found, key, value)
         found.updated_at = utcnow()
-        found.editor = user
-        db.commit()
+        found.editor = access.user
+        access.db.commit()
     return found
 
 
-def save(db: Session, user: User, analysis_id: int, model: dict[str, Any], version: int) -> Analysis:
+def save(access: Access, analysis_id: int, model: dict[str, Any], version: int) -> Analysis:
     """Save a model changed from `version`: taken only if the analysis is still at it, as the next version.
 
     The latest revision takes the save if it's the same person's, begun less than AMEND_WITHIN before, and neither named
     nor restored; otherwise the save begins the next one. So one person's work never writes over another's in the
     history, and a named or restored revision stays as it is."""
+    db, user = access.db, access.user
     data, size, summary = _pack(model)
-    _next_version(db, user, analysis_id, version)
-    found = analysis(db, analysis_id)
+    access.to_edit(analysis_id)
+    access.check_part(part_of(summary))
+    _next_version(access, analysis_id, version)
+    found = access.analysis(analysis_id)
     now = utcnow()
     latest = _latest(db, analysis_id)
     if (
@@ -210,11 +205,12 @@ def save(db: Session, user: User, analysis_id: int, model: dict[str, Any], versi
     return found
 
 
-def _next_version(db: Session, user: User, analysis_id: int, version: int) -> None:
+def _next_version(access: Access, analysis_id: int, version: int) -> None:
     """Move an analysis on from `version` to the next, if it's still at it, or say why it isn't (and change nothing).
 
-    The UPDATE is the transaction's first statement, so it takes SQLite's write lock (Postgres' lock on the row), and
+    The UPDATE is the transaction's first write, so it takes SQLite's write lock (Postgres' lock on the row), and
     what's read after it is the latest: saves go one at a time, and only one from each version is taken."""
+    db, user = access.db, access.user
     moved = db.execute(
         update(Analysis)
         .where(Analysis.id == analysis_id, Analysis.version == version, Analysis.deleted_at.is_(None))
@@ -224,7 +220,7 @@ def _next_version(db: Session, user: User, analysis_id: int, version: int) -> No
     if moved:
         return
     try:
-        found = analysis(db, analysis_id)
+        found = access.analysis(analysis_id)
         _check_not_deleted(found)
         latest = _latest(db, analysis_id)
         if latest.author_id == user.id:
@@ -238,79 +234,121 @@ def _next_version(db: Session, user: User, analysis_id: int, version: int) -> No
         db.rollback()  # let the next writer in
 
 
-def duplicate(db: Session, user: User, analysis_id: int, name: str | None = None) -> Analysis:
-    """A copy of an analysis as it is now, yours, without what its load cases came to."""
-    found = analysis(db, analysis_id)
+def duplicate(access: Access, analysis_id: int, name: str | None = None) -> Analysis:
+    """A copy of an analysis as it is now, yours, without what its load cases came to or the people added to it."""
+    found = access.analysis(analysis_id)
     return add(
-        db,
-        user,
+        access,
         name=name or f"{found.name} copy"[:200],
         description=found.description,
-        model=model_of(db, found),
+        model=model_of(access.db, found),
     )
 
 
-def remove(db: Session, user: User, analysis_id: int) -> Analysis:
-    found = analysis(db, analysis_id)
-    _check_can_delete(user, found)
+def remove(access: Access, analysis_id: int) -> Analysis:
+    found = access.to_delete(analysis_id)
     if found.deleted_at is None:
         found.deleted_at = utcnow()
-        found.deleted_by = user.id
-        db.commit()
+        found.deleted_by = access.user.id
+        access.db.commit()
     return found
 
 
-def restore(db: Session, user: User, analysis_id: int) -> Analysis:
-    found = analysis(db, analysis_id)
-    _check_can_delete(user, found)
+def restore(access: Access, analysis_id: int) -> Analysis:
+    found = access.to_delete(analysis_id)
     found.deleted_at = None
     found.deleted_by = None
-    db.commit()
+    access.db.commit()
     return found
+
+
+# --- who else changes one -----------------------------------------------------------------------------------------
+
+
+def add_editor(access: Access, analysis_id: int, user_id: int) -> Analysis:
+    """Let someone change an analysis, as whoever made it does. They have to be able to see its part in Vault already:
+    being added doesn't show them a folder they can't open."""
+    db = access.db
+    found = access.to_share(analysis_id)
+    _check_not_deleted(found)
+    user = db.get(User, user_id)
+    if user is None or user.status != UserStatus.ACTIVE:
+        raise NotAMember(f"There's no active member #{user_id}: only people who've joined the site can be added")
+    if not access.others_see_part(user, found):
+        raise Conflict(
+            f"{user.display_name} can't see {found.name}'s part in Vault: a lead of its folder can give them access "
+            "first",
+            code="cant_see_part",
+        )
+    if user.id == found.created_by or any(editor.user_id == user.id for editor in found.editors):
+        return found
+    db.add(AnalysisEditor(analysis_id=found.id, user_id=user.id, added_by=access.user.id))
+    try:
+        db.commit()
+    except IntegrityError:  # someone else just added them
+        db.rollback()
+    return access.analysis(analysis_id)
+
+
+def remove_editor(access: Access, analysis_id: int, user_id: int) -> Analysis:
+    """Take someone off an analysis: whoever may add people, or they themselves."""
+    found = access.analysis(analysis_id) if user_id == access.user.id else access.to_share(analysis_id)
+    _check_not_deleted(found)
+    access.db.execute(
+        delete(AnalysisEditor).where(AnalysisEditor.analysis_id == found.id, AnalysisEditor.user_id == user_id)
+    )
+    access.db.commit()
+    return access.analysis(analysis_id)
 
 
 # --- revisions ----------------------------------------------------------------------------------------------------
 
 
-def revisions(db: Session, analysis_id: int) -> Sequence[AnalysisRevision]:
-    analysis(db, analysis_id)
-    return db.scalars(
+def revisions(access: Access, analysis_id: int) -> Sequence[AnalysisRevision]:
+    access.analysis(analysis_id)
+    return access.db.scalars(
         select(AnalysisRevision)
         .where(AnalysisRevision.analysis_id == analysis_id)
         .order_by(AnalysisRevision.number.desc())
     ).all()
 
 
-def revision(db: Session, analysis_id: int, number: int) -> AnalysisRevision:
-    found = analysis(db, analysis_id)
-    kept = db.scalar(
+def revision(access: Access, analysis_id: int, number: int) -> AnalysisRevision:
+    """One of an analysis's revisions. It may be of another part than the analysis is now, which takes seeing that one
+    too."""
+    found = access.analysis(analysis_id)
+    kept = access.db.scalar(
         select(AnalysisRevision).where(AnalysisRevision.analysis_id == analysis_id, AnalysisRevision.number == number)
     )
-    if kept is None:
+    if kept is None or not access.sees_part(unpack(kept.model).get("part")):
         raise NotFound(f"{found.name} has no revision {number}")
     return kept
 
 
-def name_revision(db: Session, analysis_id: int, number: int, note: str) -> AnalysisRevision:
+def name_revision(access: Access, analysis_id: int, number: int, note: str) -> AnalysisRevision:
     """Name a revision ("As reviewed"), which keeps it as it is: the next save begins another. "" takes the name off."""
+    db = access.db
+    access.to_edit(analysis_id)
     # Postgres: hold saves until this is done, so none changes a revision once it's named (SQLite has one writer).
     db.execute(select(Analysis.id).where(Analysis.id == analysis_id).with_for_update())
-    _check_not_deleted(analysis(db, analysis_id))
-    named = revision(db, analysis_id, number)
+    _check_not_deleted(access.analysis(analysis_id))
+    named = revision(access, analysis_id, number)
     named.note = note
     db.commit()
     return named
 
 
-def restore_revision(db: Session, user: User, analysis_id: int, number: int, version: int) -> Analysis:
+def restore_revision(access: Access, analysis_id: int, number: int, version: int) -> Analysis:
     """Make a revision the analysis again: a new revision that says where it came from. Those after it stay."""
-    _next_version(db, user, analysis_id, version)
+    db, user = access.db, access.user
+    access.to_edit(analysis_id)
+    _next_version(access, analysis_id, version)
     try:
-        source = revision(db, analysis_id, number)
+        source = revision(access, analysis_id, number)
     except NotFound:
         db.rollback()  # the analysis stays at its version
         raise
-    found = analysis(db, analysis_id)
+    found = access.analysis(analysis_id)
     now = utcnow()
     found.revision = _latest(db, analysis_id).number + 1
     db.add(
@@ -339,12 +377,14 @@ def results(db: Session, analysis_id: int) -> Sequence[CaseResult]:
     return db.scalars(select(CaseResult).where(CaseResult.analysis_id == analysis_id).order_by(CaseResult.id)).all()
 
 
-def keep_result(db: Session, user: User, analysis_id: int, case_id: str, sent: ResultIn) -> CaseResult:
+def keep_result(access: Access, analysis_id: int, case_id: str, sent: ResultIn) -> CaseResult:
     """What a load case came to, over what it came to before. The analysis itself doesn't change, so neither does its
     version: whoever has it open can still save."""
+    db = access.db
+    access.to_edit(analysis_id)
     # First, so two solves of a case at once go one after the other (Postgres; SQLite has one writer).
     db.execute(select(Analysis.id).where(Analysis.id == analysis_id).with_for_update())
-    found = analysis(db, analysis_id)
+    found = access.analysis(analysis_id)
     _check_not_deleted(found)
     if all(case["id"] != case_id for case in model_of(db, found)["cases"]):
         raise NotFound(f"{found.name} has no load case {case_id}: save it first")
@@ -358,6 +398,6 @@ def keep_result(db: Session, user: User, analysis_id: int, case_id: str, sent: R
     kept.solver = sent.solver
     kept.elapsed = sent.elapsed
     kept.solved_at = utcnow()
-    kept.solver_user = user
+    kept.solver_user = access.user
     db.commit()
     return kept

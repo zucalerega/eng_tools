@@ -10,8 +10,8 @@ import { heldToUltimate, PropertyFields, withData, withValue } from "./MaterialP
 import type { MaterialProperties, Rows } from "./model";
 import { message } from "./PartPicker";
 
-// The materials: the team's cards, which anyone here adds and changes (each change kept), and Yansys's own, which a card
-// can start from.
+// The materials: the team's cards, which admins add and change (each change kept), and Yansys's own, which a card can
+// start from.
 
 const EMPTY: MaterialProperties = {
     youngs_modulus: 70e9,
@@ -158,9 +158,11 @@ export function MaterialsPage() {
                         <option value="SI">SI</option>
                         <option value="US">US</option>
                     </select>
-                    <button type="button" className="button-primary" onClick={() => start(null)}>
-                        New card
-                    </button>
+                    {me?.is_admin && (
+                        <button type="button" className="button-primary" onClick={() => start(null)}>
+                            New card
+                        </button>
+                    )}
                 </div>
             </div>
             {problem && <Notice tone="error">{problem}</Notice>}
@@ -180,8 +182,9 @@ export function MaterialsPage() {
                     <h2>The team&apos;s cards</h2>
                     {cards.length === 0 ? (
                         <p className="empty">
-                            No cards yet. Start one from a material below, with the values you&apos;ve tested or bought
-                            to.
+                            {me?.is_admin
+                                ? "No cards yet. Start one from a material below, with the values you've tested or bought to."
+                                : "No cards yet. An admin can add one, with the values the team has tested or bought to."}
                         </p>
                     ) : (
                         table(
@@ -189,21 +192,23 @@ export function MaterialsPage() {
                             (one) => `card:${one.id}`,
                             (one) => (
                                 <>
-                                    <button
-                                        type="button"
-                                        className="button-small"
-                                        onClick={() =>
-                                            setDraft({
-                                                card: one,
-                                                name: one.name,
-                                                properties: one.properties,
-                                                source: one.source,
-                                                note: "",
-                                            })
-                                        }
-                                    >
-                                        Edit
-                                    </button>
+                                    {me?.is_admin && (
+                                        <button
+                                            type="button"
+                                            className="button-small"
+                                            onClick={() =>
+                                                setDraft({
+                                                    card: one,
+                                                    name: one.name,
+                                                    properties: one.properties,
+                                                    source: one.source,
+                                                    note: "",
+                                                })
+                                            }
+                                        >
+                                            Edit
+                                        </button>
+                                    )}
                                     <button
                                         type="button"
                                         className="button-small"
@@ -240,11 +245,12 @@ export function MaterialsPage() {
                     {table(
                         all.library,
                         (one) => `library:${one.key}`,
-                        (one) => (
-                            <button type="button" className="button-small" onClick={() => start(one)}>
-                                Copy to a card
-                            </button>
-                        ),
+                        (one) =>
+                            me?.is_admin && (
+                                <button type="button" className="button-small" onClick={() => start(one)}>
+                                    Copy to a card
+                                </button>
+                            ),
                     )}
                 </>
             )}

@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { Dialog, Notice, Time } from "../components";
 import { Link, navigate } from "../router";
 import { vaultLink } from "../vaultLink";
-import { yansys, type AnalysisInfo } from "./api";
+import { analysisUrl, yansys, type AnalysisInfo } from "./api";
 import { modelFrom, newId, type Model } from "./model";
 import { message, PartPicker, type PartPick } from "./PartPicker";
+import { UNPROVEN } from "./People";
 
 // The analyses there are, and the deleted ones; and starting a new one, from a part of Vault's.
 
-export const analysisUrl = (id: number): string => `/yansys/analyses/${id}`;
 const nameOf = (path: string) => path.split("/").at(-1)!;
 
 export function AnalysesPage({ deleted }: { deleted: boolean }) {
@@ -34,7 +34,9 @@ export function AnalysesPage({ deleted }: { deleted: boolean }) {
     };
     const words = find.toLowerCase().split(/\s+/).filter(Boolean);
     const shown = (analyses ?? []).filter((one) =>
-        words.every((word) => `${one.name} ${one.summary.part?.path ?? ""}`.toLowerCase().includes(word)),
+        words.every((word) =>
+            `${one.name} ${one.summary.part?.path ?? ""} ${one.created_by?.name ?? ""}`.toLowerCase().includes(word),
+        ),
     );
     return (
         <section>
@@ -55,6 +57,11 @@ export function AnalysesPage({ deleted }: { deleted: boolean }) {
                     </div>
                 )}
             </div>
+            {!deleted && (
+                <Notice tone="warning">
+                    <strong>Experimental.</strong> {UNPROVEN}
+                </Notice>
+            )}
             {problem && <Notice tone="error">{problem}</Notice>}
             {analyses === null && !problem && <p className="muted">Loading…</p>}
             {analyses && analyses.length > 0 && (
@@ -83,6 +90,7 @@ export function AnalysesPage({ deleted }: { deleted: boolean }) {
                             <tr>
                                 <th>Name</th>
                                 <th>Part</th>
+                                <th>Made by</th>
                                 <th className="numeric">Load cases</th>
                                 <th className="numeric">Requirements</th>
                                 <th>{deleted ? "Deleted" : "Changed"}</th>
@@ -105,6 +113,7 @@ export function AnalysesPage({ deleted }: { deleted: boolean }) {
                                             <span className="muted">None yet</span>
                                         )}
                                     </td>
+                                    <td>{one.created_by?.name}</td>
                                     <td className="numeric">{one.summary.cases ?? 0}</td>
                                     <td className="numeric">{one.summary.requirements ?? 0}</td>
                                     <td>

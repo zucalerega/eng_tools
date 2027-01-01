@@ -77,6 +77,27 @@
     padding: 0 0.4rem;
 }
 
+.yy-tag {
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+/* Fields someone who only reads the analysis can't use: laid out as they'd be without it. */
+.yy-read-only {
+    display: contents;
+}
+
+.yy-people li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0;
+}
+
 .yy-status {
     font-size: 0.8rem;
     white-space: nowrap;

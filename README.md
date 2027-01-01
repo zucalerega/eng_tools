@@ -1029,13 +1029,19 @@ waits for their fit to finish or be stopped, and a fit for their run, and all of
 
 Yansys (`/yansys`) says how a part in Vault holds up: its stress, how far it moves, the frequencies it rings at, and when
 it buckles. It's finite element analysis, solved in your browser by CalculiX, an open solver, and it keeps the
-requirements, the hand calculations, and the results together. It's for admins while it's being built.
+requirements, the hand calculations, and the results together.
+
+**It's experimental.** It's checked against textbook solutions, not yet against another program or a test: check a margin
+another way before flight hardware relies on it.
 
 - **New analysis** picks a part from Vault (a SolidWorks part, or a STEP file), at its latest version. An outline on the
   left has everything about it, and what's selected there is set on the right, beside the part. Everything saves by
   itself, **Undo** and **Redo** work on all of it, and **History** has every version.
+- **Who can edit it:** whoever made it, the people they add (**People**, at the top), leads of its part's folder in Vault,
+  and admins. Everyone else who can see the part in Vault can view the analysis, solve it without keeping the result, and
+  duplicate it to work on their own copy. Someone who can't see the part doesn't see its analyses.
 - **Material:** pick one of the team's cards, or one Yansys comes with. A property changed here is changed for this
-  analysis alone, until it's saved to the team's card or as a new one. **Materials** has all the cards, each with its
+  analysis alone, unless an admin saves it to the team's card or as a new one: only admins change cards. **Materials** has all the cards, each with its
   source and its history. The ones Yansys comes with are mostly the design minimums of MIL-HDBK-5G, and NIST's
   measurements for the cold, with the table or figure each property is from. MIL-HDBK-5G is from 1994, and MMPDS has
   replaced it, and a few values (Steel A36, Brass 360, and some of 316 and C110) aren't checked against a source, and

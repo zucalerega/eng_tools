@@ -1263,6 +1263,10 @@ a number. A few codes come up in more than one place.
   the page is newer than the server; reload it.
 - **... is missing: a solve needs it**, **The yield strength is more than the ultimate strength**, and the like
   (`invalid_material`): the card's property it names can't be what was typed. Check its unit first.
+  **...'s table has ... at 20 °C, and the card says ...: make them agree** is a property whose one value isn't its
+  table's at 20 °C: correct whichever's wrong. A table's temperatures go up, each once, and density can't have one.
+  **The yield strength is more than the ultimate strength at ...** compares the two tables there: change both from the
+  same certificate, or correct the table that's wrong.
 - **... is one Yansys comes with, which doesn't change: name yours apart**, or **Someone just made a material with that
   name** (`name_taken`): give the card another name, such as the stock's heat or its supplier.
 - **The team has ... materials, the most there can be** (`too_many`): an admin deletes ones no longer used.

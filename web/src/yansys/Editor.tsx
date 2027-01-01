@@ -25,16 +25,9 @@ import {
     type LoadCase,
     type Model,
 } from "./model";
-import {
-    CasePanel,
-    LoadPanel,
-    MaterialPanel,
-    PartPanel,
-    RequirementPanel,
-    SupportPanel,
-    type PartState,
-} from "./panels";
+import { CasePanel, LoadPanel, PartPanel, RequirementPanel, SupportPanel, type PartState } from "./panels";
 import { ControlPanel, MeshPanel } from "./MeshPanels";
+import { MaterialPanel } from "./MaterialPanels";
 import { message } from "./PartPicker";
 import type { Chosen } from "./Probe";
 import { strengthOf } from "./pictures";
@@ -339,7 +332,7 @@ function Editor({
     const solveOne = async (now: Study, one: LoadCase, on: Shape, finer = 1): Promise<Solved> => {
         const its = await meshFor(now, on, finer);
         const problem = now.cases.get(one.id)!.problem!(on);
-        const properties = now.material!.properties;
+        const properties = now.cases.get(one.id)!.material!;
         return {
             mesh: its,
             solution: await follow(
@@ -841,7 +834,7 @@ function Editor({
                             solved={itsSolved}
                             one={one}
                             model={model}
-                            strength={strengthOf(all)}
+                            strength={strengthOf(all, one)}
                             showing={showing}
                             onShowing={setShowing}
                             onPick={pick}

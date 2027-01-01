@@ -62,3 +62,11 @@ export function ticksTo(most: number, wanted = 5): number[] {
     const step = [1, 2, 2.5, 5, 10].map((one) => one * power).find((one) => one >= rough * 0.999)!;
     return Array.from({ length: Math.ceil(most / step - 1e-9) + 1 }, (_, i) => Number((i * step).toPrecision(12)));
 }
+
+/** Round numbers for an axis that needn't start at 0, from under `low` to over `high`. */
+export function ticksOver(low: number, high: number, wanted = 5): number[] {
+    const [, step] = ticksTo(high - low || 1, wanted) as [number, number];
+    const first = Math.floor(low / step + 1e-9);
+    const last = Math.max(first + 1, Math.ceil(high / step - 1e-9));
+    return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
+}

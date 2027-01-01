@@ -5,13 +5,35 @@
 import type { CaseResult, Materials } from "./api";
 import { Book } from "./calc/book";
 import { CalcError } from "./calc/formula";
-import { defaultUnit, formatQuantity, NONE, parseUnit, type Dims, type Quantity, type Unit } from "./calc/units";
+import {
+    defaultUnit,
+    formatNumber,
+    formatQuantity,
+    NONE,
+    parseUnit,
+    type Dims,
+    type Quantity,
+    type Unit,
+} from "./calc/units";
 import { axisOf, CannotSolve, type Problem, type SolvedLoad, type SolvedSupport } from "./fea/deck";
 import { MESHER, SOLVER } from "./fea/kernels";
 import type { FaceMesh, MeshJob } from "./fea/mesh";
 import { MEASURES } from "./fea/results";
 import { add, scale, suggestedSize, type Shape, type Vec } from "./fea/shape";
-import { materialNames, materialOf, type Resolved } from "./cards";
+import {
+    materialAt,
+    materialNames,
+    materialOf,
+    materialReader,
+    propertyAt,
+    propertyUnit,
+    propertyWords,
+    rangeSaid,
+    ROOM_K,
+    takenAsRoom,
+    temperatureSaid,
+    type Resolved,
+} from "./cards";
 import {
     acts,
     GROWTH,
@@ -21,8 +43,10 @@ import {
     type LoadCase,
     type LoadType,
     type Located,
+    type MaterialProperties,
     type MeshControl,
     type Model,
+    type PropertyKey,
     type Requirement,
     type Support,
 } from "./model";
@@ -70,6 +94,9 @@ export interface Resolution {
     problems: string[]; // what has to be put right before it can be solved
     key: string;
     problem: ((shape: Shape) => Problem) | null;
+    temperature: number | null; // K, all through the part; null: no thermal condition, so 20 °C
+    material: MaterialProperties | null; // as it is there
+    cautions: string[]; // what's taken for granted of it there
 }
 
 export function study(model: Model, all: Materials, kept: CaseResult[]): Study {
@@ -95,6 +122,7 @@ export function study(model: Model, all: Materials, kept: CaseResult[]): Study {
         model.sheets,
         {
             names: materialNames(material),
+            material: materialReader(material),
             result: (name, measure) => {
                 const one = model.cases.find((each) => each.name.toLowerCase() === name.toLowerCase());
                 if (!one) throw new CalcError(`There's no load case called ${name}`);
@@ -193,20 +221,59 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
     for (const { name, faces } of [...supports, ...loads])
         for (const face of faces)
             if (mesh.faces.get(face)?.suppress) problems.push(`${name}: face ${face + 1} is suppressed in the mesh`);
-    if (loads.some((load) => load.type === "temperature") && material && material.properties.thermal_expansion === null)
-        problems.push(`${material.name} has no thermal expansion, which a thermal condition needs: add it to its card`);
+    const warmed = warmedBy(model, one, loads, book);
+    const properties =
+        material && (warmed ? materialAt(material.properties, warmed.to, warmed.from) : material.properties);
+    const cautions: string[] = [];
+    if (material && properties && warmed) {
+        const at = temperatureSaid(warmed.to, model.units);
+        if (warmed.mixed) problems.push("Its thermal conditions have different reference temperatures");
+        if (!(warmed.to > 0)) problems.push(`${at} is below absolute zero`);
+        const known = (key: PropertyKey, where = at) => {
+            const rows = material.properties.tables?.[key];
+            const of = `${material.name}'s ${propertyWords(key)}`;
+            return rows
+                ? `${of} isn't known at ${where}: its card has ${rangeSaid(rows, model.units)}. Type one in Material, or add it to the card`
+                : `${material.name} has no ${propertyWords(key)}, which a thermal condition needs: add it to its card`;
+        };
+        for (const key of ["youngs_modulus", "poissons_ratio"] as const)
+            if (properties[key] === null) problems.push(known(key));
+        // A part that's all at its reference temperature doesn't grow, whatever it's made of.
+        if (properties.thermal_expansion === null && warmed.to !== warmed.from && one.type !== "modal")
+            problems.push(
+                known(
+                    "thermal_expansion",
+                    propertyAt(material.properties, "thermal_expansion", warmed.to) === null
+                        ? at
+                        : temperatureSaid(warmed.from, model.units),
+                ),
+            );
+        if (one.type === "static")
+            for (const key of ["yield_strength", "ultimate_strength"] as const)
+                if (properties[key] === null && material.properties.tables?.[key]) cautions.push(known(key));
+        const assumed = takenAsRoom(material.properties, warmed.to, [
+            "youngs_modulus",
+            "poissons_ratio",
+            ...(one.type === "static" ? (["yield_strength", "ultimate_strength"] as const) : []),
+            ...(one.type !== "modal" && warmed.to !== warmed.from ? (["thermal_expansion"] as const) : []),
+        ]);
+        if (assumed.length)
+            cautions.push(
+                `At ${at}, ${material.name}'s ${assumed.map((key) => propertyWords(key)).join(", ")} ${assumed.length > 1 ? "are" : "is"} taken as at ${temperatureSaid(ROOM_K, model.units)}: its card has no table`,
+            );
+    }
     const modes = Math.min(Math.max(Math.round(one.modes ?? (one.type === "modal" ? 6 : 3)), 1), 30);
     const key = hash(
         JSON.stringify([
             SOLVER,
             model.part && [model.part.file, model.part.version, model.part.configuration, model.part.body],
-            material && [
-                material.properties.youngs_modulus,
-                material.properties.poissons_ratio,
-                material.properties.density,
-                material.properties.yield_strength,
-                material.properties.ultimate_strength,
-                material.properties.thermal_expansion,
+            properties && [
+                properties.youngs_modulus,
+                properties.poissons_ratio,
+                properties.density,
+                properties.yield_strength,
+                properties.ultimate_strength,
+                properties.thermal_expansion,
             ],
             keyOf(mesh),
             [supports, loads].map((all) => all.map(({ name: _, ...rest }) => rest)),
@@ -214,10 +281,12 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
             one.type === "static" ? 1 : modes,
         ]),
     );
-    const properties = material?.properties;
     return {
         problems: [...new Set(problems)],
         key,
+        temperature: warmed?.to ?? null,
+        material: properties,
+        cautions,
         problem:
             problems.length || !properties
                 ? null
@@ -251,6 +320,36 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
                       };
                   },
     };
+}
+
+/** What a load case at a temperature took its material to be there, in words; null for one at 20 °C. */
+export function materialSaid({ model, cases }: Study, one: LoadCase): string | null {
+    const { temperature, material } = cases.get(one.id)!;
+    if (temperature === null || !material) return null;
+    const keys: PropertyKey[] = ["youngs_modulus", "yield_strength", "ultimate_strength", "thermal_expansion"];
+    const all = keys.flatMap((key) => {
+        const [value, unit] = [material[key] ?? null, propertyUnit(key, model)];
+        return value === null ? [] : [`${propertyWords(key)} ${formatNumber(value / unit.scale, 4)} ${unit.symbol}`];
+    });
+    return `Material at ${temperatureSaid(temperature, model.units)}: ${all.join(", ")}`;
+}
+
+/** The temperature a load case's thermal conditions bring the part to, and from; null where it has none. */
+function warmedBy(
+    model: Model,
+    one: LoadCase,
+    loads: SolvedLoad[],
+    book: Book,
+): { from: number; to: number; mixed: boolean } | null {
+    const change = loads.reduce((sum, load) => sum + (load.type === "temperature" ? load.change : 0), 0);
+    const from = one.loads.flatMap(({ load: id }) => {
+        const load = model.loads.find((each) => each.id === id);
+        if (load?.type !== "temperature") return [];
+        const dims = LOAD_DIMS.temperature;
+        return [book.field(load.reference || ROOM, dims, fieldUnit(dims, model)).quantity?.value ?? ROOM_K];
+    });
+    if (!from.length) return null;
+    return { from: from[0]!, to: from[0]! + change, mixed: from.some((each) => each !== from[0]) };
 }
 
 function loadOf(load: Load, times: number, read: Read, problems: string[]): SolvedLoad {

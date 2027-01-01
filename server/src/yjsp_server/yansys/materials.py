@@ -3,12 +3,20 @@ which anyone who may use Yansys adds and changes; every version of a card is kep
 only hidden, as analyses may name it.
 
 A card's properties, in SI: its Young's modulus (Pa), Poisson's ratio, density (kg/m³), yield and ultimate strengths
-(Pa), elongation at break (of its length: 0.12 is 12%), coefficient of thermal expansion (1/K), and conductivity
-(W/m/K). What isn't known is null: Yansys says so where it's needed, rather than taking it as zero.
+(Pa), compressive yield and ultimate shear strengths (Pa), elongation at break (of its length: 0.12 is 12%),
+coefficient of thermal expansion (1/K), conductivity (W/m/K), and specific heat (J/kg/K). Each is at 20 °C. What isn't
+known is null: Yansys says so where it's needed, rather than taking it as zero.
+
+A property may have a table too, of its values by temperature (K), and a source of its own. Between a table's rows it's
+taken as a straight line; outside them it isn't known. Thermal expansion's are means from 20 °C to each temperature, as
+handbooks give them.
 """
 
+import json
 from collections.abc import Sequence
-from typing import Any
+from itertools import pairwise
+from pathlib import Path
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select, update
@@ -21,11 +29,17 @@ from ..models import User
 from .models import MaterialCard, MaterialRevision
 
 MOST_CARDS = 1000
+MOST_ROWS = 200  # in a table
+ROOM = 293.15  # K: what a property's one value is at
+AGREES = 0.01  # how far a table may be from that value there, of it
 
 
 class BadMaterial(ApiError):
     status = 422
     code = "invalid_material"
+
+
+Kelvin = Annotated[float, Field(gt=0, le=5000, allow_inf_nan=False)]
 
 
 class Properties(BaseModel):
@@ -36,9 +50,16 @@ class Properties(BaseModel):
     density: float = Field(gt=0, le=30000, allow_inf_nan=False)
     yield_strength: float | None = Field(None, gt=0, le=1e11, allow_inf_nan=False)
     ultimate_strength: float | None = Field(None, gt=0, le=1e11, allow_inf_nan=False)
+    compressive_yield_strength: float | None = Field(None, gt=0, le=1e11, allow_inf_nan=False)
+    shear_strength: float | None = Field(None, gt=0, le=1e11, allow_inf_nan=False)
     elongation: float | None = Field(None, gt=0, le=10, allow_inf_nan=False)
     thermal_expansion: float | None = Field(None, ge=-1e-3, le=1e-3, allow_inf_nan=False)
     conductivity: float | None = Field(None, gt=0, le=1e4, allow_inf_nan=False)
+    specific_heat: float | None = Field(None, gt=0, le=1e5, allow_inf_nan=False)
+    tables: dict[str, Annotated[list[tuple[Kelvin, float]], Field(min_length=2, max_length=MOST_ROWS)]] = Field(
+        default_factory=dict
+    )
+    sources: dict[str, Annotated[str, Field(max_length=500)]] = Field(default_factory=dict)
 
 
 WORDS = {
@@ -47,10 +68,26 @@ WORDS = {
     "density": "The density",
     "yield_strength": "The yield strength",
     "ultimate_strength": "The ultimate strength",
+    "compressive_yield_strength": "The compressive yield strength",
+    "shear_strength": "The shear strength",
     "elongation": "The elongation at break",
     "thermal_expansion": "The thermal expansion",
     "conductivity": "The conductivity",
+    "specific_heat": "The specific heat",
 }
+CONSTANT = {"density"}  # a part is drawn at 20 °C, and its mass is the same at any temperature
+
+
+def at(properties: dict[str, Any], key: str, kelvin: float) -> float | None:
+    """A property at a temperature: its table's, on a line between rows, or its one value where it has no table. None is
+    outside the table, where it isn't known."""
+    rows = properties["tables"].get(key)
+    if rows is None:
+        return properties[key]
+    for (low, below), (high, above) in pairwise(rows):
+        if low <= kelvin <= high:
+            return below + (above - below) * (kelvin - low) / (high - low)
+    return None
 
 
 def checked(properties: dict[str, Any]) -> dict[str, Any]:
@@ -65,71 +102,52 @@ def checked(properties: dict[str, Any]) -> dict[str, Any]:
         raise BadMaterial(f"{WORDS.get(field, field)}: {first['msg']}") from None
     if kept.yield_strength and kept.ultimate_strength and kept.yield_strength > kept.ultimate_strength:
         raise BadMaterial("The yield strength is more than the ultimate strength")
-    return kept.model_dump()
+    found = kept.model_dump(mode="json")
+    for key in kept.sources:
+        if key not in WORDS:
+            raise BadMaterial(f"{key} isn't a property a source can be of")
+    for key, rows in kept.tables.items():
+        _check_table(found, key, rows)
+    strengths = ("yield_strength", "ultimate_strength")
+    both = [kept.tables[key] for key in strengths if key in kept.tables]
+    for kelvin in sorted({row[0] for rows in both for row in rows}) if len(both) == 2 else ():
+        yields, ultimate = (at(found, key, kelvin) for key in strengths)
+        if yields and ultimate and yields > ultimate:
+            raise BadMaterial(f"The yield strength is more than the ultimate strength at {_celsius(kelvin)}")
+    return found
+
+
+def _celsius(kelvin: float) -> str:
+    return f"{kelvin - 273.15:.4g} °C"
+
+
+def _check_table(properties: dict[str, Any], key: str, rows: list[tuple[float, float]]) -> None:
+    if key not in WORDS or key in CONSTANT:
+        raise BadMaterial(f"{WORDS.get(key, key)} can't have a table by temperature")
+    word = f"{WORDS[key]}'s table"
+    for (low, _), (high, _) in pairwise(rows):
+        if high <= low:
+            raise BadMaterial(f"{word} has to go up in temperature: {_celsius(high)} comes after {_celsius(low)}")
+    base = {"youngs_modulus": 1.0, "poissons_ratio": 0.3, "density": 1.0}
+    for kelvin, value in rows:
+        try:
+            Properties.model_validate({**base, key: value})
+        except ValidationError as error:
+            raise BadMaterial(f"{word}, at {_celsius(kelvin)}: {error.errors()[0]['msg']}") from None
+    room = at(properties, key, ROOM)
+    if room is None:
+        return
+    value = properties[key]
+    if value is None or abs(value - room) > AGREES * abs(room):
+        says = "nothing" if value is None else f"{value:.4g}"
+        raise BadMaterial(f"{word} has {room:.4g} at 20 °C, and the card says {says}: make them agree")
 
 
 # --- the library --------------------------------------------------------------------------------------------------
 
-_TYPICAL = (
-    "Typical published values at room temperature, not design minimums. Before flight, check them against the "
-    "material's certificate or MMPDS."
-)
-
-
-def _minimums(spec: str) -> str:
-    return (
-        f"Strengths and elongation: {spec}'s minimums at room temperature. The rest: typical published values. "
-        "Before flight, check them against the material's certificate."
-    )
-
-
-# Name, E (GPa), Poisson's ratio, density (kg/m³), yield and ultimate (MPa), elongation (%), expansion (µm/m/K),
-# conductivity (W/m/K).
-_ROWS: tuple[tuple[str, str, float, float, float, float, float, float, float, float, str], ...] = (
-    ("al-6061-t6", "Aluminum 6061-T6", 68.9, 0.33, 2700, 276, 310, 12, 23.6, 167, _TYPICAL),
-    ("al-7075-t6", "Aluminum 7075-T6", 71.7, 0.33, 2810, 503, 572, 11, 23.4, 130, _TYPICAL),
-    ("al-2024-t3", "Aluminum 2024-T3", 73.1, 0.33, 2780, 345, 483, 18, 23.2, 121, _TYPICAL),
-    ("al-5052-h32", "Aluminum 5052-H32", 70.3, 0.33, 2680, 193, 228, 12, 23.8, 138, _TYPICAL),
-    ("ss-304", "Stainless steel 304, annealed", 193, 0.29, 8000, 205, 515, 40, 17.3, 16.2, _minimums("ASTM A240")),
-    ("ss-316", "Stainless steel 316, annealed", 193, 0.29, 8000, 205, 515, 40, 16.0, 16.3, _minimums("ASTM A240")),
-    (
-        "ss-17-4-h900",
-        "Stainless steel 17-4 PH, H900",
-        197,
-        0.272,
-        7800,
-        1170,
-        1310,
-        10,
-        10.8,
-        17.8,
-        _minimums("ASTM A564"),
-    ),
-    ("steel-4130-n", "Steel 4130, normalized", 205, 0.29, 7850, 435, 670, 25, 12.2, 42.7, _TYPICAL),
-    ("steel-a36", "Steel A36", 200, 0.29, 7850, 250, 400, 20, 11.7, 51.9, _minimums("ASTM A36")),
-    ("in-718", "Inconel 718, aged", 200, 0.294, 8190, 1034, 1276, 12, 13.0, 11.4, _minimums("AMS 5663")),
-    ("ti-6al-4v", "Titanium 6Al-4V, annealed", 113.8, 0.342, 4430, 880, 950, 14, 8.6, 6.7, _TYPICAL),
-    ("cu-c110", "Copper C110, annealed", 115, 0.31, 8940, 69, 220, 45, 17.0, 388, _TYPICAL),
-    ("brass-360", "Brass 360, half hard", 97, 0.31, 8490, 310, 385, 25, 20.5, 115, _TYPICAL),
-)
-LIBRARY: tuple[dict[str, Any], ...] = tuple(
-    {
-        "key": key,
-        "name": name,
-        "properties": {
-            "youngs_modulus": modulus * 1e9,
-            "poissons_ratio": poisson,
-            "density": float(density),
-            "yield_strength": strength * 1e6,
-            "ultimate_strength": ultimate * 1e6,
-            "elongation": round(elongation / 100, 4),
-            "thermal_expansion": round(expansion * 1e-6, 10),
-            "conductivity": float(conductivity),
-        },
-        "source": source,
-    }
-    for key, name, modulus, poisson, density, strength, ultimate, elongation, expansion, conductivity, source in _ROWS
-)
+# The cards are in library.json: each property's value, its table by temperature, and where they're from: the handbook's
+# table or figure and its page, or that nobody has checked it. docs/yansys.md, "Materials", says how they were read.
+LIBRARY: tuple[dict[str, Any], ...] = tuple(json.loads(Path(__file__).with_name("library.json").read_text("utf-8")))
 
 
 # --- the team's cards ---------------------------------------------------------------------------------------------

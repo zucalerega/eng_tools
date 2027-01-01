@@ -1036,8 +1036,13 @@ requirements, the hand calculations, and the results together. It's for admins w
   itself, **Undo** and **Redo** work on all of it, and **History** has every version.
 - **Material:** pick one of the team's cards, or one Yansys comes with. A property changed here is changed for this
   analysis alone, until it's saved to the team's card or as a new one. **Materials** has all the cards, each with its
-  source and its history. The ones Yansys comes with are typical published values, not design minimums: check yours
-  against the stock's certificate.
+  source and its history. The ones Yansys comes with are mostly the design minimums of MIL-HDBK-5G, and NIST's
+  measurements for the cold, with the table or figure each property is from. MIL-HDBK-5G is from 1994, and MMPDS has
+  replaced it, and a few values (Steel A36, Brass 360, and some of 316 and C110) aren't checked against a source, and
+  say so: before flight, check yours against MMPDS and the stock's certificate.
+  A property can have a **table** by temperature, pasted from a spreadsheet, with its source; **View** shows a card's
+  properties, their graphs, and where each is from. A load case with a thermal condition is solved with the material as
+  it is at that temperature, and says which properties it had none for.
   A graph shows each one's stress-strain curve, drawn from its card (an approximation past yield, and it says so), and
   **Materials** compares up to four.
 - **Mesh:** tetrahedrons, or a sweep (Hex20 and Wedge15) where the part's section allows it, with quadratic or linear
@@ -1057,7 +1062,8 @@ requirements, the hand calculations, and the results together. It's for admins w
   and by how much.
 - **Sheets** are spreadsheets whose numbers have units, for hand calculations. A cell with a name can be used in any
   load, factor, or requirement (`=1.5*MEOP`), and a sheet can use what a load case came to
-  (`=result("Proof", "max_von_mises")`) and the material's properties. **Written out** shows each calculation as you'd
+  (`=result("Proof", "max_von_mises")`) and the material's properties, at
+  20 °C or at a temperature (`=material("yield_strength", 90 K)`). **Written out** shows each calculation as you'd
   write it by hand, with the numbers in.
 - **Old results say so.** Change a load, a card, a sheet's number, or the part's version, and every result it affects is
   marked as old, and meets no requirement until it's solved again.

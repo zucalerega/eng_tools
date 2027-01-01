@@ -5,8 +5,20 @@ import type { Materials } from "../src/yansys/api";
 import type { Problem } from "../src/yansys/fea/deck";
 import { shapeFrom } from "../src/yansys/fea/shape";
 import { curveOf, stressAt, ticksTo } from "../src/yansys/curves";
-import { freshName, modelFrom, removeItem, renamed, type Load, type Model, type Support } from "../src/yansys/model";
-import { check, meshJob, meshKey, study } from "../src/yansys/resolve";
+import {
+    freshName,
+    modelFrom,
+    removeItem,
+    renamed,
+    type Load,
+    type MaterialProperties,
+    type Model,
+    type Support,
+} from "../src/yansys/model";
+import { expansionOver, materialAt, materialOf, propertyAt } from "../src/yansys/cards";
+import { heldToUltimate, readRows, withData, withValue, writeRows } from "../src/yansys/MaterialPanels";
+import { strengthOf } from "../src/yansys/pictures";
+import { check, materialSaid, meshJob, meshKey, study } from "../src/yansys/resolve";
 
 const PROPERTIES = {
     youngs_modulus: 70e9,
@@ -231,4 +243,188 @@ it("a requirement on a modal load case reads its first frequency", () => {
     };
     expect(check(requirement, all).met).toBe(true);
     expect(check({ ...requirement, limit: "120 Hz" }, all).met).toBe(false);
+});
+
+/** Made up, with round numbers: colder is stiffer and stronger. */
+const TABLED = {
+    ...PROPERTIES,
+    tables: {
+        youngs_modulus: [
+            [93.15, 80e9],
+            [293.15, 70e9],
+            [393.15, 60e9],
+        ],
+        yield_strength: [
+            [193.15, 300e6],
+            [293.15, 276e6],
+        ],
+        thermal_expansion: [
+            [93.15, 20e-6],
+            [293.15, 24e-6],
+            [393.15, 25e-6],
+        ],
+    } as Record<string, [number, number][]>,
+};
+const COLD: Materials = { library: [{ key: "al", name: "Alloy", properties: TABLED, source: "" }], cards: [] };
+
+describe("a material by temperature", () => {
+    const at = (magnitude: string, more: Partial<Load> = {}, all = COLD, type: "static" | "modal" = "static") => {
+        const model = MODEL({
+            loads: [{ id: "t", name: "Chill", type: "temperature", faces: [], magnitude, ...more }],
+            cases: [{ id: "c", name: "Case", type, loads: [{ load: "t", factor: "1" }] }],
+        });
+        const its = study(model, all, []);
+        return { ...its.cases.get("c")!, study: its, one: model.cases[0]! };
+    };
+
+    it("is on a line between its table's rows, and isn't known outside them", () => {
+        expect(propertyAt(TABLED, "youngs_modulus", 193.15)).toBeCloseTo(75e9, 0);
+        expect(propertyAt(TABLED, "youngs_modulus", 93.15)).toBe(80e9);
+        expect(propertyAt(TABLED, "youngs_modulus", 90)).toBeNull();
+        expect(propertyAt(TABLED, "poissons_ratio", 90)).toBe(0.33); // no table: its one value
+    });
+
+    it("is known at its table's ends, whatever unit they're typed in", () => {
+        expect(at("-180").problems).toEqual([]);
+        expect(at("-292 degF").problems).toEqual([]); // -180 °C
+        expect(at("120").problems).toEqual([]);
+    });
+
+    it("grows by its mean expansions from 20 °C, whatever it's measured from", () => {
+        expect(expansionOver(TABLED, 293.15, 93.15)).toBeCloseTo(20e-6, 12);
+        const [cold, warm] = [20e-6 * -200, 25e-6 * 100]; // each strain from 20 °C
+        expect(expansionOver(TABLED, 93.15, 393.15)! * 300).toBeCloseTo((warm - cold) / (1 + cold), 12);
+        expect(expansionOver(PROPERTIES, 93.15, 393.15)).toBe(24e-6);
+    });
+
+    it("is what a load case with a thermal condition is solved with", () => {
+        const { problems, problem, temperature, material, study: its, one } = at("-100");
+        expect(problems).toEqual([]);
+        expect(temperature).toBeCloseTo(173.15, 9);
+        const made = problem!(BOX).material;
+        expect(made.modulus).toBeCloseTo(76e3, 6);
+        expect(made.expansion).toBeCloseTo(21.6e-6, 12);
+        expect(material!.yield_strength).toBeNull(); // its table stops at -80 °C
+        expect(strengthOf(its, one)).toBeNull();
+        expect(at("-80").material!.yield_strength).toBeCloseTo(300e6, 3);
+        expect(strengthOf(at("-80").study, one)).toBeCloseTo(300, 6);
+        expect(materialSaid(at("-80").study, one)).toContain("Material at −80 °C: Young's modulus 75 GPa");
+    });
+
+    it("is at 20 °C without one, table or not, so a table alone makes no result old", () => {
+        const key = (all: Materials) => study(MODEL(), all, []).cases.get("c")!;
+        expect(key(COLD).key).toBe(key(ALL).key);
+        expect(key(COLD).temperature).toBeNull();
+        expect(at("-100").key).not.toBe(at("-90").key);
+    });
+
+    it("is colder with nothing pulled, where a thermal condition's reference is its own temperature", () => {
+        const { problem, problems } = at("-100", { reference: "-100" });
+        expect(problems).toEqual([]);
+        const made = problem!(BOX);
+        expect(made.loads).toMatchObject([{ change: 0 }]);
+        expect(made.material.modulus).toBeCloseTo(76e3, 6);
+    });
+
+    it("rings by its modulus there, in a modal load case", () => {
+        const { problem, problems } = at("-100", {}, COLD, "modal");
+        expect(problems).toEqual([]);
+        expect(problem!(BOX).material.modulus).toBeCloseTo(76e3, 6);
+    });
+
+    it("says what isn't known there, and what's taken as at 20 °C", () => {
+        expect(at("-190").problems.join()).toContain(
+            "Alloy's Young's modulus isn't known at −190 °C: its card has −180 °C to 120 °C. Type one in Material, or add it to the card",
+        );
+        expect(at("-300").problems.join()).toContain("below absolute zero");
+        const cautions = at("-100").cautions.join("\n");
+        expect(cautions).toContain("Alloy's tensile yield strength isn't known at −100 °C");
+        expect(cautions).toContain("Poisson's ratio, tensile ultimate strength are taken as at 20 °C");
+        expect(at("30", {}, ALL).cautions).toEqual([]); // near enough to 20 °C
+        expect(at("-100", {}, ALL).cautions.join()).toContain("its card has no table");
+    });
+
+    it("is one value at every temperature where an analysis has its own", () => {
+        const own = materialOf({ from: "library:al", overrides: { yield_strength: 250e6 } }, COLD)!;
+        expect(own.changed).toEqual(["yield_strength"]);
+        expect(own.properties.tables!.yield_strength).toBeUndefined();
+        expect(materialAt(own.properties, 193.15)).toMatchObject({ yield_strength: 250e6, youngs_modulus: 75e9 });
+    });
+
+    it("is there for sheets, by name and temperature", () => {
+        const cell = (text: string) => {
+            const model = MODEL({ sheets: [{ id: "h", name: "S", cells: { A1: { text } } }] });
+            const { book } = study(model, COLD, []);
+            const found = book.cell(model.sheets[0]!, "A1");
+            return found.error ?? (typeof found.value === "object" ? found.value.value : found.value);
+        };
+        expect(cell('=material("youngs_modulus", -100 °C)')).toBeCloseTo(76e9, 0);
+        expect(cell('=material("youngs_modulus", 193.15 K)')).toBeCloseTo(75e9, 0);
+        expect(cell("=material.youngs_modulus")).toBe(70e9);
+        expect(cell('=material("youngs_modulus", 80 K)')).toContain("is known from −180 °C to 120 °C alone");
+        expect(cell('=material("hardness", 80 K)')).toContain("no property called hardness");
+        expect(cell('=material("youngs_modulus", 80 mm)')).toContain("a temperature");
+    });
+
+    it("is typed as rows, in the units shown", () => {
+        const read = readRows("yield_strength", "20\t276\n-196, 330\n\n", "SI") as { rows: [number, number][] };
+        expect(read.rows).toEqual([
+            [77.15, 330e6],
+            [293.15, 276e6],
+        ]);
+        expect(readRows("yield_strength", writeRows("yield_strength", read.rows, "US"), "US")).toEqual({
+            rows: read.rows.map(([kelvin, value]) => [
+                expect.closeTo(kelvin, 1),
+                expect.closeTo(value, -3) as unknown as number,
+            ]),
+        });
+        expect(readRows("yield_strength", "20 276\nhot 3", "SI")).toEqual({
+            error: "Line 2: it takes a temperature and a value",
+        });
+        expect(readRows("yield_strength", "20 276\n20 277", "SI")).toEqual({ error: "A temperature's there twice" });
+        const made = withData(PROPERTIES, "yield_strength", { rows: read.rows, source: " Tested " });
+        expect(made).toMatchObject({ yield_strength: 276e6, sources: { yield_strength: "Tested" } });
+        expect(withData(made, "yield_strength", { rows: null }).tables).toEqual({});
+    });
+
+    it("scales a table to a new value at 20 °C, and its source says so", () => {
+        const card = {
+            ...PROPERTIES,
+            yield_strength: 240e6,
+            ultimate_strength: 300e6,
+            tables: {
+                yield_strength: [
+                    [77, 288e6],
+                    [293.15, 240e6],
+                    [500, 180e6],
+                ],
+                ultimate_strength: [
+                    [77, 390e6],
+                    [293.15, 300e6],
+                    [500, 198e6],
+                ],
+            } as MaterialProperties["tables"],
+            sources: { yield_strength: "Handbook, p. 3", ultimate_strength: "Handbook, p. 4", density: "p. 5" },
+        };
+        const once = withValue(card, "yield_strength", 270e6, "SI");
+        expect(once.tables!.yield_strength!.map(([, value]) => value / 1e6)).toEqual([324, 270, 202.5]);
+        expect(once.sources!.yield_strength).toBe("Scaled to 270 MPa at 20 °C. Handbook, p. 3");
+        const twice = withValue(once, "yield_strength", 288e6, "SI");
+        expect(twice.sources!.yield_strength).toBe("Scaled to 288 MPa at 20 °C. Handbook, p. 3");
+        // Scaled apart, yield would pass ultimate when it's hot: it's held to it as the card's saved.
+        const held = heldToUltimate(twice);
+        expect(held.tables!.yield_strength!.map(([, value]) => value / 1e6)).toEqual([345.6, 288, 198]);
+        expect(held.sources!.yield_strength).toBe(
+            "Scaled to 288 MPa at 20 °C, and held to the ultimate strength. Handbook, p. 3",
+        );
+        expect(withValue(held, "yield_strength", 240e6, "SI").sources).toEqual({
+            ...card.sources,
+            yield_strength: "Scaled to 240 MPa at 20 °C. Handbook, p. 3",
+        });
+        expect(heldToUltimate(card)).toBe(card); // what wasn't scaled is as it was typed
+        // A value with no table isn't its old source's; a blank one has no table either.
+        expect(withValue(card, "density", 2800, "SI").sources).not.toHaveProperty("density");
+        expect(withValue(card, "yield_strength", null, "SI").tables).not.toHaveProperty("yield_strength");
+        expect(withValue(card, "yield_strength", 240e6, "SI")).toBe(card);
+    });
 });

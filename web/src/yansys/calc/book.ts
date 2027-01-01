@@ -56,6 +56,7 @@ export interface CellResult {
 export interface Outside {
     result?: (caseName: string, measure: string) => Quantity;
     names?: Record<string, Quantity | undefined>; // "material.E"
+    material?: (property: string, at: Quantity) => Quantity;
 }
 
 const NOWHERE: SheetData = { id: "", name: "", cells: {} };
@@ -168,6 +169,7 @@ export class Book {
                 return at ? read(at.sheet, at.cell) : this.outsideName(name);
             },
             result: this.outside.result,
+            material: this.outside.material,
         };
     }
 
@@ -247,7 +249,7 @@ export class Book {
                 return outside ? valuePiece(outside, defaultUnit(outside.dims, this.system)) : symbol(name);
             },
             call: (node) => {
-                if (node.name !== "result") return undefined;
+                if (node.name !== "result" && node.name !== "material") return undefined;
                 try {
                     const value = quantity(evaluate(node, this.scope(sheet)));
                     return valuePiece(value, defaultUnit(value.dims, this.system));
@@ -263,7 +265,8 @@ export class Book {
                 : value === undefined
                   ? null
                   : { kind: "symbol", text: found.shown, upright: true };
-        const reads = readsOf(found.formula).length > 0 || JSON.stringify(found.formula).includes('"result"');
+        const reads =
+            readsOf(found.formula).length > 0 || /"name":"(result|material)"/.test(JSON.stringify(found.formula));
         try {
             return {
                 symbolic: typeset(found.formula, byName),

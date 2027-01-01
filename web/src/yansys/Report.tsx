@@ -10,7 +10,7 @@ import { acts, CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type Load, type Support } 
 import { StressStrain } from "./Charts";
 import { Met, percent } from "./panels";
 import { RequirementsTable } from "./Requirements";
-import { check, loadSaid, measuresOf, meshSaid, said, supportSaid, type Study } from "./resolve";
+import { check, loadSaid, materialSaid, measuresOf, meshSaid, said, supportSaid, type Study } from "./resolve";
 import { HandCalc } from "./Sheet";
 import { pictures, strengthOf } from "./pictures";
 import { fieldSaid, FIRST_SHOWING, Legend, shownOf, type Solved } from "./ViewPane";
@@ -97,7 +97,7 @@ export function Report({
                                 const value = material.properties[key];
                                 const unit = propertyUnit(key, model);
                                 return (
-                                    value !== null && (
+                                    value != null && (
                                         <div key={key}>
                                             <dt>
                                                 {PROPERTIES[key].label}
@@ -183,7 +183,9 @@ export function Report({
                     const picture = drawn?.cases.find((each) => each.one.id === one.id);
                     const its = solved.get(one.id);
                     const shown =
-                        picture && its && shape ? shownOf(one, its, FIRST_SHOWING, shape, strengthOf(study)) : null;
+                        picture && its && shape
+                            ? shownOf(one, its, FIRST_SHOWING, shape, strengthOf(study, one))
+                            : null;
                     return (
                         <section key={one.id} className="yy-report-case">
                             <h3>{one.name}</h3>
@@ -221,6 +223,9 @@ export function Report({
                                             );
                                         })}
                                     </dl>
+                                    {materialSaid(study, one) && (
+                                        <p className="yy-under">{materialSaid(study, one)}.</p>
+                                    )}
                                     <p className="yy-under">
                                         {meshSaid(result.mesh, model)}. {result.solver}.{" "}
                                         {result.mesh.change_stress !== undefined

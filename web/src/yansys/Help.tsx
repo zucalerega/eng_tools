@@ -123,8 +123,9 @@ export function HelpPage() {
                     </li>
                     <li>
                         <strong>Distributed mass</strong> is something the part carries, spread over a face, with no
-                        height off it. It needs an acceleration to weigh anything, and it&apos;s the one load a modal
-                        load case takes. <strong>Thermal condition</strong> is one temperature for the whole part.
+                        height off it. It needs an acceleration to weigh anything. <strong>Thermal condition</strong> is
+                        one temperature for the whole part, and the material&apos;s properties go with it. A modal load
+                        case takes these two alone.
                     </li>
                 </ul>
             </Part>
@@ -161,7 +162,8 @@ export function HelpPage() {
                     </li>
                     <li>
                         <code>material.yield_strength</code> and the material&apos;s other properties are names too, so
-                        a margin follows the material picked.
+                        a margin follows the material picked. They&apos;re at 20 °C;{" "}
+                        <code>=material(&quot;yield_strength&quot;, 90 K)</code> is one at a temperature.
                     </li>
                     <li>
                         Paste cells from Excel or Google Sheets, as text: their formulas come as the numbers they came
@@ -173,9 +175,28 @@ export function HelpPage() {
             <Part id="materials" title="Materials">
                 <p>
                     <Link to="/yansys/materials">Materials</Link> has the team&apos;s cards, and the ones Yansys comes
-                    with. Those are typical published values, not the minimums a design is held to, so make a card from
-                    your stock&apos;s certificate before trusting a margin. Changing a card changes every analysis of
-                    it, and marks their results as old. A card&apos;s History has what it was, and who changed it.
+                    with. Most of those are the design minimums of MIL-HDBK-5G (1994, since replaced by MMPDS), and
+                    NIST&apos;s measurements for the cold; <strong>View</strong> says which table or figure each
+                    property is from, and which ones nobody has checked. They&apos;re for the product and thickness the
+                    card names, so make a card from your stock&apos;s certificate before trusting a margin. Changing a
+                    card changes every analysis of it, and marks their results as old. A card&apos;s History has what it
+                    was, and who changed it.
+                </p>
+                <p>
+                    A property is its value at 20 °C, and a card can have it <strong>by temperature</strong> too:{" "}
+                    <strong>Table</strong>, beside a property on the card, takes a temperature and a value to a line,
+                    typed or pasted from a spreadsheet, and where they&apos;re from. Between two temperatures it&apos;s
+                    on a straight line; past the ends it isn&apos;t known, and Yansys says so rather than guess. A table
+                    of thermal expansion is the mean from 20 °C to each temperature, as handbooks give it. Type another
+                    value at 20 °C and its table is scaled to it, keeping its shape, and its source says so.{" "}
+                    <strong>View</strong> has all of a card, with each property&apos;s graph, range, and source.
+                </p>
+                <p>
+                    A load case with a <strong>Thermal condition</strong> is solved with the material as it is at that
+                    temperature, and its safety factors take the strengths there. A property with no table is taken as
+                    at 20 °C, and the load case warns you. To have the cold&apos;s properties without its shrinking,
+                    make the condition&apos;s reference temperature the same as its temperature. A modal load case takes
+                    a thermal condition for the properties alone: not for the stress it makes.
                 </p>
                 <p>
                     The stress&ndash;strain graph is drawn from the card, not from a test: Young&apos;s modulus to

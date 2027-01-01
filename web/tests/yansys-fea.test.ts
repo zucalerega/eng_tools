@@ -29,6 +29,7 @@ import {
 } from "../src/yansys/fea/mesh";
 import { fieldsFrom, measure, principals, vonMises } from "../src/yansys/fea/results";
 import { rematch, faceRef, shapeFrom, suggestedSize, type Shape, type Vec } from "../src/yansys/fea/shape";
+import { materialAt } from "../src/yansys/cards";
 import type { MaterialProperties } from "../src/yansys/model";
 
 beforeAll(() => {
@@ -262,6 +263,32 @@ describe("a cantilever, 100 x 10 x 10 mm of steel", () => {
             loads: [hot],
         });
         near(stuck.values.max_von_mises, 240e6, 1e-3); // EαΔT
+    });
+
+    it("shrinks and pulls by its properties at the temperature it's at", async () => {
+        // 24 µm/m·K from 20 °C to -180 °C is 4.8 mm/m shorter; held, that's 80 GPa of it.
+        const cold = materialAt(
+            {
+                ...STEEL,
+                tables: {
+                    youngs_modulus: [
+                        [93.15, 80e9],
+                        [293.15, 70e9],
+                    ],
+                    thermal_expansion: [
+                        [93.15, 24e-6],
+                        [293.15, 30e-6],
+                    ],
+                },
+            },
+            93.15,
+        );
+        const { values } = await solve(mesh, {
+            material: { ...solved, modulus: cold.youngs_modulus / 1e6, expansion: cold.thermal_expansion! },
+            supports: [0, 1, 2, 4].map((face) => ({ name: "", type: "frictionless", faces: [face] })),
+            loads: [{ name: "Chill", type: "temperature", faces: [], change: -200 }],
+        });
+        near(values.max_von_mises, 80e9 * 24e-6 * 200, 1e-3);
     });
 
     it("moves as far as it's told to", async () => {

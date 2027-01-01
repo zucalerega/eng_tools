@@ -354,9 +354,9 @@ button.yy-link:hover {
 /* A material's properties, a line each. */
 .yy-property {
     display: grid;
-    grid-template-columns: 7.6rem minmax(0, 1fr);
+    grid-template-columns: 7.2rem minmax(0, 1fr);
     align-items: center;
-    gap: 0.1rem 0.5rem;
+    gap: 0.1rem 0.4rem;
     margin-bottom: 0.35rem;
 }
 
@@ -366,6 +366,44 @@ button.yy-link:hover {
 
 .yy-property .yy-unit {
     min-width: 3.4rem;
+}
+
+.yy-property .yy-amount {
+    gap: 0.25rem;
+}
+
+.yy-property .yy-amount input {
+    min-width: 3.9rem; /* five figures, whatever's beside it */
+    padding-inline: 0.4rem;
+}
+
+.yy-table-editor {
+    grid-column: 1 / -1;
+    margin: 0.2rem 0 0.6rem;
+    padding: 0.5rem 0.6rem 0.1rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.yy-table-editor textarea {
+    min-height: 7.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.yy-covers {
+    white-space: nowrap;
+}
+
+.yy-card tr:has(+ .yy-from) > td {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.yy-card .yy-from > td {
+    padding-top: 0.15rem;
+    font-size: 0.79rem;
+    line-height: 1.45;
+    color: var(--muted);
 }
 
 .yy-source {
@@ -863,12 +901,18 @@ select.yy-from-face {
 .yy-chart figcaption {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.4rem;
     min-height: 1.7rem;
     font-size: 0.85rem;
 }
 
+.yy-chart figcaption strong {
+    margin-right: auto;
+}
+
 .yy-chart select {
+    min-width: 0;
     height: 1.6rem;
     padding: 0 0.3rem;
     font-size: 0.8rem;
@@ -898,7 +942,7 @@ select.yy-from-face {
     fill: var(--text);
 }
 
-.yy-line {
+.yy-plot {
     fill: none;
     stroke-width: 2;
     stroke-linejoin: round;

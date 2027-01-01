@@ -109,7 +109,9 @@ export function parse(text: string): Node {
     const unary = (): Node => {
         if (is("-")) {
             at++;
-            return { kind: "negate", of: unary() }; // -x^2 is -(x^2)
+            const of = unary(); // -x^2 is -(x^2)
+            // -183 °C is a temperature of its own, not 183 °C's taken from nothing.
+            return of.kind === "number" && of.unit?.offset ? { ...of, value: -of.value } : { kind: "negate", of };
         }
         if (is("+")) {
             at++;
@@ -203,6 +205,7 @@ export interface Scope {
     ref(sheet: string | undefined, cell: string): Value | undefined; // undefined: it's empty
     name(name: string): Value | undefined; // undefined: there's no such name
     result?(caseName: string, measure: string): Quantity; // throws a CalcError where there's none
+    material?(property: string, at: Quantity): Quantity; // and so does this
 }
 
 const plain = (value: number): Quantity => ({ value, dims: NONE });
@@ -252,7 +255,7 @@ const ofAll = (run: (values: number[]) => number): Fn => ({
     },
 });
 
-/** By name, lowercase. `if`, `interp`, `result`, and `pi` are evaluate's own. */
+/** By name, lowercase. `if`, `interp`, `material`, `result`, and `pi` are evaluate's own. */
 const FUNCTIONS: Record<string, Fn> = {
     sqrt: { args: [1, 1], run: ([x]) => power(quantity(x), 0.5) },
     cbrt: {
@@ -293,7 +296,7 @@ const FUNCTIONS: Record<string, Fn> = {
     not: { args: [1, 1], run: ([x]) => !truth(x) },
 };
 /** Every function, for the sheet's help and for what a name can't be. */
-export const FUNCTION_NAMES = [...Object.keys(FUNCTIONS), "if", "interp", "result"].sort();
+export const FUNCTION_NAMES = [...Object.keys(FUNCTIONS), "if", "interp", "material", "result"].sort();
 
 function stepped(step: (x: number) => number, x: Value | undefined, places: Value | undefined): Quantity {
     const scale = 10 ** (places === undefined ? 0 : number(places, "round's places"));
@@ -412,6 +415,16 @@ function call(name: string, args: Node[], scope: Scope): Value {
             throw new CalcError('result takes a load case and a measure, in quotes: result("Proof", "max_von_mises")');
         if (!scope.result) throw new CalcError("A load can't come from a result: it's what the result comes from");
         return scope.result(caseName, measure);
+    }
+    if (name === "material") {
+        many(2, 2);
+        const [property, at] = args.map((one) => evaluate(one, scope));
+        if (typeof property !== "string" || typeof at !== "object")
+            throw new CalcError(
+                'material takes a property, in quotes, and a temperature: material("yield_strength", 90 K)',
+            );
+        if (!scope.material) throw new CalcError("There's no material here");
+        return scope.material(property, at);
     }
     if (name === "interp") {
         many(3, 3);

@@ -87,7 +87,52 @@ Ansys Meshing's.
 
 ## Materials
 
-A card has room-temperature numbers, no tables. Its stress-strain graph (`curves.ts`) is worked out from them:
+A card has each property at 20 °C, and may have a table of it by temperature and a source of its own. All of it is in the
+card's `properties`: `tables` (`{property: [[K, value], ...]}`) and `sources`, which are additions, so older cards are
+as they were.
+
+- **Between rows it's a straight line, and outside them it isn't known.** A strength that falls off a cliff past the
+  last test is why nothing's extrapolated: a stiffness or an expansion that isn't known stops the solve, and a strength
+  leaves its safety factor blank, with a warning.
+- **A thermal condition is one temperature for the whole part**, so `materialAt` (`cards.ts`) works the properties out
+  there, and CalculiX is given plain numbers. That's exact for a linear solve, and makes a result's key take only what's
+  used: adding a table to a card makes no result at 20 °C old.
+- **Expansion tables are means from 20 °C**, as handbooks and NIST give them. From another reference temperature, the
+  coefficient is the difference of the two strains, over the length at the reference (`expansionOver`).
+- **A property without a table is taken as at 20 °C**, and more than 30 K from it the load case says which were.
+- **A new value on a card scales its table**, as a handbook's percentages of room temperature would, and says so in the
+  source (`withValue`). Yield and ultimate scaled apart can cross, so a scaled yield is held to the ultimate when the
+  card's saved (`heldToUltimate`). A value with no table loses its source, which it isn't from any more.
+- **An analysis's own value for a property drops the card's table of it**: what someone typed is good at every
+  temperature, and isn't the source's.
+
+### Where Yansys's own cards are from
+
+`library.json` has 13 materials, and every property in it has a `source`: the table or figure, and its page, or "Not
+checked against a source".
+
+- **MIL-HDBK-5G** (1 November 1994, [volume 1](https://archive.org/details/DTIC_ADA295150) and
+  [volume 2](https://archive.org/details/DTIC_ADA322636)) has the strengths, the stiffness, and the
+  properties from room temperature up. Strengths are its A-basis design minimums, or S-basis where it has no A, for the
+  product and thicknesses the card names, and the lowest of the directions it gives. MMPDS replaced it in 2003, and isn't
+  free, so a flight part's numbers are to be checked there.
+- **[NIST's Cryogenic Material Properties](https://trc.nist.gov/cryogenics/materials/materialproperties.htm)** has the
+  expansion, conductivity, and specific heat below room temperature, and 304's and 316's stiffness. Tables are NIST's
+  fits, worked out at each temperature; the source gives how far a fit is from its data.
+- **Strength by temperature** is the room temperature minimum times the handbook's percentage, after half an hour at
+  temperature. Longer is weaker: 6061-T6 and 7075-T6 lose much more in 10 hours above 150 °C.
+- **The handbook's percentages are graphs**, so they were read off scans of its pages: each graph was straightened on its
+  own gridlines, its line followed, and the values drawn back over the page and looked at, every table. That's good to
+  about 1 point in 100. `test_the_library_is_what_its_sources_say` holds them to readings made separately, by eye.
+- **The handbook's coldest stiffness is at −320 °F**, its liquid nitrogen, and is kept at 77 K: −195.56 °C would leave
+  −196 °C just outside the table.
+- **Where the two sources overlap they were compared.** 6061's expansion and conductivity, and titanium's expansion,
+  agree within about 2%, and 304's stiffness within 0.3%. They don't for 718's conductivity (17% apart at 20 °C) or
+  6061's specific heat (8%), and those sources say so.
+- **Not checked:** all of Steel A36 and Brass 360; 316's strengths, elongation, Poisson's ratio, and density; and C110's
+  apart from its thermal properties, which are NIST's for oxygen-free copper. Neither source has them.
+
+A card's stress-strain graph (`curves.ts`) is worked out from it:
 ε = σ/E + 0.002(σ/S_y)^n, with n putting the ultimate strength at the elongation at break. That's MMPDS's use of
 Ramberg-Osgood, except that total elongation stands in for uniform elongation, which overstates the strain at ultimate.
 The page says it's an approximation, and no solve uses it past its slope.
@@ -125,7 +170,7 @@ says what's on each slide, `deck.ts` lays it out and writes it, and `omml.ts` wr
   up to 20 MB), so backups have it, and never in the repository. Without one, slides are plain.
 - **Everything's PowerPoint's own**: placeholders, tables, legends, and equations, so a review is finished in
   PowerPoint. Only the pictures of the part are pictures.
-- **It says what's wrong**: unmet requirements, load cases not solved, meshes not checked, typical material values,
+- **It says what's wrong**: unmet requirements, load cases not solved, meshes not checked, materials that are Yansys's own cards,
   and loads nobody said the source of, on the case they're about and again under Open Points.
 
 ## On the server
@@ -135,7 +180,7 @@ says what's on each slide, `deck.ts` lays it out and writes it, and `omml.ts` wr
   or restored one is left as it is.
 - `yansys_results`: each load case's last numbers, with the key they were solved at.
 - `yansys_materials`, and `yansys_material_revisions`: the team's cards, in SI, each with its history. A deleted card is
-  hidden, and analyses of it keep it. The materials Yansys comes with are in `materials.py`, and don't change.
+  hidden, and analyses of it keep it. The materials Yansys comes with are in `library.json`, and don't change.
 - `yansys_slide_templates`: the template.
 - Deleting an analysis is restorable, by whoever made it or an admin (403 `not_yours`).
 
@@ -175,3 +220,4 @@ All under `/api/yansys`, and all for whoever may use Yansys.
    edges and corners.
 7. "Away from supports" by a distance someone sets, so it doesn't depend on the mesh.
 8. Links from a Buildflow component to its analysis.
+9. Sources for the values of Yansys's own cards that have none, and MMPDS's current minimums, if the team gets it.

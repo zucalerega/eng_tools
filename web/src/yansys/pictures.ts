@@ -17,8 +17,8 @@ export interface Pictures {
 }
 
 /** Its yield strength, in MPa. */
-export const strengthOf = (study: Study): number | null => {
-    const strength = study.material?.properties.yield_strength;
+export const strengthOf = (study: Study, one: LoadCase | null): number | null => {
+    const strength = one && study.cases.get(one.id)?.material?.yield_strength;
     return strength ? strength / 1e6 : null;
 };
 
@@ -41,7 +41,7 @@ export function pictures(
         const cases: Pictures["cases"] = [];
         for (const one of study.model.cases) {
             const its = study.results.has(one.id) ? solved.get(one.id) : undefined;
-            const shown = its && shownOf(one, its, FIRST_SHOWING, shape, strengthOf(study));
+            const shown = its && shownOf(one, its, FIRST_SHOWING, shape, strengthOf(study, one));
             if (!shown) continue;
             view.setResult(shown);
             cases.push({ url: view.picture(), one, shown });

@@ -1,5 +1,6 @@
 // Yansys's examples (the demo's, server/src/yjsp_server/demo/analyses), solved as a browser does: they're on the faces
 // they say, nothing in them is left to fix, and they come to what their own hand calculations and notes say.
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { beforeAll, expect, it } from "vitest";
 import { bodiesOfCad, readCadFile, wasmFrom } from "../src/vault/caliper/step";
@@ -18,23 +19,8 @@ beforeAll(() => {
     kernelsFrom((kernel) => bytes(`src/yansys/kernels/${kernel}.wasm`));
 });
 
-const card = (key: string, name: string, yields: number, ultimate: number) => ({
-    key,
-    name,
-    source: "",
-    properties: {
-        youngs_modulus: key === "al-7075-t6" ? 71.7e9 : 68.9e9,
-        poissons_ratio: 0.33,
-        density: 2700,
-        yield_strength: yields,
-        ultimate_strength: ultimate,
-        thermal_expansion: 23.6e-6,
-        conductivity: 167,
-        elongation: 0.12,
-    },
-});
 const ALL: Materials = {
-    library: [card("al-6061-t6", "6061", 276e6, 310e6), card("al-7075-t6", "7075", 503e6, 572e6)],
+    library: JSON.parse(readFileSync("../server/src/yjsp_server/yansys/library.json", "utf8")) as Materials["library"],
     cards: [],
 };
 

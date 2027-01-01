@@ -14,7 +14,17 @@ import { PROPERTIES, PROPERTY_KEYS, propertyUnit } from "../cards";
 import { acts, CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type LoadCase } from "../model";
 import type { Shown } from "../View";
 import { fieldSaid } from "../ViewPane";
-import { check, checksOf, loadSaid, measuresOf, meshSaid, said, supportSaid, type Study } from "../resolve";
+import {
+    check,
+    checksOf,
+    loadSaid,
+    materialSaid,
+    measuresOf,
+    meshSaid,
+    said,
+    supportSaid,
+    type Study,
+} from "../resolve";
 import {
     filled,
     type Block,
@@ -106,7 +116,7 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): S
                 right: [1],
                 rows: PROPERTY_KEYS.flatMap((key) => {
                     const value = material.properties[key];
-                    if (value === null) return [];
+                    if (value == null) return [];
                     const unit = propertyUnit(key, model);
                     const label = `${PROPERTIES[key].label}${material.changed.includes(key) ? " (changed for this analysis)" : ""}`;
                     return [[label, `${formatNumber(value / unit.scale, 4)} ${unit.symbol}`.trim()]];
@@ -180,7 +190,9 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): S
         });
         const table: Table = { kind: "table", head: ["Result", "Value"], widths: [3, 1.5], right: [1], rows: values };
         const change = result.mesh.change_stress;
-        const caption = `${meshSaid(result.mesh, model)}. ${result.solver}.`;
+        const caption = [meshSaid(result.mesh, model), result.solver, materialSaid(study, one)]
+            .flatMap((each) => (each ? [`${each}.`] : []))
+            .join(" ");
         const takeaways = takeawaysOf(one, study);
         if (one.type === "static")
             takeaways.push(
@@ -327,13 +339,16 @@ export function openPoints(study: Study): string[] {
     }
     for (const one of model.cases) {
         const result = results.get(one.id);
+        points.push(...study.cases.get(one.id)!.cautions);
         if (!result)
             points.push(`${one.name} ${stale.has(one.id) ? "has changed since it was solved" : "isn't solved"}`);
         else if (one.type === "static" && result.mesh.change_stress === undefined)
             points.push(`${one.name}'s mesh hasn't been checked against a finer one`);
     }
     if (material && !material.card)
-        points.push(`${material.name}'s properties are typical values: check them against its certificate`);
+        points.push(
+            `${material.name}'s properties are Yansys's own card's: check them against the stock's certificate`,
+        );
     if (material?.deleted) points.push(`${material.name}'s card has been deleted`);
     const silent = [...model.supports, ...model.loads].filter((one) => !one.note?.trim()).map((one) => one.name);
     if (silent.length) points.push(`Nothing says where these are from: ${silent.join(", ")}`);

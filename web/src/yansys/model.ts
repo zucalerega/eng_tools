@@ -24,20 +24,29 @@ export interface PartRef {
     body: number; // which of its solids
 }
 
+/** A material's properties, in SI, each at 20 °C. */
 export interface MaterialProperties {
-    youngs_modulus: number; // SI, all of them
+    youngs_modulus: number;
     poissons_ratio: number;
     density: number;
     yield_strength: number | null;
     ultimate_strength: number | null;
+    compressive_yield_strength?: number | null;
+    shear_strength?: number | null; // ultimate
     elongation: number | null; // at break, of its length: 0.12 is 12%
-    thermal_expansion: number | null;
+    thermal_expansion: number | null; // in a table, the mean from 20 °C to each temperature
     conductivity: number | null;
+    specific_heat?: number | null;
+    /** How a property goes with temperature: K, and its value there, going up. */
+    tables?: Partial<Record<PropertyKey, Rows>>;
+    sources?: Partial<Record<PropertyKey, string>>; // where a property's from, when it isn't the card's own source
 }
+export type Rows = [kelvin: number, value: number][];
+export type PropertyKey = Exclude<keyof MaterialProperties, "tables" | "sources">;
 
 export interface MaterialRef {
     from: string; // "library:al-6061-t6", or "card:12"
-    overrides?: Partial<MaterialProperties>; // this analysis's own, over the card's
+    overrides?: Partial<Record<PropertyKey, number | null>>; // this analysis's own, over the card's
 }
 
 /** A point, as it's typed: "" is 0, or the middle of the faces where the type says so. */
@@ -301,5 +310,7 @@ export const FANS: Labels<FanMesh> = {
     tri: { label: "All Tri" },
     quad: { label: "All Quad" },
 };
-/** The loads that act in a load case of a type: in a modal one, masses alone, as nothing pushes on it. */
-export const acts = (load: Load, type: CaseType): boolean => type !== "modal" || load.type === "mass";
+/** The loads that act in a load case of a type: in a modal one, masses, and a
+ * temperature for the material's properties, as nothing pushes on it. */
+export const acts = (load: Load, type: CaseType): boolean =>
+    type !== "modal" || load.type === "mass" || load.type === "temperature";

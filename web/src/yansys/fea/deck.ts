@@ -453,7 +453,10 @@ export function deckOf(mesh: Mesh, problem: Problem, lifted: ReadonlySet<number>
         if (!problem.loads.some((load) => load.type !== "mass") && !moved && !turned)
             throw new CannotSolve("It has no loads: add one to the load case");
     }
-    const temperatures = problem.loads.filter((load) => load.type === "temperature");
+    // A modal load case's says what its material's like, and nothing else; so does one that changes nothing.
+    const temperatures = problem.loads.filter(
+        (load) => load.type === "temperature" && load.change !== 0 && type !== "modal",
+    ) as Extract<SolvedLoad, { type: "temperature" }>[];
     const change = temperatures.reduce((sum, load) => sum + load.change, 0);
     if (temperatures.length && material.expansion === null)
         throw new CannotSolve("The material has no thermal expansion, which a temperature needs: add it to its card");

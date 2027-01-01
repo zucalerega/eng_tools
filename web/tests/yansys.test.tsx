@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import { wasmFrom } from "../src/vault/caliper/step";
 import { kernelsFrom } from "../src/yansys/fea/kernels";
-import { modelFrom, type Model } from "../src/yansys/model";
+import { modelFrom, type MaterialProperties, type Model } from "../src/yansys/model";
 import type { AnalysisDetail } from "../src/yansys/api";
 import { renderApp, Team, type Member } from "./team";
 
@@ -33,6 +33,8 @@ function fill(label: string | RegExp, text: string, within_ = within(document.bo
     fireEvent.blur(box);
 }
 const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** A material's row in the list of them. */
+const rowOf = async (name: string) => (await screen.findByRole("button", { name: `View ${name}` })).closest("tr")!;
 const outline = () => within(screen.getByRole("navigation", { name: "Outline" }));
 const details = () => within(screen.getByRole("complementary", { name: "Details" }));
 
@@ -266,7 +268,7 @@ test("materials' curves are drawn from their cards, together where they're ticke
     renderApp(team.chief, "/yansys/materials");
     await userEvent.click(await screen.findByLabelText("Graph Aluminum 7075-T6"));
     const drawn = () => screen.getByRole("img", { name: /yield/ }).getAttribute("aria-label");
-    expect(drawn()).toContain("Aluminum 7075-T6: yield 503 MPa, ultimate 572 MPa");
+    expect(drawn()).toContain("Aluminum 7075-T6: yield 461.9 MPa, ultimate 524 MPa");
     await userEvent.click(screen.getByLabelText("Graph Steel A36"));
     expect(drawn()).toMatch(/7075.*; Steel A36: yield 250 MPa/);
     expect(screen.getByText("Ramberg–Osgood approximation")).toBeTruthy(); // it isn't test data, and says so
@@ -275,20 +277,63 @@ test("materials' curves are drawn from their cards, together where they're ticke
 test("a material's card is made from one Yansys comes with, changed, and used", async () => {
     const team = await Team.create();
     renderApp(team.chief, "/yansys/materials");
-    const row = (await screen.findByText(/6061-T6/)).closest("tr")!;
+    const row = await rowOf("Aluminum 6061-T6");
     await userEvent.click(within(row).getByRole("button", { name: "Copy to a card" }));
     const dialog = within(await screen.findByRole("dialog"));
     const name = `Heat ${team.folder}`;
     fireEvent.change(dialog.getByLabelText("Name"), { target: { value: name } });
     fill("Tensile yield strength", "290", dialog);
+    fill("Tensile ultimate strength", "317", dialog);
     await userEvent.click(dialog.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const card = (await screen.findByText(name)).closest("tr")!;
+    const card = await rowOf(name);
     expect(card.textContent).toContain("290");
-    const { cards } = await team.yansys<{ cards: { name: string; properties: { yield_strength: number } }[] }>(
+    const { cards } = await team.yansys<{ cards: { name: string; properties: MaterialProperties }[] }>(
         team.chief,
         "GET",
         "/materials",
     );
-    expect(cards.find((one) => one.name === name)!.properties.yield_strength).toBeCloseTo(290e6, 0);
+    const { yield_strength, sources } = cards.find((one) => one.name === name)!.properties;
+    expect(yield_strength).toBeCloseTo(290e6, 0);
+    expect(sources!.yield_strength).toMatch(/^Scaled to 290 MPa at 20 °C, and held .* MIL-HDBK-5G/);
+});
+
+test("a card's property is typed by temperature, graphed, and what a cold load case uses", async () => {
+    const team = await Team.create();
+    const app = renderApp(team.chief, "/yansys/materials");
+    const row = await rowOf("Aluminum 6061-T6");
+    await userEvent.click(within(row).getByRole("button", { name: "Copy to a card" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const name = `Cold ${team.folder}`;
+    fireEvent.change(dialog.getByLabelText("Name"), { target: { value: name } });
+    await userEvent.click(dialog.getByRole("button", { name: "Table of Tensile yield strength" }));
+    const rows = "Temperature (°C), tensile yield strength (MPa)";
+    fill(rows, "20\t280\ncold\t320", dialog);
+    expect(dialog.getByText("Line 2: it takes a temperature and a value")).toBeTruthy();
+    fill(rows, "20\t280\n-80\t300", dialog);
+    fill("Tensile yield strength source", "Coupon test 12", dialog);
+    // Its value at 20 °C is the table's, so the two can't disagree.
+    expect((dialog.getByLabelText("Tensile yield strength") as HTMLInputElement).value).toBe("280");
+    fireEvent.change(dialog.getByLabelText("Graph"), { target: { value: "yield_strength" } });
+    expect(dialog.getByRole("img", { name: /300 MPa at −80 °C to 280 MPa at 20 °C/ })).toBeTruthy();
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const card = await rowOf(name);
+    expect(card.textContent).toContain("−269 °C to 526 °C"); // any of its tables': the conductivity's, here
+    await userEvent.click(within(card).getByRole("button", { name: `View ${name}` }));
+    expect(within(await screen.findByRole("dialog")).getByText("Coupon test 12")).toBeTruthy();
+    app.unmount();
+
+    const { cards } = await team.yansys<{ cards: { id: number; name: string }[] }>(team.chief, "GET", "/materials");
+    const id = cards.find((one) => one.name === name)!.id;
+    const made = await analysis(team, team.chief, "Cold", {
+        material: { from: `card:${id}` },
+        loads: [{ id: "t", name: "Chill", type: "temperature", faces: [], magnitude: "-150" }],
+        cases: [{ id: "c", name: "Cold", type: "static", loads: [{ load: "t", factor: "1" }] }],
+    } as unknown as Partial<Model>);
+    renderApp(team.chief, `/yansys/analyses/${made.id}`);
+    await userEvent.click(await screen.findByRole("button", { name: /^Cold/ }, { timeout: 20_000 }));
+    expect(details().getByText("−150 °C")).toBeTruthy();
+    expect(details().getByText(/tensile yield strength isn't known at −150 °C/)).toBeTruthy();
 });

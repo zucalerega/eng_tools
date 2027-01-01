@@ -2,11 +2,12 @@
 the materials. It's for admins while it's being built."""
 
 import io
+import math
 import zipfile
 
 import pytest
 
-from yjsp_server.yansys import templates
+from yjsp_server.yansys import materials, templates
 
 API = "/api/yansys"
 
@@ -197,12 +198,76 @@ def card(team, who, name: str = "Our 6061", **properties):
 
 def test_the_library_is_in_si_and_makes_sense(team, ann):
     library = team.client.get(f"{API}/materials", headers=ann).json()["library"]
-    aluminum = next(one for one in library if one["key"] == "al-6061-t6")
-    assert aluminum["properties"]["youngs_modulus"] == 68.9e9
     assert len({one["key"] for one in library}) == len(library)
     for one in library:
         made = card(team, ann, f"{one['name']} (ours)", **one["properties"])
         assert made.status_code == 201, made.text  # each is a card the team could make
+        assert made.json()["properties"] == one["properties"]
+
+
+def test_the_library_is_what_its_sources_say(team, ann):
+    """Values read again from the sources by hand, in their own units, rather than from what made the library."""
+    library = team.client.get(f"{API}/materials", headers=ann).json()["library"]
+    cards = {one["key"]: one["properties"] for one in library}
+    ksi, ksi_in_thousands = 6.894757e6, 6.894757e9
+    # MIL-HDBK-5G's design tables: E (10³ ksi), then Ftu, Fty, Fcy, and Fsu (ksi), and e (%).
+    tables = {
+        "al-6061-t6": (9.9, 42, 35, 35, 27, 8),
+        "al-7075-t6": (10.3, 76, 67, 66, 43, 6),
+        "al-2024-t3": (10.5, 63, 42, 39, 39, 12),
+        "al-5052-h32": (10.1, 31, 22, 22, 19, 7),
+        "ss-304": (29.0, 73, 26, 23, 50, 40),
+        "ss-17-4-h900": (28.5, 190, 170, 170, 123, 10),
+        "steel-4130-n": (29.0, 90, 70, 70, 54, 15),
+        "in-718": (29.4, 185, 150, 156, 111, 12),
+        "ti-6al-4v": (16.0, 130, 120, 124, 79, 10),
+    }
+    strengths = ("ultimate_strength", "yield_strength", "compressive_yield_strength", "shear_strength")
+    for key, (modulus, *rest, elongation) in tables.items():
+        assert cards[key]["youngs_modulus"] == pytest.approx(modulus * ksi_in_thousands, rel=3e-3), key
+        assert [cards[key][one] for one in strengths] == pytest.approx([one * ksi for one in rest], rel=1e-3), key
+        assert cards[key]["elongation"] == pytest.approx(elongation / 100), key
+    # The handbook's graphs, as a percentage of room temperature: (°F, %), read by eye, so to 3 points.
+    graphs = {
+        ("al-6061-t6", "yield_strength"): ((-320, 118), (300, 83.5), (400, 69.5), (500, 44.5)),
+        ("al-6061-t6", "ultimate_strength"): ((-300, 126), (300, 80), (400, 64.5), (600, 22)),
+        ("al-7075-t6", "ultimate_strength"): ((-300, 117), (300, 75), (400, 45.5), (500, 20)),
+        ("al-7075-t6", "youngs_modulus"): ((-320, 112), (400, 81)),
+        ("al-2024-t3", "yield_strength"): ((-300, 119), (400, 77)),
+        ("ss-304", "yield_strength"): ((-400, 129), (400, 68), (1000, 60)),
+        ("ss-304", "ultimate_strength"): ((-400, 226), (400, 70), (1000, 64)),
+        ("ss-17-4-h900", "yield_strength"): ((400, 87), (800, 74.5), (1000, 54.5)),
+        ("steel-4130-n", "ultimate_strength"): ((400, 95), (800, 77), (1000, 58)),
+        ("in-718", "youngs_modulus"): ((600, 93), (1000, 86), (1400, 76.5)),
+        ("in-718", "yield_strength"): ((-320, 117), (1000, 89), (1400, 52)),
+        ("ti-6al-4v", "yield_strength"): ((-320, 159), (400, 70), (800, 58)),
+    }
+    for (key, one), points in graphs.items():
+        for fahrenheit, percent in points:
+            found = materials.at(cards[key], one, (fahrenheit + 459.67) / 1.8)
+            assert found / cards[key][one] * 100 == pytest.approx(percent, abs=3), (key, one, fahrenheit)
+    # NIST's fits for the cold, worked out from its coefficients: 6061-T6's conductivity, and 304's contraction to 77 K.
+    fit = (0.07918, 1.0957, -0.07277, 0.08084, 0.02803, -0.09464, 0.04179, -0.00571)
+    for kelvin in (4, 20, 77, 200):
+        conductivity = 10 ** sum(a * math.log10(kelvin) ** n for n, a in enumerate(fit))
+        assert materials.at(cards["al-6061-t6"], "conductivity", kelvin) == pytest.approx(conductivity, rel=2e-3)
+    for key in ("al-6061-t6", "al-7075-t6", "al-2024-t3", "al-5052-h32", "ss-304", "ss-316", "ti-6al-4v"):
+        assert materials.at(cards[key], "youngs_modulus", 273.15 - 196), key  # in liquid nitrogen
+    shrinks = sum(a * 77**n for n, a in enumerate((-2.9554e2, -3.9811e-1, 9.2683e-3, -2.0261e-5, 1.7127e-8))) * 1e-5
+    mean = materials.at(cards["ss-304"], "thermal_expansion", 77)
+    assert mean * (77 - 293.15) == pytest.approx(shrinks, rel=5e-3)
+
+
+def test_the_library_says_where_each_value_is_from(team, ann):
+    library = team.client.get(f"{API}/materials", headers=ann).json()["library"]
+    for one in library:
+        properties = one["properties"]
+        known = {key for key in materials.WORDS if properties[key] is not None} | set(properties["tables"])
+        assert set(properties["sources"]) == known, one["key"]
+        for key, source in properties["sources"].items():
+            checked = source.startswith("Not checked against a source")
+            assert checked or "p. " in source or "NIST" in source, (one["key"], key)
+            assert not (checked and key in properties["tables"]), (one["key"], key)
 
 
 def test_changing_a_card_keeps_what_it_was(team, ann, ben):
@@ -247,6 +312,49 @@ def test_a_card_that_cant_be_is_refused(team, ann, wrong, said):
     refused = card(team, ann, **wrong)
     assert (refused.status_code, refused.json()["error"]) == (422, "invalid_material")
     assert said in refused.json()["message"]
+
+
+COLD = [[77.0, 3.2e8], [293.15, 2.76e8], [373.0, 2.5e8]]
+
+
+def test_a_card_can_say_how_a_property_goes_with_temperature_and_where_its_from(team, ann):
+    of = {"tables": {"yield_strength": COLD}, "sources": {"yield_strength": "Tested, June"}}
+    made = card(team, ann, yield_strength=2.76e8, specific_heat=896, **of)
+    assert made.status_code == 201
+    kept = team.client.get(f"{API}/materials", headers=ann).json()["cards"][0]["properties"]
+    assert (kept["tables"], kept["sources"], kept["specific_heat"]) == (of["tables"], of["sources"], 896)
+    # A table that doesn't reach 20 °C has nothing there to agree with.
+    assert card(team, ann, "Cold only", tables={"yield_strength": COLD[:1] + [[200, 3e8]]}).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("wrong", "said"),
+    [
+        ({"tables": {"yield_strength": COLD}}, "make them agree"),
+        ({"yield_strength": 2.5e8, "tables": {"yield_strength": COLD}}, "2.76e+08 at 20 °C, and the card says 2.5e+08"),
+        ({"yield_strength": 2.76e8, "tables": {"yield_strength": COLD[::-1]}}, "has to go up in temperature"),
+        ({"tables": {"poissons_ratio": [[100, 0.3], [200, 0.5]]}}, "Poisson's ratio's table, at -73.15 °C"),
+        ({"tables": {"density": [[100, 2710], [200, 2705]]}}, "The density can't have a table"),
+        ({"tables": {"colour": [[100, 1], [200, 2]]}}, "colour can't have a table"),
+        ({"tables": {"yield_strength": COLD[:1]}}, "tables"),
+        ({"tables": {"yield_strength": [[0, 1e8], [200, 1e8]]}}, "tables"),
+        ({"sources": {"colour": "The label"}}, "colour isn't a property"),
+        (
+            {"tables": {"yield_strength": COLD[:1] + [[200, 3e8]], "ultimate_strength": [[70, 3.1e8], [200, 3.1e8]]}},
+            "more than the ultimate strength at -196",
+        ),
+    ],
+)
+def test_a_table_that_cant_be_is_refused(team, ann, wrong, said):
+    refused = card(team, ann, **wrong)
+    assert (refused.status_code, refused.json()["error"]) == (422, "invalid_material")
+    assert said in refused.json()["message"]
+
+
+def test_every_material_yansys_comes_with_is_one_a_card_could_be(team, ann):
+    for one in team.client.get(f"{API}/materials", headers=ann).json()["library"]:
+        made = card(team, ann, f"{one['name']} (team)", **one["properties"])
+        assert (made.status_code, one["name"]) == (201, one["name"])
 
 
 # --- the slides' template -----------------------------------------------------------------------------------------

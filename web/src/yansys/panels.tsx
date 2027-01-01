@@ -1,14 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { Notice, Time } from "../components";
 import { onSite } from "../root";
-import { yansys, type CaseResult, type Materials } from "./api";
-import { formatNumber, sameDims, toUnit, type Dims, type Unit } from "./calc/units";
-import { typedQuantity } from "./calc/book";
+import type { CaseResult } from "./api";
+import { formatNumber, toUnit, type Dims, type Unit } from "./calc/units";
 import { MEASURES } from "./fea/results";
 import { sub, type Shape } from "./fea/shape";
 import { Amount, Choice, Faces, Point, refs, TextField } from "./fields";
-import { PROPERTIES, PROPERTY_KEYS, propertyUnit, type PropertyKey } from "./cards";
-import { StressStrain } from "./Charts";
+import { temperatureSaid } from "./cards";
 import {
     acts,
     AXES,
@@ -21,14 +19,12 @@ import {
     type Load,
     type LoadCase,
     type LoadType,
-    type MaterialProperties,
-    type MaterialRef,
     type Model,
     type Requirement,
     type Support,
     type SupportType,
 } from "./model";
-import { message, PartPicker } from "./PartPicker";
+import { PartPicker } from "./PartPicker";
 import {
     ANGLE,
     axisSaid,
@@ -48,7 +44,7 @@ import {
 // The panels beside the part, one for whatever's selected in the outline: each shows its fields, and says each change as
 // a new model.
 
-interface PanelProps {
+export interface PanelProps {
     study: Study;
     shape: Shape | null;
     change: (model: Model) => void;
@@ -154,227 +150,6 @@ export function PartPanel({
             <button type="button" className="button-small" onClick={() => setChanging(true)}>
                 Replace geometry
             </button>
-        </>
-    );
-}
-
-// --- the material -------------------------------------------------------------------------------------------------
-
-/** A property as it's typed: a number in its unit, or with one of its own; null where it's blank. */
-export function readProperty(key: PropertyKey, text: string, unit: Unit): { value: number | null } | { error: string } {
-    const { needed, dims, label } = PROPERTIES[key];
-    if (!text.trim()) return needed ? { error: `A material needs its ${label.toLowerCase()}` } : { value: null };
-    const typed = typedQuantity(text);
-    if (!typed) return { error: "It isn't a number" };
-    if (!typed.unit) return { value: typed.quantity.value * unit.scale };
-    return sameDims(typed.quantity.dims, dims)
-        ? { value: typed.quantity.value }
-        : { error: `It's in ${unit.symbol || "no unit"}` };
-}
-
-export function PropertyFields({
-    properties,
-    changed = [],
-    units,
-    onChange,
-    onReset,
-}: {
-    properties: MaterialProperties;
-    changed?: PropertyKey[];
-    units: Model["units"];
-    onChange: (key: PropertyKey, value: number | null) => void;
-    onReset?: (key: PropertyKey) => void;
-}) {
-    const [wrong, setWrong] = useState<Partial<Record<PropertyKey, string>>>({});
-    return PROPERTY_KEYS.map((key) => {
-        const unit = propertyUnit(key, { units });
-        const value = properties[key] ?? null;
-        const shown = value === null ? "" : formatNumber(value / unit.scale, 5).replace(/,/g, "");
-        return (
-            <div key={key} className="yy-field yy-property">
-                <span className="yy-label" aria-hidden="true">
-                    {PROPERTIES[key].label}
-                </span>
-                <span className="yy-amount">
-                    <TextField
-                        hidden
-                        label={PROPERTIES[key].label}
-                        // Small ones as people type them, "2.36e-5", which can be read back.
-                        value={
-                            /×/.test(shown)
-                                ? String(Number((value! / unit.scale).toPrecision(5)))
-                                : shown.replace("−", "-")
-                        }
-                        placeholder="Undefined"
-                        bad={wrong[key] !== undefined}
-                        onCommit={(text) => {
-                            const read = readProperty(key, text, unit);
-                            setWrong({ ...wrong, [key]: "error" in read ? read.error : undefined });
-                            if ("value" in read) onChange(key, read.value);
-                        }}
-                    />
-                    {unit.symbol && <span className="yy-unit">{unit.symbol}</span>}
-                    {changed.includes(key) && (
-                        <button
-                            type="button"
-                            className="yy-reset"
-                            title="Changed here: put back the card's"
-                            onClick={() => onReset?.(key)}
-                        >
-                            Reset<span className="visually-hidden"> {PROPERTIES[key].label}</span>
-                        </button>
-                    )}
-                </span>
-                {wrong[key] && <span className="yy-under yy-bad">{wrong[key]}</span>}
-            </div>
-        );
-    });
-}
-
-export function MaterialSelect({
-    from,
-    all,
-    onPick,
-}: {
-    from: string;
-    all: Materials;
-    onPick: (from: string) => void;
-}) {
-    return (
-        <label className="yy-field">
-            <span className="yy-label">Material</span>
-            <select aria-label="Material" value={from} onChange={(event) => onPick(event.target.value)}>
-                {!from && <option value="">Select…</option>}
-                {all.cards.length > 0 && (
-                    <optgroup label="The team's">
-                        {all.cards
-                            .filter((one) => !one.deleted_at || from === `card:${one.id}`)
-                            .map((one) => (
-                                <option key={one.id} value={`card:${one.id}`}>
-                                    {one.name}
-                                </option>
-                            ))}
-                    </optgroup>
-                )}
-                <optgroup label="Yansys's">
-                    {all.library.map((one) => (
-                        <option key={one.key} value={`library:${one.key}`}>
-                            {one.name}
-                        </option>
-                    ))}
-                </optgroup>
-            </select>
-        </label>
-    );
-}
-
-export function MaterialPanel({
-    study,
-    change,
-    all,
-    onMaterials,
-}: PanelProps & { all: Materials; onMaterials: () => Promise<void> }) {
-    const { model, material } = study;
-    const [naming, setNaming] = useState<string | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
-    const ref = model.material;
-    const set = (next: MaterialRef) => change({ ...model, material: next });
-    const act = async (work: () => Promise<string>) => {
-        setProblem(null);
-        try {
-            const from = await work();
-            await onMaterials();
-            set({ from });
-            setNaming(null);
-        } catch (error) {
-            setProblem(message(error));
-        }
-    };
-    return (
-        <>
-            <MaterialSelect from={ref?.from ?? ""} all={all} onPick={(from) => set({ from })} />
-            {material && ref && (
-                <>
-                    {material.deleted && (
-                        <Notice tone="warning">This card has been deleted: pick another, or keep it.</Notice>
-                    )}
-                    <StressStrain materials={[material]} units={model.units} />
-                    <PropertyFields
-                        properties={material.properties}
-                        changed={material.changed}
-                        units={model.units}
-                        onChange={(key, value) => set({ ...ref, overrides: { ...ref.overrides, [key]: value } })}
-                        onReset={(key) => {
-                            const { [key]: _, ...overrides } = ref.overrides ?? {};
-                            set({ ...ref, overrides });
-                        }}
-                    />
-                    <p className="yy-source">
-                        <strong>Source</strong> {material.source}
-                    </p>
-                    {material.changed.length > 0 && (
-                        <div className="yy-actions">
-                            {material.card && (
-                                <button
-                                    type="button"
-                                    className="button-small"
-                                    onClick={() =>
-                                        void act(async () => {
-                                            const card = material.card!;
-                                            await yansys.changeMaterial(card.id, {
-                                                revision: card.revision,
-                                                properties: material.properties,
-                                                note: "From an analysis",
-                                            });
-                                            return ref.from;
-                                        })
-                                    }
-                                >
-                                    Save to the team&apos;s card
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                className="button-small"
-                                onClick={() => setNaming(`${material.name} (team)`)}
-                            >
-                                Save as a new card
-                            </button>
-                        </div>
-                    )}
-                    {naming !== null && (
-                        <form
-                            className="yy-actions"
-                            onSubmit={(event) => {
-                                event.preventDefault();
-                                void act(
-                                    async () =>
-                                        `card:${
-                                            (
-                                                await yansys.createMaterial({
-                                                    name: naming,
-                                                    properties: material.properties,
-                                                    source: material.source,
-                                                })
-                                            ).id
-                                        }`,
-                                );
-                            }}
-                        >
-                            <input
-                                autoFocus
-                                aria-label="The new card's name"
-                                value={naming}
-                                onChange={(event) => setNaming(event.target.value)}
-                            />
-                            <button type="submit" className="button-small button-primary" disabled={!naming.trim()}>
-                                Save card
-                            </button>
-                        </form>
-                    )}
-                </>
-            )}
-            {problem && <Notice tone="error">{problem}</Notice>}
         </>
     );
 }
@@ -565,7 +340,7 @@ export function CasePanel({
     actions: CaseActions;
 }) {
     const { model } = study;
-    const { problems } = study.cases.get(one.id)!;
+    const { problems, cautions, temperature } = study.cases.get(one.id)!;
     const loads = model.loads.filter((load) => acts(load, one.type));
     const result = study.results.get(one.id);
     const stale = study.stale.get(one.id);
@@ -630,6 +405,17 @@ export function CasePanel({
                     })}
                 </fieldset>
             )}
+            {temperature !== null && (
+                <dl className="yy-facts">
+                    <dt>Material temperature</dt>
+                    <dd>{temperatureSaid(temperature, model.units)}</dd>
+                </dl>
+            )}
+            {cautions.map((caution) => (
+                <Notice key={caution} tone="warning">
+                    {caution}
+                </Notice>
+            ))}
             {comment(one, onChange)}
             {problems.length > 0 && (
                 <div className="yy-todo">

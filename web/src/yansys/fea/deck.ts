@@ -434,6 +434,12 @@ const number = (value: number): string => {
     return text.includes(".") ? text : text.replace("e", ".e");
 };
 
+/** Add to a list, one at a time: `push(...rows)` passes each as an argument, and a big mesh has more than the stack has
+ * room for (in Chrome's workers, about 60,000). */
+export function append<T>(list: T[], rows: Iterable<T>): void {
+    for (const row of rows) list.push(row);
+}
+
 /** Elements' rows in groups of nearly the same size, as CalculiX takes a spring's stiffness or a mass by the group: each
  * group's is its own things' average, so they come to what they did. */
 function alike(things: { row: string; size: number }[]): { rows: string[]; size: number }[] {
@@ -548,7 +554,8 @@ export function deckOf(mesh: Mesh, problem: Problem, lifted: ReadonlySet<number>
     const inGroups = (type: string, card: string, things: { row: string; size: number }[]) =>
         alike(things).forEach((group, i) => {
             const set = `${type}G${i + 1}`;
-            others.push(`*ELEMENT, TYPE=${type}, ELSET=${set}`, ...group.rows.map((row) => `${++element},${row}`));
+            others.push(`*ELEMENT, TYPE=${type}, ELSET=${set}`);
+            for (const row of group.rows) others.push(`${++element},${row}`);
             others.push(`*${card}, ELSET=${set}`, ...(card === "SPRING" ? [""] : []), number(group.size));
         });
     // A spring's from its node to one held a millimeter out of the part, so it acts that way alone.
@@ -578,9 +585,10 @@ export function deckOf(mesh: Mesh, problem: Problem, lifted: ReadonlySet<number>
         if (rows) rows.push(text);
         else byKind.set(code, [text]);
     }
-    for (const [code, rows] of byKind) lines.push(`*ELEMENT, TYPE=${code}, ELSET=PART`, ...rows);
-    lines.push(...others, ...equations);
-    if (fixes.length && type !== "static") lines.push("*BOUNDARY", ...fixes);
+    for (const [code, rows] of byKind) append(lines, [`*ELEMENT, TYPE=${code}, ELSET=PART`, ...rows]);
+    append(lines, others);
+    append(lines, equations);
+    if (fixes.length && type !== "static") append(lines, ["*BOUNDARY", ...fixes]);
     lines.push("*MATERIAL, NAME=PART", "*ELASTIC", `${number(material.modulus)},${number(material.poisson)}`);
     lines.push("*DENSITY", number(material.density));
     if (temperatures.length) lines.push("*EXPANSION, ZERO=0.", number(material.expansion!));
@@ -590,12 +598,12 @@ export function deckOf(mesh: Mesh, problem: Problem, lifted: ReadonlySet<number>
     if (type === "static") lines.push("*STATIC, SOLVER=SPOOLES");
     if (type === "modal") lines.push("*FREQUENCY, SOLVER=SPOOLES", String(problem.modes));
     if (type === "buckling") lines.push("*BUCKLE, SOLVER=SPOOLES", `${problem.modes},1.e-3`);
-    if (fixes.length && type === "static") lines.push("*BOUNDARY", ...fixes);
+    if (fixes.length && type === "static") append(lines, ["*BOUNDARY", ...fixes]);
     if (type !== "modal") {
         const forces: string[] = [];
         for (let i = 0; i < applied.length; i++)
             if (applied[i] !== 0) forces.push(`${Math.floor(i / 3) + 1},${(i % 3) + 1},${number(applied[i]!)}`);
-        if (forces.length) lines.push("*CLOAD", ...forces);
+        if (forces.length) append(lines, ["*CLOAD", ...forces]);
         if (temperatures.length) lines.push("*TEMPERATURE", `ALL,${number(change)}`);
     }
     lines.push("*NODE FILE", type === "static" ? "U,RF" : "U");

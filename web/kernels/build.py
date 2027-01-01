@@ -125,16 +125,31 @@ def source(name: str) -> Path:
     return folder
 
 
+# Where a surface cuts through itself, TetGen writes out the mesh it has before it refuses, past the end of what it made
+# room for. What it writes isn't used, so it's left out.
+TETGEN_REFUSES = """      if (!b->nonodewritten) m.outnodes(out);
+      if (!b->noelewritten)  m.outelements(out);
+      if (!b->nofacewritten) m.outsubfaces(out);
+      if (!b->nofacewritten) m.outsubsegments(out);
+
+      terminatetetgen(NULL, 3);"""
+
+
 def mesher() -> None:
     tetgen = next(source("tetgen").rglob("tetgen.cxx")).parent
     out = OBJ / "mesher"
     out.mkdir(parents=True, exist_ok=True)
+    original = (tetgen / "tetgen.cxx").read_text(encoding="latin-1")
+    if original.count(TETGEN_REFUSES) != 1:
+        raise SystemExit("TetGen isn't as it was: where it refuses a surface that cuts itself has to be found again")
+    fixed = out / "tetgen.cxx"
+    fixed.write_text(original.replace(TETGEN_REFUSES, "      terminatetetgen(NULL, 3);"), encoding="latin-1")
     cxx = ["em++", "-fwasm-exceptions", "-DTETLIBRARY", "-w"]
     each(
         "mesher",
         lambda job: run(*cxx, *job),
         [
-            ("-O2", "-c", tetgen / "tetgen.cxx", "-o", out / "tetgen.o"),
+            ("-O2", f"-I{tetgen}", "-c", fixed, "-o", out / "tetgen.o"),
             # Its exact arithmetic counts on the order it's written in.
             ("-O1", "-c", tetgen / "predicates.cxx", "-o", out / "predicates.o"),
             ("-O2", "-std=c++20", f"-I{tetgen}", "-c", HERE / "mesher/mesher.cpp", "-o", out / "mesher.o"),

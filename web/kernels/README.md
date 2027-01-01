@@ -30,3 +30,8 @@ is put right:
 
 One source file is changed to compile (`writeobj.f`, in `build.py`), and Debian's patch declares some functions. Nothing
 of what CalculiX works out is changed.
+
+## What's changed in TetGen
+
+One thing (`TETGEN_REFUSES`, in `build.py`): on a surface that cuts through itself, it wrote out the mesh it had before
+refusing, past the end of its own memory. What it wrote isn't used, so it's left out.

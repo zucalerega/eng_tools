@@ -8,7 +8,7 @@ import type { Mesh, MeshJob } from "./mesh";
 
 export const SOLVER = "CalculiX 2.21";
 /** Counts up when the mesher makes another mesh of the same part, so results of the old one say they're old. */
-export const MESHER = 2;
+export const MESHER = 3;
 
 type Kernel = "ccx" | "mesher";
 // Where the WebAssembly comes from: the app's own copy, unless the tests say otherwise (they read it from disk).
@@ -84,7 +84,10 @@ export async function runMesher(job: MeshJob): Promise<Mesh> {
             ...([p, positions.length / 3, t, indices.length / 3, f] as const),
             ...([w, faces.length, s, spheres.length / 5, o] as const),
         );
-    } catch {
+    } catch (error) {
+        // Out of memory is C++'s own exception, which isn't an Error; anything else is the mesher's fault.
+        if (error instanceof Error && !/memory|OOM/i.test(error.message))
+            throw new CannotSolve("The mesher stopped on this part: try another element size, or a STEP file of it");
         throw new CannotSolve("Meshing ran out of memory: ask for a coarser mesh");
     }
     if (failed) throw new CannotSolve(kernel.UTF8ToString(kernel._yy_message()));

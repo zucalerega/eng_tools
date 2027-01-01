@@ -89,6 +89,54 @@ void flip(Surface& s) {
     }
 }
 
+/** CAD's flat triangles, three points along a line, gone: each one's long side is flipped to its middle point, as a flat
+ * triangle faces no way at all, so nothing after this could tell what's beside it. They take no room, so the surface is
+ * as it was. */
+void unflatten(Surface& s, double most) {
+    auto flat = [&](const Tri& t) {
+        double longest = 0;
+        for (int k = 0; k < 3; k++) longest = std::max(longest, norm(s.p[t.v[k]] - s.p[t.v[(k + 1) % 3]]));
+        return std::pair{norm(s.normal(t)) <= most * longest, longest};
+    };
+    for (int pass = 0; pass < 100; pass++) {
+        auto e = s.edges();
+        std::vector<char> touched(s.t.size(), 0);
+        int done = 0;
+        for (int n = 0; n < int(s.t.size()); n++) {
+            auto [is, long1] = flat(s.t[n]);
+            if (!is || touched[n] || s.t[n].dead) continue;
+            int k = 0;
+            while (norm(s.p[s.t[n].v[k]] - s.p[s.t[n].v[(k + 1) % 3]]) < long1) k++;
+            const int i = s.t[n].v[k], j = s.t[n].v[(k + 1) % 3], c = s.t[n].v[(k + 2) % 3];
+            const Edge& one = e[edgeKey(i, j)];
+            if (one.count != 2) continue;
+            const int other = one.t[0] == n ? one.t[1] : one.t[0];
+            if (touched[other]) continue;
+            int d = -1;
+            for (int v : s.t[other].v)
+                if (v != i && v != j) d = v;
+            if (d < 0) continue;
+            Tri a = s.t[other], b = a;  // on the other one's face, as a flat one's has nothing of it
+            if (d == c) {
+                s.t[n].dead = s.t[other].dead = true;  // the same three points, back to back
+            } else {
+                if (e.count(edgeKey(c, d))) continue;
+                a.v[0] = i, a.v[1] = d, a.v[2] = c;
+                b.v[0] = d, b.v[1] = j, b.v[2] = c;
+                // Two flat ones side by side: only where what's left of them is shorter, so it comes to an end.
+                auto [too, long2] = flat(s.t[other]);
+                if (too && flat(a).second + flat(b).second >= (long1 + long2) * (1 - 1e-9)) continue;
+                s.t[n] = a, s.t[other] = b;
+                e[edgeKey(c, d)].count = 2;
+            }
+            touched[n] = touched[other] = 1;
+            done++;
+        }
+        if (!done) break;
+    }
+    s.compact();
+}
+
 /** The size halfway along an edge: it grows from the smaller end, to no more than the larger's. */
 double halfway(const Surface& s, int i, int j, double grow) {
     double least = std::min(s.size[i], s.size[j]), most = std::max(s.size[i], s.size[j]);

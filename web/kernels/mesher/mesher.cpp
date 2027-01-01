@@ -260,6 +260,7 @@ int yy_mesh(const float* positions, int vertices, const uint32_t* triangles, int
         return fail("The part can't be closed over " + listed(stuck) +
                     ": a hole, a pocket, or a boss needs all its faces picked, and a fillet or a chamfer needs flat "
                     "faces beside it. Otherwise, take it out in CAD.");
+    unflatten(part, across * 4e-6);
     std::optional<Way> way;
     if (o.method != 1) way = sweepable(part, across, int(o.source));
     if (o.method == 2 && !way)

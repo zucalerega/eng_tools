@@ -1,5 +1,5 @@
-"""The FastAPI application: the site (sign-in, accounts, the web app) and its apps, Vault, Yorg, Piper, and Buildflow,
-and FullFlow."""
+"""The FastAPI application: the site (sign-in, accounts, the web app) and its apps, Vault, Yorg, Piper, Buildflow,
+FullFlow, and Yansys."""
 
 from contextlib import asynccontextmanager
 
@@ -35,7 +35,8 @@ from .vault import api as vault_api
 from .vault import wants as vault_wants
 from .vault.reading import Reader
 from .vault.storage import BlobStore
-from .vault.vault import init_vault
+from .vault.vault import file_roles, init_vault
+from .yansys import api as yansys_api
 from .yorg import api as yorg_api
 from .yorg import scripts as yorg_scripts
 from .yorg.datasets import recover as recover_yorg
@@ -88,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.yorg_scripts = Saved(settings.yorg_dir, "script", "code")
     app.state.runs = Runs(settings.yorg_dir)
     app.state.piper_stored = piper_stored  # what Piper keeps in the database, for the storage the site shows (disk.py)
+    app.state.part_roles = file_roles  # what someone may do with a part in Vault, for who sees its analyses in Yansys
     app.state.oauth = signin.make_oauth(settings)
     app.state.assistant = Assistant(settings, sessions)  # Claude, answering from the help (Help in the web app)
     # Bug reports and feature requests, which Claude looks at and the owner can have Claude Code build.
@@ -142,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(piper_api.router)
     app.include_router(buildflow_api.router)
     app.include_router(fullflow_api.router)
+    app.include_router(yansys_api.router)
     app.include_router(demo_api.router)
     web.mount_assets(app, settings)
     app.include_router(web.router)  # last: it takes every path nothing else did

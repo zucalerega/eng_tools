@@ -32,9 +32,9 @@ use_data() {
     export YJSP_DATABASE_URL="sqlite:///$folder/yjsp.db" YJSP_VAULT_DIR="$folder/vault" YJSP_YORG_DIR="$folder/yorg"
 }
 
-# Makes the demo's made-up team (`yjsp-demo seed`: Vault's files, Yorg's tests, Piper's P&IDs, Buildflow's programs) in
-# a folder of its own, replacing what a seed made there before. It runs from server/data, not server/, so a .env with
-# keys of your own (which the demo refuses) isn't read.
+# Makes the demo's made-up team (`yjsp-demo seed`: Vault's files, Yorg's tests, Piper's P&IDs, Buildflow's programs,
+# Yansys's analyses) in a folder of its own, replacing what a seed made there before. It runs from server/data, not
+# server/, so a .env with keys of your own (which the demo refuses) isn't read.
 seed() {
     echo "Making the made-up team's data in ${1#"$repo"/}..."
     mkdir -p "$repo/server/data"

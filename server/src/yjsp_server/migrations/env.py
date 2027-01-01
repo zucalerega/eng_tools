@@ -14,6 +14,7 @@ from yjsp_server.db import Base, UTCDateTime, make_engine
 from yjsp_server.fullflow import models as fullflow_models  # noqa: F401  (and FullFlow's)
 from yjsp_server.piper import models as piper_models  # noqa: F401  (and Piper's)
 from yjsp_server.vault import models as vault_models  # noqa: F401  (and Vault's)
+from yjsp_server.yansys import models as yansys_models  # noqa: F401  (and Yansys's)
 from yjsp_server.yorg import models as yorg_models  # noqa: F401  (and Yorg's)
 
 

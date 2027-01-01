@@ -22,7 +22,7 @@ test("FullFlow is a fifth app: on the site's own page and in the switcher", asyn
     const card = await home.findByRole("link", { name: /^FullFlow/ });
     expect(card.getAttribute("href")).toBe("/fullflow");
     const switcher = screen.getByRole("navigation", { name: "Apps" });
-    expect(switcher.textContent).toBe("Vault·Yorg·Piper·Buildflow·FullFlow");
+    expect(switcher.textContent).toBe("Vault·Yorg·Piper·Buildflow·FullFlow·Yansys");
 
     await userEvent.click(card);
     expect(await screen.findByRole("heading", { name: "Networks" })).toBeTruthy();
@@ -47,7 +47,9 @@ test("anyone sees FullFlow, and opens it", async () => {
     renderApp(member, "/");
     const home = within(await screen.findByRole("main"));
     expect((await home.findByRole("link", { name: /^FullFlow/ })).getAttribute("href")).toBe("/fullflow");
-    expect(screen.getByRole("navigation", { name: "Apps" }).textContent).toBe("Vault·Yorg·Piper·Buildflow·FullFlow");
+    expect(screen.getByRole("navigation", { name: "Apps" }).textContent).toBe(
+        "Vault·Yorg·Piper·Buildflow·FullFlow·Yansys",
+    );
     await userEvent.click(home.getByRole("link", { name: /^FullFlow/ }));
     expect(await screen.findByRole("heading", { name: "Networks" })).toBeTruthy();
     const nav = within(screen.getByRole("navigation", { name: "Main" }));

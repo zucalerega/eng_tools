@@ -96,6 +96,22 @@ def test_the_seed_makes_a_demo_the_demo_serves(seeded):
     ]
 
 
+def test_the_seed_has_analyses_of_its_own_parts_which_the_guest_reads(seeded):
+    _, client = seeded
+    analyses = client.get("/api/yansys/analyses").json()
+    assert {one["name"] for one in analyses} == {
+        "Airbrake pushrod buckling",
+        "Fuel tank lid, an eighth of it",
+        "LOX main valve bracket",
+        "Regulator housing, proof and burst",
+    }
+    for one in analyses:  # each of a part that's in Vault, where it says
+        part = one["summary"]["part"]
+        assert client.get(f"/api/files/{part['file']}").json()["file"]["path"] == part["path"]
+        assert not one["can_edit"]
+    assert [one["name"] for one in client.get("/api/yansys/materials").json()["cards"]] == ["7075-T6 plate, K-7075-02"]
+
+
 def test_the_demos_color_scheme_is_its_teams(seeded):
     _, client = seeded
     default = client.get("/api/piper/schemes").json()[0]

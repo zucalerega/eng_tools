@@ -26,7 +26,7 @@ type Weight = Pick<VaultSolid, "mass" | "volume" | "material" | "materials" | "u
 const weighed = new Map<string, Weight>();
 
 /** The latest version's model in a configuration (null: the one it was saved in), made if there isn't one yet. */
-async function modelOf(file: number, version: number, configuration: string | null): Promise<CaliperModel> {
+export async function modelOf(file: number, version: number, configuration: string | null): Promise<CaliperModel> {
     const { models } = await vaultApi.caliperModels(file);
     return (
         models.find(

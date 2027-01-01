@@ -33,6 +33,15 @@ server, as it's distributed (the Docker image, or the repository with its depend
 - [mediabunny](https://github.com/Vanilagy/mediabunny), which puts Yorg's video exports in an MP4 file, under the
   Mozilla Public License 2.0, unchanged: the build serves it as a file of its own, loaded when a video is made; its
   source is at that address.
+- [CalculiX](http://www.calculix.de) 2.21 (CrunchiX, its solver), by Guido Dhondt and others, which solves Yansys's
+  analyses in the browser: the GNU GPL, version 2 or later, compiled to WebAssembly as `web/src/yansys/kernels/ccx.wasm`.
+  With it are SPOOLES 2.2 (public domain), ARPACK-NG 3.9.1 and LAPACK 3.12.1 (BSD licenses), and LLVM's Fortran library,
+  flang-rt 22.1.2 (Apache License 2.0 with LLVM's exceptions).
+- [TetGen](https://wias-berlin.de/software/tetgen/) 1.6.0, by Hang Si, which fills a part with tetrahedra for Yansys: the
+  GNU Affero GPL, version 3, compiled to WebAssembly with Yansys's own mesher as `web/src/yansys/kernels/mesher.wasm`.
+  The AGPL and the GPL, version 3, allow being combined (section 13 of each); a site that changes TetGen has to offer
+  the people who use it the changed source.
+- `web/kernels/build.py` builds both: where each one's source is, its SHA-256, and every change made to it.
 - The rest of the web app's dependencies (React, three.js, CodeMirror) are under the MIT license.
 
 ## In the SolidWorks add-in's installer

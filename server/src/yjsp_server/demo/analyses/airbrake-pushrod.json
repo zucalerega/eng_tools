@@ -1,0 +1,234 @@
+{
+  "name": "Airbrake pushrod buckling",
+  "part": "Kestrel/Recovery/Airbrake pushrod.step",
+  "model": {
+    "format": 1,
+    "part": null,
+    "material": {
+      "from": "library:al-6061-t6"
+    },
+    "units": "SI",
+    "note": "The rod that drives the airbrakes, pushed on: whether it buckles before it yields.",
+    "mesh": {
+      "size": "2",
+      "curvature": 8
+    },
+    "supports": [
+      {
+        "id": "clamped",
+        "name": "Clamped end",
+        "type": "fixed",
+        "faces": [
+          {
+            "face": 2,
+            "area": 28.2275,
+            "at": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "note": "Threaded into the servo's horn."
+      },
+      {
+        "id": "pinned",
+        "name": "Pinned end",
+        "type": "displacement",
+        "x": "0",
+        "y": "0",
+        "z": "",
+        "faces": [
+          {
+            "face": 1,
+            "area": 28.2275,
+            "at": [
+              0,
+              0,
+              220
+            ]
+          }
+        ],
+        "note": "The ball joint at the flap: held sideways, free to slide and to tilt."
+      }
+    ],
+    "loads": [
+      {
+        "id": "air",
+        "name": "Air load",
+        "type": "force",
+        "direction": "vector",
+        "faces": [
+          {
+            "face": 1,
+            "area": 28.2275,
+            "at": [
+              0,
+              0,
+              220
+            ]
+          }
+        ],
+        "x": "",
+        "y": "",
+        "z": "=-F_rod",
+        "note": "From the flap's hinge moment, in the hand calcs."
+      }
+    ],
+    "cases": [
+      {
+        "id": "push",
+        "name": "Push",
+        "type": "static",
+        "loads": [
+          {
+            "load": "air",
+            "factor": "1"
+          }
+        ],
+        "note": "The most the air pushes back, at full deployment."
+      },
+      {
+        "id": "buckle",
+        "name": "Buckling",
+        "type": "buckling",
+        "loads": [
+          {
+            "load": "air",
+            "factor": "1"
+          }
+        ],
+        "modes": 3,
+        "note": "How many times that push it takes."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "r1",
+        "name": "ACT-01",
+        "text": "The pushrod shall have a safety factor of at least 1.5 to yield",
+        "source": "Structures design rules (made up)",
+        "check": {
+          "type": "result",
+          "case": "push",
+          "measure": "yield_factor_away"
+        },
+        "op": ">=",
+        "limit": "1.5"
+      },
+      {
+        "id": "r2",
+        "name": "ACT-02",
+        "text": "The pushrod shall not buckle at 1.5 times its load, with a knockdown of 0.65",
+        "source": "Structures design rules (made up)",
+        "check": {
+          "type": "result",
+          "case": "buckle",
+          "measure": "buckling_factor"
+        },
+        "op": ">=",
+        "limit": "=1.5/0.65",
+        "note": "A real rod isn't straight, so it buckles before a perfect one does."
+      },
+      {
+        "id": "r3",
+        "name": "ACT-03",
+        "text": "The analysis shall agree with Euler's load within 5%",
+        "source": "How the team checks an analysis (made up)",
+        "check": {
+          "type": "formula",
+          "text": "=abs(result(\"Buckling\", \"buckling_factor\")*F_rod/P_cr - 1)"
+        },
+        "op": "<=",
+        "limit": "0.05"
+      }
+    ],
+    "sheets": [
+      {
+        "id": "calcs",
+        "name": "Hand calcs",
+        "cells": {
+          "A1": {
+            "text": "Load",
+            "style": "title"
+          },
+          "A2": {
+            "text": "Hinge moment"
+          },
+          "B2": {
+            "text": "6 N*m",
+            "name": "M_hinge",
+            "note": "The flap at full deployment (made up)"
+          },
+          "A3": {
+            "text": "Horn's length"
+          },
+          "B3": {
+            "text": "12 mm",
+            "name": "l_horn"
+          },
+          "A4": {
+            "text": "Push on the rod"
+          },
+          "B4": {
+            "text": "=M_hinge/l_horn",
+            "name": "F_rod",
+            "unit": "N"
+          },
+          "A5": {
+            "text": "Euler's buckling load",
+            "style": "title"
+          },
+          "A6": {
+            "text": "Diameter"
+          },
+          "B6": {
+            "text": "6 mm",
+            "name": "d"
+          },
+          "A7": {
+            "text": "Length"
+          },
+          "B7": {
+            "text": "220 mm",
+            "name": "L"
+          },
+          "A8": {
+            "text": "Effective length factor"
+          },
+          "B8": {
+            "text": "0.7",
+            "name": "K",
+            "note": "Clamped at one end, pinned at the other"
+          },
+          "A9": {
+            "text": "Second moment of area"
+          },
+          "B9": {
+            "text": "=pi*d^4/64",
+            "name": "I",
+            "unit": "mm^4"
+          },
+          "A10": {
+            "text": "Euler's load"
+          },
+          "B10": {
+            "text": "=pi^2*material.youngs_modulus*I/(K*L)^2",
+            "name": "P_cr",
+            "unit": "N"
+          },
+          "A11": {
+            "text": "Times the load"
+          },
+          "B11": {
+            "text": "=P_cr/F_rod",
+            "name": "n_cr"
+          }
+        },
+        "widths": {
+          "A": 250
+        }
+      }
+    ]
+  }
+}

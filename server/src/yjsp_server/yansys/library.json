@@ -1,0 +1,487 @@
+[
+ {
+  "key": "al-6061-t6",
+  "name": "Aluminum 6061-T6",
+  "properties": {
+   "youngs_modulus": 68260000000,
+   "poissons_ratio": 0.33,
+   "density": 2713,
+   "yield_strength": 241300000,
+   "ultimate_strength": 289600000,
+   "compressive_yield_strength": 241300000,
+   "shear_strength": 186200000,
+   "elongation": 0.08,
+   "thermal_expansion": 2.264e-05,
+   "conductivity": 154.4,
+   "specific_heat": 874.7,
+   "tables": {
+    "youngs_modulus": [[77, 76260000000], [88.71, 75940000000], [116.48, 74600000000], [144.26, 73290000000], [172.04, 72110000000], [199.82, 70970000000], [227.59, 70090000000], [255.37, 69240000000], [293.15, 68260000000], [338.71, 67820000000], [366.48, 67090000000], [394.26, 66500000000], [422.04, 65360000000], [449.82, 63890000000], [477.59, 61540000000], [505.37, 58690000000], [533.15, 55410000000], [560.93, 51700000000], [588.71, 47900000000]],
+    "yield_strength": [[33.15, 318800000], [60.93, 294900000], [77, 284800000], [88.71, 279200000], [116.48, 268300000], [144.26, 261400000], [172.04, 258000000], [199.82, 255600000], [227.59, 252400000], [255.37, 248900000], [293.15, 241300000], [338.71, 231000000], [366.48, 222300000], [394.26, 212400000], [422.04, 201500000], [449.82, 187000000], [477.59, 167700000], [505.37, 143600000], [533.15, 107400000], [560.93, 68780000], [588.71, 45370000]],
+    "ultimate_strength": [[20.37, 444600000], [33.15, 424000000], [60.93, 390400000], [77, 374500000], [88.71, 365600000], [116.48, 347100000], [144.26, 332100000], [172.04, 321700000], [199.82, 314500000], [227.59, 308400000], [255.37, 301500000], [293.15, 289600000], [338.71, 275300000], [366.48, 264600000], [394.26, 249600000], [422.04, 232500000], [449.82, 211400000], [477.59, 186800000], [505.37, 156400000], [533.15, 120200000], [560.93, 85430000], [588.71, 63710000]],
+    "thermal_expansion": [[30, 1.575e-05], [40, 1.627e-05], [50, 1.676e-05], [60, 1.724e-05], [77, 1.8e-05], [90, 1.854e-05], [100, 1.894e-05], [120, 1.967e-05], [150, 2.061e-05], [175, 2.126e-05], [200, 2.178e-05], [225, 2.218e-05], [250, 2.246e-05], [273.15, 2.26e-05], [293.15, 2.264e-05], [338.71, 2.313e-05], [366.48, 2.34e-05], [422.04, 2.393e-05], [477.59, 2.447e-05], [533.15, 2.5e-05], [583.15, 2.547e-05]],
+    "conductivity": [[4, 5.347], [10, 14.2], [20, 28.43], [30, 41.1], [40, 52.23], [50, 62.05], [60, 70.76], [77, 83.53], [90, 91.91], [100, 97.7], [120, 107.9], [150, 120.4], [175, 128.9], [200, 136], [225, 142.1], [250, 147.2], [273.15, 151.3], [293.15, 154.4], [338.71, 158.5], [366.48, 162], [422.04, 168.3], [477.59, 173.2], [533.15, 177.1], [588.71, 179.5], [644.26, 179.6], [699.82, 178], [755.37, 174.5], [799.82, 169.5]],
+    "specific_heat": [[4, 0.292], [10, 1.573], [20, 8.854], [30, 33.45], [40, 81.96], [50, 148.8], [60, 223.6], [77, 348.1], [90, 433.3], [100, 492.2], [120, 594.1], [150, 713], [175, 784.8], [200, 835.2], [293.15, 874.7], [338.71, 913.5], [366.48, 932.8], [422.04, 967], [477.59, 995.5], [533.15, 1015], [588.71, 1037]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b1) and (b2), p. 3-244 and 3-245: 9.9×10³ ksi. By temperature: Figure 3.6.2.2.4 (p. 3-257), as a percentage of room temperature, any time to 10,000 h; read off the graph. NIST Cryogenic Material Properties' own curve for 6061-T6 agrees with it within 2% as a percentage; its value at 20 °C is 3% higher.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b1) and (b2), p. 3-244 and 3-245.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b1) and (b2), p. 3-244 and 3-245: 0.098 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b1) and (b2), p. 3-244 and 3-245: 35 ksi, A-basis, T6 sheet and T651 plate, 0.010 to 2.000 in. The lower of the directions given. By temperature: Figure 3.6.2.2.1(b) (p. 3-255), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b1) and (b2), p. 3-244 and 3-245: 42 ksi, A-basis, T6 sheet and T651 plate, 0.010 to 2.000 in. By temperature: Figure 3.6.2.2.1(a) (p. 3-254), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b1) and (b2), p. 3-244 and 3-245: 35 ksi, A-basis, T6 sheet and T651 plate, 0.010 to 2.000 in. The lower of the directions given.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b1) and (b2), p. 3-244 and 3-245: 27 ksi, A-basis, T6 sheet and T651 plate, 0.010 to 2.000 in.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 3.6.2.0(b3), p. 3-246: 8%, the least for 0.010 to 2.000 in (10% from 0.021 to 0.499 in).",
+    "thermal_expansion": "To 20 °C: NIST Cryogenic Material Properties, 6061-T6, linear expansion (its fit is within 4% of the data). Above: MIL-HDBK-5G (1 Nov 1994), Figure 3.6.2.0 (p. 3-253), read off the graph. Means from 20 °C.",
+    "conductivity": "To 20 °C: NIST Cryogenic Material Properties, 6061-T6 (its fit is within 0.5% of the data). Above: MIL-HDBK-5G (1 Nov 1994), Figure 3.6.2.0 (p. 3-253), read off the graph.",
+    "specific_heat": "To -73 °C: NIST Cryogenic Material Properties, 6061-T6 (its fit is within 5% of the data). From 20 °C: MIL-HDBK-5G (1 Nov 1994), Figure 3.6.2.0 (p. 3-253), read off the graph. At 20 °C NIST's is 8% higher."
+   }
+  },
+  "source": "Design minimums (A-basis) for T6 sheet and T651 plate, 0.010 to 2.000 in thick, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "al-7075-t6",
+  "name": "Aluminum 7075-T6",
+  "properties": {
+   "youngs_modulus": 71020000000,
+   "poissons_ratio": 0.33,
+   "density": 2796,
+   "yield_strength": 461900000,
+   "ultimate_strength": 524000000,
+   "compressive_yield_strength": 455100000,
+   "shear_strength": 296500000,
+   "elongation": 0.06,
+   "thermal_expansion": 2.217e-05,
+   "conductivity": 131.8,
+   "specific_heat": 842,
+   "tables": {
+    "youngs_modulus": [[77, 79550000000], [88.71, 78970000000], [116.48, 77420000000], [144.26, 76030000000], [172.04, 74810000000], [199.82, 73800000000], [227.59, 72940000000], [255.37, 72160000000], [293.15, 71020000000], [338.71, 69380000000], [366.48, 67930000000], [394.26, 66110000000], [422.04, 63820000000], [449.82, 60910000000], [477.59, 57490000000], [505.37, 53210000000], [533.15, 48140000000], [560.93, 42120000000]],
+    "yield_strength": [[33.15, 595100000], [60.93, 567300000], [77, 552700000], [88.71, 543500000], [116.48, 523800000], [144.26, 508000000], [172.04, 496200000], [199.82, 487700000], [227.59, 481300000], [255.37, 474600000], [293.15, 461900000], [338.71, 441800000], [366.48, 421400000], [394.26, 397200000], [422.04, 363900000], [449.82, 312100000], [477.59, 228500000], [505.37, 139500000], [533.15, 92000000], [560.93, 69240000]],
+    "ultimate_strength": [[33.15, 691700000], [60.93, 646400000], [77, 626600000], [88.71, 615300000], [116.48, 592400000], [144.26, 574800000], [172.04, 561600000], [199.82, 552400000], [227.59, 545000000], [255.37, 538400000], [293.15, 524000000], [338.71, 494100000], [366.48, 465300000], [394.26, 433200000], [422.04, 388600000], [449.82, 326300000], [477.59, 238400000], [505.37, 158200000], [533.15, 105800000], [560.93, 73360000], [588.71, 57640000]],
+    "compressive_yield_strength": [[293.15, 455100000], [338.71, 440800000], [366.48, 427300000], [394.26, 402400000], [422.04, 363000000], [449.82, 310600000], [477.59, 224000000], [505.37, 137800000], [533.15, 91300000], [560.93, 64190000]],
+    "shear_strength": [[293.15, 296500000], [338.71, 292900000], [366.48, 286800000], [394.26, 272600000], [422.04, 249800000], [449.82, 216200000], [477.59, 172200000], [505.37, 120400000], [533.15, 82860000], [560.93, 59600000]],
+    "thermal_expansion": [[273.15, 2.194e-05], [293.15, 2.217e-05], [338.71, 2.27e-05], [366.48, 2.303e-05], [422.04, 2.365e-05], [477.59, 2.426e-05], [533.15, 2.484e-05], [588.71, 2.537e-05], [644.26, 2.588e-05], [694.26, 2.63e-05]],
+    "conductivity": [[293.15, 131.8], [310.93, 133.7], [338.71, 137.2], [366.48, 140.5], [394.26, 143], [422.04, 145.3]],
+    "specific_heat": [[273.15, 831.4], [293.15, 842], [338.71, 873.9], [366.48, 887.2], [422.04, 935.1], [477.59, 978.4], [533.15, 1029], [588.71, 1082], [644.26, 1134], [694.26, 1181]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339: 10.3×10³ ksi. By temperature: Figure 3.7.4.1.4 (p. 3-363), as a percentage of room temperature, typical; read off the graph.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339: 0.101 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339: 67 ksi, A-basis, T6 sheet and T651 plate, 0.012 to 2.000 in. The lower of the directions given. By temperature: Figure 3.7.4.1.1(d) (p. 3-360), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339: 76 ksi, A-basis, T6 sheet and T651 plate, 0.012 to 2.000 in. The lower of the directions given. By temperature: Figure 3.7.4.1.1(c) (p. 3-359), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339: 66 ksi, A-basis, T6 sheet and T651 plate, 0.012 to 2.000 in. The lower of the directions given. By temperature: Figure 3.7.4.1.2(a) (p. 3-361), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339: 43 ksi, A-basis, T6 sheet and T651 plate, 0.012 to 2.000 in. By temperature: Figure 3.7.4.1.2(b) (p. 3-361), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 3.7.4.0(b1), p. 3-339: 6%, S-basis, the least from 0.012 to 2.000 in.",
+    "thermal_expansion": "MIL-HDBK-5G (1 Nov 1994), Figure 3.7.4.0 (p. 3-357), read off the graph. Means from 21 °C.",
+    "conductivity": "MIL-HDBK-5G (1 Nov 1994), Figure 3.7.4.0 (p. 3-357), T6 tempers, read off the graph.",
+    "specific_heat": "MIL-HDBK-5G (1 Nov 1994), Figure 3.7.4.0 (p. 3-357), read off the graph."
+   }
+  },
+  "source": "Design minimums (A-basis) for T6 sheet and T651 plate, 0.012 to 2.000 in thick, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "al-2024-t3",
+  "name": "Aluminum 2024-T3",
+  "properties": {
+   "youngs_modulus": 72390000000,
+   "poissons_ratio": 0.33,
+   "density": 2796,
+   "yield_strength": 289600000,
+   "ultimate_strength": 434400000,
+   "compressive_yield_strength": 268900000,
+   "shear_strength": 268900000,
+   "elongation": 0.12,
+   "thermal_expansion": 2.248e-05,
+   "conductivity": 121.6,
+   "specific_heat": 886.9,
+   "tables": {
+    "youngs_modulus": [[77, 80860000000], [88.71, 80470000000], [116.48, 79280000000], [144.26, 78180000000], [172.04, 77080000000], [199.82, 76030000000], [227.59, 74920000000], [255.37, 73840000000], [293.15, 72390000000], [338.71, 71300000000], [366.48, 70670000000], [394.26, 69840000000], [422.04, 68610000000], [449.82, 66850000000], [477.59, 64450000000], [505.37, 61360000000], [533.15, 57710000000], [560.93, 53910000000]],
+    "yield_strength": [[20.37, 435000000], [33.15, 409000000], [60.93, 372300000], [77, 356000000], [88.71, 346700000], [116.48, 329300000], [144.26, 315800000], [172.04, 307100000], [199.82, 301100000], [227.59, 297400000], [255.37, 294800000], [293.15, 289600000], [338.71, 281300000], [366.48, 272600000], [394.26, 263200000], [422.04, 252700000], [449.82, 240400000], [477.59, 222700000], [505.37, 195500000], [533.15, 145700000], [560.93, 107500000], [588.71, 80390000]],
+    "ultimate_strength": [[20.37, 609000000], [33.15, 573600000], [60.93, 521700000], [77, 502000000], [88.71, 491300000], [116.48, 472700000], [144.26, 459800000], [172.04, 451900000], [199.82, 450100000], [227.59, 447700000], [255.37, 444000000], [293.15, 434400000], [338.71, 416500000], [366.48, 398900000], [394.26, 381400000], [422.04, 364800000], [449.82, 346000000], [477.59, 324800000], [505.37, 289100000], [533.15, 210100000], [560.93, 140600000], [588.71, 97350000]],
+    "compressive_yield_strength": [[293.15, 268900000], [338.71, 263400000], [366.48, 259100000], [394.26, 253800000], [422.04, 246500000], [449.82, 239900000], [477.59, 229800000], [505.37, 212300000], [533.15, 179500000], [560.93, 137500000], [588.71, 101800000]],
+    "shear_strength": [[293.15, 268900000], [338.71, 261900000], [366.48, 256800000], [394.26, 250800000], [422.04, 243200000], [449.82, 235000000], [477.59, 221300000], [505.37, 197400000], [533.15, 148400000], [560.93, 103500000], [588.71, 75070000]],
+    "thermal_expansion": [[33.15, 1.531e-05], [60.93, 1.662e-05], [77, 1.73e-05], [88.71, 1.772e-05], [116.48, 1.865e-05], [144.26, 1.948e-05], [172.04, 2.021e-05], [199.82, 2.086e-05], [255.37, 2.19e-05], [293.15, 2.248e-05], [338.71, 2.294e-05], [366.48, 2.321e-05], [422.04, 2.364e-05], [477.59, 2.404e-05], [533.15, 2.441e-05], [588.71, 2.484e-05], [633.15, 2.525e-05]],
+    "conductivity": [[33.15, 34.41], [60.93, 52.03], [77, 60.09], [88.71, 64.88], [116.48, 75.31], [144.26, 84.61], [172.04, 92.97], [199.82, 100.3], [255.37, 113.6], [293.15, 121.6], [338.71, 130.7], [366.48, 135.5], [422.04, 146.7], [449.82, 155.9], [477.59, 168.1], [505.37, 176.5], [533.15, 180.4], [588.71, 182.8], [644.26, 180.7], [699.82, 174.9]],
+    "specific_heat": [[88.71, 478.3], [116.48, 561.7], [144.26, 641.8], [172.04, 706.8], [199.82, 760], [255.37, 841.7], [293.15, 886.9], [338.71, 928.8], [366.48, 948.1], [422.04, 973.6], [477.59, 986.8], [533.15, 1003], [588.71, 1029], [644.26, 1070], [699.82, 1125]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(b1), p. 3-69: 10.5×10³ ksi. By temperature: Figure 3.2.3.1.4 (p. 3-91), as a percentage of room temperature, typical, ½ h at temperature; read off the graph.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(b1), p. 3-69.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(b1), p. 3-69: 0.101 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(b1), p. 3-69: 42 ksi, A-basis, T3 sheet, 0.010 to 0.249 in. The lower of the directions given. By temperature: Figure 3.2.3.1.1(b) (p. 3-86), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(b1), p. 3-69: 63 ksi, A-basis, T3 sheet, 0.010 to 0.249 in. The lower of the directions given. By temperature: Figure 3.2.3.1.1(a) (p. 3-85), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(b1), p. 3-69: 39 ksi, A-basis, T3 sheet, 0.010 to 0.249 in. The lower of the directions given. By temperature: Figure 3.2.3.1.2(a) (p. 3-89), as a percentage of room temperature, for clad 2024-T3, ½ h at temperature; read off the graph.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(b1), p. 3-69: 39 ksi, A-basis, T3 sheet, 0.010 to 0.249 in. By temperature: Figure 3.2.3.1.2(b) (p. 3-89), as a percentage of room temperature, for clad 2024-T3, ½ h at temperature; read off the graph.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 3.2.3.0(c), p. 3-72: 12%, for 0.010 to 0.020 in (15% from 0.021 in).",
+    "thermal_expansion": "MIL-HDBK-5G (1 Nov 1994), Figure 3.2.3.0 (p. 3-68), read off the graph. Means from 21 °C.",
+    "conductivity": "MIL-HDBK-5G (1 Nov 1994), Figure 3.2.3.0 (p. 3-68), T3 and T4 tempers, read off the graph.",
+    "specific_heat": "MIL-HDBK-5G (1 Nov 1994), Figure 3.2.3.0 (p. 3-68), read off the graph."
+   }
+  },
+  "source": "Design minimums (A-basis) for T3 sheet, 0.010 to 0.249 in thick, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "al-5052-h32",
+  "name": "Aluminum 5052-H32",
+  "properties": {
+   "youngs_modulus": 69640000000,
+   "poissons_ratio": 0.33,
+   "density": 2685,
+   "yield_strength": 151700000,
+   "ultimate_strength": 213700000,
+   "compressive_yield_strength": 151700000,
+   "shear_strength": 131000000,
+   "elongation": 0.07,
+   "thermal_expansion": 2.269e-05,
+   "conductivity": 136.9,
+   "specific_heat": 963,
+   "tables": {
+    "youngs_modulus": [[77, 77890000000], [88.71, 77500000000], [116.48, 76290000000], [144.26, 75000000000], [172.04, 73800000000], [199.82, 72690000000], [227.59, 71720000000], [255.37, 70820000000], [293.15, 69640000000], [338.71, 68600000000], [366.48, 67990000000], [394.26, 67050000000], [422.04, 65760000000], [449.82, 64060000000], [477.59, 61930000000], [505.37, 59260000000], [533.15, 56180000000], [560.93, 52630000000]],
+    "thermal_expansion": [[219.26, 2.125e-05], [255.37, 2.201e-05], [293.15, 2.269e-05], [338.71, 2.337e-05], [366.48, 2.37e-05], [422.04, 2.437e-05], [477.59, 2.496e-05], [533.15, 2.55e-05], [588.71, 2.597e-05], [644.26, 2.643e-05], [699.82, 2.683e-05]],
+    "conductivity": [[24.82, 33.74], [33.15, 42.01], [60.93, 64.29], [77, 74.13], [88.71, 79.5], [116.48, 90.35], [144.26, 99.86], [172.04, 107.9], [199.82, 115.4], [227.59, 122.2], [255.37, 128.5], [293.15, 136.9]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202: 10.1×10³ ksi. By temperature: Figure 3.5.1.1.4 (p. 3-206), as a percentage of room temperature, typical, for the O temper; read off the graph.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202: 0.097 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202: 22 ksi, S-basis, H32 sheet and plate (AMS 4016). The lower of the directions given. The handbook has no strength by temperature for H32.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202: 31 ksi, S-basis, H32 sheet and plate (AMS 4016). The handbook has no strength by temperature for H32.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202: 22 ksi, S-basis, H32 sheet and plate (AMS 4016). The lower of the directions given. The handbook has no strength by temperature for H32.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202: 19 ksi, S-basis, H32 sheet and plate (AMS 4016). The handbook has no strength by temperature for H32.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b2), p. 3-203: 7%, for 0.051 to 0.113 in (9% from 0.114 to 0.249 in).",
+    "thermal_expansion": "MIL-HDBK-5G (1 Nov 1994), Figure 3.5.1.0 (p. 3-204), read off the graph. Means from 21 °C.",
+    "conductivity": "MIL-HDBK-5G (1 Nov 1994), Figure 3.5.1.0 (p. 3-204), for the O temper: it stops at 27 °C; read off the graph.",
+    "specific_heat": "MIL-HDBK-5G (1 Nov 1994), Table 3.5.1.0(b1), p. 3-202: 0.23 Btu/(lb·°F), at 100 °C, the one value it gives."
+   }
+  },
+  "source": "Design minimums (S-basis) for H32 sheet and plate, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "ss-304",
+  "name": "Stainless steel 304, annealed",
+  "properties": {
+   "youngs_modulus": 199500000000,
+   "poissons_ratio": 0.27,
+   "density": 7916,
+   "yield_strength": 179300000,
+   "ultimate_strength": 503300000,
+   "compressive_yield_strength": 158600000,
+   "shear_strength": 344700000,
+   "elongation": 0.4,
+   "thermal_expansion": 1.538e-05,
+   "conductivity": 15.13,
+   "specific_heat": 470.5,
+   "tables": {
+    "youngs_modulus": [[57, 214400000000], [60, 214500000000], [77, 214400000000], [90, 214100000000], [100, 213700000000], [120, 212800000000], [150, 210800000000], [175, 209000000000], [200, 207200000000], [225, 205200000000], [250, 203300000000], [273.15, 201300000000], [293.15, 199500000000]],
+    "yield_strength": [[20.37, 231500000], [33.15, 231200000], [60.93, 229200000], [77, 227700000], [88.71, 226200000], [116.48, 222500000], [144.26, 217900000], [172.04, 212500000], [199.82, 206000000], [227.59, 198900000], [255.37, 191100000], [293.15, 179300000], [338.71, 164400000], [366.48, 154100000], [394.26, 143500000], [422.04, 134500000], [449.82, 126800000], [477.59, 120900000], [505.37, 116000000], [533.15, 113100000], [560.93, 111100000], [588.71, 110200000], [616.48, 110200000], [644.26, 110100000], [672.04, 109900000], [699.82, 109900000], [727.59, 110100000], [755.37, 109600000], [783.15, 108400000], [810.93, 107500000], [838.71, 105800000], [866.48, 103400000], [894.26, 100500000], [922.04, 96950000], [949.82, 92850000], [977.59, 88380000], [1005.37, 83380000], [1033.15, 78360000], [1060.93, 72770000]],
+    "ultimate_strength": [[20.37, 1161000000], [33.15, 1130000000], [60.93, 1063000000], [77, 1023000000], [88.71, 995500000], [116.48, 929000000], [144.26, 862800000], [172.04, 795600000], [199.82, 728500000], [227.59, 660400000], [255.37, 592900000], [293.15, 503300000], [338.71, 435100000], [366.48, 404900000], [394.26, 380700000], [422.04, 366200000], [449.82, 356500000], [477.59, 350200000], [505.37, 346500000], [533.15, 345700000], [560.93, 345200000], [588.71, 344700000], [616.48, 343000000], [644.26, 341500000], [672.04, 340800000], [699.82, 339800000], [727.59, 336200000], [755.37, 330100000], [783.15, 323000000], [810.93, 315800000], [838.71, 306400000], [866.48, 293600000], [894.26, 278200000], [922.04, 260800000], [949.82, 242100000], [977.59, 221500000], [1005.37, 199400000], [1033.15, 176800000], [1060.93, 153400000]],
+    "thermal_expansion": [[30, 1.14e-05], [40, 1.178e-05], [50, 1.213e-05], [60, 1.246e-05], [77, 1.296e-05], [90, 1.33e-05], [100, 1.354e-05], [120, 1.395e-05], [150, 1.444e-05], [175, 1.474e-05], [200, 1.497e-05], [225, 1.513e-05], [250, 1.524e-05], [273.15, 1.532e-05], [293.15, 1.538e-05], [366.48, 1.616e-05], [422.04, 1.658e-05], [477.59, 1.698e-05], [588.71, 1.765e-05], [699.82, 1.821e-05], [810.93, 1.868e-05], [922.04, 1.908e-05], [1033.15, 1.945e-05], [1133.15, 1.976e-05]],
+    "conductivity": [[4, 0.2724], [10, 0.9039], [20, 2.169], [30, 3.469], [40, 4.67], [50, 5.73], [60, 6.647], [77, 7.921], [90, 8.705], [100, 9.224], [120, 10.1], [150, 11.17], [175, 11.93], [200, 12.63], [225, 13.31], [250, 13.98], [273.15, 14.6], [293.15, 15.13], [366.48, 16.75], [422.04, 17.45], [477.59, 18.18], [588.71, 19.61], [699.82, 20.94], [810.93, 22.35], [922.04, 23.61]],
+    "specific_heat": [[4, 2.066], [10, 5.275], [20, 13.45], [30, 30.54], [40, 58.69], [50, 95.69], [60, 136.9], [77, 204.5], [90, 247.9], [100, 275.5], [120, 318], [150, 362.1], [175, 390.7], [200, 416.4], [225, 439.4], [250, 457.9], [273.15, 468.5], [293.15, 470.5], [366.48, 489.5], [422.04, 510.5], [477.59, 527.5], [588.71, 552.2], [699.82, 570.1], [810.93, 589.1], [922.04, 606.6]]
+   },
+   "sources": {
+    "youngs_modulus": "NIST Cryogenic Material Properties, 304 (its fit is within 1% of the data). MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214, gives 29.0×10³ ksi (199.9 GPa) at room temperature, within 0.3% of it.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214: 0.286 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214: 26 ksi, S-basis, annealed sheet and strip to 0.187 in, which its note applies to 304. The lower of the directions given. By temperature: Figure 2.7.1.1.1(a) (p. 2-216), as a percentage of room temperature, 301, 302, 304, 304L, 321, and 347, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214: 73 ksi, S-basis, annealed sheet and strip to 0.187 in, which its note applies to 304. The lower of the directions given. By temperature: Figure 2.7.1.1.1(b) (p. 2-217), as a percentage of room temperature, 301, 302, 304, 304L, 321, and 347, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214: 23 ksi, S-basis, annealed sheet and strip to 0.187 in, which its note applies to 304. The lower of the directions given.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214: 50 ksi, S-basis, annealed sheet and strip to 0.187 in, which its note applies to 304.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 2.7.1.0(b), p. 2-214: 40%, S-basis, annealed sheet and strip to 0.187 in, which its note applies to 304.",
+    "thermal_expansion": "To 20 °C: NIST Cryogenic Material Properties, 304 (its fit is within 5% of the data). Above: MIL-HDBK-5G (1 Nov 1994), Figure 2.7.1.0 (p. 2-215), for 301, read off the graph. Means from 20 °C.",
+    "conductivity": "To 20 °C: NIST Cryogenic Material Properties, 304 (its fit is within 2% of the data). Above: MIL-HDBK-5G (1 Nov 1994), Figure 2.7.1.0 (p. 2-215), for 301, read off the graph.",
+    "specific_heat": "To 20 °C: NIST Cryogenic Material Properties, 304 (its fit is within 5% of the data). Above: MIL-HDBK-5G (1 Nov 1994), Figure 2.7.1.0 (p. 2-215), for 301, read off the graph."
+   }
+  },
+  "source": "Design minimums (S-basis) for annealed sheet and strip to 0.187 in thick, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "ss-316",
+  "name": "Stainless steel 316, annealed",
+  "properties": {
+   "youngs_modulus": 194600000000,
+   "poissons_ratio": 0.29,
+   "density": 8000,
+   "yield_strength": 205000000,
+   "ultimate_strength": 515000000,
+   "compressive_yield_strength": null,
+   "shear_strength": null,
+   "elongation": 0.4,
+   "thermal_expansion": 1.538e-05,
+   "conductivity": 15.13,
+   "specific_heat": 485.4,
+   "tables": {
+    "youngs_modulus": [[57, 209500000000], [60, 209500000000], [77, 209100000000], [90, 208700000000], [100, 208200000000], [120, 207200000000], [150, 205300000000], [175, 203600000000], [200, 201800000000], [225, 200000000000], [250, 198100000000], [273.15, 196300000000], [293.15, 194600000000]],
+    "thermal_expansion": [[30, 1.14e-05], [40, 1.178e-05], [50, 1.213e-05], [60, 1.246e-05], [77, 1.296e-05], [90, 1.33e-05], [100, 1.354e-05], [120, 1.395e-05], [150, 1.444e-05], [175, 1.474e-05], [200, 1.497e-05], [225, 1.513e-05], [250, 1.524e-05], [273.15, 1.532e-05], [293.15, 1.538e-05]],
+    "conductivity": [[4, 0.2724], [10, 0.9039], [20, 2.169], [30, 3.469], [40, 4.67], [50, 5.73], [60, 6.647], [77, 7.921], [90, 8.705], [100, 9.224], [120, 10.1], [150, 11.17], [175, 11.93], [200, 12.63], [225, 13.31], [250, 13.98], [273.15, 14.6], [293.15, 15.13]],
+    "specific_heat": [[4, 1.977], [10, 5.203], [20, 13.61], [30, 29.22], [40, 57.55], [50, 100.2], [60, 141.8], [77, 204.6], [90, 245.8], [100, 273], [120, 317.3], [150, 366.7], [175, 398.8], [200, 424.8], [225, 445.2], [250, 461], [273.15, 473.6], [293.15, 485.4]]
+   },
+   "sources": {
+    "youngs_modulus": "NIST Cryogenic Material Properties, 316 (its fit is within 1% of the data).",
+    "poissons_ratio": "Not checked against a source: the usual value.",
+    "density": "Not checked against a source: the usual value.",
+    "yield_strength": "Not checked against a source: taken as ASTM A240's minimum, which hasn't been read. MIL-HDBK-5G doesn't have 316.",
+    "ultimate_strength": "Not checked against a source: taken as ASTM A240's minimum, which hasn't been read. MIL-HDBK-5G doesn't have 316.",
+    "elongation": "Not checked against a source: taken as ASTM A240's minimum, which hasn't been read. MIL-HDBK-5G doesn't have 316.",
+    "thermal_expansion": "NIST Cryogenic Material Properties, 316 (its fit is within 5% of the data). Means from 20 °C.",
+    "conductivity": "NIST Cryogenic Material Properties, 316 (its fit is within 2% of the data).",
+    "specific_heat": "NIST Cryogenic Material Properties, 316 (its fits are within 2% of the data)."
+   }
+  },
+  "source": "Stiffness and thermal properties: NIST's, by temperature. Strengths, elongation, Poisson's ratio, and density: not checked against a source; each says so. Before flight, take them from the material's certificate."
+ },
+ {
+  "key": "ss-17-4-h900",
+  "name": "Stainless steel 17-4 PH, H900",
+  "properties": {
+   "youngs_modulus": 196500000000,
+   "poissons_ratio": 0.27,
+   "density": 7806,
+   "yield_strength": 1172000000,
+   "ultimate_strength": 1310000000,
+   "compressive_yield_strength": 1172000000,
+   "shear_strength": 848100000,
+   "elongation": 0.1,
+   "thermal_expansion": 1.046e-05,
+   "conductivity": 16.14,
+   "specific_heat": 441.6,
+   "tables": {
+    "youngs_modulus": [[293.15, 196500000000], [338.71, 192600000000], [366.48, 190100000000], [394.26, 187900000000], [422.04, 185500000000], [449.82, 183300000000], [477.59, 180800000000], [505.37, 178500000000], [533.15, 176300000000], [560.93, 173800000000], [588.71, 171800000000], [616.48, 169300000000], [644.26, 167000000000], [672.04, 164600000000], [699.82, 162200000000], [727.59, 159900000000]],
+    "yield_strength": [[293.15, 1172000000], [338.71, 1131000000], [366.48, 1110000000], [394.26, 1091000000], [422.04, 1058000000], [449.82, 1037000000], [477.59, 1017000000], [505.37, 996900000], [533.15, 978400000], [560.93, 959900000], [588.71, 941300000], [616.48, 932000000], [644.26, 914600000], [672.04, 895900000], [699.82, 870800000], [727.59, 830000000], [755.37, 772400000], [783.15, 702600000], [810.93, 639400000], [838.71, 588000000]],
+    "ultimate_strength": [[293.15, 1310000000], [338.71, 1264000000], [366.48, 1241000000], [394.26, 1222000000], [422.04, 1202000000], [449.82, 1182000000], [477.59, 1161000000], [505.37, 1145000000], [533.15, 1127000000], [560.93, 1111000000], [588.71, 1098000000], [616.48, 1084000000], [644.26, 1069000000], [672.04, 1048000000], [699.82, 1020000000], [727.59, 975600000], [755.37, 920600000], [783.15, 857400000], [810.93, 787100000], [838.71, 707100000]],
+    "compressive_yield_strength": [[293.15, 1172000000], [338.71, 1132000000], [366.48, 1096000000], [394.26, 1064000000], [422.04, 1032000000], [449.82, 999200000], [477.59, 965200000], [505.37, 933200000], [533.15, 896300000], [560.93, 860300000], [588.71, 822100000], [616.48, 784000000], [644.26, 744100000], [672.04, 703500000], [699.82, 659700000], [727.59, 612800000], [755.37, 565200000], [783.15, 515000000], [810.93, 459600000], [838.71, 396600000]],
+    "shear_strength": [[293.15, 848100000], [338.71, 819700000], [366.48, 807000000], [394.26, 788500000], [422.04, 769800000], [449.82, 750500000], [477.59, 730600000], [505.37, 710800000], [533.15, 689900000], [560.93, 667800000], [588.71, 644600000], [616.48, 620800000], [644.26, 594400000], [672.04, 569100000], [699.82, 541800000], [727.59, 511400000], [755.37, 480300000], [783.15, 446600000], [810.93, 410700000], [838.71, 373300000], [866.48, 335100000], [894.26, 293900000]],
+    "thermal_expansion": [[293.15, 1.046e-05], [366.48, 1.067e-05], [477.59, 1.099e-05], [588.71, 1.131e-05], [699.82, 1.163e-05]],
+    "conductivity": [[293.15, 16.14], [366.48, 17.28], [422.04, 18.08], [477.59, 18.94], [533.15, 19.74], [588.71, 20.6], [644.26, 21.45], [699.82, 22.3]],
+    "specific_heat": [[266.48, 426], [293.15, 441.6], [338.71, 464.7], [366.48, 477.1], [422.04, 498.9], [477.59, 521.4], [533.15, 549.8], [588.71, 583.8], [644.26, 622.2]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189: 28.5×10³ ksi. By temperature: Figure 2.6.8.1.4 (p. 2-193), as a percentage of room temperature, typical, ½ h at temperature; read off the graph.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189: 0.282 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189: 170 ksi, A-basis, H900 bar under 8 in (AMS 5643). By temperature: Figure 2.6.8.2.1 (p. 2-197), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189: 190 ksi, A-basis, H900 bar under 8 in (AMS 5643). By temperature: Figure 2.6.8.2.1 (p. 2-197), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189: 170 ksi, A-basis, H900 bar under 8 in (AMS 5643). By temperature: Figure 2.6.8.1.2 (p. 2-192), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189: 123 ksi, A-basis, H900 bar under 8 in (AMS 5643). By temperature: Figure 2.6.8.1.2 (p. 2-192), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 2.6.8.0(e), p. 2-189: 10%, A-basis, H900 bar under 8 in (AMS 5643).",
+    "thermal_expansion": "MIL-HDBK-5G (1 Nov 1994), Figure 2.6.8.0 (p. 2-191), H900, read off the graph. Means from 21 °C.",
+    "conductivity": "MIL-HDBK-5G (1 Nov 1994), Figure 2.6.8.0 (p. 2-191), read off the graph. Its line starts at 93 °C: the value at 20 °C is that straight line, carried on.",
+    "specific_heat": "MIL-HDBK-5G (1 Nov 1994), Figure 2.6.8.0 (p. 2-191), read off the graph."
+   }
+  },
+  "source": "Design minimums (A-basis) for H900 bar under 8 in, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "steel-4130-n",
+  "name": "Steel 4130, normalized",
+  "properties": {
+   "youngs_modulus": 199900000000,
+   "poissons_ratio": 0.32,
+   "density": 7833,
+   "yield_strength": 482600000,
+   "ultimate_strength": 620500000,
+   "compressive_yield_strength": 482600000,
+   "shear_strength": 372300000,
+   "elongation": 0.15,
+   "thermal_expansion": 1.175e-05,
+   "conductivity": 41.39,
+   "specific_heat": null,
+   "tables": {
+    "youngs_modulus": [[227.59, 204000000000], [255.37, 202400000000], [293.15, 199900000000], [338.71, 198500000000], [366.48, 196100000000], [394.26, 194700000000], [422.04, 192900000000], [449.82, 191300000000], [477.59, 190100000000], [505.37, 187900000000], [533.15, 186100000000], [560.93, 183600000000], [588.71, 180600000000], [616.48, 177800000000], [644.26, 174100000000], [672.04, 170300000000], [699.82, 165500000000], [727.59, 160400000000], [755.37, 154300000000], [783.15, 147500000000]],
+    "yield_strength": [[199.82, 510000000], [227.59, 507500000], [255.37, 496700000], [293.15, 482600000], [338.71, 468700000], [366.48, 458200000], [394.26, 448900000], [422.04, 438900000], [449.82, 429900000], [477.59, 419300000], [505.37, 409500000], [533.15, 399900000], [560.93, 389700000], [588.71, 380700000], [616.48, 370600000], [644.26, 359000000], [672.04, 346100000], [699.82, 330100000], [727.59, 304500000], [755.37, 272900000], [783.15, 236500000], [810.93, 204900000], [838.71, 177700000], [866.48, 154100000], [894.26, 130800000]],
+    "ultimate_strength": [[199.82, 657900000], [227.59, 640400000], [255.37, 630600000], [293.15, 620500000], [338.71, 616300000], [366.48, 609500000], [394.26, 605700000], [422.04, 600600000], [449.82, 595900000], [477.59, 590200000], [505.37, 582300000], [533.15, 572900000], [560.93, 562800000], [588.71, 550600000], [616.48, 534800000], [644.26, 518000000], [672.04, 497200000], [699.82, 475700000], [727.59, 450400000], [755.37, 422100000], [783.15, 392700000], [810.93, 361800000], [838.71, 327900000], [866.48, 292300000], [894.26, 254800000]],
+    "compressive_yield_strength": [[293.15, 482600000], [338.71, 453800000], [366.48, 439200000], [394.26, 426900000], [422.04, 417800000], [449.82, 410500000], [477.59, 404100000], [505.37, 398200000], [533.15, 393500000], [560.93, 386700000], [588.71, 378800000], [616.48, 368500000], [644.26, 356400000], [672.04, 339100000], [699.82, 316000000], [727.59, 286300000]],
+    "shear_strength": [[293.15, 372300000], [338.71, 365300000], [366.48, 362200000], [394.26, 358900000], [422.04, 357500000], [449.82, 356100000], [477.59, 355300000], [505.37, 352200000], [533.15, 349800000], [560.93, 346100000], [588.71, 341300000], [616.48, 333600000], [644.26, 322200000], [672.04, 307100000], [699.82, 289200000], [727.59, 268900000], [755.37, 248400000], [783.15, 228100000], [810.93, 208300000], [838.71, 188100000], [866.48, 170500000], [894.26, 153400000]],
+    "thermal_expansion": [[33.15, 7.495e-06], [60.93, 8.1e-06], [77, 8.446e-06], [88.71, 8.664e-06], [116.48, 9.189e-06], [144.26, 9.657e-06], [172.04, 1.01e-05], [199.82, 1.053e-05], [255.37, 1.129e-05], [293.15, 1.175e-05], [338.71, 1.224e-05], [366.48, 1.252e-05], [422.04, 1.297e-05], [477.59, 1.333e-05], [588.71, 1.383e-05], [699.82, 1.42e-05], [810.93, 1.452e-05], [922.04, 1.48e-05]],
+    "conductivity": [[33.15, 13.04], [60.93, 20.14], [77, 23.44], [88.71, 25.36], [116.48, 29.32], [144.26, 32.34], [172.04, 34.69], [199.82, 36.77], [255.37, 39.87], [293.15, 41.39], [338.71, 42.45], [366.48, 42.81], [422.04, 43.06], [477.59, 42.45], [588.71, 40.65], [699.82, 38.15]],
+    "specific_heat": [[477.59, 514.7], [533.15, 541.1], [588.71, 568.1], [644.26, 594.4], [699.82, 627.4], [755.37, 661.3], [810.93, 690], [866.48, 724.6], [922.04, 764.9]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(c), p. 2-15: 29.0×10³ ksi. By temperature: Figure 2.3.1.1.4 (p. 2-21), as a percentage of room temperature, low-alloy steels, ½ h at temperature; read off the graph.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(c), p. 2-15.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(c), p. 2-15: 0.283 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(c), p. 2-15: 70 ksi, S-basis, condition N, over 0.187 in. (75 ksi to 0.187 in.) By temperature: Figure 2.3.1.1.1 (p. 2-19), as a percentage of room temperature, low-alloy steels, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(c), p. 2-15: 90 ksi, S-basis, condition N, over 0.187 in. (95 ksi to 0.187 in.) By temperature: Figure 2.3.1.1.1 (p. 2-19), as a percentage of room temperature, low-alloy steels, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(c), p. 2-15: 70 ksi, S-basis, condition N, over 0.187 in. By temperature: Figure 2.3.1.1.2 (p. 2-20), as a percentage of room temperature, for heat-treated low-alloy steels, ½ h at temperature; read off the graph.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(c), p. 2-15: 54 ksi, S-basis, condition N, over 0.187 in. By temperature: Figure 2.3.1.1.2 (p. 2-20), as a percentage of room temperature, for heat-treated low-alloy steels, ½ h at temperature; read off the graph.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 2.3.1.0(d), p. 2-16: 15%, condition N.",
+    "thermal_expansion": "MIL-HDBK-5G (1 Nov 1994), Figure 2.3.1.0 (p. 2-18), read off the graph. Means from 21 °C.",
+    "conductivity": "MIL-HDBK-5G (1 Nov 1994), Figure 2.3.1.0 (p. 2-18), read off the graph.",
+    "specific_heat": "MIL-HDBK-5G (1 Nov 1994), Figure 2.3.1.0 (p. 2-18), read off the graph, from 204 °C: below, its line is too near the edge to read, so there is none at 20 °C."
+   }
+  },
+  "source": "Design minimums (S-basis) for normalized (condition N) sheet, plate, and tubing over 0.187 in thick, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "steel-a36",
+  "name": "Steel A36",
+  "properties": {
+   "youngs_modulus": 200000000000,
+   "poissons_ratio": 0.29,
+   "density": 7850,
+   "yield_strength": 250000000,
+   "ultimate_strength": 400000000,
+   "compressive_yield_strength": null,
+   "shear_strength": null,
+   "elongation": 0.2,
+   "thermal_expansion": 1.17e-05,
+   "conductivity": 51.9,
+   "specific_heat": null,
+   "tables": {},
+   "sources": {
+    "youngs_modulus": "Not checked against a source: the usual value.",
+    "poissons_ratio": "Not checked against a source: the usual value.",
+    "density": "Not checked against a source: the usual value.",
+    "yield_strength": "Not checked against a source: ASTM A36's minimum, as usually given.",
+    "ultimate_strength": "Not checked against a source: ASTM A36's minimum, as usually given.",
+    "elongation": "Not checked against a source: ASTM A36's minimum, as usually given.",
+    "thermal_expansion": "Not checked against a source: the usual value.",
+    "conductivity": "Not checked against a source: the usual value."
+   }
+  },
+  "source": "Not checked against a source: typical published values, and ASTM A36's minimum strengths as usually given. MIL-HDBK-5G doesn't have A36. Before flight, take them from the material's certificate."
+ },
+ {
+  "key": "in-718",
+  "name": "Inconel 718, aged",
+  "properties": {
+   "youngs_modulus": 202700000000,
+   "poissons_ratio": 0.29,
+   "density": 8221,
+   "yield_strength": 1034000000,
+   "ultimate_strength": 1276000000,
+   "compressive_yield_strength": 1076000000,
+   "shear_strength": 765300000,
+   "elongation": 0.12,
+   "thermal_expansion": 1.237e-05,
+   "conductivity": 11.69,
+   "specific_heat": 417.1,
+   "tables": {
+    "youngs_modulus": [[116.48, 211200000000], [144.26, 210000000000], [172.04, 209000000000], [199.82, 207300000000], [227.59, 206300000000], [255.37, 205400000000], [293.15, 202700000000], [338.71, 201700000000], [366.48, 199800000000], [394.26, 198400000000], [422.04, 197400000000], [449.82, 195400000000], [477.59, 194300000000], [505.37, 193100000000], [533.15, 191200000000], [560.93, 189800000000], [588.71, 188300000000], [616.48, 186600000000], [644.26, 185300000000], [672.04, 183200000000], [699.82, 181700000000], [727.59, 179600000000], [755.37, 177900000000], [783.15, 176000000000], [810.93, 174100000000], [838.71, 172300000000], [866.48, 170100000000], [894.26, 167800000000], [922.04, 165600000000], [949.82, 162700000000], [977.59, 161100000000], [1005.37, 157800000000], [1033.15, 154800000000], [1060.93, 151900000000], [1088.71, 148900000000]],
+    "yield_strength": [[33.15, 1244000000], [60.93, 1225000000], [77, 1209000000], [88.71, 1199000000], [116.48, 1174000000], [144.26, 1148000000], [172.04, 1123000000], [199.82, 1103000000], [227.59, 1081000000], [255.37, 1062000000], [293.15, 1034000000], [338.71, 1014000000], [366.48, 1005000000], [394.26, 995700000], [422.04, 989400000], [449.82, 983900000], [477.59, 976500000], [505.37, 973400000], [533.15, 969600000], [560.93, 966000000], [588.71, 960500000], [616.48, 955000000], [644.26, 951700000], [672.04, 947700000], [699.82, 944400000], [727.59, 938300000], [755.37, 933300000], [783.15, 929400000], [810.93, 922700000], [838.71, 910700000], [866.48, 895500000], [894.26, 873500000], [922.04, 840100000], [949.82, 799300000], [977.59, 744400000], [1005.37, 646400000], [1033.15, 538700000], [1060.93, 459400000]],
+    "ultimate_strength": [[33.15, 1534000000], [60.93, 1511000000], [77, 1492000000], [88.71, 1478000000], [116.48, 1448000000], [144.26, 1416000000], [172.04, 1385000000], [199.82, 1360000000], [227.59, 1333000000], [255.37, 1309000000], [293.15, 1276000000], [338.71, 1251000000], [366.48, 1240000000], [394.26, 1228000000], [422.04, 1220000000], [449.82, 1213000000], [477.59, 1204000000], [505.37, 1201000000], [533.15, 1196000000], [560.93, 1191000000], [588.71, 1185000000], [616.48, 1178000000], [644.26, 1174000000], [672.04, 1169000000], [699.82, 1165000000], [727.59, 1157000000], [755.37, 1151000000], [783.15, 1146000000], [810.93, 1138000000], [838.71, 1123000000], [866.48, 1104000000], [894.26, 1077000000], [922.04, 1036000000], [949.82, 980800000], [977.59, 897700000], [1005.37, 783700000], [1033.15, 639100000], [1060.93, 504600000]],
+    "thermal_expansion": [[30, 9.062e-06], [40, 9.362e-06], [50, 9.648e-06], [60, 9.92e-06], [77, 1.035e-05], [90, 1.065e-05], [100, 1.087e-05], [120, 1.126e-05], [150, 1.175e-05], [175, 1.206e-05], [200, 1.229e-05], [225, 1.243e-05], [250, 1.248e-05], [273.15, 1.245e-05], [293.15, 1.237e-05], [366.48, 1.281e-05], [422.04, 1.309e-05], [477.59, 1.338e-05], [588.71, 1.387e-05], [699.82, 1.417e-05], [810.93, 1.445e-05], [922.04, 1.496e-05], [1033.15, 1.572e-05], [1116.48, 1.661e-05]],
+    "conductivity": [[10, 1.519], [20, 2.956], [30, 3.998], [40, 4.744], [50, 5.316], [60, 5.784], [77, 6.432], [90, 6.842], [100, 7.119], [120, 7.587], [150, 8.121], [175, 8.453], [200, 8.72], [277.59, 11.42], [293.15, 11.69], [338.71, 12.3], [366.48, 12.69], [422.04, 13.5], [533.15, 15.04], [588.71, 15.92], [699.82, 17.49], [810.93, 19.09], [922.04, 20.74], [1033.15, 22.32], [1133.15, 23.82]],
+    "specific_heat": [[255.37, 402.3], [293.15, 417.1], [338.71, 429], [366.48, 438.8], [422.04, 457.6], [533.15, 490.6], [588.71, 505.4], [699.82, 541.5], [810.93, 573.2], [922.04, 606.7], [1033.15, 644.3], [1133.15, 672]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(b), p. 6-52: 29.4×10³ ksi. By temperature: Figure 6.3.5.1.4(a) (p. 6-56), as a percentage of room temperature, dynamic modulus; read off the graph. Its note: a static modulus may fall more.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(b), p. 6-52.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(b), p. 6-52: 0.297 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(c), p. 6-53: 150 ksi, S-basis, bar 0.25 to 2.5 in, solution treated and aged (AMS 5662 and 5663), lengthwise. By temperature: Figure 6.3.5.1.1 (p. 6-55), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(c), p. 6-53: 185 ksi, S-basis, bar 0.25 to 2.5 in, solution treated and aged (AMS 5662 and 5663), lengthwise. (180 ksi across.) By temperature: Figure 6.3.5.1.1 (p. 6-55), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(c), p. 6-53: 156 ksi, S-basis, bar 0.25 to 2.5 in, solution treated and aged (AMS 5662 and 5663), lengthwise.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(c), p. 6-53: 111 ksi, S-basis, bar 0.25 to 2.5 in, solution treated and aged (AMS 5662 and 5663), lengthwise.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 6.3.5.0(c), p. 6-53: 12%, S-basis, bar 0.25 to 2.5 in, solution treated and aged (AMS 5662 and 5663), lengthwise.",
+    "thermal_expansion": "To 20 °C: NIST Cryogenic Material Properties, Inconel 718 (its fit is within 1.1% of the data). Above: MIL-HDBK-5G (1 Nov 1994), Figure 6.3.5.0 (p. 6-51), read off the graph. Means from 20 °C.",
+    "conductivity": "To -73 °C: NIST Cryogenic Material Properties, Inconel 718 (its fit is within 2% of the data). From 4 °C: MIL-HDBK-5G (1 Nov 1994), Figure 6.3.5.0 (p. 6-51), read off the graph. The two disagree at 20 °C: NIST's is 17% lower.",
+    "specific_heat": "MIL-HDBK-5G (1 Nov 1994), Figure 6.3.5.0 (p. 6-51), read off the graph."
+   }
+  },
+  "source": "Design minimums (S-basis) for solution-treated and aged bar, 0.25 to 2.5 in (AMS 5662 and 5663), lengthwise, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "ti-6al-4v",
+  "name": "Titanium 6Al-4V, annealed",
+  "properties": {
+   "youngs_modulus": 110300000000,
+   "poissons_ratio": 0.31,
+   "density": 4429,
+   "yield_strength": 827400000,
+   "ultimate_strength": 896300000,
+   "compressive_yield_strength": 854900000,
+   "shear_strength": 544700000,
+   "elongation": 0.1,
+   "thermal_expansion": 8.775e-06,
+   "conductivity": 7.367,
+   "specific_heat": 554.7,
+   "tables": {
+    "youngs_modulus": [[33.15, 126600000000], [60.93, 121400000000], [77, 119200000000], [88.71, 117900000000], [116.48, 115800000000], [144.26, 114400000000], [172.04, 113900000000], [199.82, 113800000000], [227.59, 112900000000], [255.37, 112300000000], [293.15, 110300000000], [338.71, 107300000000], [366.48, 105300000000], [394.26, 103300000000], [422.04, 101400000000], [449.82, 99360000000], [477.59, 97340000000], [505.37, 95480000000], [533.15, 93610000000], [560.93, 91860000000], [588.71, 89880000000], [616.48, 87900000000], [644.26, 86050000000], [672.04, 84040000000], [699.82, 81960000000], [727.59, 79210000000], [755.37, 74960000000], [783.15, 68180000000]],
+    "yield_strength": [[33.15, 1460000000], [60.93, 1372000000], [77, 1318000000], [88.71, 1280000000], [116.48, 1192000000], [144.26, 1108000000], [172.04, 1035000000], [199.82, 975500000], [227.59, 924500000], [255.37, 881100000], [293.15, 827400000], [338.71, 771900000], [366.48, 726000000], [394.26, 686500000], [422.04, 649600000], [449.82, 613100000], [477.59, 581200000], [505.37, 555800000], [533.15, 534600000], [560.93, 524700000], [588.71, 514700000], [616.48, 509200000], [644.26, 499100000], [672.04, 493000000], [699.82, 478100000], [727.59, 460400000], [755.37, 436800000], [783.15, 405600000]],
+    "ultimate_strength": [[33.15, 1560000000], [60.93, 1441000000], [77, 1380000000], [88.71, 1344000000], [116.48, 1258000000], [144.26, 1186000000], [172.04, 1120000000], [199.82, 1057000000], [227.59, 1002000000], [255.37, 954500000], [293.15, 896300000], [338.71, 836900000], [366.48, 807300000], [394.26, 776700000], [422.04, 748400000], [449.82, 719400000], [477.59, 696300000], [505.37, 676000000], [533.15, 658400000], [560.93, 645400000], [588.71, 640400000], [616.48, 629900000], [644.26, 622600000], [672.04, 607600000], [699.82, 589600000], [727.59, 567800000], [755.37, 536300000], [783.15, 498500000]],
+    "compressive_yield_strength": [[293.15, 854900000], [338.71, 802900000], [366.48, 742300000], [394.26, 700500000], [422.04, 662700000], [449.82, 628900000], [477.59, 598800000], [505.37, 574000000], [533.15, 556600000], [560.93, 543500000], [588.71, 533600000], [616.48, 527600000], [644.26, 518500000], [672.04, 510700000], [699.82, 497800000], [727.59, 481000000], [755.37, 458000000], [783.15, 425800000]],
+    "shear_strength": [[293.15, 544700000], [338.71, 511500000], [366.48, 490200000], [394.26, 470000000], [422.04, 452100000], [449.82, 435800000], [477.59, 421500000], [505.37, 409200000], [533.15, 399700000], [560.93, 392600000], [588.71, 387100000], [616.48, 381100000], [644.26, 374800000], [672.04, 368100000], [699.82, 359000000], [727.59, 346700000], [755.37, 329600000], [783.15, 307600000]],
+    "thermal_expansion": [[24.82, 6.411e-06], [33.15, 6.621e-06], [60.93, 7.267e-06], [77, 7.53e-06], [88.71, 7.667e-06], [116.48, 7.931e-06], [144.26, 8.116e-06], [199.82, 8.406e-06], [255.37, 8.637e-06], [293.15, 8.775e-06], [366.48, 8.996e-06], [477.59, 9.324e-06], [588.71, 9.632e-06], [699.82, 9.91e-06], [810.93, 1.013e-05], [922.04, 1.026e-05], [1088.71, 1.027e-05]],
+    "conductivity": [[20, 0.8426], [30, 1.656], [40, 1.905], [50, 2.411], [60, 2.917], [77, 3.471], [90, 3.685], [100, 3.804], [120, 4.061], [150, 4.622], [175, 5.195], [200, 5.75], [225, 6.214], [250, 6.593], [273.15, 6.95], [293.15, 7.367], [366.48, 7.652], [422.04, 8.105], [477.59, 8.772], [533.15, 9.577], [588.71, 10.37], [699.82, 11.96], [777.59, 13.07]],
+    "specific_heat": [[285.93, 553.6], [293.15, 554.7], [366.48, 558.2], [422.04, 569.7], [477.59, 579.3], [588.71, 614.5], [699.82, 667.5], [810.93, 724.3], [922.04, 798.3], [1088.71, 916.4]]
+   },
+   "sources": {
+    "youngs_modulus": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53: 16.0×10³ ksi. By temperature: Figure 5.4.1.1.4 (p. 5-64), as a percentage of room temperature, typical, ½ h at temperature; read off the graph.",
+    "poissons_ratio": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53.",
+    "density": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53: 0.16 lb/in³.",
+    "yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53: 120 ksi, A-basis, annealed plate, 0.1875 to 2.000 in (AMS 4911). The lower of the directions given. By temperature: Figure 5.4.1.1.1 (p. 5-62), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "ultimate_strength": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53: 130 ksi, A-basis, annealed plate, 0.1875 to 2.000 in (AMS 4911). The lower of the directions given. By temperature: Figure 5.4.1.1.1 (p. 5-62), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "compressive_yield_strength": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53: 124 ksi, A-basis, annealed plate, 0.1875 to 2.000 in (AMS 4911). The lower of the directions given. By temperature: Figure 5.4.1.1.2 (p. 5-63), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "shear_strength": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53: 79 ksi, A-basis, annealed plate, 0.1875 to 2.000 in (AMS 4911). By temperature: Figure 5.4.1.1.2 (p. 5-63), as a percentage of room temperature, ½ h at temperature; read off the graph.",
+    "elongation": "MIL-HDBK-5G (1 Nov 1994), Table 5.4.1.0(b), p. 5-53: 10%, A-basis, annealed plate, 0.1875 to 2.000 in (AMS 4911).",
+    "thermal_expansion": "MIL-HDBK-5G (1 Nov 1994), Figure 5.4.1.0 (p. 5-61), read off the graph. Means from 21 °C. NIST Cryogenic Material Properties' agree within 2% at -196 °C.",
+    "conductivity": "To 20 °C: NIST Cryogenic Material Properties, Ti-6Al-4V (its fit is within 2% of the data). Above: MIL-HDBK-5G (1 Nov 1994), Figure 5.4.1.0 (p. 5-61), read off the graph.",
+    "specific_heat": "MIL-HDBK-5G (1 Nov 1994), Figure 5.4.1.0 (p. 5-61), read off the graph."
+   }
+  },
+  "source": "Design minimums (A-basis) for annealed plate, 0.1875 to 2.000 in thick, from MIL-HDBK-5G; each property has its own source. MMPDS has since replaced MIL-HDBK-5: before flight, check against it, and the material's certificate."
+ },
+ {
+  "key": "cu-c110",
+  "name": "Copper C110, annealed",
+  "properties": {
+   "youngs_modulus": 115000000000,
+   "poissons_ratio": 0.31,
+   "density": 8940,
+   "yield_strength": 69000000,
+   "ultimate_strength": 220000000,
+   "compressive_yield_strength": null,
+   "shear_strength": null,
+   "elongation": 0.45,
+   "thermal_expansion": 1.657e-05,
+   "conductivity": 392.8,
+   "specific_heat": 389.1,
+   "tables": {
+    "thermal_expansion": [[50, 1.318e-05], [60, 1.355e-05], [77, 1.409e-05], [90, 1.443e-05], [100, 1.466e-05], [120, 1.504e-05], [150, 1.55e-05], [175, 1.581e-05], [200, 1.606e-05], [225, 1.627e-05], [250, 1.643e-05], [273.15, 1.652e-05], [293.15, 1.657e-05]],
+    "conductivity": [[4, 320.4], [10, 778.1], [20, 1368], [30, 1444], [40, 1163], [50, 863.6], [60, 670], [77, 515.1], [90, 465.1], [100, 443.9], [120, 421.8], [150, 408.4], [175, 403.3], [200, 400.1], [225, 397.7], [250, 395.7], [273.15, 394.1], [293.15, 392.8]],
+    "specific_heat": [[20, 7.506], [30, 26.47], [40, 57.84], [50, 96.27], [60, 135.9], [77, 195.9], [90, 232.5], [100, 255.3], [120, 290], [150, 324.1], [175, 343.7], [200, 359], [225, 371.2], [250, 380.6], [273.15, 386.5], [293.15, 389.1]]
+   },
+   "sources": {
+    "youngs_modulus": "Not checked against a source: the usual value.",
+    "poissons_ratio": "Not checked against a source: the usual value.",
+    "density": "Not checked against a source: the usual value.",
+    "yield_strength": "Not checked against a source: a typical value, annealed.",
+    "ultimate_strength": "Not checked against a source: a typical value, annealed.",
+    "elongation": "Not checked against a source: a typical value, annealed.",
+    "thermal_expansion": "NIST Cryogenic Material Properties, for OFHC copper (C10100 and C10200), which C110 is close to: means from 20 °C, from its coefficients (its fit is within 10% of the data).",
+    "conductivity": "NIST Cryogenic Material Properties, for OFHC copper (C10100 and C10200), which C110 is close to, at a residual resistivity ratio of 50 (its fit is within 2% of the data). Below about -200 °C it depends on the copper's purity by several times.",
+    "specific_heat": "NIST Cryogenic Material Properties, for OFHC copper (C10100 and C10200), which C110 is close to (its fit is within 10% of the data)."
+   }
+  },
+  "source": "Thermal properties: NIST's for oxygen-free copper, by temperature. The rest: typical published values, not checked against a source; each says so. Before flight, take them from the material's certificate."
+ },
+ {
+  "key": "brass-360",
+  "name": "Brass 360, half hard",
+  "properties": {
+   "youngs_modulus": 97000000000,
+   "poissons_ratio": 0.31,
+   "density": 8490,
+   "yield_strength": 310000000,
+   "ultimate_strength": 385000000,
+   "compressive_yield_strength": null,
+   "shear_strength": null,
+   "elongation": 0.25,
+   "thermal_expansion": 2.05e-05,
+   "conductivity": 115,
+   "specific_heat": null,
+   "tables": {},
+   "sources": {
+    "youngs_modulus": "Not checked against a source: a typical value.",
+    "poissons_ratio": "Not checked against a source: a typical value.",
+    "density": "Not checked against a source: a typical value.",
+    "yield_strength": "Not checked against a source: a typical value.",
+    "ultimate_strength": "Not checked against a source: a typical value.",
+    "elongation": "Not checked against a source: a typical value.",
+    "thermal_expansion": "Not checked against a source: a typical value.",
+    "conductivity": "Not checked against a source: a typical value."
+   }
+  },
+  "source": "Not checked against a source: typical published values. MIL-HDBK-5G doesn't have it, and NIST's brass is another alloy. Before flight, take them from the material's certificate."
+ }
+]

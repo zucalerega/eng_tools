@@ -1228,6 +1228,78 @@ a number. A few codes come up in more than one place.
 - **... has no bulk modulus, so it can't compress** (`unrunnable`): a user-defined liquid needs one with Compressible
   liquids on. Add it (User-defined > the liquid > Edit), or turn Compressible liquids off (Properties > Models).
 
+### Yansys
+
+- **Only ..., the people added to ..., leads of its part's folder in Vault, and admins can change it**
+  (`not_an_editor`): it's someone else's analysis. *Duplicate to edit* makes a copy of your own, or ask whoever made it to
+  add you (*People*, at the top of the analysis).
+- **An analysis you had is gone from the list**, or **There's no analysis ...**: you can't see its part in Vault any more,
+  or it was deleted. Ask a lead of the part's folder for access, or look in *Deleted analyses*.
+- **... can't see ...'s part in Vault**, or **The analysis's part isn't in Vault, or you can't see it there**
+  (`cant_see_part`): whoever works on an analysis has to see its part. A lead of the part's folder gives access, in Vault.
+- **This browser can't solve**: the solver needs Chrome or Edge 133, or Firefox 134, or newer. Safari can't run it yet.
+  Analyses still open there, with the numbers they came to.
+- **Nothing stops the part moving ...: add a support**: a part that isn't held every way has no answer. A frictionless
+  face holds only in and out, so it takes three that face different ways, or a fixed one.
+- **... isn't on any face of the mesh: pick its faces again**: the part changed, or its body did, and the face is gone.
+- **Two supports move the same place differently**: they share an edge, and each says something else of it. Take the
+  shared face off one, or have them agree.
+- **... shares an edge with another support: only one can hold it**: a remote displacement's faces move as one, so
+  nothing else can hold their edges. Take the other support off the faces beside it.
+- **The part lifts off its compression only supports**: the loads pull it away, so nothing holds it. Check the loads'
+  directions, or hold it another way. **The compression only support didn't settle**: where it touches kept changing;
+  try a smaller element size, or a frictionless support.
+- **... isn't the same on both sides of the cut: solve the whole part**, or **... ties faces on both sides of the cut
+  together**: Geometry's *Symmetry* solves one piece in place of the part, which is only right where the load or support
+  it names mirrors across each cut. Set *Solve* to *Whole part*, or move the cut to where it does.
+- **The cut misses the part**, **The cut leaves nothing of the part**, or **The cut leaves the part in more than one
+  piece**: change *Symmetry*'s position, side, or angle. **The sector's middle face is on its axis**: pick a face to the
+  side, such as a bolt's hole. **The part's surface isn't closed, so it can't be cut**: solve the whole part, or use a
+  STEP file of it.
+- **... load case needs the whole part** (modal and buckling): their shapes needn't be symmetric, so a piece would miss
+  some. Set *Solve* to *Whole part*, in a duplicate if the other load cases use the piece.
+- **... is on the kept piece alone**, or **... is on the part cut away, and is left out**: a warning, not an error. The
+  solve takes every piece to have the same. If the rest of the part doesn't, solve the whole part.
+- **The mesher stopped on this part**: its triangles are ones the mesher can't work with. Try another element size, or a
+  STEP file of the part.
+- **The part can't be swept**: a sweep needs one section all the way between two flat faces. Set *Method* to Automatic
+  or Tetrahedrons.
+- **... is suppressed in the mesh**: a mesh control takes out a face that a load or a support is on. Take the face off
+  one of them.
+- **... ran out of memory: ask for a coarser mesh**: raise the element size, and put the small elements only where the
+  stress is, with a *Face sizing* or a *Sphere of influence*. Closing other tabs helps too.
+- **The part's surface couldn't be remeshed**: the mesh is of its CAD triangles, whose elements are poorer. Try another
+  element size, or take out features much smaller than an element.
+- **A result says the model has changed since this was solved**: something it depends on did (a load, the material's
+  card, a sheet's number, the part's version). Solve it again. Undoing the change brings the result back.
+- **... saved ... after you opened it: copy yours to a new analysis, or load theirs**, or **... changed ...
+  after you opened it: reload it first** (`changed`): two people changed the analysis, or the material's card, at once.
+  Nothing of either is lost: *History* has theirs.
+- **The model isn't one Yansys can keep**, **Two things in the model share the id ...**, **... applies ..., which isn't
+  one of the model's loads**, and the like (`invalid_model`): the page sent something the server doesn't keep, so nothing
+  was saved. Reload the page; if it happens again, report it from Help. **The model is newer than this server knows of**:
+  the page is newer than the server; reload it.
+- **... is missing: a solve needs it**, **The yield strength is more than the ultimate strength**, and the like
+  (`invalid_material`): the card's property it names can't be what was typed. Check its unit first.
+  **...'s table has ... at 20 °C, and the card says ...: make them agree** is a property whose one value isn't its
+  table's at 20 °C: correct whichever's wrong. A table's temperatures go up, each once, and density can't have one.
+  **The yield strength is more than the ultimate strength at ...** compares the two tables there: change both from the
+  same certificate, or correct the table that's wrong.
+- **... is one Yansys comes with, which doesn't change: name yours apart**, or **Someone just made a material with that
+  name** (`name_taken`): give the card another name, such as the stock's heat or its supplier.
+- **The team has ... materials, the most there can be** (`too_many`): an admin deletes ones no longer used.
+- **... is deleted: restore it first** (`deleted`): bring the analysis back from *Deleted analyses*. A deleted material
+  can't be changed: make a new card.
+- **Only whoever made ..., or an admin, can delete or restore it**, or **Only ..., leads of its part's folder in Vault, and
+  admins can say who changes ...** (`not_yours`): ask one of them.
+- **Only an admin can add, change, or delete a material**, or **change the slide template** (`admin_only`): ask an admin.
+  A property you change on an analysis's *Material* panel is for that analysis alone, and needs no admin.
+- **That isn't a PowerPoint file**, or **A slide template can't have slides or macros in it** (`invalid_template`): set
+  the template from *Make slides*, which takes a file's slides out and keeps its style. A file it still can't read:
+  open it in PowerPoint, and save it again as a .pptx.
+- **Slides have no picture of a load case**: only load cases solved since you opened the page have one. Pick *Solve all*,
+  then make the slides.
+
 ### Deals
 
 - **Deals aren't set up on this server** (`deals_off`): the server has no eBay keyset. Whoever runs it

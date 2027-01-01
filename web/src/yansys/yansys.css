@@ -1,0 +1,1587 @@
+/* Yansys: an analysis's editor (the outline, the part, and the panel), its sheets, its report, and its materials. */
+
+.yy-mark-lit {
+    fill: var(--gold);
+}
+
+.yy-loading {
+    padding: 1.5rem;
+}
+
+.yy-search {
+    margin-bottom: 0.9rem;
+}
+
+.yy-foot {
+    margin-top: 1rem;
+    font-size: 0.85rem;
+}
+
+/* --- the editor's frame ---------------------------------------------------------------------- */
+
+.yy-editor {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - 3.5rem);
+    min-height: 28rem;
+    background: var(--bg);
+}
+
+.yy-editor > .notice {
+    margin: 0.5rem 0.75rem 0;
+}
+
+.yy-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    padding: 0.45rem 0.9rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+.yy-toolbar-name,
+.yy-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.yy-toolbar-name {
+    flex: 1 1 20rem;
+    min-width: 0;
+}
+
+.yy-toolbar-name > span[aria-hidden] {
+    color: var(--border-strong);
+}
+
+.yy-toolbar-name input {
+    flex: 0 1 22rem;
+    min-width: 8rem;
+    font-weight: 600;
+    border-color: transparent;
+    background: transparent;
+    padding: 0 0.4rem;
+}
+
+.yy-toolbar-name input:hover {
+    border-color: var(--border-strong);
+}
+
+.yy-toolbar select {
+    height: 1.7rem;
+    font-size: 0.8rem;
+    padding: 0 0.4rem;
+}
+
+.yy-tag {
+    padding: 0.05rem 0.45rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+/* Fields someone who only reads the analysis can't use: laid out as they'd be without it. */
+.yy-read-only {
+    display: contents;
+}
+
+.yy-people li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0;
+}
+
+.yy-status {
+    font-size: 0.8rem;
+    white-space: nowrap;
+}
+
+.yy-status.yy-bad {
+    white-space: normal;
+}
+
+.yy-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 14.5rem minmax(0, 1fr) 20rem;
+    position: relative;
+}
+
+.yy-no-panel {
+    grid-template-columns: 14.5rem minmax(0, 1fr);
+}
+
+.yy-center {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+}
+
+.yy-center-view {
+    position: absolute;
+    inset: 0;
+}
+
+.yy-center-view[hidden] {
+    display: none;
+}
+
+/* --- the outline ----------------------------------------------------------------------------- */
+
+.yy-outline {
+    overflow-y: auto;
+    padding: 0.6rem 0.5rem 1.5rem;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    font-size: 0.88rem;
+}
+
+.yy-outline section + section {
+    margin-top: 0.75rem;
+}
+
+.yy-outline h3 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 0.15rem;
+    padding: 0 0.15rem 0 0.55rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.yy-outline h3 button {
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--muted);
+    font-size: 1.05rem;
+    line-height: 1;
+}
+
+.yy-outline h3 button:hover {
+    color: var(--accent);
+}
+
+.yy-outline ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+button.yy-outline-row {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    height: auto;
+    min-height: 1.8rem;
+    padding: 0.2rem 0.55rem;
+    border: none;
+    background: none;
+    font-weight: 400;
+    text-align: left;
+    white-space: normal;
+}
+
+button.yy-outline-row[aria-current] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 500;
+}
+
+.yy-outline-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+}
+
+.yy-outline-name small {
+    display: block;
+    font-size: 0.76rem;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+/* A load case's, or a requirement's, state: filled when it's done, a ring when it isn't. */
+.yy-mark {
+    flex: none;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    border: 1.5px solid var(--muted);
+}
+
+.yy-mark-good {
+    background: var(--good);
+    border-color: var(--good);
+}
+
+.yy-mark-old {
+    border-color: var(--gold);
+    background: linear-gradient(90deg, var(--gold) 50%, transparent 50%);
+}
+
+.yy-mark-bad {
+    background: var(--danger);
+    border-color: var(--danger);
+    border-radius: 2px;
+}
+
+/* --- the panel ------------------------------------------------------------------------------- */
+
+.yy-panel {
+    overflow-y: auto;
+    padding: 0.8rem 0.9rem 2rem;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    font-size: 0.88rem;
+}
+
+.yy-panel h2 {
+    margin: 0 0 0.75rem;
+    font-size: 1rem;
+}
+
+.yy-panel h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.92rem;
+}
+
+.yy-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+}
+
+.yy-panel-head input {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+}
+
+.yy-panel .notice {
+    margin: 0.6rem 0;
+    font-size: 0.85rem;
+}
+
+.yy-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin: 0 0 0.7rem;
+}
+
+.yy-label {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.yy-field input,
+.yy-field select,
+.yy-load-row input:not([type="checkbox"]),
+.yy-panel-head input {
+    height: 1.9rem;
+    width: 100%;
+    font-size: 0.9rem;
+    padding: 0 0.5rem;
+}
+
+.yy-field textarea {
+    height: auto;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.9rem;
+    line-height: 1.4;
+    resize: vertical;
+}
+
+.yy-field input::placeholder,
+.yy-field textarea::placeholder {
+    color: color-mix(in srgb, var(--muted) 75%, transparent);
+}
+
+.yy-panel input[aria-invalid],
+.yy-materials input[aria-invalid] {
+    border-color: var(--danger);
+}
+
+.yy-amount {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.yy-amount input {
+    flex: 1;
+    min-width: 0;
+}
+
+.yy-unit {
+    flex: none;
+    min-width: 1.6rem;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.yy-under {
+    margin: 0.1rem 0 0;
+    font-size: 0.79rem;
+    line-height: 1.4;
+    color: var(--muted);
+}
+
+.yy-under:empty {
+    display: none;
+}
+
+.yy-bad {
+    color: var(--danger);
+}
+
+button.yy-reset,
+button.yy-link {
+    height: auto;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-size: 0.8rem;
+}
+
+button.yy-link {
+    font-size: inherit;
+    text-align: left;
+}
+
+button.yy-reset:hover,
+button.yy-link:hover {
+    background: none !important;
+    text-decoration: underline;
+}
+
+/* A material's properties, a line each. */
+.yy-property {
+    display: grid;
+    grid-template-columns: 7.2rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.1rem 0.4rem;
+    margin-bottom: 0.35rem;
+}
+
+.yy-property .yy-under {
+    grid-column: 2;
+}
+
+.yy-property .yy-unit {
+    min-width: 3.4rem;
+}
+
+.yy-property .yy-amount {
+    gap: 0.25rem;
+}
+
+.yy-property .yy-amount input {
+    min-width: 3.9rem; /* five figures, whatever's beside it */
+    padding-inline: 0.4rem;
+}
+
+.yy-table-editor {
+    grid-column: 1 / -1;
+    margin: 0.2rem 0 0.6rem;
+    padding: 0.5rem 0.6rem 0.1rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.yy-table-editor textarea {
+    min-height: 7.5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.yy-covers {
+    white-space: nowrap;
+}
+
+.yy-card tr:has(+ .yy-from) > td {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.yy-card .yy-from > td {
+    padding-top: 0.15rem;
+    font-size: 0.79rem;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.yy-source {
+    margin: 0.75rem 0;
+    font-size: 0.79rem;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+.yy-faces {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    min-height: 1.9rem;
+    max-height: 11rem;
+    overflow-y: auto;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    font-size: 0.82rem;
+}
+
+.yy-faces-none {
+    border-color: var(--gold);
+}
+
+.yy-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.05rem 0.2rem 0.05rem 0.45rem;
+    border-radius: 4px;
+    background: var(--accent-soft);
+}
+
+.yy-chip button {
+    height: 1.2rem;
+    width: 1.2rem;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: 0.95rem;
+    color: var(--muted);
+}
+
+.yy-faces-more {
+    display: flex;
+    gap: 0.4rem;
+}
+
+.yy-faces-more select {
+    flex: 1;
+}
+
+.yy-checks {
+    margin: 0 0 0.75rem;
+    padding: 0;
+    border: none;
+}
+
+.yy-checks legend {
+    padding: 0;
+    margin-bottom: 0.25rem;
+}
+
+.yy-loads legend {
+    width: 100%;
+}
+
+.yy-checks > label,
+.yy-tick {
+    display: block;
+    margin: 0.25rem 0;
+}
+
+/* A group of a panel's fields. */
+.yy-section {
+    margin: 0 0 0.4rem;
+    padding: 0.6rem 0 0;
+    border: none;
+    border-top: 1px solid var(--border);
+}
+
+.yy-section legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 0.5rem;
+    padding: 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.yy-section legend + * {
+    clear: both;
+}
+
+.yy-section .yy-tick {
+    margin: 0 0 0.6rem;
+}
+
+select.yy-from-face {
+    height: 1.9rem;
+    width: 100%;
+    margin-bottom: 0.7rem;
+    font-size: 0.86rem;
+}
+
+/* A name beside its field, where they're short. */
+.yy-section > .yy-field {
+    display: grid;
+    grid-template-columns: 8.2rem minmax(0, 1fr);
+    align-items: center;
+    gap: 0.1rem 0.5rem;
+    margin-bottom: 0.4rem;
+}
+
+.yy-section > .yy-field .yy-under {
+    grid-column: 2;
+}
+
+.yy-load-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6.5rem;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.1rem;
+}
+
+.yy-limit {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: 0.5rem;
+}
+
+.yy-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.75rem 0;
+}
+
+.yy-actions p {
+    flex-basis: 100%;
+}
+
+.yy-actions input {
+    flex: 1;
+    min-width: 0;
+    height: 1.7rem;
+    font-size: 0.85rem;
+}
+
+.yy-todo {
+    font-size: 0.84rem;
+}
+
+.yy-todo p {
+    margin: 0;
+    font-weight: 500;
+}
+
+.yy-todo ul {
+    margin: 0.2rem 0 0;
+    padding-left: 1.1rem;
+}
+
+.yy-part-name {
+    margin: 0 0 0.6rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.yy-facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin: 0.6rem 0;
+}
+
+.yy-facts > div {
+    display: contents;
+}
+
+.yy-facts dt,
+.yy-facts dd {
+    margin: 0;
+    padding: 0.28rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.yy-facts dt {
+    color: var(--muted);
+}
+
+.yy-facts dd {
+    padding-left: 0.75rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+
+.yy-stale dd {
+    color: var(--muted);
+    text-decoration: line-through;
+}
+
+.yy-results {
+    margin-top: 1.1rem;
+}
+
+.yy-verdict {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin: 0.75rem 0;
+}
+
+.yy-met {
+    flex: none;
+    padding: 0.05rem 0.45rem;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--muted);
+}
+
+.yy-met-yes {
+    color: var(--good);
+    border-color: currentColor;
+}
+
+.yy-met-no {
+    color: #fff;
+    background: var(--danger);
+    border-color: var(--danger);
+}
+
+:root[data-theme="dark"] .yy-met-no {
+    color: #1a0607;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .yy-met-no {
+        color: #1a0607;
+    }
+}
+
+/* --- the part ---------------------------------------------------------------------------------- */
+
+.yy-view {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: linear-gradient(var(--surface), var(--bg));
+}
+
+.yy-canvas {
+    position: absolute;
+    inset: 0;
+}
+
+.yy-canvas canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+}
+
+.yy-triad {
+    position: absolute;
+    left: 0.4rem;
+    bottom: 0.4rem;
+    width: 4.6rem;
+    height: 4.6rem;
+    pointer-events: none;
+}
+
+.yy-triad text {
+    font: 600 11px var(--font-brand);
+    text-anchor: middle;
+    dominant-baseline: central;
+}
+
+.yy-view-note {
+    position: absolute;
+    inset: 40% 1rem auto;
+    text-align: center;
+    color: var(--muted);
+}
+
+.yy-views {
+    position: absolute;
+    right: 0.6rem;
+    bottom: 0.6rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+}
+
+.yy-opening {
+    position: absolute;
+    right: 0.6rem;
+    bottom: 2.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.83rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.yy-opening select {
+    height: 1.7rem;
+    font-size: 0.83rem;
+    padding: 0 0.4rem;
+}
+
+.yy-opening input {
+    width: 11rem;
+}
+
+.yy-opening output {
+    min-width: 4.5rem;
+}
+
+.yy-whole-shown {
+    display: block;
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+}
+
+.yy-views button[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.yy-views button {
+    padding: 0 0.45rem;
+    font-weight: 400;
+}
+
+.yy-showing {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.6rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.83rem;
+}
+
+.yy-showing select {
+    height: 1.7rem;
+    font-size: 0.83rem;
+    padding: 0 0.4rem;
+}
+
+.yy-legend {
+    margin: 0;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.yy-view > .yy-legend {
+    position: absolute;
+    left: 0.75rem;
+    top: 3.1rem;
+    pointer-events: none;
+}
+
+.yy-legend figcaption {
+    margin-bottom: 0.65rem;
+    font-weight: 600;
+}
+
+.yy-legend ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.yy-legend li {
+    display: flex;
+    gap: 0.45rem;
+    height: 1.35rem;
+    line-height: 0;
+}
+
+.yy-swatch {
+    width: 1.1rem;
+    height: 100%;
+}
+
+.yy-legend-low {
+    height: 0 !important;
+}
+
+.yy-under-mouse {
+    position: absolute;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    background: var(--heading);
+    color: var(--surface);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.yy-waiting {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: 0.85rem;
+}
+
+.yy-spinner {
+    width: 0.85rem;
+    height: 0.85rem;
+    border: 2px solid var(--border-strong);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: yy-spin 0.9s linear infinite;
+}
+
+@keyframes yy-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .yy-spinner {
+        animation-duration: 4s;
+    }
+}
+
+/* What's selected on the mesh. */
+.yy-probe {
+    position: absolute;
+    top: 3.1rem;
+    right: 0.6rem;
+    width: 17.5rem;
+    max-width: calc(100% - 1.2rem);
+    max-height: calc(100% - 6.5rem);
+    overflow-y: auto;
+    padding: 0.5rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-size: 0.82rem;
+}
+
+.yy-probe header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.yy-probe .yy-facts {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    margin: 0.3rem 0;
+}
+
+.yy-probe dd {
+    overflow-wrap: anywhere;
+}
+
+.yy-probe .table {
+    font-size: inherit;
+}
+
+.yy-probe .table td {
+    padding: 0.2rem 0;
+}
+
+.yy-id input {
+    width: 5.5rem;
+    height: 1.7rem;
+    font-size: 0.83rem;
+    padding: 0 0.4rem;
+}
+
+.yy-id .yy-label,
+.yy-id .yy-under {
+    display: none;
+}
+
+.yy-id .yy-field {
+    margin: 0;
+}
+
+/* --- graphs ------------------------------------------------------------------------------------ */
+
+.yy-chart {
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
+    --series-4: #f2a600;
+    margin: 0 0 0.75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .yy-chart {
+        --series-1: #338ced;
+        --series-2: #e76624;
+        --series-3: #00a888;
+        --series-4: #d28e05;
+    }
+}
+
+:root[data-theme="dark"] .yy-chart {
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+}
+
+.yy-chart figcaption {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.4rem;
+    min-height: 1.7rem;
+    font-size: 0.85rem;
+}
+
+.yy-chart figcaption strong {
+    margin-right: auto;
+}
+
+.yy-chart select {
+    min-width: 0;
+    height: 1.6rem;
+    padding: 0 0.3rem;
+    font-size: 0.8rem;
+}
+
+.yy-chart svg {
+    display: block;
+    width: 100%;
+}
+
+.yy-axes line {
+    stroke: var(--border);
+}
+
+.yy-axes line[data-zero="true"] {
+    stroke: var(--border-strong);
+}
+
+.yy-axes text,
+.yy-mark-label {
+    font-size: 11px;
+    fill: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.yy-mark-label {
+    fill: var(--text);
+}
+
+.yy-plot {
+    fill: none;
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.yy-dot {
+    stroke: var(--surface) !important;
+    stroke-width: 2;
+}
+
+.yy-series-1 {
+    stroke: var(--series-1);
+}
+
+.yy-series-2 {
+    stroke: var(--series-2);
+}
+
+.yy-series-3 {
+    stroke: var(--series-3);
+}
+
+.yy-series-4 {
+    stroke: var(--series-4);
+}
+
+circle.yy-series-1,
+span.yy-series-1 {
+    fill: var(--series-1);
+    background: var(--series-1);
+}
+
+circle.yy-series-2,
+span.yy-series-2 {
+    fill: var(--series-2);
+    background: var(--series-2);
+}
+
+circle.yy-series-3,
+span.yy-series-3 {
+    fill: var(--series-3);
+    background: var(--series-3);
+}
+
+circle.yy-series-4,
+span.yy-series-4 {
+    fill: var(--series-4);
+    background: var(--series-4);
+}
+
+.yy-cross {
+    stroke: var(--muted);
+    pointer-events: none;
+}
+
+.yy-chart-read {
+    min-height: 1.2rem;
+    margin: 0.15rem 0 0;
+    font-size: 0.79rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.yy-chart-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1rem;
+    margin: 0.3rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.82rem;
+}
+
+.yy-chart-key span {
+    display: inline-block;
+    width: 1rem;
+    height: 2px;
+    margin-right: 0.3rem;
+    vertical-align: middle;
+}
+
+.yy-chart [role="button"] {
+    cursor: pointer;
+    outline: none;
+}
+
+.yy-bar {
+    fill: var(--series-1);
+}
+
+.yy-chart [role="button"]:hover .yy-bar,
+.yy-chart [role="button"]:focus-visible .yy-bar {
+    opacity: 0.8;
+}
+
+.yy-bar[data-lit] {
+    fill: #d6008f; /* as the elements it picks out are (View.ts) */
+}
+
+.yy-materials .table {
+    font-size: 0.86rem;
+}
+
+.yy-pick {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+}
+
+.yy-materials .yy-chart {
+    max-width: 48rem;
+}
+
+/* --- requirements ------------------------------------------------------------------------------ */
+
+.yy-center > .yy-requirements {
+    padding: 1rem 1.25rem 2rem;
+}
+
+.yy-requirements-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.9rem;
+    margin-bottom: 0.9rem;
+}
+
+.yy-requirements-head h2 {
+    margin: 0;
+}
+
+.yy-requirements-head button {
+    margin-left: auto;
+}
+
+.yy-requirements .table {
+    font-size: 0.87rem;
+}
+
+.yy-requirements td .yy-under {
+    display: block;
+}
+
+.table tr.yy-selected {
+    background: var(--accent-soft);
+}
+
+/* --- sheets ------------------------------------------------------------------------------------ */
+
+.yy-sheet {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.yy-sheet-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.45rem 0.6rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+}
+
+.yy-sheet-bar input,
+.yy-sheet-bar select {
+    height: 1.8rem;
+    font-size: 0.86rem;
+    padding: 0 0.45rem;
+}
+
+.yy-sheet-bar button {
+    height: 1.8rem;
+}
+
+.yy-sheet-bar button[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+.yy-sheet-name {
+    width: 7.5rem;
+    font-weight: 600;
+}
+
+.yy-sheet-shown {
+    width: 5rem;
+}
+
+.yy-sheet-note {
+    flex: 1 1 10rem;
+}
+
+.yy-formula {
+    flex: 2 1 14rem;
+    font-family: var(--font-mono);
+}
+
+.yy-sheet-problem {
+    margin: 0;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.85rem;
+    background: var(--danger-soft);
+}
+
+.yy-sheet-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+
+.yy-grid {
+    flex: 1 1 60%;
+    overflow: auto;
+    outline: none;
+    background: var(--surface);
+}
+
+.yy-grid table {
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    font-size: 0.86rem;
+}
+
+.yy-grid th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 1.55rem;
+    background: var(--surface-2);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 500;
+}
+
+.yy-grid tbody th {
+    top: auto;
+    left: 0;
+    width: 2.4rem;
+    min-width: 2.4rem;
+}
+
+.yy-grid thead th:first-child {
+    left: 0;
+    z-index: 2;
+    width: 2.4rem;
+}
+
+.yy-widen {
+    position: absolute;
+    top: 0;
+    right: -3px;
+    width: 7px;
+    height: 100%;
+    cursor: col-resize;
+}
+
+.yy-grid td {
+    height: 1.65rem;
+    max-width: 0;
+    padding: 0 0.4rem;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    cursor: cell;
+}
+
+.yy-grid td > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.yy-number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Words run on over the empty cells beside them, as in any spreadsheet. */
+.yy-grid td.yy-words > span {
+    overflow: visible;
+}
+
+.yy-grid td.yy-number:not(:empty) {
+    position: relative;
+}
+
+.yy-grid td.yy-number > span:not(:empty) {
+    background: var(--surface);
+}
+
+.yy-bold,
+.yy-title {
+    font-weight: 600;
+}
+
+.yy-title {
+    font-size: 0.98rem;
+    color: var(--heading);
+}
+
+.yy-named {
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.yy-wrong {
+    color: var(--danger);
+    font-weight: 700;
+}
+
+.yy-grid td.yy-at {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.yy-grid td input {
+    width: calc(100% + 0.8rem);
+    height: 1.6rem;
+    margin: 0 -0.4rem;
+    padding: 0 0.35rem;
+    border: none;
+    border-radius: 0;
+    font-size: 0.86rem;
+    box-shadow: none;
+}
+
+.yy-written {
+    flex: 0 1 26rem;
+    min-width: 17rem;
+    overflow: auto;
+    padding: 0.9rem 1.1rem 2rem;
+    border-left: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.yy-sheet-head {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 14.5rem;
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.5rem;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+}
+
+.yy-sheet-head input {
+    flex: 1;
+    min-width: 0;
+    height: 1.7rem;
+    font-size: 0.85rem;
+}
+
+.yy-handcalc h4 {
+    margin: 1.3rem 0 0.3rem;
+    font-size: 0.98rem;
+}
+
+.yy-handcalc h4:first-child {
+    margin-top: 0;
+}
+
+.yy-line {
+    padding: 0.45rem 0;
+}
+
+.yy-equation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.45rem;
+    font-size: 1.04rem;
+}
+
+.yy-math math {
+    font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math, serif;
+}
+
+.yy-line-note {
+    margin: 0.1rem 0 0;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+/* --- the report -------------------------------------------------------------------------------- */
+
+.yy-report {
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: 1.25rem 1.75rem 4rem;
+}
+
+.yy-report-bar {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.yy-report h1 {
+    margin: 0.25rem 0;
+}
+
+.yy-report h2 {
+    margin: 2.2rem 0 0.75rem;
+}
+
+.yy-report h3 {
+    margin: 1.4rem 0 0.4rem;
+    font-size: 1rem;
+}
+
+.yy-report img {
+    display: block;
+    max-width: 100%;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.yy-report .table {
+    font-size: 0.86rem;
+}
+
+.yy-report .yy-facts {
+    max-width: 32rem;
+}
+
+.yy-report-note {
+    white-space: pre-line;
+}
+
+.yy-report-picture {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    margin: 0.75rem 0;
+}
+
+.yy-report-picture img {
+    width: 78%;
+    height: auto;
+}
+
+/* --- materials, and history ---------------------------------------------------------------------- */
+
+.yy-materials h2 {
+    margin: 1.75rem 0 0.6rem;
+}
+
+/* A card's name keeps room to be read: the properties' headings wrap instead, and the table scrolls when it's narrow. */
+.yy-materials td:first-child {
+    min-width: 13rem;
+}
+
+.yy-materials .yy-property-head {
+    white-space: normal;
+}
+
+.yy-property-head span {
+    display: block;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 400;
+}
+
+.yy-history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.yy-history li {
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.yy-history li button {
+    float: right;
+}
+
+.yy-history li input {
+    width: 100%;
+    height: 1.8rem;
+    margin-top: 0.35rem;
+    font-size: 0.86rem;
+}
+
+.yy-template {
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+}
+
+.yy-help {
+    max-width: 46rem;
+}
+
+@media (max-width: 1000px) {
+    .yy-body {
+        grid-template-columns: 11rem minmax(0, 1fr) 17rem;
+    }
+
+    .yy-no-panel {
+        grid-template-columns: 11rem minmax(0, 1fr);
+    }
+
+    .yy-sheet-head {
+        width: 11rem;
+    }
+}
+
+/* Too narrow for three side by side: one under another. */
+@media (max-width: 760px) {
+    .yy-editor {
+        height: auto;
+    }
+
+    .yy-body,
+    .yy-no-panel {
+        display: block;
+    }
+
+    .yy-outline,
+    .yy-panel {
+        border: none;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .yy-center {
+        min-height: 26rem;
+    }
+
+    .yy-sheet-head {
+        position: static;
+        width: auto;
+    }
+
+    .yy-written {
+        display: none;
+    }
+}
+
+@media print {
+    .topbar,
+    .yy-toolbar,
+    .yy-outline,
+    .yy-panel,
+    .yy-report-bar,
+    .yy-editor > .notice {
+        display: none !important;
+    }
+
+    .yy-editor,
+    .yy-body,
+    .yy-center {
+        display: block;
+        height: auto;
+        overflow: visible;
+        background: none;
+    }
+
+    .yy-report {
+        max-width: none;
+        padding: 0;
+    }
+
+    .yy-report section,
+    .yy-line,
+    .yy-report tr {
+        break-inside: avoid-page;
+    }
+
+    .yy-report > section {
+        break-inside: auto;
+    }
+
+    .yy-swatch,
+    .yy-met-no {
+        print-color-adjust: exact;
+    }
+}

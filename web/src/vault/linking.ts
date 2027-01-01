@@ -4,8 +4,8 @@ import { vaultApi } from "./api";
 import { VaultMark } from "./components";
 import { fileFormat, kindOf, parentOf, titleBeside } from "./paths";
 
-// Vault's files as FullFlow takes them (vaultLink.ts). What reads a file's 3D model to weigh it loads only when one's
-// read (caliper/solid.ts).
+// Vault's files as the other apps take them (vaultLink.ts). What reads a file's 3D model, to weigh it
+// (caliper/solid.ts) or for its shape (caliper/shape.ts), loads only when one's read.
 
 const linkable = (name: string) => ["part", "assembly"].includes(kindOf(name)) || fileFormat(name) !== null;
 
@@ -31,4 +31,6 @@ export const vaultLinker: VaultLinker = {
         new Map((await vaultApi.sync(0)).files.map((one) => [one.id, one.deleted_at ? null : one.version])),
     mark: (size) => createElement(VaultMark, { size }),
     read: async (file, configuration) => (await import("./caliper/solid")).readSolid(file, configuration),
+    shape: async (file, version, configuration) =>
+        (await import("./caliper/shape")).readShape(file, version, configuration),
 };

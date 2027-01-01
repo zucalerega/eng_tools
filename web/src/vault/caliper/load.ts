@@ -3,7 +3,7 @@ import { vaultApi, type CaliperComponent, type CaliperModel, type CaliperModelKe
 import { readMesh, type Mesh } from "./format";
 import { fromRows, IDENTITY, type Body, type Model, type Node, type Shape, type Source, type Why } from "./model";
 import { fileFormat } from "../paths";
-import { bodiesOfCad, modelFromCad, readCadFile, type CadFormat } from "./step";
+import { bodiesOfCad, modelFromCad, readCadFile, type CadFormat, type Detail } from "./step";
 import { modelFromStl } from "./stl";
 
 // Caliper's model of a file, from wherever it comes: a part's mesh, or an assembly's components and their parts'
@@ -316,7 +316,12 @@ export async function assemblyModel(
 }
 
 /** A STEP, IGES, or STL file's model, read from the file itself. */
-export async function cadModel(fileId: number, version: number, name: string): Promise<Model> {
+export async function cadModel(
+    fileId: number,
+    version: number,
+    name: string,
+    detail: Detail = "drawn",
+): Promise<Model> {
     const format = fileFormat(name);
     if (!format) {
         throw new Error(`Caliper reads STEP, IGES, and STL files, and ${name} isn't one.`);
@@ -325,5 +330,5 @@ export async function cadModel(fileId: number, version: number, name: string): P
     if (format === "stl") {
         return modelFromStl(bytes, `stl:${fileId}:${version}`);
     }
-    return modelFromCad(await readCadFile(bytes, format));
+    return modelFromCad(await readCadFile(bytes, format, detail));
 }

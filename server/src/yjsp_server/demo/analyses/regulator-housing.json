@@ -1,0 +1,296 @@
+{
+  "name": "Regulator housing, proof and burst",
+  "part": "Kestrel/Fluids/Regulator housing.step",
+  "model": {
+    "format": 1,
+    "part": null,
+    "material": {
+      "from": "library:al-6061-t6"
+    },
+    "units": "US",
+    "note": "The pressurant regulator's housing at proof and burst, against Lamé's thick wall.",
+    "mesh": {
+      "size": "0.2 in",
+      "curvature": 16
+    },
+    "supports": [
+      {
+        "id": "seat",
+        "name": "Flange seat",
+        "type": "frictionless",
+        "faces": [
+          {
+            "face": 2,
+            "area": 1256,
+            "at": [
+              0,
+              0,
+              0
+            ]
+          }
+        ],
+        "note": "The open end sits on the manifold, free to grow outward. Its bolts aren't in this."
+      },
+      {
+        "id": "center",
+        "name": "Centered",
+        "type": "cylindrical",
+        "radial": false,
+        "axial": false,
+        "tangential": true,
+        "faces": [
+          {
+            "face": 4,
+            "area": 12563.8746,
+            "at": [
+              0,
+              0,
+              40
+            ]
+          }
+        ],
+        "note": "Keeps it from drifting or turning, and takes no load."
+      }
+    ],
+    "loads": [
+      {
+        "id": "meop",
+        "name": "MEOP",
+        "type": "pressure",
+        "faces": [
+          {
+            "face": 0,
+            "area": 5747.2387,
+            "at": [
+              0,
+              0,
+              30.5
+            ]
+          },
+          {
+            "face": 1,
+            "area": 650.018,
+            "at": [
+              0,
+              0,
+              64.016
+            ]
+          },
+          {
+            "face": 3,
+            "area": 313.6387,
+            "at": [
+              0,
+              0,
+              66
+            ]
+          }
+        ],
+        "magnitude": "=MEOP",
+        "note": "Everything the gas touches."
+      }
+    ],
+    "cases": [
+      {
+        "id": "proof",
+        "name": "Proof",
+        "type": "static",
+        "loads": [
+          {
+            "load": "meop",
+            "factor": "=FOS_proof"
+          }
+        ],
+        "note": "The hydrostatic proof test."
+      },
+      {
+        "id": "burst",
+        "name": "Burst",
+        "type": "static",
+        "loads": [
+          {
+            "load": "meop",
+            "factor": "=FOS_burst"
+          }
+        ],
+        "note": "What it has to hold without bursting."
+      }
+    ],
+    "requirements": [
+      {
+        "id": "r1",
+        "name": "PRS-01",
+        "text": "The housing shall not yield at proof pressure",
+        "source": "Pressure vessel rules (made up)",
+        "check": {
+          "type": "result",
+          "case": "proof",
+          "measure": "yield_factor_away"
+        },
+        "op": ">=",
+        "limit": "1"
+      },
+      {
+        "id": "r2",
+        "name": "PRS-02",
+        "text": "The housing shall not burst at burst pressure",
+        "source": "Pressure vessel rules (made up)",
+        "check": {
+          "type": "result",
+          "case": "burst",
+          "measure": "ultimate_factor_away"
+        },
+        "op": ">=",
+        "limit": "1"
+      },
+      {
+        "id": "r3",
+        "name": "PRS-03",
+        "text": "The seat shall push back as hard as the gas pushes on the closed end, within 2%",
+        "source": "How the team checks an analysis (made up)",
+        "check": {
+          "type": "formula",
+          "text": "=abs(result(\"Proof\", \"reaction_z\")/F_end + 1)"
+        },
+        "op": "<=",
+        "limit": "0.02"
+      },
+      {
+        "id": "r4",
+        "name": "PRS-04",
+        "text": "The housing shall pass a hydrostatic proof test",
+        "source": "Pressure vessel rules (made up)",
+        "check": {
+          "type": "manual",
+          "met": null
+        },
+        "op": ">=",
+        "limit": ""
+      }
+    ],
+    "sheets": [
+      {
+        "id": "calcs",
+        "name": "Hand calcs",
+        "cells": {
+          "A1": {
+            "text": "Pressures",
+            "style": "title"
+          },
+          "A2": {
+            "text": "Maximum expected operating pressure"
+          },
+          "B2": {
+            "text": "4500 psi",
+            "name": "MEOP",
+            "note": "The pressurant bottle's fill (made up)"
+          },
+          "A3": {
+            "text": "Proof factor"
+          },
+          "B3": {
+            "text": "1.5",
+            "name": "FOS_proof"
+          },
+          "A4": {
+            "text": "Burst factor"
+          },
+          "B4": {
+            "text": "2.5",
+            "name": "FOS_burst"
+          },
+          "A5": {
+            "text": "Proof pressure"
+          },
+          "B5": {
+            "text": "=FOS_proof*MEOP",
+            "name": "p",
+            "unit": "psi"
+          },
+          "A6": {
+            "text": "Thick wall at the bore (Lamé)",
+            "style": "title"
+          },
+          "A7": {
+            "text": "Outside radius"
+          },
+          "B7": {
+            "text": "25 mm",
+            "name": "r_o"
+          },
+          "A8": {
+            "text": "Inside radius"
+          },
+          "B8": {
+            "text": "15 mm",
+            "name": "r_i"
+          },
+          "A9": {
+            "text": "Hoop stress"
+          },
+          "B9": {
+            "text": "=p*(r_o^2+r_i^2)/(r_o^2-r_i^2)",
+            "name": "sigma_h",
+            "unit": "ksi"
+          },
+          "A10": {
+            "text": "Axial stress"
+          },
+          "B10": {
+            "text": "=p*r_i^2/(r_o^2-r_i^2)",
+            "name": "sigma_a",
+            "note": "The closed end's push, over the wall",
+            "unit": "ksi"
+          },
+          "A11": {
+            "text": "Radial stress"
+          },
+          "B11": {
+            "text": "=-p",
+            "name": "sigma_r",
+            "unit": "ksi"
+          },
+          "A12": {
+            "text": "Von Mises stress"
+          },
+          "B12": {
+            "text": "=sqrt(((sigma_h-sigma_a)^2+(sigma_a-sigma_r)^2+(sigma_r-sigma_h)^2)/2)",
+            "name": "sigma_vm",
+            "unit": "ksi"
+          },
+          "A13": {
+            "text": "Safety factor to yield at proof"
+          },
+          "B13": {
+            "text": "=material.yield_strength/sigma_vm",
+            "name": "n_y"
+          },
+          "A14": {
+            "text": "Against the analysis",
+            "style": "title"
+          },
+          "A15": {
+            "text": "The gas's push on the closed end"
+          },
+          "B15": {
+            "text": "=p*pi*r_i^2",
+            "name": "F_end",
+            "unit": "lbf",
+            "note": "What the seat has to push back with"
+          },
+          "A16": {
+            "text": "Peak over Lamé's"
+          },
+          "B16": {
+            "text": "=result(\"Proof\", \"max_von_mises_away\")/sigma_vm",
+            "name": "k_peak",
+            "note": "At the fillet by the closed end, which bends: Lamé's is the plain bore's, away from it"
+          }
+        },
+        "widths": {
+          "A": 250
+        }
+      }
+    ]
+  }
+}

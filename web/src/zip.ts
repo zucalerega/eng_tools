@@ -189,3 +189,54 @@ export function crc32(data: Uint8Array): number {
     }
     return (crc ^ 0xffffffff) >>> 0;
 }
+
+/** A .zip of files, each deflated where that makes it smaller. */
+export async function writeZip(files: Iterable<[path: string, data: Uint8Array<ArrayBuffer>]>): Promise<Blob> {
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    const directory: Uint8Array<ArrayBuffer>[] = [];
+    let at = 0;
+    for (const [path, data] of files) {
+        const packed = await deflate(data);
+        const small = packed.length < data.length;
+        const body = small ? packed : data;
+        const name = new TextEncoder().encode(path);
+        // What the local header and the directory both say of it. 0x0800: its name is UTF-8. The date is zip's first.
+        const said = new DataView(new ArrayBuffer(26));
+        [20, 0x0800, small ? DEFLATED : STORED, 0, 0x21].forEach((value, i) => said.setUint16(2 * i, value, true));
+        said.setUint32(10, crc32(data), true);
+        said.setUint32(14, body.length, true);
+        said.setUint32(18, data.length, true);
+        said.setUint16(22, name.length, true);
+        const local = new DataView(new ArrayBuffer(4));
+        local.setUint32(0, LOCAL, true);
+        parts.push(bytesOf(local), bytesOf(said), name, body);
+        const entry = new DataView(new ArrayBuffer(6));
+        entry.setUint32(0, ENTRY, true);
+        entry.setUint16(4, 20, true);
+        const where = new DataView(new ArrayBuffer(14)); // no comment, on disk 0, nothing special
+        where.setUint32(10, at, true);
+        directory.push(bytesOf(entry), bytesOf(said), bytesOf(where), name);
+        at += 30 + name.length + body.length;
+    }
+    const size = directory.reduce((sum, one) => sum + one.length, 0);
+    const count = directory.length / 4;
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, END, true);
+    end.setUint16(8, count, true);
+    end.setUint16(10, count, true);
+    end.setUint32(12, size, true);
+    end.setUint32(16, at, true);
+    return new Blob([...parts, ...directory, bytesOf(end)], { type: "application/zip" });
+}
+
+const bytesOf = (view: DataView<ArrayBuffer>) => new Uint8Array(view.buffer);
+
+async function deflate(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+    const input = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start(controller) {
+            controller.enqueue(data);
+            controller.close();
+        },
+    });
+    return new Uint8Array(await new Response(input.pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+}

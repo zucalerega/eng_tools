@@ -13,7 +13,7 @@ goes between them.
 > tool work and are tested. Vault's SolidWorks add-in had its first run in SolidWorks
 > in September 2026, and is for SolidWorks 2026 since October 2026. See [docs/design.md](docs/design.md) for how the site works, and
 > [docs/vault.md](docs/vault.md), [docs/yorg.md](docs/yorg.md), [docs/piper.md](docs/piper.md),
-> [docs/buildflow.md](docs/buildflow.md), and [docs/fullflow.md](docs/fullflow.md) for each app and its roadmap.
+> [docs/buildflow.md](docs/buildflow.md), [docs/fullflow.md](docs/fullflow.md), and [docs/yansys.md](docs/yansys.md) for each app and its roadmap.
 
 ## About
 
@@ -1025,6 +1025,71 @@ waits for their fit to finish or be stopped, and a fit for their run, and all of
 
 [docs/fullflow.md](docs/fullflow.md) has the plan.
 
+## Yansys: analyses
+
+Yansys (`/yansys`) says how a part in Vault holds up: its stress, how far it moves, the frequencies it rings at, and when
+it buckles. It's finite element analysis, solved in your browser by CalculiX, an open solver, and it keeps the
+requirements, the hand calculations, and the results together.
+
+**It's experimental.** It's checked against textbook solutions, not yet against another program or a test: check a margin
+another way before flight hardware relies on it.
+
+- **New analysis** picks a part from Vault (a SolidWorks part, or a STEP file), at its latest version. An outline on the
+  left has everything about it, and what's selected there is set on the right, beside the part. Everything saves by
+  itself, **Undo** and **Redo** work on all of it, and **History** has every version.
+- **Who can edit it:** whoever made it, the people they add (**People**, at the top), leads of its part's folder in Vault,
+  and admins. Everyone else who can see the part in Vault can view the analysis, solve it without keeping the result, and
+  duplicate it to work on their own copy. Someone who can't see the part doesn't see its analyses.
+- **Material:** pick one of the team's cards, or one Yansys comes with. A property changed here is changed for this
+  analysis alone, unless an admin saves it to the team's card or as a new one: only admins change cards. **Materials** has all the cards, each with its
+  source and its history. The ones Yansys comes with are mostly the design minimums of MIL-HDBK-5G, and NIST's
+  measurements for the cold, with the table or figure each property is from. MIL-HDBK-5G is from 1994, and MMPDS has
+  replaced it, and a few values (Steel A36, Brass 360, and some of 316 and C110) aren't checked against a source, and
+  say so: before flight, check yours against MMPDS and the stock's certificate.
+  A property can have a **table** by temperature, pasted from a spreadsheet, with its source; **View** shows a card's
+  properties, their graphs, and where each is from. A load case with a thermal condition is solved with the material as
+  it is at that temperature, and says which properties it had none for.
+  A graph shows each one's stress-strain curve, drawn from its card (an approximation past yield, and it says so), and
+  **Materials** compares up to four.
+- **Mesh:** tetrahedrons, or a sweep (Hex20 and Wedge15) where the part's section allows it, with quadratic or linear
+  elements. Set the element size, the growth rate, and how curves and thin walls are refined; leave out fillets and
+  holes too small to matter (**Defeaturing**); and add **mesh controls**: face and edge sizing, a sphere of influence,
+  refinement, or faces to suppress. Four quality metrics are graphed, and a bar picks out its elements on the part.
+- **Symmetry** (under Geometry) solves half of a symmetric part, or one sector of a round one (one bolt's eighth of a ring
+  with eight), in place of all of it. Loads are typed as the whole part's. The part, supports, and loads have to mirror
+  across each cut; modal and buckling load cases need the whole part. A load or support that's wholly to one side of a cut
+  is solved as if every piece had it, and the load case, the report, and the slides say so.
+- **Supports** (fixed, displacement, remote displacement, frictionless, cylindrical, elastic, compression only) and
+  **loads** (force, remote force, pressure, hydrostatic pressure, moment, bearing load, gravity, acceleration, rotational
+  velocity and acceleration, distributed mass, thermal condition) go on faces, or on the whole part: click the faces.
+- **Load cases** say which loads act together, and what each is multiplied by. A **static** one gives stress,
+  displacement, and safety factors; a **modal** one, frequencies; a **buckling** one, how many times the loads the part
+  takes. **Check mesh convergence** solves a static one again on a finer mesh, and says how much the answer
+  changed.
+- **Results** are drawn on the mesh. Click a node or an element, or type its ID, to read its coordinates, stress, and
+  deformation; Ctrl+click selects more. **Section** cuts the view open along X, Y, or Z, to see inside the part, its mesh,
+  or a result.
+- **Requirements** are checked by a load case's result, by a sheet's value, or by someone, and each says whether it's met
+  and by how much.
+- **Sheets** are spreadsheets whose numbers have units, for hand calculations. A cell with a name can be used in any
+  load, factor, or requirement (`=1.5*MEOP`), and a sheet can use what a load case came to
+  (`=result("Proof", "max_von_mises")`) and the material's properties, at
+  20 °C or at a temperature (`=material("yield_strength", 90 K)`). **Written out** shows each calculation as you'd
+  write it by hand, with the numbers in.
+- **Old results say so.** Change a load, a card, a sheet's number, or the part's version, and every result it affects is
+  marked as old, and meets no requirement until it's solved again.
+- **When the part changes** in Vault, the analysis stays on its version until you press **Move to**, which finds each
+  load's, support's, and mesh control's faces on the new one and says which it couldn't.
+- **Report** puts it all on a page, to print or save as a PDF. **Make slides** makes an analysis review in PowerPoint, on
+  the team's template (an admin sets it there, from any PowerPoint file in the team's style), with tables and equations
+  you can edit, and what's not met, not solved, or not checked under Open Points.
+
+**What it can't tell you:** it's linear (no yielding, no large bending), one solid at a time, with no contact, bolts, or
+fatigue. Yansys's own Help page (`/yansys/help`) says what that means for a part. Check every result by hand.
+
+Solving needs Chrome or Edge 133, or Firefox 134, or newer; Safari shows analyses, and can't solve them yet.
+[docs/yansys.md](docs/yansys.md) has the design and the plan.
+
 ## Deals
 
 Once a day the site searches eBay for what the team wants, and shows the listings that would do
@@ -1062,7 +1127,7 @@ isn't shown. Admins see each search and check, and search at once, on Admin > De
 | `client/src/Vault.SolidWorks` | Vault's SolidWorks 2026 add-in ([install](client/src/Vault.SolidWorks/README.md))                                                                                                                                                                                          | working |
 | `client/src/Vault.Setup`      | `Vault-Setup.exe`, the add-in's installer                                                                                                                                                                                                                                  | working |
 | `deploy/`                     | The deploy script, the one-time move to YJSP, and the live server's service files; in `compose/`, a team's own site with Docker ([running it for your team](docs/self-hosting.md))                                                                                         | working |
-| `docs/`                       | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md), [fullflow.md](docs/fullflow.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) |         |
+| `docs/`                       | The site's design ([design.md](docs/design.md)), each app's ([vault.md](docs/vault.md), [yorg.md](docs/yorg.md), [piper.md](docs/piper.md), [buildflow.md](docs/buildflow.md), [fullflow.md](docs/fullflow.md), [yansys.md](docs/yansys.md)), [troubleshooting](docs/troubleshooting.md), and [hosting and deploying](docs/deploying.md) |         |
 
 ## Run the server locally
 
@@ -1103,8 +1168,8 @@ bash scripts/dev.sh
 starts the server and the web app together in one terminal (installing what they need
 first), with your own data in `server/data`. Sign in at http://localhost:8000, then work
 at http://localhost:5173. Ctrl+C stops both. `bash scripts/dev.sh --seed` uses a made-up
-team's data instead (the demo's: files in Vault, tests in Yorg, P&IDs, and programs in
-Buildflow), kept apart in `server/data/seeded`; `--reseed` makes it again from nothing.
+team's data instead (the demo's: files in Vault, tests in Yorg, P&IDs, programs in
+Buildflow, and four analyses in Yansys to solve), kept apart in `server/data/seeded`; `--reseed` makes it again from nothing.
 
 Never put a development server where anyone else can reach it, on Tailscale or any other
 way: its sign-in lets anyone sign in as anyone, an admin included. To show your work to

@@ -23,6 +23,8 @@ import {
     meshSaid,
     said,
     supportSaid,
+    symmetrySaid,
+    type Assumed,
     type Study,
 } from "../resolve";
 import {
@@ -53,7 +55,7 @@ const ASKS: Record<LoadCase["type"], string> = {
     buckling: "How much more load until it buckles?",
 };
 
-export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): Slide[] {
+export function reviewSlides(study: Study, shape: Shape | null, shots: Shots, assumed: Assumed[] = []): Slide[] {
     const { model, material } = study;
     const slides: Slide[] = [];
     const add = (title: string, question: string, left: Block, right?: Block, share?: number) =>
@@ -61,7 +63,7 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): S
     const bullets = (of: Bullet[]): Block => ({ kind: "bullets", of });
     const verdicts = model.requirements.map((one) => ({ one, its: check(one, study) }));
     const calcs = model.sheets.flatMap((sheet) => worked(sheet, study.book));
-    const open = openPoints(study);
+    const open = openPoints(study, assumed);
 
     const { part } = model;
     const notes = (model.note ?? "").split("\n").filter((text) => text.trim());
@@ -126,7 +128,9 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots): S
             0.55,
         );
 
+    const symmetry = symmetrySaid(model);
     const held: Bullet[] = [
+        ...(symmetry ? [{ text: `Solved on ${symmetry}`, bold: true }] : []),
         { text: "Supports (blue)", bold: true },
         ...(model.supports.length ? [] : [{ text: "None" }]),
         ...model.supports.flatMap((one) => [
@@ -329,9 +333,9 @@ function takeawaysOf(one: LoadCase, study: Study): Bullet[] {
 }
 
 /** What has to be settled first, found from the analysis itself. */
-export function openPoints(study: Study): string[] {
+export function openPoints(study: Study, assumed: Assumed[] = []): string[] {
     const { model, results, stale, material } = study;
-    const points: string[] = [];
+    const points: string[] = assumed.map(({ said }) => said);
     for (const one of model.requirements) {
         const { met, why } = check(one, study);
         if (met === false) points.push(`${one.name} isn't met`);
@@ -352,7 +356,7 @@ export function openPoints(study: Study): string[] {
     if (material?.deleted) points.push(`${material.name}'s card has been deleted`);
     const silent = [...model.supports, ...model.loads].filter((one) => !one.note?.trim()).map((one) => one.name);
     if (silent.length) points.push(`Nothing says where these are from: ${silent.join(", ")}`);
-    return points;
+    return [...new Set(points)]; // load cases share some
 }
 
 /** A sheet as its hand calculations, one to each of its headings: what each is given, and what's worked out of it. */

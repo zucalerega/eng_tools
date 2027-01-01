@@ -1,7 +1,7 @@
 """What the server checks of an analysis's model, and the request and response bodies of Yansys's API."""
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
@@ -27,7 +27,7 @@ class InvalidModel(ApiError):
 # What a load does, how a sheet's formulas work out, and what a requirement measures are the web app's
 # (web/src/yansys/model.ts). The server checks what makes a model a model: the part it's of, and its mesh controls,
 # supports, loads, load cases, requirements, and sheets, each with an id of its own, and load cases that apply loads
-# there are. The rest is kept as it was sent.
+# there are, and the piece of the part it solves. The rest is kept as it was sent.
 
 Id = Annotated[str, Field(strict=True, min_length=1, max_length=64)]
 Text = Annotated[str, Field(strict=True, max_length=200)]
@@ -43,6 +43,13 @@ class PartShape(_Checked):
     file: Annotated[int, Field(strict=True)]
     version: Annotated[int, Field(strict=True, ge=1)]
     path: Annotated[str, Field(strict=True, max_length=1000)]
+
+
+class SymmetryShape(_Checked):
+    """The piece of the part that's solved in place of all of it."""
+
+    type: Annotated[str, Field(strict=True, max_length=32)]
+    axis: Literal["x", "y", "z"]
 
 
 class ItemShape(_Checked):
@@ -62,6 +69,7 @@ class CaseShape(ItemShape):
 class ModelShape(_Checked):
     format: Annotated[int, Field(strict=True, ge=1, le=MODEL_FORMAT)]
     part: PartShape | None = None
+    symmetry: SymmetryShape | None = None
     controls: list[ItemShape] = Field(default_factory=list, max_length=MAX_ITEMS)  # the mesh's
     supports: list[ItemShape] = Field(max_length=MAX_ITEMS)
     loads: list[ItemShape] = Field(max_length=MAX_ITEMS)

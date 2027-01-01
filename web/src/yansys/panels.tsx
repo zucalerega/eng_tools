@@ -25,8 +25,10 @@ import {
     type SupportType,
 } from "./model";
 import { PartPicker } from "./PartPicker";
+import { SymmetrySection, type PieceState } from "./SymmetryPanel";
 import {
     ANGLE,
+    assumedIn,
     axisSaid,
     check,
     DENSITY,
@@ -38,6 +40,7 @@ import {
     ROOM,
     said,
     STIFFNESS,
+    type Assumed,
     type Study,
 } from "./resolve";
 
@@ -61,9 +64,11 @@ export interface PartState {
 export function PartPanel({
     study,
     shape,
+    change,
     part,
     onPart,
-}: PanelProps & { part: PartState; onPart: (part: Model["part"], keep: boolean) => void }) {
+    cut,
+}: PanelProps & { part: PartState; onPart: (part: Model["part"], keep: boolean) => void; cut: PieceState }) {
     const { model } = study;
     const [changing, setChanging] = useState(false);
     const at = model.part;
@@ -147,6 +152,7 @@ export function PartPanel({
                     <dd>{shape.faces.length}</dd>
                 </dl>
             )}
+            {shape && <SymmetrySection {...{ study, shape, change, cut }} />}
             <button type="button" className="button-small" onClick={() => setChanging(true)}>
                 Replace geometry
             </button>
@@ -331,11 +337,13 @@ export interface CaseActions {
 export function CasePanel({
     study,
     one,
+    assumed,
     onChange,
     actions,
 }: {
     study: Study;
     one: LoadCase;
+    assumed: Assumed[]; // of the piece that's solved, by symmetry
     onChange: (change: Partial<LoadCase>) => void;
     actions: CaseActions;
 }) {
@@ -413,7 +421,7 @@ export function CasePanel({
                         <dd>{temperatureSaid(temperature, model.units)}</dd>
                     </dl>
                 )}
-                {cautions.map((caution) => (
+                {[...cautions, ...assumedIn(model, one, assumed)].map((caution) => (
                     <Notice key={caution} tone="warning">
                         {caution}
                     </Notice>

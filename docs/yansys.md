@@ -89,7 +89,7 @@ input, so a native `ccx` runs the same one.
 and Euler load; uniform tension; thermal growth and restrained thermal stress; an enforced displacement; Lamé's hoop
 stress in a pressurized tube; a spinning bar's ρω²L²/2; a beam turned by its end; a mass on a beam's tip; and a block on
 an elastic foundation. Every kind of element is checked against beam theory, and defeaturing against the part drawn
-without the feature. `yansys-examples.test.ts` solves the seed's three analyses against their own hand
+without the feature. `yansys-examples.test.ts` solves the seed's four analyses against their own hand
 calculations: Euler's load within 5% (it comes to 1%), and the pressure's push on a closed end within 2%. Every load type's nodal forces are checked to add up to what was asked for.
 
 ## Meshing
@@ -108,6 +108,24 @@ Ansys Meshing's.
 - **Sweeps** (`sweep.h`): a part whose section is the same all the way between two flat faces has that section meshed,
   in quadrilaterals, triangles, or both, and carried along. Hex20 and Wedge15 (C3D20, C3D15).
 - **Quality** (`qualityOf`): element quality, aspect ratio, Jacobian ratio, and skewness, after Ansys's definitions.
+
+## A piece of a symmetric part
+
+`model.symmetry` is a half or a sector; `solvedOf` (`resolve.ts`) gives the piece it leaves, and everything from the mesh
+on is of that.
+
+- **Cutting** (`fea/cut.ts`) is of CAD's triangles, before meshing. The part's faces keep their numbers, so loads and
+  supports are still of the whole part, and a cut's own faces come after them.
+- **The problem** (`fea/symmetry.ts`): each cut is held along its normal and free in its plane, with no turning to hold, as
+  solid elements have none. A load that's on both sides is the piece's share, by area, of what was typed; a bearing load's
+  or a moment's spread is worked out over the whole part first.
+- **What's refused, and what's only said.** A load or support that crosses a cut has to mirror across it, and is refused
+  where it doesn't. One that's wholly to one side can be one of several alike (a bolt's hole each), so it's solved as if it
+  were, and said (`assumedOf`) in the load case, the report, and the slides. So is a part that isn't the same on both sides.
+- **Mirror symmetry, not cyclic.** Cyclic (blades, a spiral) ties one cut's nodes to the other's, which the mesher would have
+  to match. Modal and buckling load cases are refused, as half of a symmetric part has only its symmetric shapes.
+- **The section view** (`fea/section.ts`) is apart from this: it cuts what's drawn, and each corner it makes is between two
+  nodes, so a result there is between theirs. It's the page's own, and isn't saved.
 
 ## Materials
 

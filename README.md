@@ -1055,6 +1055,10 @@ another way before flight hardware relies on it.
   elements. Set the element size, the growth rate, and how curves and thin walls are refined; leave out fillets and
   holes too small to matter (**Defeaturing**); and add **mesh controls**: face and edge sizing, a sphere of influence,
   refinement, or faces to suppress. Four quality metrics are graphed, and a bar picks out its elements on the part.
+- **Symmetry** (under Geometry) solves half of a symmetric part, or one sector of a round one (one bolt's eighth of a ring
+  with eight), in place of all of it. Loads are typed as the whole part's. The part, supports, and loads have to mirror
+  across each cut; modal and buckling load cases need the whole part. A load or support that's wholly to one side of a cut
+  is solved as if every piece had it, and the load case, the report, and the slides say so.
 - **Supports** (fixed, displacement, remote displacement, frictionless, cylindrical, elastic, compression only) and
   **loads** (force, remote force, pressure, hydrostatic pressure, moment, bearing load, gravity, acceleration, rotational
   velocity and acceleration, distributed mass, thermal condition) go on faces, or on the whole part: click the faces.
@@ -1063,7 +1067,8 @@ another way before flight hardware relies on it.
   takes. **Check mesh convergence** solves a static one again on a finer mesh, and says how much the answer
   changed.
 - **Results** are drawn on the mesh. Click a node or an element, or type its ID, to read its coordinates, stress, and
-  deformation; Ctrl+click selects more.
+  deformation; Ctrl+click selects more. **Section** cuts the view open along X, Y, or Z, to see inside the part, its mesh,
+  or a result.
 - **Requirements** are checked by a load case's result, by a sheet's value, or by someone, and each says whether it's met
   and by how much.
 - **Sheets** are spreadsheets whose numbers have units, for hand calculations. A cell with a name can be used in any
@@ -1164,7 +1169,7 @@ starts the server and the web app together in one terminal (installing what they
 first), with your own data in `server/data`. Sign in at http://localhost:8000, then work
 at http://localhost:5173. Ctrl+C stops both. `bash scripts/dev.sh --seed` uses a made-up
 team's data instead (the demo's: files in Vault, tests in Yorg, P&IDs, programs in
-Buildflow, and three analyses in Yansys to solve), kept apart in `server/data/seeded`; `--reseed` makes it again from nothing.
+Buildflow, and four analyses in Yansys to solve), kept apart in `server/data/seeded`; `--reseed` makes it again from nothing.
 
 Never put a development server where anyone else can reach it, on Tailscale or any other
 way: its sign-in lets anyone sign in as anyone, an admin included. To show your work to

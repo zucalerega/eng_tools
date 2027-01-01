@@ -1,6 +1,7 @@
 // What's drawn on the part while it's set up: the faces supports, loads, and mesh controls are on, colored, an arrow for
 // each load, and where the mesh is finer.
 
+import type { Piece } from "./fea/cut";
 import { dot, norm, scale, type Shape, type Vec } from "./fea/shape";
 import { WHOLE, type Load, type Located } from "./model";
 import { centroidOf, fieldUnit, gravityOf, LENGTH, LOAD_DIMS, unitVec, type Study } from "./resolve";
@@ -35,7 +36,7 @@ export function lookOf(study: Study, shape: Shape | null, selected: Selected): L
     for (const support of model.supports) {
         const color = support.id === id ? COLORS.picked : COLORS.support;
         paint(support, color);
-        if (support.type === "remote" && support.faces.some(({ face }) => shape.faces[face]))
+        if (support.type === "remote" && support.faces.some(({ face }) => shape.faces[face]?.area))
             look.points.push({ at: pointOf(study, support, middleOf(support, shape)), color });
     }
     for (const load of loads) {
@@ -55,16 +56,17 @@ const read = (study: Study, text: string | undefined, dims: typeof LENGTH): numb
     (text?.trim() && study.book.field(text, dims, fieldUnit(dims, study.model)).quantity?.value) || 0;
 const pointOf = (study: Study, one: Located, blank: Vec): Vec =>
     [one.px, one.py, one.pz].map((text, k) => (text?.trim() ? read(study, text, LENGTH) * 1e3 : blank[k]!)) as Vec;
+/** Faces' middle, on the whole part where the shape's a piece of it. */
 const middleOf = ({ faces }: { faces: { face: number }[] }, shape: Shape): Vec =>
     centroidOf(
         faces.map(({ face }) => face).filter((face) => shape.faces[face]),
-        shape,
+        "cut" in shape ? (shape as Piece).cut.whole : shape,
     );
 
 /** A load's arrows, and its point. */
 function draw(look: Look, load: Load, study: Study, shape: Shape, color: string): void {
     const dims = LOAD_DIMS[load.type];
-    const faces = load.faces.filter(({ face }) => shape.faces[face]);
+    const faces = load.faces.filter(({ face }) => shape.faces[face]?.area); // some may be cut away
     const middle = scale(shape.low.map((x, k) => x + shape.high[k]!) as Vec, 0.5);
     const way: Vec = [read(study, load.x, dims), read(study, load.y, dims), read(study, load.z, dims)];
     const free = (at: Vec, along: Vec) => norm(along) > 0 && look.arrows.push({ at, way: along, pull: true, color });
@@ -87,7 +89,7 @@ function draw(look: Look, load: Load, study: Study, shape: Shape, color: string)
         }
         case "remote_force": {
             if (!faces.length) return;
-            const at = pointOf(study, load, middleOf({ faces }, shape));
+            const at = pointOf(study, load, middleOf(load, shape));
             look.points.push({ at, color });
             if (norm(way) > 0) look.arrows.push({ at, way, color });
             return;

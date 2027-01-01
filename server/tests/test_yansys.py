@@ -270,6 +270,14 @@ def test_saves_go_one_at_a_time(team, ann, ben):
     assert opened(team, ben, made)["model"] == model()  # Ann's, as she left it
 
 
+def test_the_piece_an_analysis_solves_is_kept_as_it_is(team, ann):
+    made = make(team, ann)
+    for version, symmetry in enumerate([{"type": "sector", "axis": "z", "count": 8, "px": "1 mm"}, None], start=1):
+        kept = save(team, ann, made, model(symmetry=symmetry), version)
+        assert kept.status_code == 200, kept.text
+        assert opened(team, ann, made)["model"]["symmetry"] == symmetry
+
+
 def test_each_persons_work_is_a_revision_of_its_own(team, ann, ben):
     made = make(team, ann)
     save(team, ann, made, model(), 1)  # hers still: the same revision
@@ -309,6 +317,8 @@ def test_a_named_revision_stays_as_it_is(team, ann):
         ({"loads": []}, "isn't one of the model's loads"),
         ({"controls": [{"id": "s1", "name": "Refinement", "type": "refinement"}]}, "share the id s1"),
         ({"controls": {}}, "controls"),
+        ({"symmetry": {"type": "half"}}, "symmetry.axis"),
+        ({"symmetry": {"type": "half", "axis": "w"}}, "symmetry.axis"),
         ({"deep": eval("[" * 60 + "]" * 60)}, "deep"),
     ],
 )

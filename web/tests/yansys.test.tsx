@@ -36,6 +36,7 @@ const choose = (label: string, value: string) => fireEvent.change(screen.getByLa
 /** A material's row in the list of them. */
 const rowOf = async (name: string) => (await screen.findByRole("button", { name: `View ${name}` })).closest("tr")!;
 const outline = () => within(screen.getByRole("navigation", { name: "Outline" }));
+const outlined = (name: RegExp) => waitFor(() => outline().getByRole("button", { name }), { timeout: 20_000 });
 const details = () => within(screen.getByRole("complementary", { name: "Details" }));
 
 async function tab(team: Team) {
@@ -186,6 +187,54 @@ test("a part is held, loaded, and solved, and a requirement checked; a change ma
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
     await userEvent.click(outline().getByRole("button", { name: /^REQ-1|^Requirement 1/ }));
     expect(details().getByText("Met")).toBeTruthy();
+}, 120_000);
+
+test("half of a symmetric part is solved in place of it, and the view's cut open", async () => {
+    const team = await Team.create();
+    const file = await tab(team);
+    const at = (face: number) => [{ face, area: 1, at: [0, 0, 0] as [number, number, number] }];
+    const made = await analysis(team, team.chief, `Half ${team.folder}`, {
+        part: { file: file.id, version: 1, path: file.path, configuration: "", body: 0 },
+        material: { from: "library:al-6061-t6" },
+        mesh: { size: "4", curvature: 0 },
+        supports: [{ id: "s1", name: "Held", type: "fixed", faces: at(0) }],
+        loads: [{ id: "l1", name: "Weight", type: "gravity", faces: [], magnitude: "5" }],
+        cases: [
+            { id: "c1", name: "Proof", type: "static", loads: [{ load: "l1", factor: "1" }] },
+            { id: "c2", name: "Ring", type: "modal", loads: [] },
+        ],
+    });
+    renderApp(team.chief, `/yansys/analyses/${made.id}`);
+    await userEvent.click(await outlined(/^Geometry/));
+    await waitFor(() => expect(details().getByLabelText("Solve")).toBeTruthy(), { timeout: 30_000 });
+    choose("Solve", "half");
+    choose("Plane normal", "x");
+    expect(await details().findByText(/Solves half of the part, on the \+X side, by symmetry/)).toBeTruthy();
+    fill("Position", "1000 mm");
+    expect(await details().findByText(/The cut leaves nothing of the part/)).toBeTruthy();
+    fill("Position", "");
+    await waitFor(() => expect(details().queryByText(/The cut leaves nothing/)).toBeNull());
+
+    await userEvent.click(outline().getByRole("button", { name: /^Ring/ }));
+    expect(details().getByText(/A modal load case needs the whole part/)).toBeTruthy();
+    await userEvent.click(outline().getByRole("button", { name: /^Proof/ }));
+    expect(details().getByText(/force reactions are of that piece alone/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Section" }));
+    fireEvent.change(screen.getByLabelText("Section position"), { target: { value: "0.25" } });
+    choose("Section normal", "2");
+    expect(screen.getByRole("group", { name: "Section plane" }).textContent).toMatch(/mm/);
+    await userEvent.click(screen.getByRole("button", { name: "Section" }));
+    expect(screen.queryByLabelText("Section position")).toBeNull();
+
+    await userEvent.click(outline().getByRole("button", { name: /^Geometry/ }));
+    choose("Solve", "sector");
+    fill("Number of sectors", "8");
+    await waitFor(async () =>
+        expect((await stored(team, made.id)).model.symmetry).toMatchObject({ type: "sector", axis: "x", count: 8 }),
+    );
+    choose("Solve", "none");
+    await waitFor(async () => expect((await stored(team, made.id)).model.symmetry).toBeNull());
 }, 120_000);
 
 test("a mesh is controlled, made, and read: its quality, its nodes, and its elements, and a result's at them", async () => {

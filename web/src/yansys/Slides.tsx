@@ -5,7 +5,7 @@ import { yansys, type TemplateInfo } from "./api";
 import type { Shape } from "./fea/shape";
 import { message } from "./PartPicker";
 import { pictures } from "./pictures";
-import type { Study } from "./resolve";
+import { assumedOf, type Study } from "./resolve";
 import { writeDeck, type Picture } from "./slides/deck";
 import { reviewSlides, type Shots } from "./slides/review";
 import { isContent, isTitle, readTemplate, templateFrom, type Template } from "./slides/template";
@@ -46,8 +46,8 @@ async function pictureOf(url: string, alt: string): Promise<Picture> {
     };
 }
 
-async function shotsOf(study: Study, shape: Shape | null, solved: ReadonlyMap<string, Solved>): Promise<Shots> {
-    const drawn = shape && pictures(study, shape, solved, [1500, 1000]);
+async function shotsOf(study: Study, piece: Shape | null, solved: ReadonlyMap<string, Solved>): Promise<Shots> {
+    const drawn = piece && pictures(study, piece, solved, [1500, 1000]);
     const cases: Shots["cases"] = new Map();
     if (!drawn) return { part: null, setup: null, cases };
     for (const { one, url, shown } of drawn.cases)
@@ -84,6 +84,7 @@ export function SlidesDialog({
     study,
     name,
     shape,
+    piece,
     solved,
     missing,
     onClose,
@@ -91,6 +92,7 @@ export function SlidesDialog({
     study: Study;
     name: string;
     shape: Shape | null;
+    piece: Shape | null; // what's solved of it
     solved: ReadonlyMap<string, Solved>;
     missing: string[]; // load cases that aren't solved, or were solved before this page opened, so have no picture
     onClose: () => void;
@@ -141,7 +143,12 @@ export function SlidesDialog({
             const on = (path: string) => template.layouts.find((one) => one.path === path)!;
             const [first, rest] = [on(picked.title), on(picked.content)];
             const lines = under.split("\n").filter((line) => line.trim());
-            const slides = reviewSlides(study, shape, await shotsOf(study, shape, solved));
+            const slides = reviewSlides(
+                study,
+                shape,
+                await shotsOf(study, piece, solved),
+                assumedOf(study.model, piece),
+            );
             const made = await writeDeck(
                 template,
                 { title: title.trim() || name, lines, slides },

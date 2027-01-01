@@ -120,6 +120,39 @@ export function HelpPage() {
                     </li>
                 </ul>
             </Part>
+            <Part id="symmetry" title="Solving a piece of a symmetric part">
+                <p>
+                    Where a part, its supports, and its loads are all the same on both sides of a plane, one side says
+                    what the whole does, with a fraction of the elements. <strong>Symmetry</strong>, under Geometry,
+                    picks the piece:
+                </p>
+                <ul>
+                    <li>
+                        <strong>Half</strong> keeps one side of a plane: a manifold that&apos;s the same left and right.
+                        The plane is through the part&apos;s middle unless you give its position.
+                    </li>
+                    <li>
+                        <strong>Sector</strong> keeps one slice of so many about an axis: one bolt&apos;s eighth of a
+                        ring with eight. Its <strong>Middle face</strong> is the face it&apos;s centered on, such as a
+                        bolt&apos;s hole, and <strong>Angle</strong> turns it from there. The axis goes through the
+                        part&apos;s largest round face about it, unless you give its coordinates.
+                    </li>
+                </ul>
+                <p>
+                    Put supports and loads on the whole part (<strong>Show the whole part</strong> brings back the rest
+                    to click), and type loads as the whole part&apos;s: the piece takes its share. The cuts are held
+                    from moving across themselves, which also keeps the piece from drifting that way. Force reactions
+                    are of the piece alone, so one bolt&apos;s eighth shows one bolt&apos;s.
+                </p>
+                <p>
+                    <strong>Mirror symmetry only.</strong> Each cut has to be a mirror: blades or a spiral, which repeat
+                    without mirroring, need the whole part, and so do a twisting moment, a sideways load, and modal and
+                    buckling load cases, whose shapes needn&apos;t be symmetric. Yansys refuses a load or a support that
+                    crosses a cut and differs across it. It can&apos;t tell about one that&apos;s wholly to one side: it
+                    solves as if every piece had its like, and says so in the load case, the report, and the slides.
+                    Read those.
+                </p>
+            </Part>
             <Part id="conditions" title="Supports and loads">
                 <ul>
                     <li>
@@ -158,6 +191,11 @@ export function HelpPage() {
                     A result is drawn on its mesh; Show mesh takes the lines off. Click a node, or an element with
                     Select elements, to read its values, and Ctrl+click (Cmd on a Mac) for more than one. Or type its
                     ID. Deformation is drawn larger than it is, by the scale shown, unless it&apos;s True scale.
+                </p>
+                <p>
+                    <strong>Section</strong>, beside the views, cuts the picture open to see inside the part, its mesh,
+                    or a result: pick the axis it&apos;s across, slide it along, and Flip to see the other side. It
+                    changes only the view, not what&apos;s solved.
                 </p>
             </Part>
             <Part id="numbers" title="Typing numbers">

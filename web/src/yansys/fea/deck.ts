@@ -32,8 +32,10 @@ export type SolvedSupport = { name: string; faces: number[] } & (
     | { type: "cylindrical"; axis: Vec; center: Vec; radial: boolean; axial: boolean; tangential: boolean }
     | { type: "displacement"; by: [Way, Way, Way] }
     | { type: "remote"; at: Vec; by: [Way, Way, Way]; turn: [Way, Way, Way] } // the faces, rigid, about a point; rad
+    | { type: "symmetry"; way: Vec } // a cut's faces, which stay in its plane (symmetry.ts)
 );
-export type SolvedLoad = { name: string; faces: number[] } & (
+/** `whole`: of a piece of a part, what the load's spread over on all of it, and the area of it this piece has, mm². */
+export type SolvedLoad = { name: string; faces: number[]; whole?: { over: Pieces; kept: number } } & (
     | { type: "force"; force: Vec }
     | { type: "remote_force"; force: Vec; at: Vec }
     | { type: "push"; force: number } // straight into its faces, in all
@@ -84,7 +86,7 @@ export interface Deck {
 // --- loads --------------------------------------------------------------------------------------------------------
 
 /** How the part's being sped up at a place, which its mass resists. */
-function accelerationAt(loads: SolvedLoad[]): ((at: Vec) => Vec) | null {
+export function accelerationAt(loads: SolvedLoad[]): ((at: Vec) => Vec) | null {
     const parts = loads.flatMap((load): ((at: Vec) => Vec)[] => {
         if (load.type === "acceleration") return [() => load.acceleration];
         if (load.type === "rotation") return [(at) => cross(load.velocity, cross(load.velocity, sub(at, load.center)))]; // in, to its axis
@@ -101,7 +103,8 @@ function massesOf(mesh: Mesh, loads: SolvedLoad[]): Map<number, number> {
         if (load.type !== "mass") continue;
         const areas = areasOn(mesh, load);
         const whole = [...areas.values()].reduce((sum, one) => sum + one.area, 0);
-        for (const [node, { area }] of areas) found.set(node, (found.get(node) ?? 0) + (load.mass * area) / whole);
+        const mass = load.mass * (load.whole ? load.whole.kept / areaOf(load.whole.over) : 1);
+        for (const [node, { area }] of areas) found.set(node, (found.get(node) ?? 0) + (mass * area) / whole);
     }
     return found;
 }
@@ -133,10 +136,15 @@ export function forcesOf(mesh: Mesh, loads: SolvedLoad[], density: number): Floa
         const sides = sidesOf(mesh, new Set(load.faces)).map((side) => samplesOf(mesh, side));
         const samples = sides.flatMap((one) => one.samples);
         if (!samples.length) throw new CannotSolve(`${load.name} isn't on any face of the mesh: pick its faces again`);
-        const traction = tractionOf(load, samples);
+        const traction = tractionOf(load, load.whole?.over ?? samples);
+        // A piece's own share, to the part: its mesh's faces aren't quite as big as the part's where they curve.
+        const fit =
+            load.whole && load.type !== "pressure" && load.type !== "hydrostatic"
+                ? load.whole.kept / areaOf(samples)
+                : 1;
         for (const side of sides)
             for (const sample of side.samples) {
-                const force = traction(sample.at, sample.area);
+                const force = scale(traction(sample.at, sample.area), fit);
                 side.nodes.forEach((node, k) => put(node, scale(force, sample.share[k]!)));
             }
     }
@@ -147,10 +155,11 @@ type Traction = Extract<
     SolvedLoad,
     { type: "force" | "remote_force" | "push" | "pressure" | "hydrostatic" | "moment" | "bearing" }
 >;
-const isTraction = (load: SolvedLoad): load is Traction =>
+export const isTraction = (load: SolvedLoad): load is Traction =>
     !["acceleration", "rotation", "spin", "mass", "temperature"].includes(load.type);
 type Spread = (at: Vec, area: Vec) => Vec; // the force on a piece of the faces
 type Pieces = { at: Vec; area: Vec }[];
+const areaOf = (pieces: Pieces): number => pieces.reduce((sum, one) => sum + norm(one.area), 0);
 
 const middleOf = (samples: Pieces, total: number): Vec =>
     scale(
@@ -174,8 +183,8 @@ function twist(moment: Vec, samples: Pieces, total: number): Spread {
     return (at, area) => scale(cross(turn, sub(at, middle)), norm(area));
 }
 
-function tractionOf(load: Traction, samples: Pieces): Spread {
-    const total = samples.reduce((sum, one) => sum + norm(one.area), 0);
+export function tractionOf(load: Traction, samples: Pieces): Spread {
+    const total = areaOf(samples);
     switch (load.type) {
         case "pressure":
             return (_, area) => scale(area, -load.pressure);
@@ -269,6 +278,9 @@ export function rulesOf(
                 // Each face its own: a node where two flat ones meet is held in both their ways.
                 for (const face of new Set(support.faces))
                     for (const [node, way] of normalsOf(mesh, face)) rule(node, way);
+                break;
+            case "symmetry":
+                for (const node of nodes) rule(node, support.way);
                 break;
             case "cylindrical":
                 for (const node of nodes) {
@@ -469,6 +481,10 @@ export function deckOf(mesh: Mesh, problem: Problem, lifted: ReadonlySet<number>
             `${i + 1},${number(mesh.nodes[3 * i]!)},${number(mesh.nodes[3 * i + 1]!)},${number(mesh.nodes[3 * i + 2]!)}`,
         );
     const held = new Uint8Array(count);
+    // A cut's faces aren't a support's: nothing's there for the part to push on, or to be stiff against.
+    const supports = problem.supports.filter((one) => one.type !== "symmetry");
+    const own = supports.length < problem.supports.length ? rulesOf(mesh, supports, touching, lifted) : rules;
+    for (const node of own.keys()) held[node] = 1;
     const fixes: string[] = [];
     const equations: string[] = [];
     // Nodes that aren't the part's: each carries a movement a rule asks for, holds a spring, or is a remote point.
@@ -483,9 +499,8 @@ export function deckOf(mesh: Mesh, problem: Problem, lifted: ReadonlySet<number>
             `*EQUATION\n${terms.length}`,
             ...terms.map(([node, way, times]) => `${node},${way},${number(times)}`),
         );
-    for (const [node, own] of rules) {
-        held[node] = 1;
-        for (const { way, by } of own) {
+    for (const [node, its] of rules) {
+        for (const { way, by } of its) {
             const terms = way.flatMap((x, k): Term[] => (x === 0 ? [] : [[node + 1, k + 1, x]]));
             // Led by the largest, which is 1, as CalculiX takes the first out of the sums.
             terms.sort((a, b) => Math.abs(b[2]) - Math.abs(a[2]));
@@ -511,7 +526,7 @@ export function deckOf(mesh: Mesh, problem: Problem, lifted: ReadonlySet<number>
         ] as const)
             by.forEach((each, k) => each !== null && fixes.push(`${node},${k + 1},${k + 1},${number(each)}`));
         for (const node of nodesOf(mesh, new Set(remote.faces))) {
-            if (held[node])
+            if (held[node] || rules.has(node))
                 throw new CannotSolve(`${remote.name} shares an edge with another support: only one can hold it`);
             held[node] = 1;
             const arm = sub(corner(mesh.nodes, node), remote.at);

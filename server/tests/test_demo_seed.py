@@ -101,6 +101,7 @@ def test_the_seed_has_analyses_of_its_own_parts_which_the_guest_reads(seeded):
     analyses = client.get("/api/yansys/analyses").json()
     assert {one["name"] for one in analyses} == {
         "Airbrake pushrod buckling",
+        "Fuel tank lid, an eighth of it",
         "LOX main valve bracket",
         "Regulator housing, proof and burst",
     }

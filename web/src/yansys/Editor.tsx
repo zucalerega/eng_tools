@@ -35,7 +35,8 @@ import { strengthOf } from "./pictures";
 import { Report } from "./Report";
 import { SlidesDialog } from "./Slides";
 import { RequirementsTable } from "./Requirements";
-import { check, meshJob, meshKey, study, type Study } from "./resolve";
+import { assumedOf, check, meshJob, meshKey, solvedOf, study, type Study } from "./resolve";
+import { WholeShown, type PieceState } from "./SymmetryPanel";
 import { SheetView } from "./Sheet";
 import { FIRST_SHOWING, ViewPane, type Solved } from "./ViewPane";
 
@@ -276,9 +277,15 @@ function Editor({
                 return { ...one, faces: matched.lost.length ? [] : matched.found };
             };
             const now = latest.current.model;
+            const { symmetry } = now;
+            const middle =
+                symmetry?.middle && found({ faces: [symmetry.middle] }, "the symmetry's middle face").faces[0];
             change({
                 ...now,
                 part: at,
+                ...(symmetry?.middle && {
+                    symmetry: { ...symmetry, middle: middle ?? { ...symmetry.middle, face: -1 } },
+                }),
                 supports: now.supports.map((one) => found(one, one.name)),
                 loads: now.loads.map((one) => found(one, one.name)),
                 controls: now.controls.map((one) => found(one, one.name)),
@@ -309,6 +316,11 @@ function Editor({
     const all = useMemo(() => study(model, materials, kept), [model, materials, kept]);
     const nowStudy = (): Study => study(latest.current.model, latest.current.materials, latest.current.kept);
 
+    /** What's solved: the part, or the piece its symmetry leaves. Null while the part's another than the one that was read. */
+    const pieceNow = (now: Study): Shape | null =>
+        shapeOf.current?.key === JSON.stringify(now.model.part)
+            ? solvedOf(now.model, now.book, shapeOf.current.shape)
+            : null;
     const follow = <T,>(work: Running<T>): Promise<T> => {
         running.current = work;
         return work.done.finally(() => (running.current = null));
@@ -377,7 +389,6 @@ function Editor({
      * another's result waits for it. */
     const solve = (wanted: string | null) =>
         alone(async () => {
-            if (!shape) return;
             const tried = new Set<string>();
             for (;;) {
                 const now = nowStudy();
@@ -393,7 +404,9 @@ function Editor({
                 tried.add(one.id);
                 setFailures(({ [one.id]: _, ...others }) => others);
                 try {
-                    const made = await solveOne(now, one, shape);
+                    const piece = pieceNow(now);
+                    if (!piece) return;
+                    const made = await solveOne(now, one, piece);
                     shownNow.current = new Map(shownNow.current).set(one.id, made);
                     setSolved(shownNow.current);
                     await keep(one, now.cases.get(one.id)!.key, made);
@@ -408,9 +421,10 @@ function Editor({
     const converge = (one: LoadCase) =>
         alone(async () => {
             const now = nowStudy();
-            if (!shape || !now.cases.get(one.id)?.problem) return;
-            const base = shownNow.current.get(one.id) ?? (await solveOne(now, one, shape));
-            const finer = await solveOne(now, one, shape, FINER);
+            const piece = pieceNow(now);
+            if (!piece || !now.cases.get(one.id)?.problem) return;
+            const base = shownNow.current.get(one.id) ?? (await solveOne(now, one, piece));
+            const finer = await solveOne(now, one, piece, FINER);
             const changed = (key: string) => {
                 const [was, is] = [base, finer].map((each) => each.solution.values[key]) as [number, number];
                 return was ? (is - was) / was : 0;
@@ -441,17 +455,28 @@ function Editor({
         setMeshShown(next.kind === "mesh" && meshShown);
         setShowing((now) => ({ ...now, playing: false, mode: 0 }));
     };
-    const look = useMemo(() => lookOf(all, shape, selected), [all, shape, selected]);
+    const [wholeShown, setWholeShown] = useState(false);
+    const [piece, pieceProblem] = useMemo((): [Shape | null, string | null] => {
+        try {
+            return [shape && solvedOf(all.model, all.book, shape), null];
+        } catch (error) {
+            return [null, message(error)];
+        }
+    }, [all, shape]);
+    const assumed = useMemo(() => assumedOf(model, piece), [model, piece]);
+    const cut: PieceState = { piece, problem: pieceProblem, assumed, wholeShown, onWholeShown: setWholeShown };
+    const viewedShape = wholeShown ? shape : (piece ?? shape);
+    const look = useMemo(() => lookOf(all, viewedShape, selected), [all, viewedShape, selected]);
     const one = selected.kind === "case" ? (model.cases.find((each) => each.id === selected.id) ?? null) : null;
     const itsSolved = one && all.results.has(one.id) ? (solved.get(one.id) ?? null) : null;
     const currentMesh = useMemo(() => {
-        if (!mesh || !shape) return null;
+        if (!mesh || !piece) return null;
         try {
-            return meshKey(model, meshJob(model, all.book, shape)) === mesh.key ? mesh.mesh : null;
+            return meshKey(model, meshJob(model, all.book, piece)) === mesh.key ? mesh.mesh : null;
         } catch {
             return null; // its size can't be read
         }
-    }, [mesh, model, all, shape]);
+    }, [mesh, model, all, piece]);
     const quality = useMemo(() => currentMesh && qualityOf(currentMesh, metric), [currentMesh, metric]);
     const inView = selected.kind === "mesh" && meshShown ? currentMesh : (itsSolved?.mesh ?? null);
     useEffect(() => setChosen((now) => ({ ...now, ids: [] })), [inView]); // another mesh's numbers are other nodes'
@@ -464,7 +489,7 @@ function Editor({
         const kind = kindOf[selected.kind];
         if (kind !== "supports" && kind !== "loads" && kind !== "controls") return;
         const item = model[kind].find((each) => each.id === selected.id);
-        if (!item || !shape) return;
+        if (!item || !shape || !shape.faces[face]) return; // a cut's face is nothing's to be on
         if (item.type === "body") {
             const [px, py, pz] = shape.faces[face]!.at.map((x) => `${Number(x.toFixed(4))} mm`);
             return change(changeItem(model, "controls", item.id, { px, py, pz }));
@@ -573,8 +598,9 @@ function Editor({
                 study={all}
                 name={name}
                 shape={shape}
+                piece={piece}
                 solved={solved}
-                onUnsolved={solvable && unsolved.length > 0 && !working && shape ? () => void solve(null) : null}
+                onUnsolved={solvable && unsolved.length > 0 && !working && piece ? () => void solve(null) : null}
                 onSlides={() => setMakingSlides(true)}
             />
         ) : null;
@@ -583,7 +609,9 @@ function Editor({
         const shared = { study: all, shape, change };
         switch (selected.kind) {
             case "part":
-                return <PartPanel {...shared} part={part} onPart={(wanted) => wanted && void moveTo(wanted)} />;
+                return (
+                    <PartPanel {...shared} part={part} cut={cut} onPart={(wanted) => wanted && void moveTo(wanted)} />
+                );
             case "material":
                 return <MaterialPanel {...shared} all={materials} onMaterials={onMaterials} />;
             case "mesh":
@@ -603,7 +631,12 @@ function Editor({
                         }}
                         onMesh={(show) => {
                             setMeshShown(show);
-                            if (show) void alone(async () => void (await meshFor(nowStudy(), shape!)));
+                            if (show)
+                                void alone(async () => {
+                                    const now = nowStudy();
+                                    const on = pieceNow(now);
+                                    if (on) await meshFor(now, on);
+                                });
                         }}
                     />
                 );
@@ -671,11 +704,12 @@ function Editor({
                         <CasePanel
                             study={all}
                             one={one}
+                            assumed={assumed}
                             onChange={(next) => change(changeItem(model, "cases", one.id, next))}
                             actions={{
                                 solve: () => void solve(one.id),
                                 converge: () => void converge(one),
-                                busy: working !== null || !shape || !solvable,
+                                busy: working !== null || !piece || !solvable,
                                 problem: failures[one.id] ?? null,
                             }}
                         />
@@ -838,7 +872,7 @@ function Editor({
                             <button
                                 type="button"
                                 className="button-small button-primary"
-                                disabled={!solvable || !shape || unsolved.length === 0}
+                                disabled={!solvable || !piece || unsolved.length === 0}
                                 onClick={() => void solve(null)}
                             >
                                 Solve all
@@ -874,7 +908,7 @@ function Editor({
                         {/* Kept while something else is in front, so the part comes back as it was turned. */}
                         <div className="yy-center-view" hidden={!viewed}>
                             <ViewPane
-                                shape={shape}
+                                shape={viewedShape}
                                 look={look}
                                 mesh={selected.kind === "mesh" && meshShown ? currentMesh : null}
                                 quality={quality}
@@ -919,6 +953,7 @@ function Editor({
                             )}
                             {/* Those that do more than change it lock their own fields. */}
                             {["case", "mesh", "material"].includes(selected.kind) ? panel : <Editing>{panel}</Editing>}
+                            {selected.kind === "part" && <WholeShown cut={cut} />}
                         </aside>
                     )}
                     {selected.kind === "sheet" && item && (
@@ -938,6 +973,7 @@ function Editor({
                         study={all}
                         name={name}
                         shape={shape}
+                        piece={piece}
                         solved={solved}
                         missing={model.cases
                             .filter((each) => !(all.results.has(each.id) && solved.has(each.id)))

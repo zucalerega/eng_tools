@@ -726,6 +726,42 @@ select.yy-from-face {
     gap: 0.2rem;
 }
 
+.yy-opening {
+    position: absolute;
+    right: 0.6rem;
+    bottom: 2.9rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.83rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.yy-opening select {
+    height: 1.7rem;
+    font-size: 0.83rem;
+    padding: 0 0.4rem;
+}
+
+.yy-opening input {
+    width: 11rem;
+}
+
+.yy-opening output {
+    min-width: 4.5rem;
+}
+
+.yy-whole-shown {
+    display: block;
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+}
+
+.yy-views button[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
 .yy-views button {
     padding: 0 0.45rem;
     font-weight: 400;

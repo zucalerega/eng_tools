@@ -11,7 +11,18 @@ import { StressStrain } from "./Charts";
 import { Met, percent } from "./panels";
 import { UNPROVEN } from "./People";
 import { RequirementsTable } from "./Requirements";
-import { check, loadSaid, materialSaid, measuresOf, meshSaid, said, supportSaid, type Study } from "./resolve";
+import {
+    check,
+    loadSaid,
+    materialSaid,
+    measuresOf,
+    meshSaid,
+    said,
+    supportSaid,
+    symmetrySaid,
+    assumedOf,
+    type Study,
+} from "./resolve";
 import { HandCalc } from "./Sheet";
 import { pictures, strengthOf } from "./pictures";
 import { fieldSaid, FIRST_SHOWING, Legend, shownOf, type Solved } from "./ViewPane";
@@ -23,6 +34,7 @@ export function Report({
     study,
     name,
     shape,
+    piece,
     solved,
     onUnsolved,
     onSlides,
@@ -30,13 +42,14 @@ export function Report({
     study: Study;
     name: string;
     shape: Shape | null;
+    piece: Shape | null; // what's solved of it
     solved: ReadonlyMap<string, Solved>;
     onUnsolved: (() => void) | null; // solve what isn't, or hasn't a picture; null: there's nothing to
     onSlides: () => void;
 }) {
     const { model, material } = study;
     const [drawn, setDrawn] = useState<ReturnType<typeof pictures>>(null);
-    useEffect(() => setDrawn(shape ? pictures(study, shape, solved) : null), [study, shape, solved]);
+    useEffect(() => setDrawn(piece ? pictures(study, piece, solved) : null), [study, piece, solved]);
     const verdicts = model.requirements.map((one) => check(one, study));
     const failed = verdicts.filter((one) => one.met === false).length;
     const open = verdicts.filter((one) => one.met === null).length;
@@ -87,6 +100,14 @@ export function Report({
             <section>
                 <h2>Setup</h2>
                 {drawn && <img src={drawn.setup.url} alt="The part, with its supports in blue and its loads in red" />}
+                {symmetrySaid(model) && <p>Solved on {symmetrySaid(model)}. Its loads are the whole part&apos;s.</p>}
+                {assumedOf(model, piece).length > 0 && (
+                    <ul>
+                        {assumedOf(model, piece).map(({ said }) => (
+                            <li key={said}>{said}</li>
+                        ))}
+                    </ul>
+                )}
                 <h3>Material</h3>
                 {material ? (
                     <>
@@ -185,8 +206,8 @@ export function Report({
                     const picture = drawn?.cases.find((each) => each.one.id === one.id);
                     const its = solved.get(one.id);
                     const shown =
-                        picture && its && shape
-                            ? shownOf(one, its, FIRST_SHOWING, shape, strengthOf(study, one))
+                        picture && its && piece
+                            ? shownOf(one, its, FIRST_SHOWING, piece, strengthOf(study, one))
                             : null;
                     return (
                         <section key={one.id} className="yy-report-case">

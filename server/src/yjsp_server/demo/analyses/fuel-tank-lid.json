@@ -1,0 +1,316 @@
+{
+ "name": "Fuel tank lid, an eighth of it",
+ "part": "Kestrel/Fluids/Fuel tank lid.step",
+ "model": {
+  "format": 1,
+  "part": null,
+  "material": {
+   "from": "library:al-6061-t6"
+  },
+  "units": "SI",
+  "note": "The fuel tank's lid at proof and burst. The lid is the same at each of its eight bolts, so one bolt's eighth is solved, with its cuts held by symmetry.",
+  "symmetry": {
+   "type": "sector",
+   "axis": "z",
+   "count": 8,
+   "middle": {
+    "face": 8,
+    "area": 339.1514,
+    "at": [
+     70,
+     0,
+     6
+    ]
+   }
+  },
+  "mesh": {
+   "size": "4 mm",
+   "curvature": 16
+  },
+  "supports": [
+   {
+    "id": "bolts",
+    "name": "Bolts",
+    "type": "displacement",
+    "z": "0",
+    "faces": [
+     {
+      "face": 3,
+      "area": 339.1514,
+      "at": [
+       -49.4975,
+       -49.4975,
+       6
+      ]
+     },
+     {
+      "face": 4,
+      "area": 339.1514,
+      "at": [
+       0,
+       -70,
+       6
+      ]
+     },
+     {
+      "face": 5,
+      "area": 339.1514,
+      "at": [
+       49.4975,
+       -49.4975,
+       6
+      ]
+     },
+     {
+      "face": 6,
+      "area": 339.1514,
+      "at": [
+       -70,
+       0,
+       6
+      ]
+     },
+     {
+      "face": 7,
+      "area": 339.1514,
+      "at": [
+       -49.4975,
+       49.4975,
+       6
+      ]
+     },
+     {
+      "face": 8,
+      "area": 339.1514,
+      "at": [
+       70,
+       0,
+       6
+      ]
+     },
+     {
+      "face": 9,
+      "area": 339.1514,
+      "at": [
+       0,
+       70,
+       6
+      ]
+     },
+     {
+      "face": 10,
+      "area": 339.1514,
+      "at": [
+       49.4975,
+       49.4975,
+       6
+      ]
+     }
+    ],
+    "note": "Each hole's wall is kept from lifting. The bolts' heads, and their preload, aren't in this."
+   }
+  ],
+  "loads": [
+   {
+    "id": "meop",
+    "name": "MEOP",
+    "type": "pressure",
+    "magnitude": "=MEOP",
+    "faces": [
+     {
+      "face": 12,
+      "area": 9497.0661,
+      "at": [
+       0,
+       0,
+       1
+      ]
+     }
+    ],
+    "note": "On the recess, out to its seal."
+   }
+  ],
+  "cases": [
+   {
+    "id": "proof",
+    "name": "Proof",
+    "type": "static",
+    "loads": [
+     {
+      "load": "meop",
+      "factor": "=FOS_proof"
+     }
+    ],
+    "note": "The hydrostatic proof test."
+   },
+   {
+    "id": "burst",
+    "name": "Burst",
+    "type": "static",
+    "loads": [
+     {
+      "load": "meop",
+      "factor": "=FOS_burst"
+     }
+    ],
+    "note": "What it has to hold without bursting."
+   }
+  ],
+  "requirements": [
+   {
+    "id": "r1",
+    "name": "LID-01",
+    "text": "The lid shall not yield at proof pressure",
+    "source": "Pressure vessel rules (made up)",
+    "check": {
+     "type": "result",
+     "case": "proof",
+     "measure": "yield_factor_away"
+    },
+    "op": ">=",
+    "limit": "1"
+   },
+   {
+    "id": "r2",
+    "name": "LID-02",
+    "text": "The lid shall not burst at burst pressure",
+    "source": "Pressure vessel rules (made up)",
+    "check": {
+     "type": "result",
+     "case": "burst",
+     "measure": "ultimate_factor_away"
+    },
+    "op": ">=",
+    "limit": "1"
+   },
+   {
+    "id": "r3",
+    "name": "LID-03",
+    "text": "One bolt shall push back with an eighth of what the pressure pushes with, within 2%",
+    "source": "How the team checks an analysis (made up)",
+    "check": {
+     "type": "formula",
+     "text": "=abs(result(\"Proof\", \"reaction_z\")/F_bolt + 1)"
+    },
+    "op": "<=",
+    "limit": "0.02"
+   }
+  ],
+  "sheets": [
+   {
+    "id": "calcs",
+    "name": "Hand calcs",
+    "cells": {
+     "A1": {
+      "text": "Pressures",
+      "style": "title"
+     },
+     "A2": {
+      "text": "Maximum expected operating pressure"
+     },
+     "B2": {
+      "text": "2 MPa",
+      "name": "MEOP",
+      "note": "The fuel tank's (made up)"
+     },
+     "A3": {
+      "text": "Proof factor"
+     },
+     "B3": {
+      "text": "1.5",
+      "name": "FOS_proof"
+     },
+     "A4": {
+      "text": "Burst factor"
+     },
+     "B4": {
+      "text": "2",
+      "name": "FOS_burst"
+     },
+     "A5": {
+      "text": "Proof pressure"
+     },
+     "B5": {
+      "text": "=FOS_proof*MEOP",
+      "name": "p",
+      "unit": "MPa"
+     },
+     "A6": {
+      "text": "Round plate, resting on the bolt circle",
+      "style": "title"
+     },
+     "A7": {
+      "text": "Recess radius"
+     },
+     "B7": {
+      "text": "55 mm",
+      "name": "r_p"
+     },
+     "A8": {
+      "text": "Bolt circle radius"
+     },
+     "B8": {
+      "text": "70 mm",
+      "name": "r_b"
+     },
+     "A9": {
+      "text": "Thickness over the recess"
+     },
+     "B9": {
+      "text": "11 mm",
+      "name": "t"
+     },
+     "A10": {
+      "text": "Bending moment at the middle, for each length"
+     },
+     "B10": {
+      "text": "=p*r_p^2/4*((1+material.poissons_ratio)*ln(r_b/r_p)+1-(1-material.poissons_ratio)*r_p^2/(4*r_b^2))",
+      "name": "M_c",
+      "unit": "N",
+      "note": "Roark's round plate, simply supported, with pressure on its middle alone"
+     },
+     "A11": {
+      "text": "Bending stress at the middle"
+     },
+     "B11": {
+      "text": "=6*M_c/t^2",
+      "name": "sigma_c",
+      "unit": "MPa",
+      "note": "More than the analysis's, whose bolts also keep the lid from tilting at its holes"
+     },
+     "A12": {
+      "text": "Safety factor to yield at proof"
+     },
+     "B12": {
+      "text": "=material.yield_strength/sigma_c",
+      "name": "n_y"
+     },
+     "A13": {
+      "text": "Against the analysis",
+      "style": "title"
+     },
+     "A14": {
+      "text": "The pressure's push on the lid"
+     },
+     "B14": {
+      "text": "=p*pi*r_p^2",
+      "name": "F_lid",
+      "unit": "kN"
+     },
+     "A15": {
+      "text": "Each bolt's share"
+     },
+     "B15": {
+      "text": "=F_lid/8",
+      "name": "F_bolt",
+      "unit": "kN",
+      "note": "What the piece's one bolt pushes back with"
+     }
+    },
+    "widths": {
+     "A": 300
+    }
+   }
+  ]
+ }
+}

@@ -10,11 +10,12 @@ server's test files (`server/tests/fixtures/solidworks`), which their README des
 - `Servomoteur.SLDPRT`: the servo's case.
 - `9347.SLDASM`: the two together.
 
-Three parts are made up for the demo, under the repository's license, each analyzed in Yansys (`../analyses`). Changing one
+Four parts are made up for the demo, under the repository's license, each analyzed in Yansys (`../analyses`). Changing one
 renumbers its faces, which its analysis names: `web/tests/yansys-examples.test.ts` says when they don't match.
 
 - `Valve bracket.step`: a 60 mm wide bracket, 4 mm thick, with four 5.4 mm holes and a 20 mm port.
 - `Regulator housing.step`: a cup 80 mm long, 50 mm across and 30 mm inside, its closed end 14 mm thick.
+- `Fuel tank lid.step`: a disc 160 mm across and 12 mm thick, with eight 9 mm holes around a 110 mm recess.
 - `Airbrake pushrod.step`: a rod 6 mm across and 220 mm long.
 
 They're made with [build123d](https://github.com/gumyr/build123d):
@@ -44,9 +45,22 @@ with BuildPart() as housing:
     extrude(amount=66, mode=Mode.SUBTRACT)
     corner = housing.edges().filter_by(GeomType.CIRCLE).filter_by(lambda e: abs(e.center().Z - 66) < 0.01)
     fillet(corner, 5)
+# The fuel tank's lid: eight bolts around it, and a shallow recess that the fuel's pressure is on.
+with BuildPart() as lid:
+    Cylinder(80, 12, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    with BuildSketch(Plane.XY):
+        Circle(55)
+    extrude(amount=1, mode=Mode.SUBTRACT)
+    with PolarLocations(70, 8):
+        Hole(4.5)
 with BuildPart() as pushrod:
     Cylinder(3, 220, align=(Align.CENTER, Align.CENTER, Align.MIN))
-for name, made in (("Valve bracket", bracket), ("Regulator housing", housing), ("Airbrake pushrod", pushrod)):
+for name, made in (
+    ("Valve bracket", bracket),
+    ("Regulator housing", housing),
+    ("Fuel tank lid", lid),
+    ("Airbrake pushrod", pushrod),
+):
     made.part.label = name
     export_step(made.part, f"{name}.step")
 ```

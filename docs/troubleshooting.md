@@ -1249,6 +1249,19 @@ a number. A few codes come up in more than one place.
 - **The part lifts off its compression only supports**: the loads pull it away, so nothing holds it. Check the loads'
   directions, or hold it another way. **The compression only support didn't settle**: where it touches kept changing;
   try a smaller element size, or a frictionless support.
+- **... isn't the same on both sides of the cut: solve the whole part**, or **... ties faces on both sides of the cut
+  together**: Geometry's *Symmetry* solves one piece in place of the part, which is only right where the load or support
+  it names mirrors across each cut. Set *Solve* to *Whole part*, or move the cut to where it does.
+- **The cut misses the part**, **The cut leaves nothing of the part**, or **The cut leaves the part in more than one
+  piece**: change *Symmetry*'s position, side, or angle. **The sector's middle face is on its axis**: pick a face to the
+  side, such as a bolt's hole. **The part's surface isn't closed, so it can't be cut**: solve the whole part, or use a
+  STEP file of it.
+- **... load case needs the whole part** (modal and buckling): their shapes needn't be symmetric, so a piece would miss
+  some. Set *Solve* to *Whole part*, in a duplicate if the other load cases use the piece.
+- **... is on the kept piece alone**, or **... is on the part cut away, and is left out**: a warning, not an error. The
+  solve takes every piece to have the same. If the rest of the part doesn't, solve the whole part.
+- **The mesher stopped on this part**: its triangles are ones the mesher can't work with. Try another element size, or a
+  STEP file of the part.
 - **The part can't be swept**: a sweep needs one section all the way between two flat faces. Set *Method* to Automatic
   or Tetrahedrons.
 - **... is suppressed in the mesh**: a mesh control takes out a face that a load or a support is on. Take the face off

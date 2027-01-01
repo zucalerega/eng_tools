@@ -175,9 +175,24 @@ export interface MeshControl extends Located {
     note?: string;
 }
 
+/** The piece of the part that's solved in place of all of it, where it's symmetric: half, on one side of a plane square
+ * to an axis, or a sector about one. */
+export type SymmetryType = "half" | "sector";
+export interface Symmetry extends Located {
+    type: SymmetryType;
+    axis: "x" | "y" | "z";
+    position?: string; // half: where the plane is along its axis; "" is the part's middle
+    keep?: "+" | "-"; // half: the side that's solved; + where it isn't said
+    /** sector: 1 of this many, about the axis through its point ("" is the part's biggest round face's). */
+    count?: number;
+    middle?: FaceRef | null; // sector: a face in its middle, such as a bolt's hole; its number's -1 once it's lost
+    angle?: string; // sector: its middle, turned from that face, or from the first of the other two axes
+}
+
 export interface Model {
     format: number;
     part: PartRef | null;
+    symmetry?: Symmetry | null; // none: the whole part
     material: MaterialRef | null;
     units: UnitSystem;
     mesh: MeshSettings;
@@ -292,6 +307,10 @@ export const CASE_TYPES: Labels<CaseType> = {
     static: { label: "Static structural" },
     modal: { label: "Modal" },
     buckling: { label: "Eigenvalue buckling" },
+};
+export const SYMMETRY_TYPES: Labels<SymmetryType> = {
+    half: { label: "Half" },
+    sector: { label: "Sector" },
 };
 export const CONTROL_TYPES: Labels<ControlType> = {
     face: { label: "Face sizing" },

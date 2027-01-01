@@ -4,7 +4,7 @@ import type { Dims } from "./calc/units";
 import { elementCount, METRICS, nodeCount, type Mesh, type Quality } from "./fea/mesh";
 import type { Solution } from "./fea/run";
 import { fieldValues, FIELDS, type FieldKey } from "./fea/results";
-import type { Shape } from "./fea/shape";
+import type { Shape, Vec } from "./fea/shape";
 import { faceName, NumberField } from "./fields";
 import type { LoadCase, Model } from "./model";
 import { said } from "./resolve";
@@ -90,6 +90,19 @@ export function shownOf(
     };
 }
 
+/** A plane the view's cut open along, as it's set: how far along an axis of what's shown, from 0 to 1. */
+interface Opening {
+    axis: 0 | 1 | 2;
+    share: number;
+    flip: boolean;
+}
+/** Where that is, in mm, to a round number, as a part's middle is rarely quite one in its triangles. */
+const placeOf = ({ axis, share }: Opening, { low, high }: Shape) => {
+    const wide = high[axis]! - low[axis]!;
+    const round = 10 ** (Math.floor(Math.log10(wide || 1)) - 2);
+    return Math.round((low[axis]! + share * wide) / round) * round;
+};
+
 /** A mesh alone: plain, or its elements colored by how good they are. */
 export function shownMesh(mesh: Mesh, quality: Quality | null): Shown {
     const best = quality && METRICS[quality.metric].best;
@@ -146,6 +159,7 @@ export function ViewPane({
     const [broken, setBroken] = useState(false);
     const [under, setUnder] = useState<{ face?: number; value?: number; x: number; y: number } | null>(null);
     const [colored, setColored] = useState(false); // the mesh, by its metric
+    const [opening, setOpening] = useState<Opening | null>(null); // a section, to see inside: of the view alone
     const pick = useEffectEvent(onPick);
     const probe = useEffectEvent((hit: { node: number; element: number }, more: boolean) => {
         const id = hit[chosen.kind];
@@ -170,6 +184,11 @@ export function ViewPane({
         };
     }, []);
     useEffect(() => view.current?.setShape(shape), [shape, ready]);
+    useEffect(() => {
+        if (!opening || !shape) return view.current?.setSection(null);
+        const along = (x: number) => [0, 1, 2].map((k) => (k === opening.axis ? x : 0)) as Vec;
+        view.current?.setSection({ at: along(placeOf(opening, shape)), way: along(opening.flip ? 1 : -1) });
+    }, [opening, shape, ready]);
     useEffect(() => view.current?.setLook(look), [look, ready]);
     const shown = one && solved && shape ? shownOf(one, solved, showing, shape, strength) : null;
     const playing = showing.playing && Boolean(shown);
@@ -215,7 +234,51 @@ export function ViewPane({
             <div className="yy-canvas" ref={box} />
             {broken && <p className="yy-view-note">No WebGL: select faces from their list.</p>}
             {empty && <p className="yy-view-note">{empty}</p>}
+            {opening && shape && (
+                <div className="yy-opening" role="group" aria-label="Section plane">
+                    <select
+                        aria-label="Section normal"
+                        value={opening.axis}
+                        onChange={(event) =>
+                            setOpening({ ...opening, axis: Number(event.target.value) as Opening["axis"] })
+                        }
+                    >
+                        {["X", "Y", "Z"].map((name, axis) => (
+                            <option key={name} value={axis}>
+                                {name}
+                            </option>
+                        ))}
+                    </select>
+                    <input
+                        type="range"
+                        aria-label="Section position"
+                        aria-valuetext={said({ value: placeOf(opening, shape) / 1e3, dims: LENGTH }, model, 3)}
+                        min={0}
+                        max={1}
+                        step={0.005}
+                        value={opening.share}
+                        onChange={(event) => setOpening({ ...opening, share: Number(event.target.value) })}
+                    />
+                    <output>{said({ value: placeOf(opening, shape) / 1e3, dims: LENGTH }, model, 3)}</output>
+                    <button
+                        type="button"
+                        className="button-small"
+                        onClick={() => setOpening({ ...opening, flip: !opening.flip })}
+                    >
+                        Flip
+                    </button>
+                </div>
+            )}
             <div className="yy-views" role="group" aria-label="Views">
+                <button
+                    type="button"
+                    className="button-small"
+                    aria-pressed={Boolean(opening)}
+                    disabled={!shape}
+                    onClick={() => setOpening(opening ? null : { axis: 0, share: 0.5, flip: false })}
+                >
+                    Section
+                </button>
                 {VIEWS.map((name) => (
                     <button
                         key={name}

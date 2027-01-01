@@ -19,6 +19,8 @@ import { axisOf, CannotSolve, type Problem, type SolvedLoad, type SolvedSupport 
 import { MESHER, SOLVER } from "./fea/kernels";
 import type { FaceMesh, MeshJob } from "./fea/mesh";
 import { MEASURES } from "./fea/results";
+import { pieceOf, type Piece } from "./fea/cut";
+import { cutAway, keptAlone, onPiece, planesOf, type Cut } from "./fea/symmetry";
 import { add, scale, suggestedSize, type Shape, type Vec } from "./fea/shape";
 import {
     materialAt,
@@ -217,6 +219,11 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
             (each.type === "remote" && [...each.by, ...each.turn].some(Boolean)),
     );
     if (one.type !== "modal" && !loads.some((load) => load.type !== "mass") && !moved) problems.push("Add a load");
+    const cut = cutAsked(model, read, (problem) => problems.push(problem));
+    if (cut && one.type !== "static")
+        problems.push(
+            `${one.type === "modal" ? "A modal" : "A buckling"} load case needs the whole part, as a symmetric piece only has the modes that are symmetric too: set Geometry's Symmetry to the whole part, in a duplicate if need be`,
+        );
     const mesh = meshAsked(model, read, (problem) => problems.push(problem));
     for (const { name, faces } of [...supports, ...loads])
         for (const face of faces)
@@ -225,6 +232,7 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
     const properties =
         material && (warmed ? materialAt(material.properties, warmed.to, warmed.from) : material.properties);
     const cautions: string[] = [];
+    if (cut) cautions.push(`Solved on ${symmetrySaid(model)}: force reactions are of that piece alone`);
     if (material && properties && warmed) {
         const at = temperatureSaid(warmed.to, model.units);
         if (warmed.mixed) problems.push("Its thermal conditions have different reference temperatures");
@@ -276,6 +284,7 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
                 properties.thermal_expansion,
             ],
             keyOf(mesh),
+            cut,
             [supports, loads].map((all) => all.map(({ name: _, ...rest }) => rest)),
             one.type,
             one.type === "static" ? 1 : modes,
@@ -290,13 +299,14 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
         problem:
             problems.length || !properties
                 ? null
-                : (shape) => {
+                : (piece) => {
+                      const shape = wholeOf(piece); // where faces' middles and axes are
                       const placed = <T extends SolvedLoad | SolvedSupport>(each: T): T => {
                           if (each.faces.some((face) => !shape.faces[face]))
                               throw new CannotSolve(`${each.name}: pick its faces again`);
                           return "at" in each ? (centered(each, shape) as T) : each;
                       };
-                      return {
+                      const problem: Problem = {
                           type: one.type,
                           modes,
                           loads: loads.map(placed),
@@ -318,6 +328,7 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
                                   : each,
                           ),
                       };
+                      return "cut" in piece ? onPiece(piece, (piece as Piece).cut, problem) : problem;
                   },
     };
 }
@@ -475,6 +486,95 @@ function supportOf(support: Support, of: LoadCase["type"], read: Read, problems:
 
 export const lower = (text: string) => (/^[A-Z][a-z']/.test(text) ? text[0]!.toLowerCase() + text.slice(1) : text);
 
+// --- symmetry -----------------------------------------------------------------------------------------------------
+
+/** The cut a model asks for, in mm and radians; null: none, so it's the whole part. */
+function cutAsked({ symmetry }: Model, read: Read, wrong: (problem: string) => void): Cut | null {
+    if (!symmetry) return null;
+    const of = "Symmetry";
+    const axis = WAYS.indexOf(symmetry.axis) as Cut["axis"];
+    const at = (field: string, text: string | undefined) => (text?.trim() ? read(of, field, text, LENGTH) * 1e3 : null);
+    if (symmetry.type === "half")
+        return { type: "half", axis, at: at("Position", symmetry.position), keep: symmetry.keep === "-" ? -1 : 1 };
+    const count = symmetry.count ?? 0;
+    if (!(Number.isInteger(count) && count >= 2)) wrong("Symmetry: a sector is 1 of 2 or more");
+    if (symmetry.middle && symmetry.middle.face < 0) wrong("Symmetry: pick the sector's middle face again");
+    return {
+        type: "sector",
+        axis,
+        count,
+        middle: symmetry.angle?.trim() ? read(of, "Angle", symmetry.angle, ANGLE) : 0,
+        through: symmetry.middle?.face ?? null,
+        center: WAYS.map((way) => at(`${way.toUpperCase()} coordinate`, symmetry[`p${way}`])),
+    };
+}
+
+/** A piece's whole part; a whole part's itself. */
+export const wholeOf = (shape: Shape): Shape => ("cut" in shape ? (shape as Piece).cut.whole : shape);
+
+const lastPiece = new WeakMap<Shape, { key: string; piece: Piece }>();
+/** What's solved of a part: the piece its symmetry leaves, or all of it. Throws where it can't be cut so. */
+export function solvedOf(model: Model, book: Book, whole: Shape): Shape {
+    const cut = cutAsked(model, thrower(model, book), thrown);
+    if (!cut) return whole;
+    const key = JSON.stringify(cut);
+    const last = lastPiece.get(whole);
+    if (last?.key === key) return last.piece;
+    if (cut.type === "sector" && cut.through !== null && !whole.faces[cut.through])
+        thrown("Symmetry: pick the sector's middle face again");
+    const piece = pieceOf(whole, planesOf(cut, whole));
+    lastPiece.set(whole, { key, piece });
+    return piece;
+}
+
+/** "1/8 of the part, about Z, by symmetry". */
+export function symmetrySaid({ symmetry }: Model): string | null {
+    if (!symmetry) return null;
+    const axis = symmetry.axis.toUpperCase();
+    return symmetry.type === "half"
+        ? `half of the part, on the ${symmetry.keep === "-" ? "−" : "+"}${axis} side, by symmetry`
+        : `1/${symmetry.count} of the part, about ${axis}, by symmetry`;
+}
+
+export interface Assumed {
+    id: string | null; // the support or load it's about; null for the part itself
+    said: string;
+}
+/** What a piece takes for granted of the rest of the part, which nothing but its maker can say is so. */
+export function assumedOf(model: Model, shape: Shape | null): Assumed[] {
+    if (!shape || !("cut" in shape)) return [];
+    const { cut } = shape as Piece;
+    const items = [...model.supports, ...model.loads].map(({ id, name, faces }) => ({
+        id,
+        name,
+        faces: faces.map(({ face }) => face).filter((face) => cut.whole.faces[face]),
+    }));
+    return [
+        ...(cut.mirrored
+            ? []
+            : [
+                  {
+                      id: null,
+                      said: "The part isn't the same on both sides of the cut, and this piece is solved as if it were",
+                  },
+              ]),
+        ...keptAlone(shape, cut, items).map(({ id, name }) => ({
+            id,
+            said: `${name} is on the kept piece alone, and is solved as if the rest of the part had it too`,
+        })),
+        ...cutAway(shape, items).map(({ id, name }) => ({
+            id,
+            said: `${name} is on the part cut away, and is left out: the kept piece has to have its like`,
+        })),
+    ];
+}
+
+/** Of those, what's so of one load case: of the part, the supports, and its own loads. */
+export const assumedIn = (model: Model, one: LoadCase, all: Assumed[]): string[] =>
+    all
+        .filter(({ id }) => !model.loads.some((load) => load.id === id) || one.loads.some(({ load }) => load === id))
+        .map(({ said }) => said);
+
 // --- the mesh -----------------------------------------------------------------------------------------------------
 
 type Asked = Omit<Required<MeshJob>, "shape">;
@@ -537,19 +637,26 @@ function meshAsked(model: Model, read: Read, wrong: (problem: string) => void): 
 }
 const keyOf = ({ faces, ...rest }: Asked) => [MESHER, rest, [...faces].sort(([a], [b]) => a - b)];
 
+const thrower =
+    (model: Model, book: Book): Read =>
+    (of, field, text, dims) => {
+        const found = book.field(text ?? "", dims, fieldUnit(dims, model));
+        if (!found.quantity) throw new CannotSolve(`${of}: ${field}: ${lower(found.error ?? "it's empty")}`);
+        return found.quantity.value;
+    };
+const thrown = (problem: string): never => {
+    throw new CannotSolve(problem);
+};
+
 /** What the mesher's asked for; finer: 0.7 is elements 0.7 as big, everywhere. */
 export function meshJob(model: Model, book: Book, shape: Shape, finer = 1): Required<MeshJob> {
-    const asked = meshAsked(
-        model,
-        (of, field, text, dims) => {
-            const found = book.field(text ?? "", dims, fieldUnit(dims, model));
-            if (!found.quantity) throw new CannotSolve(`${of}: ${field}: ${lower(found.error ?? "it's empty")}`);
-            return found.quantity.value;
-        },
-        (problem) => {
-            throw new CannotSolve(problem);
-        },
-    );
+    const asked = meshAsked(model, thrower(model, book), thrown);
+    if ("cut" in shape) {
+        // Faces that were cut away have nothing to mesh, and the cuts' own stay, however narrow.
+        const { caps } = (shape as Piece).cut;
+        asked.faces = new Map([...asked.faces].filter(([face]) => shape.faces[face]?.area));
+        if (asked.defeature > 0) for (const { face } of caps) asked.faces.set(face, { keep: true });
+    }
     const more = (count: number) => Math.ceil(count / finer);
     return {
         ...asked,
@@ -575,8 +682,8 @@ export function meshJob(model: Model, book: Book, shape: Shape, finer = 1): Requ
 }
 
 /** What a mesh was made of, to know whether another load case can use it. */
-export const meshKey = (model: Model, { shape: _, ...asked }: Required<MeshJob>): string =>
-    JSON.stringify([model.part, keyOf(asked)]);
+export const meshKey = (model: Model, { shape, ...asked }: Required<MeshJob>): string =>
+    JSON.stringify([model.part, keyOf(asked), "cut" in shape ? (shape as Piece).cut.planes : null]);
 
 // --- requirements -------------------------------------------------------------------------------------------------
 

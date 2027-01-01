@@ -1,7 +1,7 @@
 import type { Shape } from "./fea/shape";
 import { lookOf } from "./looks";
 import type { LoadCase } from "./model";
-import type { Study } from "./resolve";
+import { wholeOf, type Study } from "./resolve";
 import { View, type Shown } from "./View";
 import { FIRST_SHOWING, shownOf, type Solved } from "./ViewPane";
 
@@ -12,7 +12,7 @@ export interface Picture {
 }
 export interface Pictures {
     part: Picture;
-    setup: Picture; // with its supports and loads
+    setup: Picture; // what's solved of it, with its supports and loads
     cases: (Picture & { one: LoadCase; shown: Shown })[]; // each load case solved since the page opened
 }
 
@@ -24,7 +24,7 @@ export const strengthOf = (study: Study, one: LoadCase | null): number | null =>
 
 export function pictures(
     study: Study,
-    shape: Shape,
+    piece: Shape, // what's solved of it
     solved: ReadonlyMap<string, Solved>,
     [width, height] = [900, 560],
 ): Pictures | null {
@@ -34,14 +34,15 @@ export function pictures(
     let view: View | null = null;
     try {
         view = new View(box, { pick: () => undefined, probe: () => undefined, hover: () => undefined });
-        view.setShape(shape);
+        view.setShape(wholeOf(piece));
         const part = { url: view.picture() };
-        view.setLook(lookOf(study, shape, { kind: "part" }));
+        view.setShape(piece);
+        view.setLook(lookOf(study, piece, { kind: "part" }));
         const setup = { url: view.picture() };
         const cases: Pictures["cases"] = [];
         for (const one of study.model.cases) {
             const its = study.results.has(one.id) ? solved.get(one.id) : undefined;
-            const shown = its && shownOf(one, its, FIRST_SHOWING, shape, strengthOf(study, one));
+            const shown = its && shownOf(one, its, FIRST_SHOWING, piece, strengthOf(study, one));
             if (!shown) continue;
             view.setResult(shown);
             cases.push({ url: view.picture(), one, shown });

@@ -3,7 +3,7 @@
 // keep their numbers, those cut away with nothing left of them, and the cuts' faces come after them.
 
 import { ShapeUtils, Vector2 } from "three";
-import { CannotSolve } from "./deck";
+import { append, CannotSolve } from "./deck";
 import { add, corner, cross, dot, norm, scale, shapeFrom, sub, unit, type Shape, type Vec } from "./shape";
 
 export interface Plane {
@@ -90,12 +90,18 @@ export function cutShape(shape: Shape, planes: Plane[], loosely = false): { shap
         const [regions, flat] = closeOver(points, triangles, plane, loosely, 1e-5 * across);
         regions.forEach((region, i) => {
             caps.push({ face: faces, plane: p });
-            triangles.push(...(i ? region : [...region, ...flat]).map((own) => ({ corners: own, face: faces })));
+            append(
+                triangles,
+                (i ? region : [...region, ...flat]).map((own) => ({ corners: own, face: faces })),
+            );
             faces++;
         });
         const beside = triangles[0]?.face;
         if (!regions.length && beside !== undefined)
-            triangles.push(...flat.map((own) => ({ corners: own, face: beside })));
+            append(
+                triangles,
+                flat.map((own) => ({ corners: own, face: beside })),
+            );
     });
     if (!triangles.length) throw new CannotSolve("The cut leaves nothing of the part: move it, or keep its other side");
     if (!loosely && !isOne(points.length, triangles))

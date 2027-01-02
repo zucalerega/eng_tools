@@ -690,3 +690,62 @@ describe("meshing", () => {
         expect(qualityOf(cube, "skewness").max).toBeCloseTo(0, 6);
     });
 });
+
+/** A plate of unit cubes, one thick: its faces are its bottom, then its top. */
+function plateOf(along: number, across: number): Mesh {
+    const node = (i: number, j: number, k: number) => k * (along + 1) * (across + 1) + j * (along + 1) + i;
+    const nodes = new Float64Array(3 * node(0, 0, 2));
+    for (let k = 0; k < 2; k++)
+        for (let j = 0; j <= across; j++) for (let i = 0; i <= along; i++) nodes.set([i, j, k], 3 * node(i, j, k));
+    const count = along * across;
+    const elements = new Int32Array(8 * count);
+    const boundary = new Int32Array(10 * 2 * count).fill(-1);
+    for (let j = 0; j < across; j++)
+        for (let i = 0; i < along; i++) {
+            const element = j * along + i;
+            const [bottom, top] = [0, 1].map((k) => [
+                node(i, j, k),
+                node(i + 1, j, k),
+                node(i + 1, j + 1, k),
+                node(i, j + 1, k),
+            ]) as [number[], number[]];
+            elements.set([...bottom, ...top], 8 * element);
+            boundary.set([0, element, ...bottom.reverse()], 20 * element);
+            boundary.set([1, element, ...top], 20 * element + 10);
+        }
+    return {
+        nodes,
+        elements,
+        starts: Int32Array.from({ length: count + 1 }, (_, i) => 8 * i),
+        boundary,
+        became: new Int32Array(2),
+        size: 1,
+        swept: true,
+        fallback: false,
+    };
+}
+
+it("writes the deck of a mesh with more of everything than a function takes arguments", () => {
+    const mesh = plateOf(400, 400);
+    const { text } = deckOf(mesh, {
+        type: "static",
+        material: solved,
+        supports: [fixed(0), { name: "Pad", type: "elastic", faces: [1], stiffness: 1 }],
+        loads: [
+            { name: "Shock", type: "acceleration", faces: [], acceleration: [1e3, 2e3, 3e3] },
+            { name: "Lid", type: "mass", faces: [1], mass: 1 },
+        ],
+        modes: 1,
+    });
+    const rows = new Map<string, number>();
+    let card = "";
+    for (const line of text.split("\n"))
+        if (line.startsWith("*")) card = line.split(",").slice(0, 2).join(",");
+        else if (line) rows.set(card, (rows.get(card) ?? 0) + 1);
+    const face = 401 * 401; // the nodes on either face
+    expect(rows.get("*ELEMENT, TYPE=C3D8I")).toBe(400 * 400);
+    expect(rows.get("*ELEMENT, TYPE=SPRINGA")).toBe(face);
+    expect(rows.get("*ELEMENT, TYPE=MASS")).toBe(face);
+    expect(rows.get("*BOUNDARY")).toBe(3 * face + face); // each fixed node each way, and each spring's far end
+    expect(rows.get("*CLOAD")).toBe(3 * 2 * face);
+});

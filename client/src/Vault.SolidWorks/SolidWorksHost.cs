@@ -19,6 +19,9 @@ internal sealed partial class SolidWorksHost
 
     public SolidWorksHost(SldWorks app) => _app = app;
 
+    /// <summary>SolidWorks' main window, for a window of Vault's to stay in front of.</summary>
+    public IntPtr Window => _app.Frame() is Frame frame ? new IntPtr(frame.GetHWndx64()) : IntPtr.Zero;
+
     /// <summary>The active document's file, or null (nothing open, or a new document not saved yet).</summary>
     public string? ActiveDocumentPath => PathOf(_app.ActiveDoc as ModelDoc2);
 

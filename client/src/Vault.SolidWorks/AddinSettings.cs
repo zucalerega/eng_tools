@@ -1,10 +1,14 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using Vault.Client.Machining;
 
 namespace Vault.SolidWorks;
 
-/// <summary>%APPDATA%\Vault\addin.json: where the workspace is and which server it was set up with.</summary>
+/// <summary>
+/// %APPDATA%\Vault\addin.json: where the workspace is, which server it was set up with, and the machines the machining
+/// guide is for.
+/// </summary>
 internal sealed class AddinSettings
 {
     private static readonly string AppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -13,6 +17,9 @@ internal sealed class AddinSettings
     public string WorkspaceRoot { get; set; } = @"C:\VLT";
 
     public string? Server { get; set; }
+
+    /// <summary>The machines picked in the machining guide's window, and their limits; null until they're changed.</summary>
+    public Shop? Shop { get; set; }
 
     public static AddinSettings Load()
     {

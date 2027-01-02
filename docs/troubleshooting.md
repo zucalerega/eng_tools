@@ -331,6 +331,23 @@ with its code. If your problem isn't here, see [Getting more help](#getting-more
   from Browse into the assembly you have open, so an assembly has to be the active document. A
   drawing has no *Insert into*.
 
+### Machining guides
+
+- **The machining guide says a part can't be made.** Each problem names the corner, face, or hole
+  that's in the way, why, and what would fix it: click it to see it in the model. Most often it's a
+  sharp inside corner in a pocket, which a round cutter can't leave (add a fillet), or a machine that
+  isn't ticked.
+- **It says that, but you can make the part.** It goes by the machines ticked in its window and by
+  their *Limits...*: tick *CNC mill* if yours follows curves on its own, and set how large a part each
+  machine takes, and which cutters you have. It doesn't know special cutters (for T-slots, dovetails,
+  and keyseats), so it calls what they cut an undercut.
+- **The machining guide says the part has changed.** Its steps are about the part as it was read, and
+  SolidWorks has rebuilt it since, or closed it. Click *Read again*.
+- **The machining guide has no speeds.** The part has no material in SolidWorks, or one it has no
+  speeds for. Right-click *Material* in the part's tree to set it, then click *Read again*.
+- **The Machining guide button isn't there.** It shows for a part (not an assembly or a drawing) that
+  has been saved, once you're signed in on the Vault tab.
+
 ### Sign-in, updates, and the log
 
 - **The Vault tab says your sign-in expired.** The add-in's sign-in lapses after 90 days unused.

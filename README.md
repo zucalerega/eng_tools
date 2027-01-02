@@ -236,6 +236,12 @@ replaces Kenesto.
   the ones checked out in the web app together, each with its new version and one comment
   for them all; either they're all checked in, or none is. What's checked out on a
   computer is checked in from SolidWorks on that computer, where the changes are.
+- **Get a machining guide for any part** with **Machining guide** on the Vault tab in
+  SolidWorks: tick the machines you have (a lathe, a mill, a waterjet, a bandsaw), and it
+  gives the stock to start from and the steps, with how to hold the part and which cutters
+  to use. If they can't make the part, it says which corner, slot, or face is in the way,
+  why, and what would fix it. Click a step or a problem to see it on the model. It goes by
+  the shape alone, so check the drawing for tolerances and finishes.
 - **SolidWorks in one download:** the web app's SolidWorks page offers `Vault-Setup.exe`,
   which installs the add-in, and a button that connects it to the vault. When there's a
   newer add-in, **Update** appears at the top of the Vault tab: take it soon, since admins

@@ -91,6 +91,7 @@ internal sealed partial class VaultPane : UserControl
     private readonly FlatButton _drawingButton;
     private readonly FlatButton _caliperButton;
     private readonly FlatButton _pdfButton;
+    private readonly FlatButton _machiningButton;
     private readonly FlatButton _keepMineButton;
     private readonly FlatButton _useVaultButton;
 
@@ -190,6 +191,10 @@ internal sealed partial class VaultPane : UserControl
             "Make PDF",
             (_, _) => OnActiveDocument(MakeDrawingPdfHereAsync),
             "Make the PDF of this drawing's sheets that Caliper shows in the web app, if this version has none. Check-ins make it too.");
+        _machiningButton = MakeButton(
+            "Machining guide",
+            (_, _) => OnActiveDocument(OpenMachiningGuideAsync),
+            "How to make this part, step by step, with a lathe, a mill, a waterjet, and a bandsaw, or any of them; or what about its shape they can't make.");
         _keepMineButton = MakeButton(
             "Keep mine...",
             (_, _) => OnActiveDocument(path => KeepMineAsync(new[] { path })),
@@ -200,7 +205,7 @@ internal sealed partial class VaultPane : UserControl
             "Replace your copy with the vault's latest version. Yours is kept in the workspace's .vault\\backup folder.");
         _documentActions.Controls.AddRange(new Control[]
         {
-            _checkInButton, _checkOutButton, _getButton, _undoButton, _takeOverButton, _drawingButton, _caliperButton, _pdfButton, _keepMineButton, _useVaultButton,
+            _checkInButton, _checkOutButton, _getButton, _undoButton, _takeOverButton, _drawingButton, _caliperButton, _pdfButton, _machiningButton, _keepMineButton, _useVaultButton,
         });
         _documentActions.Margin = new Padding(0, 6, 0, 0);
         _documentCard.SizeChanged += (_, _) =>
@@ -755,6 +760,7 @@ internal sealed partial class VaultPane : UserControl
             _poll.Dispose();
             _debounce.Dispose();
             _fit.Dispose();
+            CloseMachiningGuides();
             _workspace?.Dispose();
             _sayWhenWorking.Dispose();
             _gate.Dispose();
@@ -1826,6 +1832,8 @@ internal sealed partial class VaultPane : UserControl
         // Caliper's 3D view, for parts and assemblies in the vault, and its PDF, for drawings (check-ins make them too).
         var canMakeModel = inVault && Path.GetExtension(path ?? "").ToLowerInvariant() is ".sldprt" or ".sldasm";
         var canMakePdf = inVault && DrawingPdfs.IsDrawing(path ?? "");
+        // Any part's, in the vault or not: it only reads what's open.
+        var isPart = Path.GetExtension(path ?? "").Equals(".sldprt", StringComparison.OrdinalIgnoreCase);
         _takeOverButton.Text = yoursElsewhere ? "Move check-out here..." : "Take over...";
         _drawingButton.Text = drawings.Count > 1 ? "Open drawing ▾" : "Open drawing";
         var primary = canCheckIn ? _checkInButton
@@ -1843,6 +1851,7 @@ internal sealed partial class VaultPane : UserControl
             (_drawingButton, drawings.Count > 0),
             (_caliperButton, canMakeModel),
             (_pdfButton, canMakePdf),
+            (_machiningButton, isPart),
             (_keepMineButton, conflict),
             (_useVaultButton, conflict));
     }

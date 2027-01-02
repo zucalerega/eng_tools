@@ -9,11 +9,13 @@ ones whose terms ask for more than a permissive license does, or that the reposi
 ## Why the server is GPL
 
 The site's system models (`server/src/yjsp_server/simulation/`, which FullFlow's networks run on) are built on
-[FullFlow](https://github.com/saakethramoju/FullFlow), fullplot, and
+[FullFlow](https://github.com/saakethramoju/FullFlow) and
 [ThermoProp](https://github.com/saakethramoju/ThermoProp), by Saaketh Ramoju, under the GPL, version 3 only, and through
 them on [PYroMat](https://pypi.org/project/PYroMat/) and [rocketprops](https://pypi.org/project/rocketprops/), under the
-GPL, version 3. `fullflow[thermo]` is one of the server's dependencies, and its modules subclass FullFlow's, so the
-server, as it's distributed (the Docker image, or the repository with its dependencies), is a GPL work.
+GPL, version 3. FullFlow 6 also depends on [llvmlite](https://github.com/numba/llvmlite) (BSD 2-Clause), whose wheels
+carry LLVM (Apache 2.0 with LLVM Exceptions). `fullflow[thermo]` is one of the server's dependencies, and its modules
+subclass FullFlow's, so the server, as it's distributed (the Docker image, or the repository with its dependencies), is
+a GPL work.
 
 ## In the repository
 

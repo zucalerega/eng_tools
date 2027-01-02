@@ -281,6 +281,15 @@ def _heat_edges(body: NetworkRunIn, thermal: dict[str, Any], say: Callable[[str,
             f"{_named(whole)}: at the average of what flows into and out of the node, along a tube of the inner diameter "
             "typed.",
         )
+    if "DittusBoelter" in turbulent:
+        say(
+            "Convection",
+            "Dittus-Boelter uses FullFlow's heating exponent (Pr^0.4, fluid_is_heated=True).",
+        )
+    for one in thermal["edges"].values():
+        if one.get("correlation") == "HorizontalPlateConvection":
+            side = "up" if one.get("faces_up", "yes") != "no" else "down"
+            say("Convection", f"{one['name']}: horizontal plate facing {side} (area / perimeter as length).")
 
 
 def _compressible(

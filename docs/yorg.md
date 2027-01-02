@@ -279,7 +279,7 @@ in `web/src/yorg/index.tsx`).
   has no slope at none, and a junction between a shut valve and an orifice wouldn't settle;
   it's a part in a million off at 0.25 MPa. A regulator opens as far as the pressure where
   it flows to puts it (fully open at its droop below set pressure), solved with the rest in
-  each step: FullFlow's `Actuator` moves once a step, a step behind the little volume of
+  each step: `yorg_models.Actuator` (moved out of FullFlow in 6.0) moves once a step, a step behind the little volume of
   tubing after a regulator. A liquid junction is a `Volume` with no room: what flows in flows out. (This is a P&ID's model; a FullFlow network's differs where
   [fullflow.md](fullflow.md), What a run models, says: no walls, flow back from any node, and a temperature of its own at each.) A gas junction is a `Volume` of gas, whose mass and energy FullFlow keeps as
   it iterates its pressure and temperature, gas flowing in bringing the enthalpy of where
@@ -309,8 +309,7 @@ in `web/src/yorg/index.tsx`).
   which the run tracks (`history="tracked"`), so FullFlow keeps only them at each step it
   takes, not every component's; components are added in the order values flow. Solved
   states have no bounds, as in FullFlow's own models: bounded, SciPy's trust region took
-  steps the size of the distance to a bound, a third slower in every step. FullFlow (5.0 and
-  later) chooses its solver's own settings; a run asks only that each time step's equations
+  steps the size of the distance to a bound, a third slower in every step. FullFlow (5.0 and later) chooses its solver's own settings; a run asks only that each time step's equations
   be met to 1e-6. Results come back at up to 2,000 points: the first step FullFlow took on
   or after each point of a grid of whole time steps, since it also takes shorter steps
   (landing on a valve's command, retrying a hard step in halves). Built this way, the
@@ -368,8 +367,8 @@ in `web/src/yorg/index.tsx`).
   FullFlow components and ThermoProp properties (real nitrogen, LOX, RP-1), a transient run
   of it is that run again, to within 1.7% (System models, above); the hi-flow switches and relief
   valves come from their channels, where Vespula works them out (a relief valve opens for
-  single steps). FullFlow, ThermoProp, and
-  FullPlot are GPL-3.0: fine for the team's own server, but if the site is ever given to
+  single steps). FullFlow (which includes `fullflow.plotting`, formerly FullPlot) and ThermoProp
+  are GPL-3.0: fine for the team's own server, but if the site is ever given to
   others, the GPL applies to it.
 - **A model's script** (Piper's Script): a run's code is a FullFlow script that `script.py`
   writes from the checked model and how it runs (window, time step, solver, anchors), so

@@ -83,11 +83,11 @@ export function HelpPage() {
                         Properties &gt; Materials), and its mass or its volume (type one: the other&apos;s worked out
                         from the material&apos;s density), and a heat source; a solid boundary holds a temperature. A
                         wire between two solids is conduction; between a solid and a fluid node, pick convection (a
-                        coefficient, natural convection, or a correlation of the flow past it, such as Gnielinski: at a
-                        node in one piece, the average of what flows in and out, through the inner diameter you type) or
-                        radiation. A solid boundary connects only to solids inside the network; for heat to the
-                        surroundings, use a fluid boundary node and a convection or radiation edge. Heat into a gas
-                        junction or a tank&apos;s ullage warms its gas.
+                        coefficient, vertical or horizontal plate convection, or a correlation of the flow past it, such
+                        as Gnielinski: at a node in one piece, the average of what flows in and out, through the inner
+                        diameter you type) or radiation. A solid boundary connects only to solids inside the network;
+                        for heat to the surroundings, use a fluid boundary node and a convection or radiation edge. Heat
+                        into a gas junction or a tank&apos;s ullage warms its gas.
                     </li>
                     <li>
                         <strong>Auto Segmentize</strong>, on a node inside the network, cuts it into segments: a long

@@ -20,11 +20,8 @@ and one pressure, moving as one.
 This file is part of yorg_models (library.py): it imports nothing of the server's.
 """
 
-import contextlib
 import functools
 import math
-from collections.abc import Iterator
-from typing import Any
 
 import CoolProp.CoolProp as CP
 import numpy as np
@@ -46,7 +43,6 @@ __all__ = [
     "Stored",
     "WallBoiling",
     "boiling_at",
-    "brisk",
     "fluid_named",
     "fluid_property",
     "heat_capacity",
@@ -625,10 +621,10 @@ class Freezing(Component):
     def evaluate_states(self):
         pass
 
-    def command_trace_records(self):
+    def _command_trace_records(self):
         return []
 
-    def check_abort(self, time_value=None):
+    def _check_abort(self, time_value=None):
         node = self.freezes()
         if node is None:
             return None
@@ -804,10 +800,10 @@ class Emptied(Component):
     def evaluate_states(self):
         pass
 
-    def command_trace_records(self):
+    def _command_trace_records(self):
         return []
 
-    def check_abort(self, time_value=None):
+    def _check_abort(self, time_value=None):
         for node, layers in self._watched.items():
             filled = layers.filled
             if GONE < filled < 1.0 - GONE:
@@ -1112,37 +1108,3 @@ class Stepping(Transient):
             picked = left
         self._was, self._asked = now, picked
         return picked
-
-
-@contextlib.contextmanager
-def brisk() -> Iterator[None]:
-    """FullFlow's transient solver, quicker to give up on a step while it lasts. Where a fluid starts to boil its slopes
-    jump, and a step its Newton steps don't settle goes to SciPy's least squares, which grind for minutes and seldom do
-    either. Here it fails at once, so FullFlow tries a shorter one (Stepping), which works. Where FullFlow's inside isn't
-    as this version of it has it, nothing changes."""
-    try:
-        from fullflow.Solvers.transient import operations  # noqa: PLC0415 (its inside: it may move)
-
-        newton, least_squares = operations.solve_modified_newton, operations.least_squares
-    except (ImportError, AttributeError):
-        yield
-        return
-    failed = False
-
-    def tried(*args: Any, **options: Any) -> Any:
-        nonlocal failed
-        failed = True
-        found = newton(*args, **options)
-        failed = False
-        return found
-
-    def instead(*args: Any, **options: Any) -> Any:
-        if failed:
-            raise ArithmeticError("FullFlow's Newton steps didn't settle it")
-        return least_squares(*args, **options)
-
-    operations.solve_modified_newton, operations.least_squares = tried, instead
-    try:
-        yield
-    finally:
-        operations.solve_modified_newton, operations.least_squares = newton, least_squares

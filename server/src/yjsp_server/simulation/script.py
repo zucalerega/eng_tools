@@ -1180,7 +1180,7 @@ class _Writer:
                 flow_parameter=flow_parameter,
                 upstream_total_pressure=upstream,
                 upstream_total_temperature=temperature,
-                downstream_pressure=downstream,
+                discharge_pressure=downstream,
                 gas_constant=f"{gas}.gas_constant",
                 specific_heat_ratio=f"{gas}.specific_heat_ratio",
                 upstream_total_enthalpy=enthalpy,
@@ -2330,18 +2330,23 @@ class _Writer:
     def _natural(self, edge_id: str, edge: dict[str, Any], wall: str, fluid: str) -> str:
         """A natural-convection coefficient from FullFlow's correlation, with the fluid's properties at its node."""
         lookup = self._properties(edge)
+        correlation_kwargs: dict[str, str] = {
+            "wall_temperature": wall,
+            "fluid_temperature": fluid,
+            "characteristic_length": _number(edge["characteristic_length"]),
+            "fluid_density": f"{lookup}.density",
+            "fluid_specific_heat": f"{lookup}.specific_heat_cp",
+            "fluid_dynamic_viscosity": f"{lookup}.dynamic_viscosity",
+            "fluid_conductivity": f"{lookup}.thermal_conductivity",
+            "thermal_expansion_coefficient": f"{lookup}.thermal_expansion_coefficient",
+        }
+        if edge["correlation"] == "HorizontalPlateConvection":
+            correlation_kwargs["faces_up"] = "True" if edge.get("faces_up", "yes") != "no" else "False"
         correlation = _call(
             edge["correlation"],
             repr(f"{edge_id}:coefficient"),
             "net",
-            wall_temperature=wall,
-            fluid_temperature=fluid,
-            characteristic_length=_number(edge["characteristic_length"]),
-            fluid_density=f"{lookup}.density",
-            fluid_specific_heat=f"{lookup}.specific_heat_cp",
-            fluid_dynamic_viscosity=f"{lookup}.dynamic_viscosity",
-            fluid_conductivity=f"{lookup}.thermal_conductivity",
-            thermal_expansion_coefficient=f"{lookup}.thermal_expansion_coefficient",
+            **correlation_kwargs,
         )
         found = self.assign(f"{self.base[edge_id]}_correlation", correlation, f"FullFlow's {edge['correlation']}")
         return f"{found}.convection_coefficient"

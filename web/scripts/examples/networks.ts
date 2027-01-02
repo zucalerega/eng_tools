@@ -155,7 +155,7 @@ function copvBlowdown(): Example {
         ...warm,
     });
     d.fluid("p12", "Outlet", [60, 50], "boundary", nitrogen, { pressure: d.si("pressure", 15), ...warm });
-    const free = { correlation: "NaturalConvection", characteristic_length: long };
+    const free = { correlation: "VerticalPlateConvection", characteristic_length: long };
     d.edge("p3", "convection", "Inside convection", [-105, -290], ["p2", "w"], ["p1", "e"], {
         area: d.si("area", 1400),
         ...free,

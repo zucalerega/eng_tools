@@ -65,8 +65,18 @@ export const CORRELATIONS: Correlation[] = [
         needs: "flow",
         unread: "It needs a chamber's combustion gas, which FullFlow doesn't have yet",
     },
-    { key: "NaturalConvection", label: "Natural convection", needs: "characteristic_length" },
-    { key: "ChurchillChu", label: "Churchill-Chu", needs: "characteristic_length" },
+    {
+        key: "VerticalPlateConvection",
+        label: "Vertical plate convection",
+        needs: "characteristic_length",
+        help: "Natural convection on a vertical surface (Churchill-Chu): characteristic length is the plate's height",
+    },
+    {
+        key: "HorizontalPlateConvection",
+        label: "Horizontal plate convection",
+        needs: "characteristic_length",
+        help: "Natural convection on a flat horizontal plate: characteristic length is area divided by perimeter",
+    },
 ];
 
 /** A solid part's number, as its inspector shows it: what it's called, what it measures, its limits, and a hint. */
@@ -132,7 +142,7 @@ export const NEEDS: Record<Exclude<Correlation["needs"], "flow">, SolidField> = 
         key: "characteristic_length",
         label: "Characteristic length",
         quantity: "length",
-        help: "The surface's height (a vertical wall), or its diameter (a cylinder)",
+        help: "Vertical plate: its height. Horizontal plate: area divided by perimeter",
     },
 };
 

@@ -148,7 +148,7 @@ function partHelp(part: Part): ReactNode {
                     title: "Convection edge",
                     bullets: [
                         "Connects a solid node to a fluid node (gas or liquid).",
-                        "Pick a fixed coefficient, natural convection, or a flow correlation (e.g. Gnielinski, Boiling).",
+                        "Pick a fixed coefficient, vertical or horizontal plate convection, or a flow correlation (e.g. Gnielinski, Boiling).",
                         "Boiling requires Two-phase flow enabled in Properties > Models.",
                     ],
                 },

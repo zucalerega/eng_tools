@@ -67,6 +67,7 @@ export function ValueBox({
     locked,
     mark,
     measure,
+    action,
 }: {
     label: string;
     quantity: Quantity;
@@ -83,6 +84,7 @@ export function ValueBox({
     locked?: { value: number | null; why: string }; // worked out from another field: shown, not typed
     mark?: ReactNode; // after its name: the dot of a value linked to Piper
     measure?: string; // the setting it is, where Caliper can measure it (caliper.ts)
+    action?: (reset: () => void) => ReactNode; // an inline button beside the input (e.g. Link Vault file)
 }) {
     const dot = useMeasurable()?.dot(measure ?? "") ?? null;
     const shown = locked ? (locked.value ?? undefined) : value;
@@ -150,6 +152,12 @@ export function ValueBox({
                         }}
                     />
                 )}
+                {!disabled &&
+                    !locked &&
+                    action?.(() => {
+                        setTyped(text);
+                        setProblem(null);
+                    })}
                 {unit && <span className="ff-unit">{unit}</span>}
             </span>
             {problem && <span className="ff-field-problem">{problem}</span>}

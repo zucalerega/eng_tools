@@ -46,9 +46,9 @@ async function open(team: Team, name = "Feed system") {
     const solid = await screen.findByRole("img", { name: /^Node 1/ }, { timeout: 5000 });
     await userEvent.pointer({ keys: "[MouseLeft]", target: solid.querySelector("rect")! });
     const inspector = within(screen.getByRole("region", { name: "Inspector" }));
-    await waitFor(() =>
-        expect(inspector.getByRole("button", { name: "Link Vault file…" }).hasAttribute("disabled")).toBe(false),
-    );
+    await waitFor(() => expect(inspector.getByRole("button", { name: "Mass: link a Vault file" })).toBeTruthy());
+    expect(inspector.getByRole("button", { name: "Material: link a Vault file" })).toBeTruthy();
+    expect(inspector.queryByRole("button", { name: "Link Vault file…" })).toBeNull();
     const value = (label: string) => (inspector.getByRole("textbox", { name: label }) as HTMLInputElement).value;
     const material = () => {
         const select = inspector.getByRole("combobox", { name: "Material" }) as HTMLSelectElement;
@@ -59,10 +59,21 @@ async function open(team: Team, name = "Feed system") {
 }
 
 /** Link the picked solid to a file, by name; what the dialog said of it. */
-async function link(inspector: ReturnType<typeof within>, file: string): Promise<string> {
-    await userEvent.click(inspector.getByRole("button", { name: "Link Vault file…" }));
+async function link(
+    inspector: ReturnType<typeof within>,
+    file: string,
+    via: "Mass" | "Material" = "Mass",
+    alreadyPicked?: string,
+): Promise<string> {
+    await userEvent.click(inspector.getByRole("button", { name: `${via}: link a Vault file` }));
     const dialog = within(screen.getByRole("dialog", { name: "Link Node 1 to a Vault file" }));
-    await userEvent.type(await dialog.findByRole("searchbox", { name: "Find a file" }), file);
+    if (alreadyPicked !== undefined) {
+        expect(await dialog.findByRole("button", { name: `File: ${alreadyPicked}` })).toBeTruthy();
+        await userEvent.click(dialog.getByRole("button", { name: `File: ${alreadyPicked}` }));
+    }
+    const search = await dialog.findByRole("searchbox", { name: "Find a file" });
+    await userEvent.clear(search);
+    await userEvent.type(search, file);
     await userEvent.click(await dialog.findByRole("button", { name: new RegExp(`^${file}`) }));
     const gives = await dialog.findByLabelText("What it gives", {}, { timeout: 10000 });
     const said = gives.parentElement!.textContent!;
@@ -81,6 +92,9 @@ test("a solid linked to a part takes its mass and material, and is marked as eit
     expect(Number(value("Mass (lbm)"))).toBeCloseTo(1.5 / 0.45359237, 3);
     await waitFor(() => expect(material()).toBe("Aluminum 6061"));
     expect(inspector.getByRole("link", { name: "Solid fin.SLDPRT" }).getAttribute("href")).toBe(
+        `/vault/file/${fin!.id}`,
+    );
+    expect(inspector.getByRole("link", { name: "Open Solid fin.SLDPRT in Vault" }).getAttribute("href")).toBe(
         `/vault/file/${fin!.id}`,
     );
     await waitFor(async () =>
@@ -189,10 +203,11 @@ test("an assembly gives its mass and no material; one with a part of no material
     await link(inspector, "Solid good.SLDASM");
     expect(await inspector.findByTitle(/An assembly's material isn't filled in/)).toBeTruthy();
     await waitFor(async () => expect((await saved()).settings).toEqual({ mass: 1 }));
-    // Unlinked, what it gave stays; another linked in its place, that goes, as this one can't give a mass of its own.
+    // Unlinked, what it gave stays; another linked in its place via Material (starting at the last file used), that
+    // goes, as this one can't give a mass of its own.
     await userEvent.click(inspector.getByRole("button", { name: "Unlink" }));
     expect(value("Mass (lbm)")).not.toBe("");
-    expect(await link(inspector, "Solid wet.SLDASM")).toMatch(/weighs those as water/);
+    expect(await link(inspector, "Solid wet.SLDASM", "Material", "Solid good.SLDASM")).toMatch(/weighs those as water/);
     await waitFor(async () => expect(await saved()).toMatchObject({ settings: {}, vault: { file: wet!.id } }));
     expect((await saved()).settings).toEqual({});
 });

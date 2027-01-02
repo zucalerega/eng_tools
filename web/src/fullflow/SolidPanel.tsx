@@ -4,6 +4,7 @@ import { boils, isEdge, type Network, type NetworkUnits, type Part } from "./net
 import { ValueBox } from "./FluidNode";
 import { countOf } from "./segments";
 import { Switch } from "./Switch";
+import { VaultLinkButton } from "./VaultLinks";
 import {
     CORRELATIONS,
     correlationOf,
@@ -33,6 +34,7 @@ export function SolidPanel({
     fitted,
     onSet,
     onType,
+    onVaultLink,
 }: {
     network: Network;
     part: Part;
@@ -43,6 +45,7 @@ export function SolidPanel({
     fitted: (key: string, label: string) => ReactNode; // the tag of a value a fit found
     onSet: (key: string, value: number | string | undefined) => void;
     onType: (type: HeatKind | null) => void;
+    onVaultLink?: () => void;
 }) {
     if (isEdge(part)) {
         const choices = heatChoices(network, part);
@@ -206,27 +209,30 @@ export function SolidPanel({
                     Material
                     {mark("material")}
                 </span>
-                <select
-                    value={material}
-                    disabled={disabled}
-                    aria-invalid={!material || !network.materials.includes(material)}
-                    onChange={(event) => onSet("material", event.target.value || undefined)}
-                >
-                    <option value="">
-                        {network.materials.length === 0 ? "Pick materials in Properties first" : "Pick a material"}
-                    </option>
-                    {material && !network.materials.includes(material) && (
-                        <option value={material}>{info ? labelOf(info) : material} (not picked)</option>
-                    )}
-                    {network.materials.map((ref) => {
-                        const one = materials.get(ref);
-                        return (
-                            <option key={ref} value={ref}>
-                                {one ? labelOf(one) : ref.replace(/^\w+:/, "")}
-                            </option>
-                        );
-                    })}
-                </select>
+                <span className="ff-input">
+                    <select
+                        value={material}
+                        disabled={disabled}
+                        aria-invalid={!material || !network.materials.includes(material)}
+                        onChange={(event) => onSet("material", event.target.value || undefined)}
+                    >
+                        <option value="">
+                            {network.materials.length === 0 ? "Pick materials in Properties first" : "Pick a material"}
+                        </option>
+                        {material && !network.materials.includes(material) && (
+                            <option value={material}>{info ? labelOf(info) : material} (not picked)</option>
+                        )}
+                        {network.materials.map((ref) => {
+                            const one = materials.get(ref);
+                            return (
+                                <option key={ref} value={ref}>
+                                    {one ? labelOf(one) : ref.replace(/^\w+:/, "")}
+                                </option>
+                            );
+                        })}
+                    </select>
+                    {onVaultLink && !disabled && <VaultLinkButton label="Material" onLink={onVaultLink} />}
+                </span>
             </label>
             <ValueBox
                 label="Mass"
@@ -238,6 +244,11 @@ export function SolidPanel({
                 disabled={disabled}
                 clearable
                 locked={lockedBy("volume")}
+                action={
+                    onVaultLink
+                        ? (reset) => <VaultLinkButton label="Mass" onOpen={reset} onLink={onVaultLink} />
+                        : undefined
+                }
                 onSet={(value) => onSet("mass", value)}
             />
             <ValueBox

@@ -294,18 +294,20 @@ export function HelpPage() {
                         FullFlow&apos;s mark.
                     </li>
                     <li>
-                        <strong>Vault files:</strong> a solid node&apos;s <strong>Link Vault file</strong> takes its
-                        mass and material from a part, an assembly, or a STEP, IGES, or STL file, in the configuration
-                        you pick. Its dot works as a Piper part&apos;s does, ringed when Vault has a newer version
-                        (Refresh takes it: in the inspector, or click the file&apos;s name in Import) and hollow when
-                        the file is in the trash. A solid has one file: Unlink it to link another. The mass is
-                        SolidWorks&apos;; without one, it&apos;s Vault&apos;s estimate from the 3D shape, and says so
-                        when you hover over the file in the inspector, and in History&apos;s assumptions (a mass typed
-                        over in SolidWorks isn&apos;t in an estimate). A part with no material gives its volume only,
-                        and its mass is worked out once you pick one. An assembly gives no material, and no mass either
-                        while any of its parts&apos; materials isn&apos;t known. Materials match by alloy, whatever the
-                        temper: one FullFlow doesn&apos;t have (316L, say) is left blank, with a button to add it to
-                        User-defined. A file&apos;s page in Vault lists the networks that use it.
+                        <strong>Vault files:</strong> click into a solid node&apos;s <strong>Material</strong> or{" "}
+                        <strong>Mass</strong> field, then Vault&apos;s mark at its right (gone when you leave the field)
+                        to take its mass and material from a part, an assembly, or a STEP, IGES, or STL file, in the
+                        configuration you pick (at first, the last file you used for this network). Its dot works as a
+                        Piper part&apos;s does, ringed when Vault has a newer version (Refresh takes it: in the
+                        inspector, or click the file&apos;s name in Import) and hollow when the file is in the trash. A
+                        solid has one file: Unlink it to let it go, or click Vault&apos;s mark again to switch files.
+                        The mass is SolidWorks&apos;; without one, it&apos;s Vault&apos;s estimate from the 3D shape,
+                        and says so when you hover over the file in the inspector, and in History&apos;s assumptions (a
+                        mass typed over in SolidWorks isn&apos;t in an estimate). A part with no material gives its
+                        volume only, and its mass is worked out once you pick one. An assembly gives no material, and no
+                        mass either while any of its parts&apos; materials isn&apos;t known. Materials match by alloy,
+                        whatever the temper: one FullFlow doesn&apos;t have (316L, say) is left blank, with a button to
+                        add it to User-defined. A file&apos;s page in Vault lists the networks that use it.
                     </li>
                     <li>
                         <strong>Measure it in Caliper:</strong> click into a length, diameter, area, or volume, then

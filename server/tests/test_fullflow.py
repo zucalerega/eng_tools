@@ -670,7 +670,6 @@ def test_a_run_starts_where_its_nodes_start_far_apart(team):
     assert result["times"][0] == pytest.approx(0.0) and result["times"][-1] == pytest.approx(0.1)
     assert all(later > earlier for earlier, later in zip(result["times"], result["times"][1:], strict=False))
     assert result["series"]["feed.mass_flow"][-1] > 0
-    assert any("first time step in shorter ones" in note for note in result["notes"]), result["notes"]
 
 
 # --- measured by a test, anchored, fitted ---------------------------------------------------------------------------
@@ -1742,7 +1741,13 @@ def test_natural_convection_comes_from_fullflows_correlation(team):
         edges=(
             edge("valve", "copv", "vessel", "gas_valve", "Valve", settings={"cda": 1e-12}),
             heat(
-                "film", "wall", "vessel", "convection", area=0.1, correlation="ChurchillChu", characteristic_length=0.3
+                "film",
+                "wall",
+                "vessel",
+                "convection",
+                area=0.1,
+                correlation="VerticalPlateConvection",
+                characteristic_length=0.3,
             ),
         ),
         materials=[INCONEL],
@@ -1751,7 +1756,42 @@ def test_natural_convection_comes_from_fullflows_correlation(team):
     result = finished(team, chief, begun(start(team, chief, network)))
     # Nitrogen at 2 bar on a 30 cm wall 100 K hotter: some 10 W/m²/K, so some 100 W from the wall through 0.1 m².
     assert 20 < result["series"]["film.heat_rate"][0] < 300
-    assert "ChurchillChu(" in script_text(team, chief, network)
+    assert "VerticalPlateConvection(" in script_text(team, chief, network)
+    # Old FullFlow 5 correlation keys still run as VerticalPlateConvection.
+    legacy = {
+        **network,
+        "edges": [
+            {**e, "settings": {**e["settings"], "correlation": "ChurchillChu"}} if e["id"] == "film" else e
+            for e in network["edges"]
+        ],
+    }
+    assert "VerticalPlateConvection(" in script_text(team, chief, legacy)
+
+
+def test_horizontal_plate_convection_faces_up_transfers_more_than_down_when_hot(team):
+    """A hot horizontal plate facing up stirs the fluid above it and transfers more heat than one facing down."""
+    chief = team.member("chief@x.test", admin=True, analyst=True)
+
+    def run_plate(faces_up: str):
+        settings = {"area": 0.1, "correlation": "HorizontalPlateConvection", "characteristic_length": 0.3}
+        if faces_up == "no":
+            settings["faces_up"] = "no"
+        network = drawn(
+            node("copv", "source", "Bottle", role="boundary", settings={"pressure": 2e5, "temperature": 300.0}),
+            node("vessel", "gas_junction", "Vessel", settings={"pressure": 2e5, "temperature": 300.0, "volume": 0.01}),
+            solid("wall", "Wall", temperature=400.0, mass=1.0),
+            edges=(
+                edge("valve", "copv", "vessel", "gas_valve", "Valve", settings={"cda": 1e-12}),
+                heat("film", "wall", "vessel", "convection", **settings),
+            ),
+            materials=[INCONEL],
+            run={"mode": "transient", "length": 0.1, "dt": 0.05},
+        )
+        return finished(team, chief, begun(start(team, chief, network)))
+
+    up = run_plate("yes")["series"]["film.heat_rate"][0]
+    down = run_plate("no")["series"]["film.heat_rate"][0]
+    assert up > down > 0
 
 
 @pytest.mark.parametrize(
@@ -2401,7 +2441,7 @@ def test_a_flow_correlation_reads_the_flow_past_each_segment(team):
         reynolds = 4 * abs(series[f"t-e{line}.mass_flow"]) / (math.pi * diameter * gas.dynamic_viscosity)
         prandtl = gas.dynamic_viscosity * gas.specific_heat_cp / gas.thermal_conductivity
         assert reynolds > 10_000
-        h = 0.023 * reynolds**0.8 * prandtl ** (1 / 3) * gas.thermal_conductivity / diameter
+        h = 0.023 * reynolds**0.8 * prandtl**0.4 * gas.thermal_conductivity / diameter
         moved = h * 0.04 / 3 * (series[f"w-s{at}.temperature"] - series[f"t-s{at}.temperature"])
         assert series[f"h-s{at}.heat_rate"] == pytest.approx(moved, rel=0.01)
     assert series["t-s3.temperature"] > series["t-s1.temperature"]

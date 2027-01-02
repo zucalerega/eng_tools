@@ -175,7 +175,7 @@ split between its liquid's circuit and its gas's.
 - **The start**: as compressible liquids' (`Run._settle_boiling`); where the solver can't go straight to a steady solution, the
   network is run over time to near it first (`_run_on`).
 - **The solver**: where a fluid starts to boil its slopes jump, so `Stepping` keeps the last step that worked and at most doubles
-  it, and `brisk` skips FullFlow's slow least-squares fallback, but where something's anchored, which needs it.
+  it; FullFlow 6 stops its backup solver early on non-converging steps.
 - **A node anchored to its pressure** (`Pinned`) isn't held to its mass, and boils as what flows in has it.
 - **It stops at freezing** (`Freezing`): dry ice isn't modeled. `stopped` then has `why: "freezing"`.
 
@@ -192,14 +192,14 @@ steady run). A solid node's settings: `temperature` (at the start), `material` (
 `sizeOf`, and shown grayed), and `heat` (W). A heat edge's: `area`, then conduction's `length`;
 convection's `correlation` ("user" until another is picked) and `coefficient` (W/m²·K, a quantity of
 FullFlow's own, `heat_transfer`), or
-`characteristic_length` (NaturalConvection, ChurchillChu); radiation's `view_factor` (1 until typed),
+`characteristic_length` (VerticalPlateConvection, and HorizontalPlateConvection with `faces_up`); radiation's `view_factor` (1 until typed),
 `emissivity_solid`, and `emissivity_fluid`. They aren't the catalog's parts: the server checks them
 (`runs.py` `thermal_of`) and puts them in the run's job beside the system model (`thermal`), which the
 script writes as FullFlow's Solid (its mass, and its material's specific heat at its starting
 temperature, from ThermoProp's Material, the site's rows where ThermoProp's are wrong, or the team's rows,
 `library.material_at`), Conduction (the two
 materials' conductivities in series, each over half the distance), Convection (a coefficient given, or
-FullFlow's NaturalConvection or ChurchillChu, or a flow correlation, below, from ThermoProp's properties of the gas or liquid at the
+FullFlow's VerticalPlateConvection or HorizontalPlateConvection (old `NaturalConvection` and `ChurchillChu` read as vertical plate), or a flow correlation, below, from ThermoProp's properties of the gas or liquid at the
 node), and Radiation; a solid boundary is a held temperature. Heat into a fluid node goes into its gas
 where the run keeps the gas's energy (a gas junction's Volume, a tank's ullage) or a liquid junction's; a tank's liquid, a boundary, and a held node stay at their temperature. Solids alone make a run of their own. Not yet: properties that change with temperature as the run goes. In a steady run, a solid that touches a fluid starts
 from the fluid's temperature, not its own: it's only the solver's first guess, and a far one often didn't settle.
@@ -839,7 +839,7 @@ From Luke's drawings (December 2026):
    edges (done: a pump, a gas line, a gas turbine, and a nozzle). Left for later: the polytropic pump
    (it needs the liquid's density where it leaves), the diffuser (meaningless between two volumes at
    rest), a rotor coupling a turbine to a pump (speeds are held instead), actuators (valves already
-   have an opening time), and a thrust chamber, which FullFlow 5.0.1 doesn't have. A relief valve is an edge (done).
+   have an opening time), and a thrust chamber, which FullFlow 6.0.1 doesn't have. A relief valve is an edge (done).
    Sequences: timers, control links, and aborts (done).
 6. **Piper** (in progress, M5): Piper beside FullFlow, its parts dragged in and linked (done); a
    Piper diagram's model opened as a network (done); instruments as what parts are measured by, and

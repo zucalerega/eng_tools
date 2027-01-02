@@ -603,6 +603,17 @@ function readPiperDiagrams(value: unknown): PiperDiagram[] {
 const GONE = ["wall", "wall_mass", "wall_specific_heat", "wall_temperature", "heat_transfer", "gas_model"];
 // And what every line, and every segmentized node, had: a friction factor, which its roughness makes as it runs.
 const WORKED_OUT = ["friction_factor"];
+const CORRELATION_ALIASES: Record<string, string> = {
+    NaturalConvection: "VerticalPlateConvection",
+    ChurchillChu: "VerticalPlateConvection",
+};
+
+const renamedCorrelation = (settings: Values): Values => {
+    const old = settings.correlation;
+    return typeof old === "string" && old in CORRELATION_ALIASES
+        ? { ...settings, correlation: CORRELATION_ALIASES[old]! }
+        : settings;
+};
 
 const without = <T>(from: Record<string, T>, keys: readonly string[]): Record<string, T> =>
     Object.fromEntries(Object.entries(from).filter(([key]) => !keys.includes(key)));
@@ -740,12 +751,16 @@ export function readNetwork(raw: unknown): Network {
                     ? (one.segments as number)
                     : null,
         })),
-        edges: listed(found.edges).map((one) => ({
-            ...readFluid(one, WORKED_OUT),
-            source: readAttach(one.source, "source"),
-            target: readAttach(one.target, "target"),
-            throttle: readThrottle(one.throttle, rowsOf),
-        })),
+        edges: listed(found.edges).map((one) => {
+            const edge = readFluid(one, WORKED_OUT);
+            return {
+                ...edge,
+                settings: renamedCorrelation(edge.settings),
+                source: readAttach(one.source, "source"),
+                target: readAttach(one.target, "target"),
+                throttle: readThrottle(one.throttle, rowsOf),
+            };
+        }),
         sequences: readSequences(found.sequences, readInput, rowsOf),
         notes: listed(found.notes).map((one) => ({
             id: text(one.id),

@@ -18,7 +18,7 @@ def tube_friction(reynolds: float, roughness: float, diameter: float) -> float:
     there can't be solved across: between the two, this is a straight line."""
     if reynolds <= LAMINAR_TO:
         return 64.0 / reynolds
-    turbulent = Colebrook._colebrook_explicit(None, max(reynolds, TURBULENT_FROM), roughness, diameter)
+    turbulent = Colebrook.colebrook_explicit(None, max(reynolds, TURBULENT_FROM), roughness, diameter)
     share = min((reynolds - LAMINAR_TO) / (TURBULENT_FROM - LAMINAR_TO), 1.0)
     return 64.0 / LAMINAR_TO * (1.0 - share) + float(turbulent) * share
 
@@ -60,7 +60,7 @@ class Anchor(Sensor):
         self._tried = (math.nan, math.nan)  # the step tried first from the last time reached: where from, and to
         self._failed = -math.inf  # the end of a step the anchor failed in, up to which it's off
 
-    def target_value(self, time_value=None):
+    def _target_value(self, time_value=None):
         t = float(self.network.time.value if time_value is None else time_value)
         try:
             previous = float(self.network.time.previous)
@@ -114,10 +114,10 @@ class Boiling(Component):
     def evaluate_states(self):
         pass
 
-    def command_trace_records(self):
+    def _command_trace_records(self):
         return []
 
-    def check_abort(self, time_value=None):
+    def _check_abort(self, time_value=None):
         node = self.boils()
         if node is None:
             return None
@@ -139,6 +139,19 @@ class Joined(Volume):
     def dynamics(self):
         (_, *mass), *energy = super().dynamics
         return [(self._joining, *mass), *energy]
+
+
+class Actuator(Component):
+    """Follows a command at a limited speed, within its travel (FullFlow 6.0 removed its built-in one)."""
+
+    def __init__(self, name, network, command, position, minimum, maximum, rate_limit):
+        self.setup()
+
+    def evaluate_states(self):
+        previous = self.position.previous
+        step = self.rate_limit.value * (self.network.time.value - self.network.time.previous)
+        command = max(self.minimum.value, min(self.maximum.value, self.command.value))
+        self.position.value = max(previous - step, min(previous + step, command))
 
 
 class Recorder(Component):

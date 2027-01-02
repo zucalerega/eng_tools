@@ -344,7 +344,11 @@ def _liquid_volume(
 # boundary, and a node whose pressure is held stay at their temperature.
 
 HEAT_KINDS = ("conduction", "convection", "radiation")
-NATURAL = ("NaturalConvection", "ChurchillChu")  # correlations from the fluid's properties alone, which runs read
+NATURAL = ("VerticalPlateConvection", "HorizontalPlateConvection")  # correlations from the fluid's properties alone
+NATURAL_ALIASES = {  # FullFlow 6.0 removed NaturalConvection and ChurchillChu; both stand for VerticalPlateConvection
+    "NaturalConvection": "VerticalPlateConvection",
+    "ChurchillChu": "VerticalPlateConvection",
+}
 # These need a flow past the solid too, along a tube: a segmentized node's, from each segment to the next, or, for a node in
 # one piece, the average of what flows into it and out of it, through a tube of the heat edge's diameter.
 FLOWING = ("Gnielinski", "Petukhov", "SiederTate", "DittusBoelter", "Boiling")
@@ -545,11 +549,17 @@ def thermal_of(
             made["emissivity_fluid"] = _number(edge, "emissivity_fluid", "fluid's emissivity", most=1.0)
         else:
             correlation = edge.get("settings", {}).get("correlation", "user")
+            correlation = NATURAL_ALIASES.get(correlation, correlation)
             made["correlation"] = correlation
             if correlation == "user":
                 made["coefficient"] = _number(edge, "coefficient", "convection coefficient")
             elif correlation in NATURAL:
                 made["characteristic_length"] = _number(edge, "characteristic_length", "characteristic length")
+                if correlation == "HorizontalPlateConvection":
+                    faces_up = edge.get("settings", {}).get("faces_up", "yes")
+                    if faces_up not in ("yes", "no"):
+                        raise Unrunnable(f"{name}: faces_up must be yes or no")
+                    made["faces_up"] = faces_up
             elif correlation in FLOWING:
                 if correlation == "Boiling" and not boils:
                     raise Unrunnable(

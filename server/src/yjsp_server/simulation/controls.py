@@ -255,13 +255,13 @@ class Commander(Component):
         self._history: list[tuple[float, int | None, float]] = []  # each change: when, whose, and where to
         self.setup()
 
-    def command_trace_records(self):
+    def _command_trace_records(self):
         return []
 
     def evaluate_states(self):
         self._target.value = self._command
 
-    def commit_commands(self):
+    def _commit_commands(self):
         t = float(self.network.time.value)
         if t <= self._asked:
             return
@@ -272,7 +272,7 @@ class Commander(Component):
             if says is not None and chosen is None:
                 chosen, command = index, says
         self._command = self._target.value = min(max(command, 0.0), 1.0)
-        self._target.store_previous()
+        self._target._store_previous()
         if not self._history or self._history[-1][1:] != (chosen, self._command):
             self._history.append((t, chosen, self._command))
 
@@ -333,13 +333,13 @@ class Stop(Component):
         """The part it reads, and when it ended the run (None: it hasn't)."""
         return None if self._found is None else (self._part, self._found)
 
-    def command_trace_records(self):
+    def _command_trace_records(self):
         return []
 
     def evaluate_states(self):
         pass
 
-    def commit_commands(self):
+    def _commit_commands(self):
         t = float(self.network.time.value)
         if t <= self._asked:
             return
@@ -351,7 +351,7 @@ class Stop(Component):
     def next_time(self, t: float) -> float:
         return self._at
 
-    def check_abort(self, time_value=None):
+    def _check_abort(self, time_value=None):
         t = float(self.network.time.value if time_value is None else time_value)
         if self._at > t + HAIR:
             return None
@@ -363,10 +363,10 @@ def landing(transient: Any, watched: list[Any]) -> Any:
     """FullFlow's transient solver, taking a step short where one of these acts at a time it knows ahead."""
     picks = transient._pick_timestep
 
-    def picked(dt: float, end: float, known: tuple[float, ...] = ()) -> float:
+    def picked(dt: float, end: float, known: tuple[float, ...] = (), shortest: float = 0.0) -> float:
         now = float(transient.network.time.value)
         due = {t for one in watched if now + HAIR < (t := one.next_time(now)) < math.inf}
-        return picks(dt, end, tuple(sorted({*known, *due})))
+        return picks(dt, end, tuple(sorted({*known, *due})), shortest)
 
     transient._pick_timestep = picked
     return transient

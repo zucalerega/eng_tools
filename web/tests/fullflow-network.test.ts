@@ -620,10 +620,26 @@ test("solids: a heat edge's numbers are its type's, a convection edge's coeffici
     expect(said()).toBe("Set its area");
     network = setSetting(network, "p3", "area", 0.1);
     expect(said()).toBe("Set its coefficient");
-    network = setSetting(network, "p3", "correlation", "ChurchillChu");
+    network = setSetting(network, "p3", "correlation", "VerticalPlateConvection");
     expect(said()).toBe("Set its characteristic length");
     network = setSetting(network, "p3", "characteristic_length", 0.3);
     expect(said()).toBeUndefined();
+    network = setSetting(network, "p3", "correlation", "HorizontalPlateConvection");
+    expect(said()).toBeUndefined();
+    // Legacy FullFlow 5 correlation keys read back as VerticalPlateConvection.
+    const legacy = readNetwork({
+        ...network,
+        edges: network.edges.map((one) => ({ ...one, settings: { ...one.settings, correlation: "ChurchillChu" } })),
+    });
+    expect(legacy.edges[0]!.settings.correlation).toBe("VerticalPlateConvection");
+    const legacyNatural = readNetwork({
+        ...network,
+        edges: network.edges.map((one) => ({
+            ...one,
+            settings: { ...one.settings, correlation: "NaturalConvection" },
+        })),
+    });
+    expect(legacyNatural.edges[0]!.settings.correlation).toBe("VerticalPlateConvection");
     network = { ...network, edges: network.edges.map((one) => ({ ...one, type: "radiation" })) };
     expect(said()).toBe("Set its solid's emissivity"); // its view factor is 1 until it's typed
     network = setSetting(network, "p3", "emissivity_solid", 1.5);

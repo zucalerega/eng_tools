@@ -20,7 +20,6 @@ from typing import Any
 
 import numpy as np
 from fullflow import (
-    Actuator,
     Balance,
     DarcyWeisbach,
     DerivativeError,
@@ -32,11 +31,12 @@ from fullflow import (
     State,
     SteadyState,
     Transient,
+    TransientStepError,
     Volume,
 )
-from fullplot import Trace
+from fullflow.plotting import Trace
 
-from .components import TURBULENT_FROM, Anchor, Boiling, Friction, Joined, Recorder, tube_friction
+from .components import TURBULENT_FROM, Actuator, Anchor, Boiling, Friction, Joined, Recorder, tube_friction
 from .controls import Asked, Commander, Controller, Follow, Hold, Stop, Switch, Timed, landing, through
 from .twophase import (
     LEAST,
@@ -56,7 +56,6 @@ from .twophase import (
     WallBoiling,
     _nitrous,
     boiling_at,
-    brisk,
     fluid_named,
     fluid_property,
     heat_capacity,
@@ -64,6 +63,7 @@ from .twophase import (
 
 __all__ = [
     "ATMOSPHERE",
+    "Actuator",
     "Anchor",
     "Carried",
     "Drawn",
@@ -1010,7 +1010,7 @@ class Run:
         for one in components:
             idle = isinstance(one, DarcyWeisbach) and any(one.mass_flow is flow for flow in still)
             if isinstance(one, Volume | Solid | Sensor | Kept | LayersKept | Passage) or idle:
-                self.net.remove_component(one)
+                self.net._remove_component(one)
         for node, (volume, _, lines) in settled.items():
             Volume(
                 f"{node}:settling",
@@ -1040,7 +1040,7 @@ class Run:
             for flow, value in flows.values():
                 flow.value = value
             self.net.balance_list.clear()
-            self.net.mark_structure_changed()
+            self.net._mark_structure_changed()
             try:
                 # The flows and pressures first, at the temperatures typed: which way each line flows, which decides
                 # whose temperature it carries, is then settled when the temperatures are solved for with them.
@@ -1067,7 +1067,7 @@ class Run:
             ) from failed
         self.net.component_list[:] = components
         self.net.balance_list[:] = balances
-        self.net.mark_structure_changed()
+        self.net._mark_structure_changed()
 
     def compressible(self, nodes: dict[str, tuple[State, Any]], lines: list[tuple[str, str, float, Any]]) -> None:
         """Watch the nodes that hold compressed liquid (nodes, by id: each one's pressure, and its liquid's vapor
@@ -1254,7 +1254,7 @@ class Run:
             idle = isinstance(one, Kept) and all(one is not kept for kept in settled.values())
             idle = idle or (isinstance(one, Passage) and all(one is not line for line, _ in moving))
             if isinstance(one, Volume | Solid | Sensor | DarcyWeisbach | LayersKept) or idle:
-                self.net.remove_component(one)
+                self.net._remove_component(one)
         self.net.balance_list.clear()
         typed = {
             node: (float(kept.holds.starts_at.value), float(kept.holds.temperature.value))
@@ -1269,7 +1269,7 @@ class Run:
                 self._guess_liquid(settled, known, edges)
             for one, held in moving:  # at about 1 m/s: friction has no slope at none
                 one.mass_flow.value = held.density.value * math.pi / 4.0 * one.hydraulic_diameter.value**2
-            self.net.mark_structure_changed()
+            self.net._mark_structure_changed()
             try:
                 SteadyState(self.net).solve(rtol=self.rtol)
                 failed = None
@@ -1289,7 +1289,7 @@ class Run:
             kept.holds.rebase()
         self.net.component_list[:] = components
         self.net.balance_list[:] = balances
-        self.net.mark_structure_changed()
+        self.net._mark_structure_changed()
 
     def _waited(
         self,
@@ -1595,12 +1595,8 @@ class Run:
         return peaks
 
     def _solved(self) -> dict[str, Any]:
-        """FullFlow's solve over the window, quicker to shorten a step where a fluid can boil (twophase.brisk), but where
-        something's anchored: an anchor is off for the shorter ones, and what it takes to reach one is what's tried last."""
-        if not self.phases or self.anchors:
-            return self._stepped()
-        with brisk():
-            return self._stepped()
+        """FullFlow's solve over the window (6.0 stops its backup solver early on non-converging steps)."""
+        return self._stepped()
 
     def _settled(self) -> dict[str, Any]:
         return SteadyState(self.net).solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
@@ -1621,7 +1617,7 @@ class Run:
             for one, _, temperature in kept:
                 one.settling(temperature)
             self.net.component_list[:] = components
-            self.net.mark_structure_changed()
+            self.net._mark_structure_changed()
         return True
 
     def _run_on(self, nodes: list[Kept], heats: bool = True) -> None:
@@ -1630,14 +1626,13 @@ class Run:
             kept.settling(None, heats)
         for one in list(self.net.component_list):
             if isinstance(one, Sequence | Actuator | Commander | Stop | Recorder | Freezing | Boiling | Emptied):
-                self.net.remove_component(one)
-        self.net.mark_structure_changed()
+                self.net._remove_component(one)
+        self.net._mark_structure_changed()
         now = float(self.net.time.value)
         try:
-            with brisk():
-                for step, steps in ((0.002, 50), (0.02, 50), (0.2, 50)):
-                    self.net.time.value = now
-                    Stepping(self.net).solve(dt=step, t_final=now + step * steps, rtol=1e-5)
+            for step, steps in ((0.002, 50), (0.02, 50), (0.2, 50)):
+                self.net.time.value = now
+                Stepping(self.net).solve(dt=step, t_final=now + step * steps, rtol=1e-5)
         finally:
             self.net.time.value = now
 
@@ -1658,7 +1653,7 @@ class Run:
             landing(transient, watched)
         try:
             return transient.solve(dt=self.dt, t_final=self.duration, history="tracked", rtol=self.rtol)
-        except DerivativeError as error:
+        except (DerivativeError, TransientStepError) as error:
             if float(self.net.time.value) != 0.0:
                 raise
             failed = error
@@ -1666,7 +1661,7 @@ class Run:
         for parts in STARTS:
             try:
                 started = transient.solve(dt=first / parts, t_final=first, history="tracked", rtol=self.rtol)
-            except DerivativeError:
+            except (DerivativeError, TransientStepError):
                 if float(self.net.time.value) != 0.0:
                     raise
                 continue
@@ -1784,9 +1779,10 @@ class Run:
             cause = cause.__cause__
         text = "\n".join(str(one) for one in causes)
         at = re.search(r"^time = ([-+0-9.eE]+)", text, re.MULTILINE)
-        # The residuals FullFlow lists, largest first ("- tank:liquid:ullage_volume.integration: -1.6e-05"): those within
-        # its tolerance settled, so they aren't where it went wrong.
+        # The residuals FullFlow lists, largest first: 5.0 wrote "- tank:liquid:ullage_volume.integration: -1.6e-05",
+        # 6.0 writes "b:gas:dynamics[1] is off by -294744.". Those within its tolerance settled.
         listed = re.findall(r"^\s+- (\S+): ([-+0-9.eE]+)$", text, re.MULTILINE)
+        listed += re.findall(r"^(\S+) is off by ([-+0-9.eE]+)\.$", text, re.MULTILINE)
         where = [component for component, value in listed if abs(float(value)) > self.rtol]
         parts = list(dict.fromkeys(self._named(component) for component in where))[:3]
         anchored = " If it settles without its anchors, anchor over a shorter span." if self.anchors else ""

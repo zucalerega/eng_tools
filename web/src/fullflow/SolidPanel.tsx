@@ -3,6 +3,7 @@ import { labelOf, type MaterialInfo } from "./fluids";
 import { boils, isEdge, type Network, type NetworkUnits, type Part } from "./network";
 import { ValueBox } from "./FluidNode";
 import { countOf } from "./segments";
+import { Switch } from "./Switch";
 import {
     CORRELATIONS,
     correlationOf,
@@ -133,6 +134,24 @@ export function SolidPanel({
                             </label>
                         )}
                         {fields.slice(1).map(box)}
+                        {kind === "convection" && correlation.key === "HorizontalPlateConvection" && (
+                            <div
+                                className="field ff-field"
+                                title="Which side of the flat plate is exposed: a hot plate facing up (or cold facing down) stirs the fluid and transfers more heat"
+                            >
+                                <span>Facing</span>
+                                <Switch
+                                    on={part.settings.faces_up === "no"}
+                                    off="Up"
+                                    onLabel="Down"
+                                    label="Horizontal plate facing"
+                                    disabled={disabled}
+                                    onChange={() =>
+                                        onSet("faces_up", part.settings.faces_up === "no" ? undefined : "no")
+                                    }
+                                />
+                            </div>
+                        )}
                         {kind === "convection" && correlation.needs === "flow" && !pastWhole(network, part) && (
                             <ValueBox
                                 label="Hydraulic diameter"

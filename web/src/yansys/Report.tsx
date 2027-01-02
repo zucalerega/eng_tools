@@ -6,7 +6,7 @@ import { FIELDS, MEASURES } from "./fea/results";
 import type { Shape } from "./fea/shape";
 import { faceName } from "./fields";
 import { PROPERTIES, PROPERTY_KEYS, propertyUnit } from "./cards";
-import { acts, CASE_TYPES, LOAD_TYPES, SUPPORT_TYPES, type Load, type Support } from "./model";
+import { acts, CASE_TYPES, CONTROL_TYPES, LOAD_TYPES, SUPPORT_TYPES, type Load, type Support } from "./model";
 import { StressStrain } from "./Charts";
 import { Met, percent } from "./panels";
 import { UNPROVEN } from "./People";
@@ -54,6 +54,17 @@ export function Report({
     const failed = verdicts.filter((one) => one.met === false).length;
     const open = verdicts.filter((one) => one.met === null).length;
     const calcs = model.sheets.filter((sheet) => Object.values(sheet.cells).some((cell) => cell.name));
+    const suppressed = [
+        ...model.controls
+            .filter((one) => one.suppressed)
+            .map((one) => ({ id: one.id, name: one.name, type: CONTROL_TYPES[one.type].label })),
+        ...model.supports
+            .filter((one) => one.suppressed)
+            .map((one) => ({ id: one.id, name: one.name, type: SUPPORT_TYPES[one.type].label })),
+        ...model.loads
+            .filter((one) => one.suppressed)
+            .map((one) => ({ id: one.id, name: one.name, type: LOAD_TYPES[one.type].label })),
+    ];
     return (
         <article className="yy-report">
             <div className="yy-report-bar">
@@ -107,6 +118,19 @@ export function Report({
                             <li key={said}>{said}</li>
                         ))}
                     </ul>
+                )}
+                {suppressed.length > 0 && (
+                    <>
+                        <h3>Suppressed</h3>
+                        <p className="muted">Disabled without deleting, and skipped when meshing and solving:</p>
+                        <ul>
+                            {suppressed.map((one) => (
+                                <li key={one.id}>
+                                    {one.name} <span className="muted">({one.type.toLowerCase()})</span>
+                                </li>
+                            ))}
+                        </ul>
+                    </>
                 )}
                 <h3>Material</h3>
                 {material ? (
@@ -165,8 +189,12 @@ export function Report({
                                     <tr>
                                         <th>Load case</th>
                                         {model.loads.map((load) => (
-                                            <th key={load.id} className="numeric">
+                                            <th
+                                                key={load.id}
+                                                className={`numeric${load.suppressed ? " yy-load-suppressed" : ""}`}
+                                            >
                                                 {load.name}
+                                                {load.suppressed && <span className="muted"> (suppressed)</span>}
                                             </th>
                                         ))}
                                         <th>Comment</th>
@@ -179,11 +207,15 @@ export function Report({
                                                 {one.name} <span className="muted">{CASE_TYPES[one.type].label}</span>
                                             </td>
                                             {model.loads.map((load) => {
-                                                const its = acts(load, one.type)
-                                                    ? one.loads.find((each) => each.load === load.id)
-                                                    : undefined;
+                                                const its =
+                                                    !load.suppressed && acts(load, one.type)
+                                                        ? one.loads.find((each) => each.load === load.id)
+                                                        : undefined;
                                                 return (
-                                                    <td key={load.id} className="numeric">
+                                                    <td
+                                                        key={load.id}
+                                                        className={`numeric${load.suppressed ? " yy-load-suppressed" : ""}`}
+                                                    >
                                                         {its ? `× ${its.factor.replace(/^=/, "")}` : "–"}
                                                     </td>
                                                 );
@@ -299,8 +331,11 @@ function Items({
                 </thead>
                 <tbody>
                     {items.map(({ one, type, what }) => (
-                        <tr key={one.id}>
-                            <td>{one.name}</td>
+                        <tr key={one.id} className={one.suppressed ? "yy-report-suppressed" : undefined}>
+                            <td>
+                                {one.name}
+                                {one.suppressed && <span className="muted"> (suppressed)</span>}
+                            </td>
                             <td>{type}</td>
                             <td>{what}</td>
                             <td>{one.faces.map((ref) => faceName(shape, ref.face)).join("; ") || "–"}</td>

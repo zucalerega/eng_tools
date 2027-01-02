@@ -77,6 +77,7 @@ export interface Support extends Located {
     radial?: boolean;
     axial?: boolean;
     tangential?: boolean;
+    suppressed?: boolean; // disabled without deleting it, skipped when solving
     note?: string;
 }
 
@@ -116,6 +117,7 @@ export interface Load extends Located {
     level?: string;
     /** temperature: what the part's stress-free at. */
     reference?: string;
+    suppressed?: boolean; // disabled without deleting it, skipped when solving
     note?: string;
 }
 /** Loads on the whole part, not on faces. */
@@ -172,6 +174,7 @@ export interface MeshControl extends Located {
     divisions?: number; // edge: how many elements each is cut into, in place of a size; 0: by size
     level?: number; // refinement: 1 to 3
     radius?: string; // body: the sphere's, about its point
+    suppressed?: boolean; // disabled without deleting it, skipped when meshing
     note?: string;
 }
 
@@ -235,6 +238,11 @@ export function modelFrom(sent: Record<string, unknown>): Model {
 }
 
 export type Kind = "controls" | "supports" | "loads" | "cases" | "requirements" | "sheets";
+export type SuppressibleKind = "controls" | "supports" | "loads";
+
+export const KINDS: readonly Kind[] = ["controls", "supports", "loads", "cases", "requirements", "sheets"];
+export const isSuppressibleKind = (kind: Kind): kind is SuppressibleKind =>
+    kind === "controls" || kind === "supports" || kind === "loads";
 
 export const newId = (): string => crypto.randomUUID().slice(0, 8);
 
@@ -244,6 +252,83 @@ export function freshName(word: string, taken: { name: string }[]): string {
         const name = n > 1 ? `${word} ${n}` : word;
         if (!taken.some((one) => one.name.toLowerCase() === name.toLowerCase())) return name;
     }
+}
+
+/** The next free name for a copy: "Force" -> "Force 2", "Force 2" -> "Force 3", "Bolt 1" -> "Bolt 2". */
+export function nextCopyName(name: string, taken: { name: string }[]): string {
+    const numbered = /^(.*) (\d+)$/.exec(name);
+    if (numbered) {
+        const [, prefix, digits] = numbered;
+        for (let n = Number(digits) + 1; ; n++) {
+            const candidate = `${prefix} ${n}`;
+            if (!taken.some((one) => one.name.toLowerCase() === candidate.toLowerCase())) return candidate;
+        }
+    }
+    return freshName(name, taken);
+}
+
+/** A copied outline item, kept in the browser so Paste works across tabs and analyses. */
+export interface CopiedItem<K extends Kind = Kind> {
+    yansys: 1;
+    kind: K;
+    item: Model[K][number];
+}
+
+export function copyItem<K extends Kind>(model: Model, kind: K, id: string): CopiedItem<K> | null {
+    const found = (model[kind] as Model[K][number][]).find((one) => one.id === id);
+    return found ? { yansys: 1, kind, item: structuredClone(found) } : null;
+}
+
+export function readClip(text: string): CopiedItem | null {
+    try {
+        const parsed = JSON.parse(text) as Partial<CopiedItem>;
+        if (parsed?.yansys !== 1 || !KINDS.includes(parsed.kind as Kind)) return null;
+        if (!parsed.item || typeof parsed.item !== "object") return null;
+        if (typeof parsed.item.id !== "string" || typeof parsed.item.name !== "string") return null;
+        return parsed as CopiedItem;
+    } catch {
+        return null;
+    }
+}
+
+/** Add a copy of an item to its own list with a fresh id and incremented name. Loads aren't added to load cases. */
+export function pasteItem(model: Model, clip: CopiedItem): { model: Model; kind: Kind; id: string } {
+    const id = newId();
+    const list = model[clip.kind] as { id: string; name: string }[];
+    const item = {
+        ...structuredClone(clip.item),
+        id,
+        name: nextCopyName(clip.item.name, list),
+    };
+    return {
+        model: { ...model, [clip.kind]: [...list, item] },
+        kind: clip.kind,
+        id,
+    };
+}
+
+/** Duplicate an item in place at the end of its list with a fresh id and incremented name. */
+export function duplicateItem<K extends Kind>(model: Model, kind: K, id: string): { model: Model; id: string } | null {
+    const clip = copyItem(model, kind, id);
+    if (!clip) return null;
+    const made = pasteItem(model, clip);
+    return { model: made.model, id: made.id };
+}
+
+/** Toggle whether a mesh control, support, or load is disabled without deleting it. */
+export function toggleSuppressed<K extends SuppressibleKind>(model: Model, kind: K, id: string): Model {
+    const items = model[kind] as (Model[K][number] & { suppressed?: boolean })[];
+    return {
+        ...model,
+        [kind]: items.map((one) => {
+            if (one.id !== id) return one;
+            if (one.suppressed) {
+                const { suppressed: _, ...rest } = one;
+                return rest;
+            }
+            return { ...one, suppressed: true };
+        }),
+    };
 }
 
 /** A thing's name once it's of another type: the new type's, unless someone named it. */

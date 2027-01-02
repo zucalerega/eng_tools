@@ -134,14 +134,18 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots, as
         { text: "Supports (blue)", bold: true },
         ...(model.supports.length ? [] : [{ text: "None" }]),
         ...model.supports.flatMap((one) => [
-            { text: `${one.name}: ${SUPPORT_TYPES[one.type].label.toLowerCase()}, ${faces(shape, one.faces)}` },
+            {
+                text: `${one.name}${one.suppressed ? " (suppressed)" : ""}: ${SUPPORT_TYPES[one.type].label.toLowerCase()}, ${faces(shape, one.faces)}`,
+            },
             ...(supportSaid(one, study) ? [{ text: supportSaid(one, study), under: true }] : []),
             ...(one.note ? [{ text: one.note, under: true }] : []),
         ]),
         { text: "Loads (red)", bold: true },
         ...(model.loads.length ? [] : [{ text: "None" }]),
         ...model.loads.flatMap((one) => [
-            { text: `${one.name}: ${LOAD_TYPES[one.type].label.toLowerCase()}, ${loadSaid(one, study)}` },
+            {
+                text: `${one.name}${one.suppressed ? " (suppressed)" : ""}: ${LOAD_TYPES[one.type].label.toLowerCase()}, ${loadSaid(one, study)}`,
+            },
             { text: faces(shape, one.faces), under: true },
             ...(one.note ? [{ text: one.note, under: true }] : []),
         ]),
@@ -153,14 +157,22 @@ export function reviewSlides(study: Study, shape: Shape | null, shots: Shots, as
     if (model.cases.length && model.loads.length)
         add("Load Cases", "Which loads act together, and how much of each?", {
             kind: "table",
-            head: ["Load case", "Type", ...model.loads.map((load) => load.name), "Comment"],
+            head: [
+                "Load case",
+                "Type",
+                ...model.loads.map((load) => (load.suppressed ? `${load.name} (suppressed)` : load.name)),
+                "Comment",
+            ],
             widths: [2, 1.3, ...model.loads.map(() => 1.4), 3.5],
             right: model.loads.map((_, i) => i + 2),
             rows: model.cases.map((one) => [
                 one.name,
                 CASE_TYPES[one.type].label,
                 ...model.loads.map((load) => {
-                    const its = acts(load, one.type) ? one.loads.find((each) => each.load === load.id) : undefined;
+                    const its =
+                        !load.suppressed && acts(load, one.type)
+                            ? one.loads.find((each) => each.load === load.id)
+                            : undefined;
                     if (!its) return "–";
                     const factor = study.book.field(its.factor, [0, 0, 0, 0, 0], {
                         symbol: "",
@@ -354,7 +366,13 @@ export function openPoints(study: Study, assumed: Assumed[] = []): string[] {
             `${material.name}'s properties are Yansys's own card's: check them against the stock's certificate`,
         );
     if (material?.deleted) points.push(`${material.name}'s card has been deleted`);
-    const silent = [...model.supports, ...model.loads].filter((one) => !one.note?.trim()).map((one) => one.name);
+    const suppressed = [...model.controls, ...model.supports, ...model.loads]
+        .filter((one) => one.suppressed)
+        .map((one) => one.name);
+    if (suppressed.length) points.push(`Suppressed (not solved): ${suppressed.join(", ")}`);
+    const silent = [...model.supports, ...model.loads]
+        .filter((one) => !one.suppressed && !one.note?.trim())
+        .map((one) => one.name);
     if (silent.length) points.push(`Nothing says where these are from: ${silent.join(", ")}`);
     return [...new Set(points)]; // load cases share some
 }

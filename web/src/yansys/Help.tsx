@@ -45,6 +45,17 @@ export function HelpPage() {
                         by (1.5 for proof, say). The supports are in every load case. Solve one, or Solve all.
                     </li>
                     <li>
+                        <strong>Right-click menu &amp; suppress:</strong> right-click any item in the outline to{" "}
+                        <strong>Copy</strong> (Ctrl+C), <strong>Paste</strong> (Ctrl+V), <strong>Duplicate</strong>{" "}
+                        (Ctrl+D), <strong>Suppress</strong> / <strong>Unsuppress</strong> (for mesh controls, supports,
+                        and loads), or <strong>Delete</strong> (Del). Right-click a section heading to paste an item of
+                        that kind. A suppressed item stays in the outline dimmed and is skipped during meshing and
+                        solving without deleting it, so you can compare cases with and without it; you can also toggle
+                        it with the <strong>Suppress</strong> button next to <strong>Delete</strong> in its details
+                        panel. Suppressed items are listed in the Report and review slides. View-only analyses show only{" "}
+                        <strong>Copy</strong>.
+                    </li>
+                    <li>
                         <strong>Check mesh convergence:</strong> solves a static load case again on a finer mesh, and
                         says how much the answer changed. More than 5% is too much: use a smaller element size.
                     </li>

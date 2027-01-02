@@ -6,15 +6,22 @@ import type { Problem } from "../src/yansys/fea/deck";
 import { shapeFrom } from "../src/yansys/fea/shape";
 import { curveOf, stressAt, ticksTo } from "../src/yansys/curves";
 import {
+    copyItem,
+    duplicateItem,
     freshName,
     modelFrom,
+    nextCopyName,
+    pasteItem,
+    readClip,
     removeItem,
     renamed,
+    toggleSuppressed,
     type Load,
     type MaterialProperties,
     type Model,
     type Support,
 } from "../src/yansys/model";
+import { COLORS, lookOf } from "../src/yansys/looks";
 import { expansionOver, materialAt, materialOf, propertyAt } from "../src/yansys/cards";
 import { heldToUltimate, readRows, withData, withValue, writeRows } from "../src/yansys/MaterialPanels";
 import { strengthOf } from "../src/yansys/pictures";
@@ -426,5 +433,102 @@ describe("a material by temperature", () => {
         expect(withValue(card, "density", 2800, "SI").sources).not.toHaveProperty("density");
         expect(withValue(card, "yield_strength", null, "SI").tables).not.toHaveProperty("yield_strength");
         expect(withValue(card, "yield_strength", 240e6, "SI")).toBe(card);
+    });
+});
+
+describe("copy, paste, duplicate, and suppress", () => {
+    it("increments copied names cleanly and doesn't auto-add pasted loads to load cases", () => {
+        const all = [{ name: "Force" }, { name: "Force 2" }, { name: "Bolt 1" }, { name: "MEOP" }];
+        expect(nextCopyName("Force", all)).toBe("Force 3");
+        expect(nextCopyName("Force 2", all)).toBe("Force 3");
+        expect(nextCopyName("Bolt 1", all)).toBe("Bolt 2");
+        expect(nextCopyName("MEOP", all)).toBe("MEOP 2");
+
+        const model = MODEL();
+        const clip = copyItem(model, "loads", "f")!;
+        expect(readClip(JSON.stringify(clip))).toEqual(clip);
+        expect(readClip("not json")).toBeNull();
+        expect(readClip(JSON.stringify({ yansys: 1, kind: "bogus", item: { id: "a", name: "b" } }))).toBeNull();
+
+        const pasted = pasteItem(model, clip);
+        expect(pasted.kind).toBe("loads");
+        expect(pasted.id).not.toBe("f");
+        expect(pasted.model.loads).toHaveLength(2);
+        expect(pasted.model.loads[1]).toMatchObject({ id: pasted.id, name: "Force 2", x: "1" });
+        // Pasted loads must not be automatically added to existing load cases.
+        expect(pasted.model.cases[0]!.loads).toEqual([{ load: "f", factor: "1" }]);
+
+        const dup = duplicateItem(pasted.model, "loads", pasted.id)!;
+        expect(dup.model.loads).toHaveLength(3);
+        expect(dup.model.loads[2]!.name).toBe("Force 3");
+        expect(dup.model.cases[0]!.loads).toEqual([{ load: "f", factor: "1" }]);
+    });
+
+    it("skips suppressed mesh controls, supports, and loads, and restores the exact key when unsuppressed", () => {
+        const model = MODEL({
+            controls: [{ id: "m1", name: "Face sizing", type: "face", faces: on(2), size: "2" }],
+            loads: [
+                { id: "f", name: "Force", type: "force", faces: on(1), x: "1" },
+                { id: "t", name: "Heat", type: "temperature", faces: [], magnitude: "80" },
+            ],
+            cases: [
+                {
+                    id: "c",
+                    name: "Case",
+                    type: "static",
+                    loads: [
+                        { load: "f", factor: "1" },
+                        { load: "t", factor: "1" },
+                    ],
+                },
+            ],
+        });
+        const base = study(model, ALL, []);
+        const baseKey = base.cases.get("c")!.key;
+        const baseMeshKey = meshKey(model, meshJob(model, base.book, BOX));
+
+        // Suppressing a mesh control changes the mesh key and case key; unsuppressing restores both.
+        const noControl = toggleSuppressed(model, "controls", "m1");
+        const sNoControl = study(noControl, ALL, []);
+        expect(meshJob(noControl, sNoControl.book, BOX).faces.size).toBe(0);
+        expect(meshKey(noControl, meshJob(noControl, sNoControl.book, BOX))).not.toBe(baseMeshKey);
+        expect(sNoControl.cases.get("c")!.key).not.toBe(baseKey);
+        const restoredControl = toggleSuppressed(noControl, "controls", "m1");
+        expect(study(restoredControl, ALL, []).cases.get("c")!.key).toBe(baseKey);
+        expect(restoredControl.controls[0]).not.toHaveProperty("suppressed");
+
+        // Suppressing a load skips it (including thermal loads) while keeping it ticked in the load case.
+        const noTemp = toggleSuppressed(model, "loads", "t");
+        const sNoTemp = study(noTemp, ALL, []);
+        expect(sNoTemp.cases.get("c")!.temperature).toBeNull();
+        expect(noTemp.cases[0]!.loads).toHaveLength(2);
+        expect(sNoTemp.cases.get("c")!.key).not.toBe(baseKey);
+        expect(study(toggleSuppressed(noTemp, "loads", "t"), ALL, []).cases.get("c")!.key).toBe(baseKey);
+
+        // Suppressing a support leaves the static case missing a support; unsuppressing restores the exact key.
+        const noSupport = toggleSuppressed(model, "supports", "s");
+        const sNoSupport = study(noSupport, ALL, []);
+        expect(sNoSupport.cases.get("c")!.problems).toContain("Add a support");
+        expect(study(toggleSuppressed(noSupport, "supports", "s"), ALL, []).cases.get("c")!.key).toBe(baseKey);
+
+        // Suppressing a "Suppress faces" mesh control re-allows loads on that face.
+        const withSuppressFaces = MODEL({
+            controls: [{ id: "sf", name: "Suppress faces", type: "suppress", faces: on(1) }],
+        });
+        expect(study(withSuppressFaces, ALL, []).cases.get("c")!.problems).toContain(
+            "Force: face 2 is suppressed in the mesh",
+        );
+        expect(study(toggleSuppressed(withSuppressFaces, "controls", "sf"), ALL, []).cases.get("c")!.problems).toEqual(
+            [],
+        );
+
+        // Look: unselected suppressed items are hidden; selected ones show in gray without arrows.
+        const noForce = toggleSuppressed(model, "loads", "f");
+        const sNoForce = study(noForce, ALL, []);
+        expect(lookOf(sNoForce, BOX, { kind: "part" }).faces.has(1)).toBe(false);
+        expect(lookOf(sNoForce, BOX, { kind: "part" }).arrows).toHaveLength(0);
+        const selectedLook = lookOf(sNoForce, BOX, { kind: "load", id: "f" });
+        expect(selectedLook.faces.get(1)).toBe(COLORS.gone);
+        expect(selectedLook.arrows).toHaveLength(0);
     });
 });

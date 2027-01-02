@@ -13,18 +13,24 @@ import { lookOf, type Selected } from "./looks";
 import {
     changeItem,
     CONTROL_TYPES,
+    copyItem,
+    duplicateItem,
     freshName,
+    isSuppressibleKind,
     LOAD_TYPES,
     modelFrom,
     newId,
+    pasteItem,
     removeItem,
     renamed,
     SUPPORT_TYPES,
+    toggleSuppressed,
     type FaceRef,
     type Kind,
     type LoadCase,
     type Model,
 } from "./model";
+import { copiedClip, OutlineContextMenu, rememberClip, type OutlineMenuState } from "./ContextMenu";
 import { CasePanel, LoadPanel, PartPanel, RequirementPanel, SupportPanel, type PartState } from "./panels";
 import { ControlPanel, MeshPanel } from "./MeshPanels";
 import { MaterialPanel } from "./MaterialPanels";
@@ -120,6 +126,8 @@ function Editor({
     const [makingSlides, setMakingSlides] = useState(false);
     const [history, setHistory] = useState<RevisionInfo[] | null>(null);
     const [people, setPeople] = useState<AnalysisInfo | null>(null); // who changes it, while that's open
+    const [menu, setMenu] = useState<OutlineMenuState | null>(null);
+    const closeMenu = useCallback(() => setMenu(null), []);
     const access = useRef(info); // who changes it, as it was last said
     const viewing = !info.can_edit; // theirs to read, and to solve for themselves: nothing's saved
     const latest = useRef({ model, kept, materials }); // as they are now, for what goes on between renders
@@ -201,15 +209,94 @@ function Editor({
             saveNow();
         };
     }, []);
-    const undoing = useEffectEvent((event: KeyboardEvent) => {
-        const typing = event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName);
-        if (typing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
-        event.preventDefault();
-        if (event.shiftKey) step(future, past);
-        else step(past, future);
+    const selectedOf = (kind: Kind, itemId: string): Selected => {
+        const map = {
+            controls: "control",
+            supports: "support",
+            loads: "load",
+            cases: "case",
+            requirements: "requirement",
+            sheets: "sheet",
+        } as const;
+        return { kind: map[kind], id: itemId };
+    };
+    const copyOutline = (kind: Kind, itemId: string) => {
+        const clip = copyItem(latest.current.model, kind, itemId);
+        if (!clip) return;
+        const text = rememberClip(clip);
+        // Onto the system clipboard too, when permitted.
+        navigator.clipboard?.writeText(text).catch(() => undefined);
+    };
+    const pasteOutline = () => {
+        if (viewing) return;
+        const clip = copiedClip();
+        if (!clip) return;
+        const made = pasteItem(latest.current.model, clip);
+        change(made.model);
+        select(selectedOf(made.kind, made.id));
+    };
+    const duplicateOutline = (kind: Kind, itemId: string) => {
+        if (viewing) return;
+        const made = duplicateItem(latest.current.model, kind, itemId);
+        if (!made) return;
+        change(made.model);
+        select(selectedOf(kind, made.id));
+    };
+    const suppressOutline = (kind: Kind, itemId: string) => {
+        if (viewing || !isSuppressibleKind(kind)) return;
+        change(toggleSuppressed(latest.current.model, kind, itemId));
+    };
+    const removeOutline = (kind: Kind, itemId: string) => {
+        if (viewing) return;
+        change(removeItem(latest.current.model, kind, itemId));
+    };
+
+    const handleKey = useEffectEvent((event: KeyboardEvent) => {
+        if (event.defaultPrevented) return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        const typing = Boolean(
+            target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable),
+        );
+        const inGrid = Boolean(target?.closest('[role="grid"]'));
+        const inDialog = Boolean(document.querySelector('[role="dialog"]'));
+        if (typing || inDialog) return;
+
+        const mod = event.ctrlKey || event.metaKey;
+        const key = event.key.toLowerCase();
+        if (mod && key === "z") {
+            if (viewing) return;
+            event.preventDefault();
+            if (event.shiftKey) step(future, past);
+            else step(past, future);
+            return;
+        }
+        if (inGrid) return;
+        if (mod && key === "c" && "id" in selected) {
+            // Leave normal text copying alone when the user has highlighted text.
+            if (window.getSelection()?.toString()) return;
+            event.preventDefault();
+            copyOutline(kindOf[selected.kind], selected.id);
+            return;
+        }
+        if (viewing) return;
+        if (mod && key === "v") {
+            if (!copiedClip()) return;
+            event.preventDefault();
+            pasteOutline();
+            return;
+        }
+        if (mod && key === "d" && "id" in selected) {
+            event.preventDefault();
+            duplicateOutline(kindOf[selected.kind], selected.id);
+            return;
+        }
+        if ((event.key === "Delete" || event.key === "Backspace") && "id" in selected) {
+            event.preventDefault();
+            removeOutline(kindOf[selected.kind], selected.id);
+        }
     });
     useEffect(() => {
-        const listen = (event: KeyboardEvent) => undoing(event);
+        const listen = (event: KeyboardEvent) => handleKey(event);
         window.addEventListener("keydown", listen);
         return () => window.removeEventListener("keydown", listen);
     }, []);
@@ -569,6 +656,7 @@ function Editor({
         }
     };
     const item = "id" in selected ? model[kindOf[selected.kind]].find((each) => each.id === selected.id) : undefined;
+    const itemSuppressed = Boolean(item && "suppressed" in item && item.suppressed);
     useEffect(() => {
         if ("id" in selected && !item) setSelected({ kind: "part" }); // undone, or taken out
     }, [selected, item]);
@@ -902,6 +990,7 @@ function Editor({
                         failures={failures}
                         onSelect={select}
                         onAdd={add}
+                        onMenu={setMenu}
                         partName={model.part?.path.split("/").at(-1) ?? null}
                     />
                     <div className="yy-center">
@@ -942,9 +1031,16 @@ function Editor({
                                 <div className="yy-panel-head">
                                     <Editing>
                                         <TextField hidden label="Name" value={item.name} onCommit={rename} />
+                                        {isSuppressibleKind(kindOf[selected.kind]) && (
+                                            <SuppressToggle
+                                                what={item.name}
+                                                suppressed={itemSuppressed}
+                                                onToggle={() => suppressOutline(kindOf[selected.kind], item.id)}
+                                            />
+                                        )}
                                         <Remove
                                             what={item.name}
-                                            onRemove={() => change(removeItem(model, kindOf[selected.kind], item.id))}
+                                            onRemove={() => removeOutline(kindOf[selected.kind], item.id)}
                                         />
                                     </Editing>
                                 </div>
@@ -968,6 +1064,18 @@ function Editor({
                         </div>
                     )}
                 </div>
+                {menu && (
+                    <OutlineContextMenu
+                        menu={menu}
+                        readOnly={viewing}
+                        onCopy={() => menu.on.target === "item" && copyOutline(menu.on.kind, menu.on.id)}
+                        onPaste={pasteOutline}
+                        onDuplicate={() => menu.on.target === "item" && duplicateOutline(menu.on.kind, menu.on.id)}
+                        onSuppress={() => menu.on.target === "item" && suppressOutline(menu.on.kind, menu.on.id)}
+                        onDelete={() => menu.on.target === "item" && removeOutline(menu.on.kind, menu.on.id)}
+                        close={closeMenu}
+                    />
+                )}
                 {makingSlides && (
                     <SlidesDialog
                         study={all}
@@ -1020,6 +1128,27 @@ function Editor({
     );
 }
 
+const SuppressToggle = ({
+    what,
+    suppressed,
+    onToggle,
+}: {
+    what: string;
+    suppressed: boolean;
+    onToggle: () => void;
+}) => (
+    <button
+        type="button"
+        className="button-small"
+        aria-pressed={suppressed}
+        aria-label={suppressed ? `Unsuppress ${what}` : `Suppress ${what}`}
+        title={suppressed ? "Include this in meshing and solving again" : "Disable this without deleting it"}
+        onClick={onToggle}
+    >
+        {suppressed ? "Unsuppress" : "Suppress"}
+    </button>
+);
+
 const Remove = ({ what, onRemove }: { what: string; onRemove: () => void }) => (
     <button
         type="button"
@@ -1059,6 +1188,7 @@ function Outline({
     partName,
     onSelect,
     onAdd,
+    onMenu,
 }: {
     all: Study;
     selected: Selected;
@@ -1067,23 +1197,57 @@ function Outline({
     partName: string | null;
     onSelect: (selected: Selected) => void;
     onAdd: (kind: Kind) => void;
+    onMenu: (menu: OutlineMenuState) => void;
 }) {
     const { model, material } = all;
     const viewing = useContext(ReadOnly);
+    const kindMap = {
+        control: "controls",
+        support: "supports",
+        load: "loads",
+        case: "cases",
+        requirement: "requirements",
+        sheet: "sheets",
+    } as const;
     const isAt = (kind: Selected["kind"], id?: string) =>
         selected.kind === kind && ("id" in selected ? selected.id : undefined) === id;
-    const row = (to: Selected, label: ReactNode, tag?: ReactNode) => {
+    const row = (
+        to: Selected,
+        label: ReactNode,
+        tag?: ReactNode,
+        itemInfo?: { name: string; suppressed?: boolean },
+    ) => {
         const id = "id" in to ? to.id : undefined;
+        const suppressed = Boolean(itemInfo?.suppressed);
         return (
             <li key={id ?? to.kind}>
                 <button
                     type="button"
-                    className="yy-outline-row"
+                    className={`yy-outline-row${suppressed ? " yy-outline-suppressed" : ""}`}
                     aria-current={isAt(to.kind, id) ? "true" : undefined}
+                    title={suppressed ? "Suppressed" : undefined}
                     onClick={() => onSelect(to)}
+                    onContextMenu={
+                        "id" in to && itemInfo
+                            ? (event) => {
+                                  event.preventDefault();
+                                  onSelect(to);
+                                  onMenu({
+                                      at: { left: event.clientX, top: event.clientY },
+                                      on: {
+                                          target: "item",
+                                          kind: kindMap[to.kind],
+                                          id: to.id,
+                                          name: itemInfo.name,
+                                          suppressed,
+                                      },
+                                  });
+                              }
+                            : undefined
+                    }
                 >
                     <span className="yy-outline-name">{label}</span>
-                    {tag}
+                    {suppressed ? <span className="yy-suppressed-badge">Suppressed</span> : tag}
                 </button>
             </li>
         );
@@ -1104,7 +1268,20 @@ function Outline({
                   ? mark("old", "Changed since it was solved")
                   : mark("todo", "Not solved yet");
     const group = (label: string, kind: Kind, rows: ReactNode[], word: string) => (
-        <section>
+        <section
+            onContextMenu={
+                viewing
+                    ? undefined
+                    : (event) => {
+                          if (event.defaultPrevented) return;
+                          event.preventDefault();
+                          onMenu({
+                              at: { left: event.clientX, top: event.clientY },
+                              on: { target: "section", kind, label },
+                          });
+                      }
+            }
+        >
             <h3>
                 {label}
                 {!viewing && (
@@ -1144,6 +1321,7 @@ function Outline({
                             { kind: "control", id: one.id },
                             one.name,
                             one.type !== "body" && !one.faces.length && mark("todo", "No faces yet"),
+                            one,
                         ),
                     ),
                 ],
@@ -1153,20 +1331,25 @@ function Outline({
                 "Supports",
                 "supports",
                 model.supports.map((one) =>
-                    row({ kind: "support", id: one.id }, one.name, !one.faces.length && mark("todo", "No faces yet")),
+                    row(
+                        { kind: "support", id: one.id },
+                        one.name,
+                        !one.faces.length && mark("todo", "No faces yet"),
+                        one,
+                    ),
                 ),
                 "a support",
             )}
             {group(
                 "Loads",
                 "loads",
-                model.loads.map((one) => row({ kind: "load", id: one.id }, one.name)),
+                model.loads.map((one) => row({ kind: "load", id: one.id }, one.name, undefined, one)),
                 "a load",
             )}
             {group(
                 "Load cases",
                 "cases",
-                model.cases.map((one) => row({ kind: "case", id: one.id }, one.name, caseMark(one))),
+                model.cases.map((one) => row({ kind: "case", id: one.id }, one.name, caseMark(one), one)),
                 "a load case",
             )}
             {group(
@@ -1184,6 +1367,7 @@ function Outline({
                                       : verdicts[i]
                                         ? mark("good", "Met")
                                         : mark("bad", "Not met"),
+                                  one,
                               ),
                           ),
                       ]
@@ -1193,7 +1377,7 @@ function Outline({
             {group(
                 "Sheets",
                 "sheets",
-                model.sheets.map((one) => row({ kind: "sheet", id: one.id }, one.name)),
+                model.sheets.map((one) => row({ kind: "sheet", id: one.id }, one.name, undefined, one)),
                 "a sheet",
             )}
         </nav>

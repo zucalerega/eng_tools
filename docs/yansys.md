@@ -191,6 +191,11 @@ field needs no server release.
   kept with the key it was solved at, and counts only while the two are the same. So a changed card, sheet, load, or part
   version makes exactly the results it affects stale, and undoing the change makes them good again. A stale result is
   shown, marked, and never satisfies a requirement.
+- **Suppression and outline actions.** Mesh controls, supports, and loads can carry `suppressed: true`, disabling them
+  during meshing, solving, and 3D overlays without deleting them; unsuppressing clears the flag so previous results
+  become fresh again. The outline's right-click menu (`ContextMenu.tsx`) mirrors Piper's and FullFlow's (Copy, Paste,
+  Duplicate, Suppress/Unsuppress, and red Delete, plus shortcuts); view-only users see only Copy. Pasted or duplicated
+  loads aren't added to existing load cases automatically. Suppressed items are listed in the Report and slides.
 - **Faces** are kept as a number, an area, and a middle (`FaceRef`). A move to the part's next version finds each again
   by its area and place, and drops those it can't, saying so (`rematch`).
 

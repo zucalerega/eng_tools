@@ -21,9 +21,16 @@ export function lookOf(study: Study, shape: Shape | null, selected: Selected): L
     const paint = (of: { faces: { face: number }[] }, color: string) =>
         of.faces.forEach(({ face }) => look.faces.set(face, color));
     if (selected.kind === "mesh" || selected.kind === "control") {
-        // The one selected last, so it's over the others.
+        // The one selected last, so it's over the others. Suppressed controls show only when selected, in gray.
         for (const one of [...model.controls].sort((a, b) => Number(a.id === id) - Number(b.id === id))) {
-            const color = one.id === id ? COLORS.picked : one.type === "suppress" ? COLORS.gone : COLORS.support;
+            if (one.suppressed && one.id !== id) continue;
+            const color = one.suppressed
+                ? COLORS.gone
+                : one.id === id
+                  ? COLORS.picked
+                  : one.type === "suppress"
+                    ? COLORS.gone
+                    : COLORS.support;
             paint(one, color);
             const radius = one.type === "body" ? read(study, one.radius, LENGTH) * 1e3 : 0;
             if (radius > 0) look.spheres.push({ at: pointOf(study, one, [0, 0, 0]), radius, color });
@@ -34,18 +41,25 @@ export function lookOf(study: Study, shape: Shape | null, selected: Selected): L
     const one = selected.kind === "case" ? model.cases.find((each) => each.id === id) : null;
     const loads = one ? model.loads.filter((load) => one.loads.some((each) => each.load === load.id)) : model.loads;
     for (const support of model.supports) {
-        const color = support.id === id ? COLORS.picked : COLORS.support;
+        if (support.suppressed && support.id !== id) continue;
+        const color = support.suppressed ? COLORS.gone : support.id === id ? COLORS.picked : COLORS.support;
         paint(support, color);
         if (support.type === "remote" && support.faces.some(({ face }) => shape.faces[face]?.area))
             look.points.push({ at: pointOf(study, support, middleOf(support, shape)), color });
     }
     for (const load of loads) {
+        if (load.suppressed) {
+            if (load.id === id && !WHOLE.includes(load.type)) paint(load, COLORS.gone);
+            continue;
+        }
         const color = load.id === id ? COLORS.picked : COLORS.load;
         if (!WHOLE.includes(load.type)) paint(load, COLORS.load);
         draw(look, load, study, shape, color);
     }
     // What's selected is in its own color over whatever shares its faces.
-    [...model.supports, ...model.loads].filter((each) => each.id === id).forEach((each) => paint(each, COLORS.picked));
+    [...model.supports, ...model.loads]
+        .filter((each) => each.id === id)
+        .forEach((each) => paint(each, each.suppressed ? COLORS.gone : COLORS.picked));
     const load = model.loads.find((each) => each.id === id);
     look.picking = selected.kind === "support" || Boolean(load && !WHOLE.includes(load.type));
     return look;

@@ -40,7 +40,7 @@ import {
     type Versions,
 } from "./caliper";
 import { toShown, unitLabel } from "./units";
-import { CaliperDot, MeasureDialog } from "./Measure";
+import { CaliperDot, MeasureDialog, type MeasuredOn } from "./Measure";
 import { fluidsOf, materialsOf } from "./fluids";
 import { channelsLost, setSegments, spread, wholeOf, wholesOf } from "./segments";
 import { withSolids } from "./solids";
@@ -390,6 +390,7 @@ export function EditorPage({ id }: { id: number }) {
     // solid being linked to one; and a file's material being added to User-defined, then the one to take once it's read.
     const [freshVault, setFreshVault] = useState<ReadonlyMap<string, FreshVault>>(new Map());
     const [linkingSolid, setLinkingSolid] = useState<string | null>(null);
+    const [lastVault, setLastVault] = useState<MeasuredOn | null>(null);
     const [measuring, setMeasuring] = useState<{ part: string; field: MeasuredField } | null>(null);
     const [pickingFile, setPickingFile] = useState(false); // to measure on
     const [versions, setVersions] = useState<Versions | null>(null);
@@ -2163,10 +2164,28 @@ export function EditorPage({ id }: { id: number }) {
             {linkingSolid !== null && (
                 <VaultLinkDialog
                     node={partById(network, linkingSolid)?.name ?? "the solid"}
+                    last={(() => {
+                        const solid = network.nodes.find((one) => one.id === linkingSolid);
+                        if (solid?.vault) {
+                            return { file: solid.vault.file, configuration: solid.vault.configuration || null };
+                        }
+                        if (lastVault) {
+                            return lastVault;
+                        }
+                        const measured = latestMeasured(network);
+                        if (measured) {
+                            return { file: measured.file, configuration: measured.configuration || null };
+                        }
+                        const linked = linkedNodes(network).at(-1);
+                        return linked
+                            ? { file: linked.vault.file, configuration: linked.vault.configuration || null }
+                            : null;
+                    })()}
                     materials={materials}
                     units={network.units}
                     onCancel={() => setLinkingSolid(null)}
                     onLink={(solid) => {
+                        setLastVault({ file: solid.file, configuration: solid.configuration || null });
                         setFreshVault((now) => new Map(now).set(fileKey(solid), solid));
                         commit(linkSolid(network, linkingSolid, linkOfSolid(solid, materials)));
                         setLinkingSolid(null);
@@ -2179,6 +2198,7 @@ export function EditorPage({ id }: { id: number }) {
                     last={measuredAt(measuringPart, measuring.field.key) ?? latestMeasured(network)}
                     onCancel={() => setPickingFile(false)}
                     onMeasure={(on) => {
+                        setLastVault(on);
                         setPickingFile(false);
                         const { key, quantity } = measuring.field;
                         caliperSplit.open({
@@ -2582,6 +2602,7 @@ export function EditorPage({ id }: { id: number }) {
                             commit(measuredFromPiper(made.network, byType)); // with what its Piper instruments read
                             setChoosingTest(made.id);
                         }}
+                        onVaultLink={readOnly || !library ? undefined : (partId) => setLinkingSolid(partId)}
                         linkOf={(part) => {
                             const state = linkStates.get(part.id);
                             if (!isEdge(part) && part.domain === "thermal" && part.role === "interior") {
@@ -2593,7 +2614,6 @@ export function EditorPage({ id }: { id: number }) {
                                         fresh={now}
                                         state={state ?? null}
                                         readOnly={readOnly || !library}
-                                        onLink={() => setLinkingSolid(part.id)}
                                         onRevert={() =>
                                             commit(
                                                 linkSolid(

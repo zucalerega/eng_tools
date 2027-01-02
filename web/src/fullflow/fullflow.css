@@ -741,6 +741,7 @@
 }
 
 .ff-input input,
+.ff-input select,
 .ff-input textarea {
     flex: 1 1 auto;
     min-width: 0;
@@ -2438,6 +2439,19 @@ span.ff-link-broken {
 
 .ff-vault .ff-piper-link .ff-link-dot {
     flex: none;
+}
+
+.ff-vault-mark-link {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    align-items: center;
+    color: var(--muted);
+    text-decoration: none;
+}
+
+.ff-vault-mark-link:hover {
+    color: var(--accent);
 }
 
 .ff-vault-actions {

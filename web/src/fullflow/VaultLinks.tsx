@@ -8,12 +8,14 @@ import { labelOf, type MaterialInfo } from "./fluids";
 import type { LinkState, NetworkUnits, VaultLinkOf } from "./network";
 import { linkOfSolid, type FreshVault } from "./solidLinks";
 import { shownText, unitLabel } from "./units";
+import type { MeasuredOn } from "./Measure";
 import type { ImportRow, LinkCounts } from "./PiperLinks";
 
-// A solid node's link to a Vault file (solidLinks.ts, vaultLink.ts): Link Vault file, in the inspector, picks one and
-// says what it gives before it's linked; the node then has a dot at its top right, as a part from Piper does (blue: as
-// in Vault; gray: changed here; ringed: changed in Vault, to refresh; hollow: the file's gone), and the inspector says
-// which file it's linked to. Import lists the files a network's linked to.
+// A solid node's link to a Vault file (solidLinks.ts, vaultLink.ts): the Vault mark at the end of a solid's Material
+// or Mass field, while it's focused (as Caliper's MeasureButton is), picks one and says what it gives before it's
+// linked; the node then has a dot at its top right, as a part from Piper does (blue: as in Vault; gray: changed here;
+// ringed: changed in Vault, to refresh; hollow: the file's gone), and the inspector says which file it's linked to.
+// Import lists the files a network's linked to.
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -103,15 +105,37 @@ function Preview({
     );
 }
 
+/** The Vault mark at the end of a solid's Material or Mass field. Pressing it leaves the field in use, so the mark is
+ * still there to click. */
+export function VaultLinkButton({ label, onOpen, onLink }: { label: string; onOpen?: () => void; onLink: () => void }) {
+    return (
+        <button
+            type="button"
+            className="ff-measure"
+            title="Link a Vault file"
+            aria-label={`${label}: link a Vault file`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+                onOpen?.();
+                onLink();
+            }}
+        >
+            {vaultLink.mark(17)}
+        </button>
+    );
+}
+
 /** Link Vault file: one picked from Vault's folders, in a configuration, and what it gives. */
 export function VaultLinkDialog({
     node,
+    last,
     materials,
     units,
     onLink,
     onCancel,
 }: {
     node: string; // the solid's name
+    last: MeasuredOn | null; // the file this solid is linked to, or the last one used
     materials: ReadonlyMap<string, MaterialInfo>;
     units: NetworkUnits;
     onLink: (solid: VaultSolid) => void;
@@ -119,53 +143,21 @@ export function VaultLinkDialog({
 }) {
     const [listed, setListed] = useState<{ folders: string[]; files: VaultFileInfo[] } | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const [picked, setPicked] = useState<number | null>(null);
-    const [configurations, setConfigurations] = useState<VaultConfiguration[] | null>(null); // null: not read yet
-    const [configuration, setConfiguration] = useState<string | null>(null); // null: as it was saved
+    const [picked, setPicked] = useState<number | null>(last?.file ?? null);
+    const [found, setFound] = useState<{ file: number; configurations: VaultConfiguration[] } | null>(null);
+    const [configuration, setConfiguration] = useState<string | null>(last?.configuration || null);
     const [solid, setSolid] = useState<VaultSolid | null>(null);
     const [failed, setFailed] = useState<string | null>(null);
     useEffect(() => {
         let current = true;
         vaultLink.files().then(
-            (found) => current && setListed(found),
+            (files) => current && setListed(files),
             (error: unknown) => current && setProblem(message(error)),
         );
         return () => {
             current = false;
         };
     }, []);
-    // A file's configurations, then what it weighs in the one picked (at first, the one it was saved in).
-    useEffect(() => {
-        if (picked === null) {
-            return;
-        }
-        let current = true;
-        vaultLink
-            .configurations(picked)
-            .catch((): VaultConfiguration[] => []) // the one it was saved in is read all the same
-            .then((found) => {
-                if (current) {
-                    setConfigurations(found);
-                    setConfiguration(found.find((one) => one.active)?.name ?? null);
-                }
-            });
-        return () => {
-            current = false;
-        };
-    }, [picked]);
-    useEffect(() => {
-        if (picked === null || configurations === null) {
-            return;
-        }
-        let current = true;
-        vaultLink.read(picked, configuration).then(
-            (found) => current && ("gone" in found ? setFailed(found.gone) : setSolid(found)),
-            (error: unknown) => current && setFailed(message(error)),
-        );
-        return () => {
-            current = false;
-        };
-    }, [picked, configurations, configuration]);
     const folders = useMemo(() => (listed ? pathFolders(listed.folders) : null), [listed]);
     const items = useMemo(() => {
         const keys = new Map((folders ?? []).map((one) => [one.key.toLowerCase(), one.key]));
@@ -178,7 +170,44 @@ export function VaultLinkDialog({
             })) ?? null
         );
     }, [listed, folders]);
-    const chosen = listed?.files.find((one) => one.id === picked);
+    const chosen = listed?.files.find((one) => one.id === picked); // none once the last one's gone
+    const file = chosen?.id ?? null;
+    // A file's configurations, then what it weighs in the one picked (at first, the last one's or the one it was saved in).
+    useEffect(() => {
+        if (file === null) {
+            return;
+        }
+        let current = true;
+        vaultLink
+            .configurations(file)
+            .catch((): VaultConfiguration[] => []) // the one it was saved in is read all the same
+            .then((configurations) => {
+                if (current) {
+                    setFound({ file, configurations });
+                }
+            });
+        return () => {
+            current = false;
+        };
+    }, [file]);
+    const configurations = found && found.file === file ? found.configurations : null;
+    const saved = configurations?.find((one) => one.active)?.name ?? null;
+    // The last one's configuration may be gone since: then, the one it was saved in.
+    const wanted =
+        configurations === null ? null : (configurations.find((one) => one.name === configuration)?.name ?? saved);
+    useEffect(() => {
+        if (file === null || configurations === null) {
+            return;
+        }
+        let current = true;
+        vaultLink.read(file, wanted).then(
+            (read) => current && ("gone" in read ? setFailed(read.gone) : setSolid(read)),
+            (error: unknown) => current && setFailed(message(error)),
+        );
+        return () => {
+            current = false;
+        };
+    }, [file, configurations, wanted]);
     const again = () => {
         setSolid(null);
         setFailed(null);
@@ -215,16 +244,15 @@ export function VaultLinkDialog({
                     buttonLabel={`File: ${chosen ? chosen.name : "none yet"}`}
                     folders={folders}
                     items={items}
-                    chosen={picked === null ? null : String(picked)}
+                    chosen={file === null ? null : String(file)}
                     top="Vault"
                     findLabel="Find a file"
                     empty="No parts, assemblies, or 3D files in it"
                     problem={problem && `Vault's files couldn't be listed: ${problem}`}
-                    openAtFirst
+                    openAtFirst={last === null}
                     onPick={(key) => {
                         if (Number(key) !== picked) {
                             again();
-                            setConfigurations(null);
                             setConfiguration(null);
                             setPicked(Number(key));
                         }
@@ -235,13 +263,13 @@ export function VaultLinkDialog({
                 <label className="field">
                     <span>Configuration</span>
                     <select
-                        value={configuration ?? ""}
+                        value={wanted ?? ""}
                         onChange={(event) => {
                             again();
-                            setConfiguration(event.target.value);
+                            setConfiguration(event.target.value || null);
                         }}
                     >
-                        {configuration === null && <option value="">As it was saved</option>}
+                        {saved === null && <option value="">As it was saved</option>}
                         {configurations.map((one) => (
                             <option key={one.name} value={one.name}>
                                 {one.name}
@@ -251,7 +279,7 @@ export function VaultLinkDialog({
                     </select>
                 </label>
             )}
-            {picked !== null && !solid && !failed && (
+            {file !== null && !solid && !failed && (
                 <p className="muted" role="status">
                     Reading it…
                 </p>
@@ -280,15 +308,14 @@ function saidOf(link: VaultLinkOf, fresh: FreshVault | undefined, state: LinkSta
         .join("\n");
 }
 
-/** The inspector's line on a solid's Vault file: which it's linked to, and putting it back, or letting it go; or
- * linking one. How the link stands is its dot's to say, and what the file didn't give, the fields' left red: the rest
- * is said on hover. */
+/** The inspector's line on a solid's Vault file: which it's linked to, and putting it back, or letting it go.
+ * Linking one is done from the Vault mark inside Material or Mass. How the link stands is its dot's to say, and what
+ * the file didn't give, the fields' left red: the rest is said on hover. */
 export function VaultLinkField({
     link,
     fresh,
     state,
     readOnly,
-    onLink,
     onRevert,
     onUnlink,
     onAddMaterial,
@@ -297,33 +324,33 @@ export function VaultLinkField({
     fresh: FreshVault | undefined;
     state: LinkState | null;
     readOnly: boolean;
-    onLink: () => void;
     onRevert: () => void;
     onUnlink: () => void;
     onAddMaterial: (() => void) | null; // null: there's none to add
 }) {
     if (!link || !state) {
-        return (
-            <button
-                type="button"
-                className="button-small ff-vault-link"
-                disabled={readOnly}
-                title="Take its mass and material from a part, an assembly, or a 3D file in Vault"
-                onClick={onLink}
-            >
-                Link Vault file…
-            </button>
-        );
+        return null;
     }
     const { look } = vaultLook(state);
+    const name = fresh && "file" in fresh ? fresh.name : link.name;
     return (
         <div className="ff-vault">
             <div className={`ff-piper-link ff-piper-link-${look}`} title={saidOf(link, fresh, state)}>
                 <span className={`ff-link-dot ff-link-${look}`} aria-hidden="true" />
+                <a
+                    className="ff-vault-mark-link"
+                    href={filePage(link.file)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={`Open ${name} in Vault`}
+                    aria-label={`Open ${name} in Vault`}
+                >
+                    {vaultLink.mark(15)}
+                </a>
                 <span className="ff-small">
                     From Vault&apos;s{" "}
                     <a href={filePage(link.file)} target="_blank" rel="noreferrer">
-                        <strong>{fresh && "file" in fresh ? fresh.name : link.name}</strong>
+                        <strong>{name}</strong>
                     </a>{" "}
                     v{link.version}
                     {link.configuration && `, ${link.configuration}`}

@@ -999,13 +999,14 @@ waits for their fit to finish or be stopped, and a fit for their run, and all of
   (**Refresh** takes the change into the parts not changed here), and hollow when its Piper part is
   gone. A change here never changes Piper; in Piper, a part a network uses has FullFlow's mark at its
   top left (hover for which networks).
-- **Vault files:** with a solid node inside the network selected, **Link Vault file** takes its mass and
+- **Vault files:** click into a solid node's **Material** or **Mass** field, then Vault's mark at its right
+  (gone when you leave the field) to take its mass and
   material from a part, an assembly, or a STEP, IGES, or STL file, in the configuration you pick (at first,
-  the one it was saved in). It follows the file's latest version, with a dot as Piper's parts have: blue while it's as
+  the last file you used for this network, in the configuration it was saved in). It follows the file's latest version, with a dot as Piper's parts have: blue while it's as
   Vault has it, gray once it's changed here (**Revert to link** puts it back), ringed when Vault has a newer
   version (**Refresh**, in the inspector, or in Import: click the file's name), and hollow when the file is in the trash. Hover
   over the file in the inspector for more: why something wasn't filled in, or that the mass is an estimate. A solid has one
-  file: **Unlink** it to link another. Linking one clears the mass and material typed before. The mass is
+  file: **Unlink** it to let it go, or click Vault's mark again to switch files. Linking one clears the mass and material typed before. The mass is
   SolidWorks' own, or, where Vault has none, Vault's estimate from the 3D shape, which History's assumptions
   list too (a mass typed over in SolidWorks isn't in an estimate). A part with no material gives only its volume, and its mass is
   worked out once you pick a material. An assembly's material is yours to pick, and its mass is left blank if

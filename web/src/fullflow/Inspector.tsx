@@ -184,7 +184,7 @@ function partHelp(part: Part): ReactNode {
                           ]
                         : [
                               "Thermal mass holding a temperature, material, and mass or volume (the other auto-computes).",
-                              "Link a Vault CAD file to pull mass and alloy-matched material automatically.",
+                              "Click into Material or Mass, then Vault's mark at its right, to link a CAD file.",
                               "Add a heat source (constant, table, CSV, or Yorg) under Heat.",
                               "Enable Auto Segmentize to discretize a wall along its length.",
                           ]
@@ -641,6 +641,7 @@ export function Inspector({
     onAddTest,
     onPickTest,
     linkOf,
+    onVaultLink,
     measurableOf,
     onNetworkChange,
     onExpel,
@@ -683,6 +684,7 @@ export function Inspector({
     onAddTest: () => void;
     onPickTest: () => void;
     linkOf?: (part: Part) => ReactNode; // what a part linked to Piper (PiperLinks.tsx), or a solid to Vault, says of it
+    onVaultLink?: (id: string) => void; // opens Link Vault file for a solid node's Material or Mass field
     measurableOf: (part: Part) => Measurable; // which of its fields Caliper can measure (Measure.tsx)
     onNetworkChange: (network: Network) => void; // a sequence, or a valve's own (its CdA by position, its ranking), changed
     onExpel: (supernode: string) => void;
@@ -1301,6 +1303,11 @@ export function Inspector({
                         )}
                         mark={(key) => <ValueDot look={isEdge(only) ? null : vaultValue(only, key)} from="Vault" />}
                         onSet={(key, value) => onSetting(only.id, key, value)}
+                        onVaultLink={
+                            !isEdge(only) && only.role === "interior" && onVaultLink
+                                ? () => onVaultLink(only.id)
+                                : undefined
+                        }
                         onType={(type) =>
                             onType(
                                 only.id,

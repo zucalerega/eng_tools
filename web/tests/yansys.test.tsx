@@ -446,3 +446,101 @@ test("a card's property is typed by temperature, graphed, and what a cold load c
     expect(details().getByText("−150 °C")).toBeTruthy();
     expect(details().getByText(/tensile yield strength isn't known at −150 °C/)).toBeTruthy();
 });
+
+test("outline right-click menu copies, pastes, duplicates, suppresses, and deletes; view-only shows only Copy", async () => {
+    window.localStorage.removeItem("yansys.copied");
+    const team = await Team.create();
+    const maker = await team.member("Maker");
+    const viewer = await team.member("Viewer");
+    const made = await analysis(team, maker, `Menu ${team.folder}`, {
+        controls: [{ id: "m1", name: "Edge sizing", type: "edge", faces: [], size: "2" }],
+        supports: [{ id: "s1", name: "Held", type: "fixed", faces: [{ face: 0, area: 1, at: [0, 0, 0] }] }],
+        loads: [{ id: "l1", name: "Push", type: "force", faces: [{ face: 1, area: 1, at: [0, 0, 0] }], x: "10" }],
+        cases: [{ id: "c1", name: "Proof", type: "static", loads: [{ load: "l1", factor: "1" }] }],
+    });
+
+    const app = renderApp(maker, `/yansys/analyses/${made.id}`);
+    const loadRow = await outlined(/^Push/);
+
+    // Right-click a load: Paste starts disabled, Delete is styled red, Suppress is present.
+    fireEvent.contextMenu(loadRow, { clientX: 100, clientY: 120 });
+    const menu = within(screen.getByRole("menu", { name: "Right-click menu: Push" }));
+    expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeTruthy();
+    expect((menu.getByRole("menuitem", { name: /^Paste/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(menu.getByRole("menuitem", { name: /^Duplicate/ })).toBeTruthy();
+    expect(menu.getByRole("menuitem", { name: "Suppress" })).toBeTruthy();
+    const deleteItem = menu.getByRole("menuitem", { name: /^Delete/ });
+    expect(deleteItem.className).toContain("yy-menu-danger");
+
+    // Copy then Paste creates Push 2 without auto-adding it to the existing load case.
+    await userEvent.click(menu.getByRole("menuitem", { name: /^Copy/ }));
+    fireEvent.contextMenu(outline().getByRole("button", { name: /^Push/ }), { clientX: 100, clientY: 120 });
+    const menu2 = within(screen.getByRole("menu", { name: "Right-click menu: Push" }));
+    expect((menu2.getByRole("menuitem", { name: /^Paste/ }) as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(menu2.getByRole("menuitem", { name: /^Paste/ }));
+    await outlined(/^Push 2/);
+
+    // Right-clicking a section heading offers Paste only for matching kinds.
+    fireEvent.contextMenu(outline().getByText("Supports"), { clientX: 80, clientY: 80 });
+    const supportSectionMenu = within(screen.getByRole("menu", { name: "Right-click menu: Supports" }));
+    expect((supportSectionMenu.getByRole("menuitem", { name: /^Paste/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Suppress via context menu dims the item and flips both menu and panel button to Unsuppress.
+    fireEvent.contextMenu(outline().getByRole("button", { name: /^Push$/ }), { clientX: 100, clientY: 120 });
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Suppress" }));
+    const suppressedRow = outline().getByRole("button", { name: /^Push\s*Suppressed$/ });
+    expect(suppressedRow.className).toContain("yy-outline-suppressed");
+    expect(details().getByRole("button", { name: "Unsuppress Push" })).toBeTruthy();
+
+    // Report lists suppressed items clearly.
+    await userEvent.click(outline().getByRole("button", { name: /^Report/ }));
+    expect(screen.getByRole("heading", { name: "Suppressed" })).toBeTruthy();
+    expect(screen.getAllByText(/Push/).length).toBeGreaterThan(0);
+
+    // Toggle back to active via the details panel Suppress/Unsuppress button.
+    await userEvent.click(outline().getByRole("button", { name: /^Push\s*Suppressed$/ }));
+    await userEvent.click(details().getByRole("button", { name: "Unsuppress Push" }));
+    expect(outline().getByRole("button", { name: /^Push$/ }).className).not.toContain("yy-outline-suppressed");
+
+    // Load cases only have Copy, Paste, Duplicate, Delete (no Suppress).
+    fireEvent.contextMenu(outline().getByRole("button", { name: /^Proof/ }), { clientX: 100, clientY: 120 });
+    const caseMenu = within(screen.getByRole("menu", { name: "Right-click menu: Proof" }));
+    expect(caseMenu.queryByRole("menuitem", { name: /suppress/i })).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    // Duplicate & Delete via context menu, and verify Push 2 wasn't added to Proof.
+    fireEvent.contextMenu(outline().getByRole("button", { name: /^Push 2$/ }), { clientX: 100, clientY: 120 });
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: /^Duplicate/ }));
+    await outlined(/^Push 3$/);
+    fireEvent.contextMenu(outline().getByRole("button", { name: /^Push 3$/ }), { clientX: 100, clientY: 120 });
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: /^Delete/ }));
+    expect(outline().queryByRole("button", { name: /^Push 3$/ })).toBeNull();
+
+    // Saved model has Push and Push 2, and Proof still only references l1.
+    await waitFor(async () => {
+        const saved = await stored(team, made.id);
+        const m = modelFrom(saved.model);
+        expect(m.loads.map((one) => one.name)).toEqual(["Push", "Push 2"]);
+        expect(m.cases[0]!.loads).toEqual([{ load: "l1", factor: "1" }]);
+    });
+
+    // Keyboard Ctrl+D duplicates and Delete removes the duplicate.
+    await userEvent.click(outline().getByRole("button", { name: /^Edge sizing/ }));
+    fireEvent.keyDown(window, { key: "d", ctrlKey: true });
+    await outlined(/^Edge sizing 2/);
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(outline().queryByRole("button", { name: /^Edge sizing 2/ })).toBeNull();
+    app.unmount();
+
+    // View-only user sees only Copy in the context menu, and no Suppress toggle in details.
+    renderApp(viewer, `/yansys/analyses/${made.id}`);
+    await outlined(/^Push$/);
+    fireEvent.contextMenu(outline().getByRole("button", { name: /^Push$/ }), { clientX: 100, clientY: 120 });
+    const viewerMenu = within(screen.getByRole("menu", { name: "Right-click menu: Push" }));
+    expect(viewerMenu.getAllByRole("menuitem")).toHaveLength(1);
+    expect(viewerMenu.getByRole("menuitem", { name: /^Copy/ })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(usable(details().getByRole("button", { name: "Suppress Push" }))).toBe(false);
+});

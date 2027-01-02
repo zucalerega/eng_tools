@@ -391,7 +391,10 @@ export function CasePanel({
                             const found =
                                 factor === undefined ? null : study.book.field(factor, [0, 0, 0, 0, 0], NO_UNIT);
                             return (
-                                <div key={load.id} className="yy-load-row">
+                                <div
+                                    key={load.id}
+                                    className={`yy-load-row${load.suppressed ? " yy-load-suppressed" : ""}`}
+                                >
                                     <label>
                                         <input
                                             type="checkbox"
@@ -399,6 +402,7 @@ export function CasePanel({
                                             onChange={(event) => setFactor(load.id, event.target.checked ? "1" : null)}
                                         />{" "}
                                         {load.name}
+                                        {load.suppressed && <span className="muted"> (suppressed)</span>}
                                     </label>
                                     {factor !== undefined && (
                                         <TextField

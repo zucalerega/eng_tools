@@ -205,11 +205,12 @@ function resolve(model: Model, one: LoadCase, book: Book, material: Resolved | n
     };
     if (!model.part) problems.push("Pick a part");
     if (!material) problems.push("Pick a material");
-    const supports = model.supports.map((support) => supportOf(support, one.type, read, problems));
-    if (!model.supports.length && one.type !== "modal") problems.push("Add a support");
+    const activeSupports = model.supports.filter((support) => !support.suppressed);
+    const supports = activeSupports.map((support) => supportOf(support, one.type, read, problems));
+    if (!activeSupports.length && one.type !== "modal") problems.push("Add a support");
     const loads = one.loads.flatMap(({ load: id, factor }) => {
         const load = model.loads.find((each) => each.id === id);
-        if (!load || !acts(load, one.type)) return [];
+        if (!load || load.suppressed || !acts(load, one.type)) return [];
         const times = read(`${load.name} in ${one.name}`, "scale factor", factor, NONE);
         return [loadOf(load, times, read, problems)];
     });
@@ -355,7 +356,7 @@ function warmedBy(
     const change = loads.reduce((sum, load) => sum + (load.type === "temperature" ? load.change : 0), 0);
     const from = one.loads.flatMap(({ load: id }) => {
         const load = model.loads.find((each) => each.id === id);
-        if (load?.type !== "temperature") return [];
+        if (!load || load.suppressed || load.type !== "temperature") return [];
         const dims = LOAD_DIMS.temperature;
         return [book.field(load.reference || ROOM, dims, fieldUnit(dims, model)).quantity?.value ?? ROOM_K];
     });
@@ -544,11 +545,13 @@ export interface Assumed {
 export function assumedOf(model: Model, shape: Shape | null): Assumed[] {
     if (!shape || !("cut" in shape)) return [];
     const { cut } = shape as Piece;
-    const items = [...model.supports, ...model.loads].map(({ id, name, faces }) => ({
-        id,
-        name,
-        faces: faces.map(({ face }) => face).filter((face) => cut.whole.faces[face]),
-    }));
+    const items = [...model.supports, ...model.loads]
+        .filter((one) => !one.suppressed)
+        .map(({ id, name, faces }) => ({
+            id,
+            name,
+            faces: faces.map(({ face }) => face).filter((face) => cut.whole.faces[face]),
+        }));
     return [
         ...(cut.mirrored
             ? []
@@ -594,7 +597,8 @@ function meshAsked(model: Model, read: Read, wrong: (problem: string) => void): 
         if (!control.faces.length) wrong(`${control.name}: pick its faces`);
         control.faces.forEach(({ face }) => faces.set(face, { ...faces.get(face), ...what }));
     };
-    for (const one of controls) {
+    const activeControls = controls.filter((one) => !one.suppressed);
+    for (const one of activeControls) {
         if (one.type === "face") ask(one, { size: length(one.name, "Element size", one.size) });
         else if (one.type === "edge")
             ask(
@@ -612,12 +616,14 @@ function meshAsked(model: Model, read: Read, wrong: (problem: string) => void): 
                 size: length(one.name, "Element size", one.size),
             });
     }
-    for (const one of controls)
+    for (const one of activeControls)
         if (one.type !== "suppress" && one.faces.some(({ face }) => faces.get(face)?.suppress))
             wrong(`${one.name}: one of its faces is suppressed`);
     const defeature = length("Mesh", "Defeature size", mesh.defeature, false);
     if (defeature > 0)
-        for (const { faces: on } of [...model.supports, ...model.loads, ...controls])
+        for (const { faces: on } of [...model.supports, ...model.loads, ...activeControls].filter(
+            (one) => !one.suppressed,
+        ))
             on.forEach(({ face }) => faces.set(face, { ...faces.get(face), keep: true }));
     return {
         size: length("Mesh", "Element size", mesh.size, false),
